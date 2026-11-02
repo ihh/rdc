@@ -1,0 +1,107 @@
+// Loader and helpers for modules produced by rdc.pl (format rd-wasm-v1).
+// Works in Node and in browsers (pass bytes and meta yourself in a browser).
+
+export const TOPOLOGY = { vn: 0, hex: 1, moore: 2 };
+export const DEGREE = [4, 6, 8];
+
+export async function instantiate(bytes, meta) {
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  return new Simulation(instance.exports, meta);
+}
+
+export class Simulation {
+  constructor(x, meta) {
+    this.x = x; this.meta = meta; this.M = x.bound();
+    this.attempts = 0; this.events = 0;
+  }
+  configure(w, h, topology = 'vn') {
+    if (w < 3 || h < 3) throw RangeError('grid must be at least 3x3');
+    const need = this.x.grid_ptr() + 8 * w * h;
+    const have = this.x.memory.buffer.byteLength;
+    if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
+    this.x.configure(w, h, TOPOLOGY[topology]);
+    this.w = w; this.h = h; this.deg = DEGREE[TOPOLOGY[topology]];
+    this.attempts = 0; this.events = 0;
+  }
+  seed(s) { this.x.seed(BigInt.asUintN(64, BigInt(s))); }
+  grid() { return new BigUint64Array(this.x.memory.buffer, this.x.grid_ptr(), this.w * this.h); }
+  // n attempts; returns accepted (state-changing or identity) events
+  run(n) { const e = this.x.run(n); this.attempts += n; this.events += e; return e; }
+  // Physical time: attempts / (oriented bonds * M)
+  time() { return this.M > 0 ? this.attempts / (this.w * this.h * this.deg * this.M) : 0; }
+  // All outcomes for an ordered pair, as [c, d, rate] with BigInt codes.
+  outcomes(a, b) {
+    const out = 16; // reuse low scratch? no: use a region past the grid
+    const base = this.scratch();
+    const n = this.x.enumerate(BigInt.asIntN(64, a), BigInt.asIntN(64, b), base);
+    const f = new Float64Array(this.x.memory.buffer, base, n * 3);
+    const u = new BigUint64Array(this.x.memory.buffer, base, n * 3);
+    const res = [];
+    for (let i = 0; i < n; i++) res.push([u[3 * i + 1], u[3 * i + 2], f[3 * i]]);
+    return res;
+  }
+  attempt(a, b, u) {
+    const fired = this.x.attempt(BigInt.asIntN(64, a), BigInt.asIntN(64, b), u);
+    const m = new BigUint64Array(this.x.memory.buffer, 0, 2);
+    return fired ? [m[0], m[1]] : null;
+  }
+  scratch() {
+    const cells = (this.w || 0) * (this.h || 0);
+    const base = this.x.grid_ptr() + 8 * cells;
+    const need = base + 24 * 4096;
+    const have = this.x.memory.buffer.byteLength;
+    if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
+    return base;
+  }
+}
+
+// Decode a state code to a Prolog-like term string using meta.cell_type.
+export function decode(ct, code) {
+  code = BigInt.asUintN(64, BigInt(code));
+  const tagMask = (1n << BigInt(ct.tag_width)) - 1n;
+  const alt = ct.alts[Number(code & tagMask)];
+  if (!alt) return '?';
+  let s = alt.skeleton;
+  for (const f of alt.fields) {
+    const shift = BigInt(ct.tag_width + f.offset);
+    if (f.sub) {
+      const v = decode(f.sub, code >> shift);
+      s = s.replace(f.holes[0], v);
+    } else {
+      const j = Number((code >> shift) & ((1n << BigInt(f.width)) - 1n));
+      f.holes.forEach((h, k) => { s = s.replace(h, f.tuples[j][k]); });
+    }
+  }
+  return s;
+}
+
+// Uniform random legal state code for a cell type (BigInt), using rnd() in [0,1).
+export function countType(ct) {
+  if (ct._count !== undefined) return ct._count;
+  let n = 0n;
+  for (const a of ct.alts) a._count = altCount(a), n += a._count;
+  return (ct._count = n);
+}
+function altCount(a) {
+  let n = 1n;
+  for (const f of a.fields) n *= f.sub ? countType(f.sub) : BigInt(f.tuples.length);
+  return n;
+}
+function randBig(n, rnd) { // uniform in [0,n)
+  let x = 0n, scale = 1n;
+  while (scale < n * 1024n) { x = x * 4294967296n + BigInt(Math.floor(rnd() * 4294967296)); scale *= 4294967296n; }
+  return x % n;
+}
+export function randomState(ct, rnd = Math.random) {
+  let r = randBig(countType(ct), rnd);
+  let i = 0;
+  for (; i < ct.alts.length; i++) { if (r < ct.alts[i]._count) break; r -= ct.alts[i]._count; }
+  const alt = ct.alts[i];
+  let code = BigInt(i);
+  for (const f of alt.fields) {
+    const shift = BigInt(ct.tag_width + f.offset);
+    const v = f.sub ? randomState(f.sub, rnd) : randBig(BigInt(f.tuples.length), rnd);
+    code |= v << shift;
+  }
+  return code;
+}

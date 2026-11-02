@@ -1,0 +1,417 @@
+:- module(rd_analyze, [ analyze/3,          % +Model, +Options, -IR
+                        analyze_clauses/4,  % +Model, +Options, +RClauses, -IR
+                        clause_plan_size/4, % +Model, +CT, +RClause, -EstimatedEntries
+                        clauses_overlap/4,  % +Model, +Opts, +CT, +CombinedRClause
+                        ir_outcomes/4,      % +IR, +ACode, +BCode, -Channels
+                        print_ir_summary/1
+                      ]).
+
+/** <module> Factored residual compilation of reaction clauses.
+
+For each clause r(A,B,C,D,Rate) :- Body and each way its input patterns A and B
+can match alternatives of the cell type, we build a CASE:
+
+  tests   (Mask,Value) pairs on the A and B codes (alternative tags, constants)
+  fields  every input field reached by the match is classified as
+            key   - read by Body/Rate, repeated, or not copyable: its code is
+                    part of the table index
+            copy  - appears once in the input, not in Body/Rate, and lands on a
+                    field of identical type in C or D: its bits are moved
+            drop  - not used again
+  table   for every combination of key-field values, the SET of outcomes
+          (Rate, CBits, DBits), obtained by running Body in the tabled model.
+          C = CBits | copies(A,B), D = DBits | copies(A,B).
+
+Table size is the product of key-field ranges, never |cells|^2. Copy-through
+fields cost nothing however large their domain. A copy candidate that would
+land somewhere its value cannot be bit-copied is demoted to a key field and the
+case is re-tabulated. Budgets are enforced before any enumeration.
+*/
+
+:- use_module(rd_load).
+:- use_module(rd_type).
+:- use_module(library(lists)).
+:- use_module(library(apply)).
+:- use_module(library(pairs)).
+:- use_module(library(aggregate)).
+
+opt(Opts, Name, Default, V) :- Opt =.. [Name, V], ( memberchk(Opt, Opts) -> true ; V = Default ).
+
+%!  analyze(+Model, +Options, -IR)
+%   IR = ir(CT, Width, Cases, Bound, Stats)
+analyze(Model, Opts, IR) :-
+    model_rclauses(Model, RCs),
+    analyze_clauses(Model, Opts, RCs, IR).
+
+analyze_clauses(Model, Opts, RCs, ir(CT, W, Cases, Bound, stats(NCases, TotalEntries, TotalOutcomes))) :-
+    infer_cell_type(Model, CT),
+    ct_width(CT, W),
+    opt(Opts, max_width, 64, MaxW),
+    ( W =< MaxW -> true ; rd_error(state_encoding_too_wide, bits(W, MaxW)) ),
+    findall(Case, (member(RC, RCs), clause_case(Model, Opts, CT, RC, Case)), Cases0),
+    number_cases(Cases0, 0, Cases),
+    length(Cases, NCases),
+    aggregate_all(sum(S), (member(C, Cases), case_table_size(C, S)), TotalEntries0),
+    TotalEntries is TotalEntries0,
+    aggregate_all(sum(N), (member(C, Cases), case_outcome_count(C, N)), TotalOutcomes0),
+    TotalOutcomes is TotalOutcomes0,
+    opt(Opts, max_total_table, 1 << 23, MaxTot),
+    ( TotalEntries =< MaxTot -> true ; rd_error(tables_over_budget, entries(TotalEntries, MaxTot)) ),
+    CT = ct(_, TopTagW, _),
+    TopMask is (1 << TopTagW) - 1,
+    nb_setval(rd_top_tag_mask, TopMask), nb_setval(rd_width, W),
+    uniformization_bound(Cases, Bound).
+
+number_cases([], _, []).
+number_cases([case(_,I,L,T,K,R,Cp,Inf)|Cs], N, [case(N,I,L,T,K,R,Cp,Inf)|Cs2]) :-
+    N1 is N+1, number_cases(Cs, N1, Cs2).
+
+case_table_size(case(_,_,_,_,KCs,_,_,_), S) :-
+    foldl([kc(_,_,_,R,_),S0,S1]>>(S1 is S0*R), KCs, 1, S).
+case_outcome_count(case(_,_,_,_,_,Rows,_,_), N) :-
+    foldl([_-Os,N0,N1]>>(length(Os,L), N1 is N0+L), Rows, 0, N).
+
+%% ---------------------------------------------------------------------------
+%% Matching input patterns against the cell type (nondeterministic: one
+%% solution per combination of alternatives the pattern can select)
+
+% match(+Pattern, +CT, +Off, +Src, -Tests, -Recs)
+match(P, CT, Off, Src, [], [whole(P, Src, Off, CT)]) :- var(P), !.
+match(P, ct(_, TagW, Alts), Off, Src, Tests, Recs) :-
+    nth0(I, Alts, Alt),
+    copy_term(Alt, alt(S, Fs, _)),
+    P = S,
+    ( TagW > 0 -> M is ((1 << TagW) - 1) << Off, V is I << Off, T0 = [t(Src,M,V)] ; T0 = [] ),
+    foldl(match_field(Src, Off, TagW), Fs, T0-[], Tests-Recs).
+
+match_field(Src, Off, TagW, fld(Hs, FOff, FT), T0-R0, T-R) :-
+    Abs is Off + TagW + FOff,
+    (   FT = sub(CT2), Hs = [H]
+    ->  match(H, CT2, Abs, Src, T1, R1), append(T0, T1, T), append(R0, R1, R)
+    ;   FT = joint(W, Tuples),
+        T = T0, append(R0, [joint(Hs, Src, Abs, W, Tuples)], R) ).
+
+combine_tests(Tests, Src, M, V) :-
+    foldl({Src}/[t(S,Mi,Vi), M0-V0, M1-V1]>>( S == Src -> M1 is M0 \/ Mi, V1 is V0 \/ Vi ; M1 = M0, V1 = V0 ),
+          Tests, 0-0, M-V).
+
+%% ---------------------------------------------------------------------------
+%% One case of one clause
+
+clause_case(Model, Opts, CT, rc(I, H, Body, Line, Names), Case) :-
+    copy_term(t(H, Body, Names), t(r(PA,PB,PC,PD,PR), B1, N1)),
+    match(PA, CT, 0, a, TA, RA),
+    match(PB, CT, 0, b, TB, RB),
+    append(TA, TB, Tests), append(RA, RB, Recs),
+    combine_tests(Tests, a, MA, VA), combine_tests(Tests, b, MB, VB),
+    classify(Recs, B1, PR, PC, PD, KeyRecs, PassRecs),
+    head_description(PA, PB, PC, PD, PR, N1, Desc),
+    tabulate_loop(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR,B1,N1), I-Line-Desc,
+                  KeyComps, Rows, Copies, Demoted, FinalKeys),
+    Rows \== [],
+    maplist(rec_name(N1), FinalKeys, KeyNames),
+    maplist(rec_name(N1), Demoted, DemotedNames),
+    Case = case(_, I, Line, tests(MA, VA, MB, VB), KeyComps, Rows, Copies,
+                info(Desc, KeyNames, DemotedNames)).
+
+%% Estimated cost of a clause: sum over its cases of (product of key-field
+%% ranges + a fixed per-case overhead standing for the case's tests and
+%% scan), from matching and classification alone.
+clause_plan_size(Model, CT, rc(_, H, Body, _, _), Size) :-
+    _ = Model,
+    findall(S, ( copy_term(H-Body, r(PA,PB,PC,PD,PR)-B1),
+                 match(PA, CT, 0, a, _, RA), match(PB, CT, 0, b, _, RB),
+                 append(RA, RB, Recs),
+                 classify(Recs, B1, PR, PC, PD, KeyRecs, _),
+                 maplist(key_comp, KeyRecs, KCs),
+                 foldl([kc(_,_,_,R,_),S0,S1]>>(S1 is S0*R), KCs, 1, S0),
+                 S is S0 + 32 ), Ss),
+    sum_list(Ss, Size).
+
+%% True if the (combined) clause has at least one non-empty case.
+clauses_overlap(Model, Opts, CT, RC) :-
+    clause_case(Model, Opts, CT, RC, _), !.
+
+rec_name(Names, R, Name) :-
+    rec_vars(R, Vs),
+    (   Vs = [V], member(N=V0, Names), V0 == V -> Name = N
+    ;   R = whole(_, Src, Off, _) -> format(atom(Name), '~w@~w', [Src, Off])
+    ;   R = joint(_, Src, Off, _, _), format(atom(Name), '~w@~w(joint)', [Src, Off]) ).
+
+rec_vars(whole(V,_,_,_), [V]).
+rec_vars(joint(Hs,_,_,_,_), Vs) :- term_variables(Hs, Vs).
+
+head_description(PA, PB, PC, PD, PR, Names, Desc) :-
+    copy_term(Names-r(PA,PB,PC,PD,PR), N2-H2),
+    maplist([N=V]>>(var(V) -> V = '$VAR'(N) ; true), N2),
+    term_variables(H2, Anon), maplist(=('$VAR'('_')), Anon),
+    format(atom(Desc), '~W', [H2, [quoted(true), numbervars(true)]]).
+
+%% classify(+Recs, +Body, +Rate, +C, +D, -KeyRecs, -PassRecs)
+classify(Recs, Body, PR, PC, PD, KeyRecs, PassRecs) :-
+    term_variables(Body-PR, BodyVars),
+    term_variables(PC-PD, OutVars),
+    foldl(rec_vars_acc, Recs, [], AllInVarsRev),
+    classify_recs(Recs, AllInVarsRev, BodyVars, OutVars, KeyRecs, PassRecs).
+
+rec_vars_acc(R, Acc, Acc2) :- rec_vars(R, Vs), append(Vs, Acc, Acc2).
+
+classify_recs([], _, _, _, [], []).
+classify_recs([R|Rs], AllIn, BodyVars, OutVars, Keys, Pass) :-
+    (   R = whole(V, _, _, _)
+    ->  occurrences(V, AllIn, Occ),
+        (   Occ > 1                -> Keys = [R|K1], Pass = P1
+        ;   member_eq(V, BodyVars) -> Keys = [R|K1], Pass = P1
+        ;   member_eq(V, OutVars)  -> Keys = K1, Pass = [R|P1]
+        ;   Keys = K1, Pass = P1 )
+    ;   R = joint(Hs, _, _, _, _),
+        term_variables(Hs, HVs),
+        (   ( \+ is_set_of_vars(Hs)
+            ; member(X, HVs), ( member_eq(X, BodyVars) ; member_eq(X, OutVars)
+                              ; occurrences(X, AllIn, O), O > 1 ) )
+        ->  Keys = [R|K1], Pass = P1
+        ;   Keys = K1, Pass = P1 )
+    ),
+    classify_recs(Rs, AllIn, BodyVars, OutVars, K1, P1).
+
+is_set_of_vars(Hs) :- maplist(var, Hs), term_variables(Hs, Vs), length(Hs, N), length(Vs, N).
+occurrences(V, L, N) :- aggregate_all(count, (member(X, L), X == V), N).
+member_eq(X, [Y|T]) :- ( X == Y -> true ; member_eq(X, T) ).
+
+%% ---------------------------------------------------------------------------
+%% Tabulation with demotion of non-copyable pass-through fields
+
+tabulate_loop(Model, Opts, CT, KeyRecs, PassRecs, Clause, Where, KeyComps, Rows, Copies, Demoted, FinalKeys) :-
+    tabulate(Model, Opts, CT, KeyRecs, PassRecs, Clause, Where, Result),
+    (   Result = demote(Idxs)
+    ->  split_by_index(PassRecs, 0, Idxs, Dem, Pass2),   % no findall: keep variable identity
+        append(KeyRecs, Dem, Keys2),
+        tabulate_loop(Model, Opts, CT, Keys2, Pass2, Clause, Where, KeyComps, Rows, Copies, Dem2, FinalKeys),
+        append(Dem, Dem2, Demoted)
+    ;   Result = ok(KeyComps, Rows, Copies), Demoted = [], FinalKeys = KeyRecs ).
+
+split_by_index([], _, _, [], []).
+split_by_index([R|Rs], K, Idxs, In, Out) :-
+    ( memberchk(K, Idxs) -> In = [R|In1], Out = Out1 ; In = In1, Out = [R|Out1] ),
+    K1 is K+1, split_by_index(Rs, K1, Idxs, In1, Out1).
+
+key_comp(whole(_, Src, Off, CT), kc(Src, Off, W, Radix, _)) :-
+    ct_width(CT, W), ct_maxcode(CT, Max), Radix is Max + 1.
+key_comp(joint(_, Src, Off, W, Ts), kc(Src, Off, W, Radix, _)) :- length(Ts, Radix).
+
+strides([], _, []).
+strides([kc(S,O,W,R,St)|T], St, [kc(S,O,W,R,St)|T2]) :- St2 is St*R, strides(T, St2, T2).
+
+tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR,Body,Names), I-Line-Desc, Result) :-
+    maplist(key_comp, KeyRecs, KCs0), strides(KCs0, 1, KCs),
+    foldl([kc(_,_,_,R,_),S0,S1]>>(S1 is S0*R), KCs, 1, TableSize),
+    opt(Opts, max_case_table, 1 << 20, MaxT),
+    (   TableSize =< MaxT -> true
+    ;   maplist(rec_name(Names), KeyRecs, KN),
+        maplist([kc(_,_,_,R,_),R]>>true, KCs, Radices),
+        rd_error(case_table_over_budget, clause(I, Line, Desc, key(KN, Radices), size(TableSize, MaxT))) ),
+    maplist([whole(V,_,_,_),V]>>true, PassRecs, PVs),
+    model_module(Model, M),
+    run_bounded(Model,
+        findall(Key-Outs,
+                ( enum_keys(KeyRecs, KCs, 0, Key),
+                  findall(o(PVs, PA, PB, PC, PD, PR), M:Body, Outs) ),
+                Raw),
+        clause(I, Line)),
+    process_rows(Raw, CT, PassRecs, I-Line-Desc, Rows0, CopySets, Demote),
+    (   Demote \== [] -> sort(Demote, Idxs), Result = demote(Idxs)
+    ;   consistent_copies(CopySets, PassRecs, Copies, Bad),
+        (   Bad \== [] -> Result = demote(Bad)
+        ;   exclude([_-[]]>>true, Rows0, Rows1), keysort(Rows1, Rows),
+            Result = ok(KCs, Rows, Copies) ) ).
+
+enum_keys([], [], Key, Key).
+enum_keys([R|Rs], [kc(_,_,_,_,St)|Ks], K0, Key) :-
+    (   R = whole(V, _, _, CT) -> type_member(CT, V, Code)
+    ;   R = joint(Hs, _, _, _, Ts) -> nth0(Code, Ts, Hs) ),
+    K1 is K0 + Code*St,
+    enum_keys(Rs, Ks, K1, Key).
+
+% Rows0: Key-[o(Rate,CBits,DBits)], deduplicated (set semantics per clause).
+process_rows([], _, _, _, [], [], []).
+process_rows([Key-Outs|T], CT, PassRecs, Where, [Key-Os|Rows], CopySets, Demote) :-
+    foldl(process_outcome(CT, PassRecs, Where), Outs, []-([]-[]), Os0-(CS0-D0)),
+    sort(Os0, Os1),
+    functional_row(Os1, Where),
+    exclude([o(_,_,R)]>>(R =:= 0), Os1, Os2),
+    maplist([o(C,D,R),o(R,C,D)]>>true, Os2, Os),
+    process_rows(T, CT, PassRecs, Where, Rows, CS1, D1),
+    append(CS0, CS1, CopySets), append(D0, D1, Demote).
+
+process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR), Os-(CS-Dm), [o(Cb,Db,Rate)|Os]-(CS2-Dm2)) :-
+    rate_value(PR, I-Line-Desc, PA, PB, Rate),
+    (   encode_out(CT, PC, PVs, 0, c, Cb, CopC), encode_out(CT, PD, PVs, 0, d, Db, CopD)
+    ->  append(CopC, CopD, Cops), msort(Cops, CopsS),
+        CS2 = [CopsS|CS], Dm2 = Dm
+    ;   ( ground(PC-PD) -> rd_error(illegal_output_state, clause(I, Line, Desc, inputs(PA, PB), outputs(PC, PD)))
+        ; ( \+ ground(PC-PD), term_variables(PC-PD, OVs),
+            \+ (member(V, OVs), \+ member_eq(V, PVs)) ) -> true
+        ; rd_error(unbound_output, clause(I, Line, Desc, inputs(PA, PB), outputs(PC, PD))) ),
+        term_variables(PC-PD, OVs2),
+        findall(K, (nth0(K, PVs, V), member_eq(V, OVs2)), Ks),
+        Cb = 0, Db = 0, CS2 = CS, append(Ks, Dm, Dm2) ).
+
+rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
+    (   number(PR) -> R0 = PR
+    ;   ground(PR), catch(R0 is PR, _, fail) -> true
+    ;   rd_error(rate_not_numeric, clause(I, Line, Desc, inputs(PA,PB), PR)) ),
+    Rate is float(R0),
+    ( Rate >= 0, Rate < inf -> true
+    ; rd_error(rate_not_finite_nonnegative, clause(I, Line, Desc, inputs(PA,PB), Rate)) ).
+
+functional_row([], _).
+functional_row([o(C,D,R1),o(C2,D2,R2)|_], I-Line-Desc) :- C == C2, D == D2, !,
+    rd_error(nonfunctional_rate, clause(I, Line, Desc, rates(R1, R2))).
+functional_row([_|T], W) :- functional_row(T, W).
+
+%% encode_out(+CT, +Term, +PassVars, +Off, +Dst, -Bits, -Copies)
+%  Encode an output term whose only variables are pass-through variables.
+%  Each such variable must sit exactly on a field; it yields a copy op
+%  cp(VarIndex, Dst, DstOff, DstCT).
+encode_out(CT, T, PVs, Off, Dst, 0, [cp(K, Dst, Off, CT)]) :- var(T), !,
+    nth0(K, PVs, V), V == T, !.
+encode_out(ct(_, TagW, Alts), T, PVs, Off, Dst, Bits, Copies) :-
+    nth0(I, Alts, Alt),
+    copy_term(Alt, alt(S, Fs, _)),
+    subsumes_term(S, T), S = T,
+    foldl(encode_field(PVs, Off, TagW, Dst), Fs, 0-[], B0-Copies),
+    !,
+    Bits is B0 \/ (I << Off).
+
+encode_field(PVs, Off, TagW, Dst, fld(Hs, FOff, FT), B0-C0, B-C) :-
+    Abs is Off + TagW + FOff,
+    (   FT = sub(CT2), Hs = [H]
+    ->  encode_out(CT2, H, PVs, Abs, Dst, B1, C1), B is B0 \/ B1, append(C0, C1, C)
+    ;   FT = joint(_, Ts), ground(Hs), nth0(J, Ts, Hs)
+    ->  B is B0 \/ (J << Abs), C = C0 ).
+
+% All outcomes must copy the same pass-through fields to the same places, and
+% each copy must preserve type (identical value set, identical encoding).
+consistent_copies([], _, [], []) :- !.
+consistent_copies([First|Rest], PassRecs, Copies, Bad) :-
+    maplist([cp(K,D,O,_),cp(K,D,O)]>>true, First, FirstKey),
+    findall(K, ( member(Other, Rest),
+                 maplist([cp(K1,D1,O1,_),cp(K1,D1,O1)]>>true, Other, OtherKey),
+                 OtherKey \== FirstKey,
+                 ( member(cp(K,_,_), FirstKey) ; member(cp(K,_,_), OtherKey) ) ), Bad1),
+    findall(K, ( member(cp(K,_,_,DstCT), First), nth0(K, PassRecs, whole(_,_,_,SrcCT)),
+                 \+ SrcCT =@= DstCT ), Bad2),
+    append(Bad1, Bad2, Bad0), sort(Bad0, Bad),
+    findall(cp(Src, SOff, W, Dst, DOff),
+            ( member(cp(K, Dst, DOff, _), First), nth0(K, PassRecs, whole(_, Src, SOff, SCT)),
+              ct_width(SCT, W) ), Copies).
+
+%% ---------------------------------------------------------------------------
+%% Uniformization bound M >= max over (A,B) of the total outgoing hazard
+%% (identity outcomes included, as the kernel cannot skip them for free).
+%%
+%% Each case contributes, for every pair (IA,IB) of top-level alternatives of A
+%% and B, the largest row total among rows consistent with that pair. Cases are
+%% summed per pair, but only within groups that are pairwise compatible on
+%% their mask tests: for any (A,B) the cases whose tests pass are pairwise
+%% compatible, so  max_c sum_{c' compatible with c}  is a valid bound.
+
+uniformization_bound([], 0.0) :- !.
+uniformization_bound(Cases, Bound) :-
+    Cases = [case(_,_,_,_,_,_,_,_)|_],
+    maplist(case_top_profile, Cases, Profiles),
+    pairs_keys_values(CP, Cases, Profiles),
+    findall(IA-IB, ( member(_-Pr, CP), member(p(IA,IB,_), Pr) ), Pairs0),
+    concrete_pairs(Pairs0, Pairs),
+    aggregate_all(max(S),
+        ( member(C-_, CP), member(IA-IB, Pairs),
+          aggregate_all(sum(X), ( member(C2-Pr2, CP), compatible(C, C2),
+                                  profile_value(Pr2, IA, IB, X) ), S) ),
+        Bound0),
+    Bound is float(Bound0).
+
+concrete_pairs(Ps0, Ps) :-
+    findall(A, (member(A-_, Ps0), A \== any), As0), sort(As0, As1),
+    findall(B, (member(_-B, Ps0), B \== any), Bs0), sort(Bs0, Bs1),
+    ( As1 == [] -> As = [any] ; As = As1 ),
+    ( Bs1 == [] -> Bs = [any] ; Bs = Bs1 ),
+    findall(A-B, (member(A, As), member(B, Bs)), Ps).
+
+profile_value(Profile, IA, IB, X) :-
+    aggregate_all(max(V), ( member(p(A,B,V), Profile),
+                            (A == any ; IA == any ; A == IA),
+                            (B == any ; IB == any ; B == IB) ), X0),
+    !, X = X0.
+profile_value(_, _, _, 0).
+
+case_top_profile(case(_,_,_,tests(MA,VA,MB,VB),KCs,Rows,_,_), Profile) :-
+    findall(p(IA,IB,T),
+            ( member(Key-Os, Rows),
+              top_alt(a, MA, VA, KCs, Key, IA),
+              top_alt(b, MB, VB, KCs, Key, IB),
+              aggregate_all(sum(R), member(o(R,_,_), Os), T) ),
+            Ps0),
+    msort(Ps0, Ps1), max_per_pair(Ps1, Profile).
+
+max_per_pair([], []).
+max_per_pair([p(A,B,V)|T], Out) :-
+    ( T = [p(A2,B2,V2)|T2], A2 == A, B2 == B -> V3 is max(V,V2), max_per_pair([p(A,B,V3)|T2], Out)
+    ; Out = [p(A,B,V)|Out1], max_per_pair(T, Out1) ).
+
+compatible(case(_,_,_,tests(MA1,VA1,MB1,VB1),_,_,_,_), case(_,_,_,tests(MA2,VA2,MB2,VB2),_,_,_,_)) :-
+    (VA1 xor VA2) /\ MA1 /\ MA2 =:= 0,
+    (VB1 xor VB2) /\ MB1 /\ MB2 =:= 0.
+
+% The top-level alternative of side Src implied by the case tests or by a key
+% component that covers the whole cell; otherwise any.
+top_alt(Src, M, V, KCs, Key, IA) :-
+    nb_getval(rd_top_tag_mask, TM),
+    (   TM =:= 0 -> IA = any
+    ;   M /\ TM =:= TM -> IA is V /\ TM
+    ;   member(kc(Src, 0, W, R, St), KCs), nb_getval(rd_width, W)
+    ->  IA is ((Key // St) mod R) /\ TM
+    ;   IA = any ).
+
+%% ---------------------------------------------------------------------------
+%% Reference interpreter for the IR (used to check the IR against rd_ref)
+
+ir_outcomes(ir(CT, _, Cases, _, _), A, B, Channels) :-
+    findall((C-D)-R,
+            ( member(case(_,_,_,tests(MA,VA,MB,VB),KCs,Rows,Copies,_), Cases),
+              A /\ MA =:= VA, B /\ MB =:= VB,
+              foldl({A,B}/[kc(S,O,W,_,St),K0,K1]>>(src(S,A,B,X), K1 is K0 + ((X >> O) /\ ((1<<W)-1))*St), KCs, 0, Key),
+              memberchk(Key-Os, Rows),
+              member(o(R, Cb, Db), Os),
+              apply_copies(Copies, c, A, B, Cb, Cc),
+              apply_copies(Copies, d, A, B, Db, Dc),
+              \+ (Cc =:= A, Dc =:= B),
+              decode(CT, Cc, C), decode(CT, Dc, D) ),
+            Ps),
+    keysort(Ps, Sorted), group_pairs_by_key(Sorted, Groups),
+    maplist([K-Rs, K-S]>>sum_list(Rs, S), Groups, Channels).
+
+src(a, A, _, A).
+src(b, _, B, B).
+
+apply_copies(Copies, Dst, A, B, Bits0, Bits) :-
+    foldl({Dst,A,B}/[cp(S,SO,W,D,DO),X0,X1]>>(
+              D == Dst -> src(S,A,B,V), X1 is X0 \/ (((V >> SO) /\ ((1<<W)-1)) << DO) ; X1 = X0),
+          Copies, Bits0, Bits).
+
+%% ---------------------------------------------------------------------------
+
+print_ir_summary(ir(CT, W, Cases, Bound, stats(NC, Entries, Outs))) :-
+    ct_count(CT, NStates),
+    format('cell type: ~D legal states in ~w bits~n', [NStates, W]),
+    print_type(CT, 2),
+    format('~w residual cases, ~D table entries, ~D stored outcomes, uniformization bound M = ~4g~n',
+           [NC, Entries, Outs, Bound]),
+    forall(member(case(Id,I,Line,_,KCs,Rows,Copies,info(Desc,KN,DN)), Cases),
+           ( case_table_size(case(Id,I,Line,_,KCs,Rows,Copies,_), Size),
+             length(Rows, NR),
+             aggregate_all(max(L), (member(_-Os,Rows), length(Os,L)), MaxL),
+             length(Copies, NCp),
+             format('  case ~w  clause ~w (line ~w): ~w~n', [Id, I, Line, Desc]),
+             format('      key ~w  table ~D (~D nonempty)  max outcomes/row ~w  copies ~w~n',
+                    [KN, Size, NR, MaxL, NCp]),
+             ( DN == [] -> true ; format('      demoted to key: ~w~n', [DN]) ) )).

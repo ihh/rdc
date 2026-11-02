@@ -1,0 +1,77 @@
+:- module(rd_ref, [ ref_cells/2,            % +Model, -SortedCells
+                    ref_clause_outcomes/5,  % +Model, +RClause, +A, +B, -Outs
+                    ref_channels/4,         % +Model, +A, +B, -Channels
+                    ref_generator/2         % +Model, -Entries
+                  ]).
+
+/** <module> Reference stochastic semantics.
+
+For an ordered neighbour pair of states (A,B), the generator entry is
+
+    Q[(A,B) -> (C,D)] = sum over reaction clauses k of rate_k(A,B,C,D)
+
+where, for one clause, the set of answers {(C,D,Rate)} of its body is taken
+with SET semantics: several proofs of the same (C,D) are one channel, not
+several. A clause whose body yields one (C,D) with two different rates is
+rejected (rates must be a function of the outcome). Identity outcomes
+(C,D) = (A,B) are null events and are omitted from the generator.
+
+This module grounds everything and is meant only as the executable
+specification for small models. The factored compiler never calls it.
+*/
+
+:- use_module(rd_load).
+:- use_module(library(lists)).
+:- use_module(library(apply)).
+:- use_module(library(pairs)).
+
+ref_cells(Model, Cells) :-
+    model_module(Model, M),
+    run_bounded(Model, findall(X, M:cell(X), Xs), enumerate(cell/1)),
+    ( member(X, Xs), \+ ground(X) -> rd_error(nonground_cell, X) ; true ),
+    sort(Xs, Cells).
+
+%!  ref_clause_outcomes(+Model, +RClause, +A, +B, -Outs) is det.
+%   Outs: sorted list of o(C,D,Rate) for one clause, including identities.
+ref_clause_outcomes(Model, rc(I,H,Body,Line,_), A, B, Outs) :-
+    model_module(Model, M),
+    copy_term(H-Body, r(A1,B1,C,D,R)-Body1),
+    ( A1 = A, B1 = B ->
+        run_bounded(Model, findall(o(C,D,R), M:Body1, Raw), clause(I,Line))
+    ; Raw = [] ),
+    maplist(check_outcome(Model, I, Line, A, B), Raw, Checked),
+    sort(Checked, Outs0),
+    functional(Outs0, I, Line, A, B),
+    exclude([o(_,_,Rt)]>>(Rt =:= 0), Outs0, Outs).
+
+check_outcome(Model, I, Line, A, B, o(C,D,R), o(C,D,V)) :-
+    model_module(Model, M),
+    ( ground(C-D) -> true ; rd_error(unbound_output, clause(I,Line,A,B,C,D)) ),
+    ( number(R) -> V0 = R
+    ; ground(R), catch(V0 is R, _, fail) -> true
+    ; rd_error(rate_not_numeric, clause(I,Line,A,B,R)) ),
+    V is float(V0),
+    ( V >= 0, V =:= V, V < inf -> true ; rd_error(rate_not_finite_nonnegative, clause(I,Line,A,B,V)) ),
+    ( M:cell(C), M:cell(D) -> true ; rd_error(illegal_output_state, clause(I,Line,A,B,C,D)) ).
+
+functional([], _, _, _, _).
+functional([o(C,D,R1),o(C2,D2,R2)|_], I, Line, A, B) :-
+    C == C2, D == D2, !,
+    rd_error(nonfunctional_rate, clause(I,Line,A,B,C,D,[R1,R2])).
+functional([_|T], I, Line, A, B) :- functional(T, I, Line, A, B).
+
+%!  ref_channels(+Model, +A, +B, -Channels) is det.
+%   Channels: sorted list of (C-D)-Rate, summed across clauses, identities dropped.
+ref_channels(Model, A, B, Channels) :-
+    model_rclauses(Model, RCs),
+    findall((C-D)-R,
+            ( member(RC, RCs), ref_clause_outcomes(Model, RC, A, B, Os),
+              member(o(C,D,R), Os), \+ (C == A, D == B) ),
+            Ps),
+    keysort(Ps, Sorted), group_pairs_by_key(Sorted, Groups),
+    maplist([K-Rs, K-S]>>sum_list(Rs, S), Groups, Channels).
+
+ref_generator(Model, Entries) :-
+    ref_cells(Model, Cells),
+    findall(g(A,B,Chs), (member(A,Cells), member(B,Cells),
+                         ref_channels(Model, A, B, Chs), Chs \== []), Entries).

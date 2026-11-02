@@ -1,0 +1,118 @@
+:- module(rd_unfold, [ unfold_reactions/5   % +Model, +Opts, +CT, -RClauses, -Log
+                     ]).
+
+/** <module> Cost-driven unfolding of helper predicates into reaction clauses.
+
+A reaction clause that calls a helper on whole sub-terms (e.g. diffuse(S1,S2,..)
+on a three-channel signal term) forces every field of those sub-terms into the
+table key. Unfolding the helper's clauses into the reaction exposes their head
+unifications as patterns, so untouched fields become copy-through.
+
+Unfolding a goal with k matching clauses replaces the reaction clause by k
+branch clauses. Within one source clause, outcomes have SET semantics; across
+clauses they add. Unfolding into several branches is therefore exact only if no
+two branches can yield the same (C,D) for the same (A,B). This is
+checked for each pair of branches by compiling their conjunction (inputs and
+outputs unified, both bodies) as a clause and requiring it to have no
+outcomes. Unfoldings that cannot be proved disjoint within budget are not done.
+
+A goal is unfolded when the estimated table size does not grow (deterministic
+unfolding, one branch) or strictly shrinks (several branches). Only
+non-recursive helpers are unfolded, to a bounded depth.
+*/
+
+:- use_module(rd_load).
+:- use_module(rd_analyze).
+:- use_module(library(lists)).
+:- use_module(library(apply)).
+
+opt(Opts, Name, Default, V) :- Opt =.. [Name, V], ( memberchk(Opt, Opts) -> true ; V = Default ).
+
+unfold_reactions(Model, Opts, CT, Out, Log) :-
+    model_rclauses(Model, RCs),
+    opt(Opts, unfold_depth, 4, Depth),
+    foldl(unfold_top(Model, Opts, CT, Depth), RCs, []-[], OutRev-LogRev),
+    reverse(OutRev, Out0), append(Out0, Out),
+    reverse(LogRev, Log).
+
+unfold_top(Model, Opts, CT, Depth, RC, Acc0-L0, [Bs|Acc0]-L) :-
+    unfold_clause(Model, Opts, CT, Depth, RC, Bs, Steps),
+    append(Steps, L0, L).
+
+unfold_clause(Model, Opts, CT, Depth, RC, Out, Log) :-
+    (   Depth > 0, best_unfolding(Model, Opts, CT, RC, Goal, Branches, S0, S1)
+    ->  RC = rc(I, _, _, Line, _),
+        length(Branches, NB),
+        Step = unfolded(I, Line, Goal, NB, S0, S1),
+        D1 is Depth - 1,
+        foldl(unfold_sub(Model, Opts, CT, D1), Branches, []-[], OutRev-LogRev),
+        reverse(OutRev, Out0), append(Out0, Out),
+        reverse(LogRev, Log0), Log = [Step|Log0]
+    ;   Out = [RC], Log = [] ).
+
+unfold_sub(Model, Opts, CT, D, RC, Acc0-L0, [Bs|Acc0]-L) :-
+    unfold_clause(Model, Opts, CT, D, RC, Bs, Steps), append(Steps, L0, L).
+
+best_unfolding(Model, Opts, CT, RC, Goal, Branches, S0, S1) :-
+    clause_plan_size(Model, CT, RC, S0),
+    opt(Opts, max_branches, 16, MaxB),
+    findall(c(S, Len, G, Bs),
+            ( candidate(Model, RC, G, Bs),
+              length(Bs, Len), Len =< MaxB,
+              maplist({Model,CT}/[B,SB]>>clause_plan_size(Model, CT, B, SB), Bs, Ss),
+              sum_list(Ss, S),
+              ( Len =< 1 -> S =< S0 ; S < S0 ) ),
+            Cands0),
+    sort(1, @=<, Cands0, Cands),
+    member(c(S1, Len1, Goal, Branches), Cands),
+    ( Len1 =< 1 -> true ; pairwise_disjoint(Model, Opts, CT, Branches) ),
+    !.
+
+%% candidate(+Model, +RC, -GoalDescr, -Branches)
+candidate(Model, rc(I, H, Body, Line, Names), F/A, Branches) :-
+    model_hclauses(Model, hclauses(HCs, Rec)),
+    conj_list(Body, Goals),
+    nth0(K, Goals, G),
+    callable(G), functor(G, F, A),
+    \+ memberchk(F/A, Rec),
+    include({F,A}/[hc(X,_,_)]>>functor(X,F,A), HCs, HCs_F),
+    HCs_F \== [],
+    findall(rc(Id, H1, Body1, Line, Names1),
+            ( nth1(J, HCs_F, hc(HH, HB, _)),
+              copy_term(t(H, Goals, Names), t(H1, Goals1, Names1)),
+              nth0(K, Goals1, G1),
+              copy_term(HH-HB, HH1-HB1),
+              G1 = HH1,
+              conj_list(HB1, HGoals),
+              replace_nth0_list(K, Goals1, HGoals, Goals2),
+              list_to_conj(Goals2, Body1),
+              format(atom(Id), '~w.~w', [I, J]) ),
+            Branches).
+
+replace_nth0_list(K, L, Xs, L2) :-
+    length(Pre, K), append(Pre, [_|Post], L), append([Pre, Xs, Post], L2).
+
+list_to_conj([], true).
+list_to_conj([G], G) :- !.
+list_to_conj([G|Gs], (G,R)) :- list_to_conj(Gs, R).
+
+conj_list(B, L) :- var(B), !, L = [B].
+conj_list(true, []) :- !.
+conj_list((A,B), L) :- !, conj_list(A, L1), conj_list(B, L2), append(L1, L2, L).
+conj_list(G, [G]).
+
+pairwise_disjoint(Model, Opts, CT, Branches) :-
+    forall(( nth1(I, Branches, B1), nth1(J, Branches, B2), I < J ),
+           branches_disjoint(Model, Opts, CT, B1, B2)).
+
+branches_disjoint(Model, Opts, CT, rc(I1,H1,Bd1,L,N1), rc(_,H2,Bd2,_,_)) :-
+    copy_term(H1-Bd1-N1, r(A,B,C,D,_)-X1-N),
+    copy_term(H2-Bd2, r(A2,B2,C2,D2,_)-X2),
+    (   \+ (A = A2, B = B2, C = C2, D = D2) -> true
+    ;   A = A2, B = B2, C = C2, D = D2,
+        % Identity outcomes are not filtered out: overlapping null events are
+        % harmless, but excluding them would put every field in the key. So
+        % this test is conservative (it may refuse a valid unfolding).
+        Comb = (X1, X2),
+        catch(\+ clauses_overlap(Model, Opts, CT, rc(I1-overlap, r(A,B,C,D,1.0), Comb, L, N)),
+              rd(_, _), fail) ).

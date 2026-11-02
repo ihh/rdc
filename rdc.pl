@@ -1,0 +1,84 @@
+/** <module> rdc: compile a reaction-diffusion Prolog model to WebAssembly.
+
+    swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors N|all] [--no-unfold]
+
+Writes OUTDIR/model.wasm and OUTDIR/model.json. Rejections exit with status 1
+and a diagnostic naming the clause and the failed obligation.
+*/
+:- use_module(lib/rd_load).
+:- use_module(lib/rd_type).
+:- use_module(lib/rd_ref).
+:- use_module(lib/rd_analyze).
+:- use_module(lib/rd_unfold).
+:- use_module(lib/rd_check).
+:- use_module(lib/rd_codegen).
+:- use_module(library(http/json)).
+:- use_module(library(main)).
+
+:- initialization(main, main).
+
+main(Argv) :-
+    argv_options(Argv, Pos, Opts),
+    ( Pos = [Model, Out] -> true
+    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold]~n", []),
+      halt(2) ),
+    catch(compile(Model, Out, Opts), rd(Kind, Detail),
+          ( format(user_error, "REJECTED: ~w~n  ~W~n", [Kind, Detail, [quoted(true), max_depth(12)]]), halt(1) )).
+
+compile(Model, Out, Opts) :-
+    load_model(Model, [], M),
+    infer_cell_type(M, CT),
+    ( memberchk(unfold(false), Opts) -> model_rclauses(M, RCs), Log = []
+    ; unfold_reactions(M, [], CT, RCs, Log) ),
+    analyze_clauses(M, [], RCs, IR),
+    ir_wasm(IR, Bytes, Meta0),
+    make_directory_path(Out),
+    directory_file_path(Out, 'model.wasm', WF),
+    setup_call_cleanup(open(WF, write, S, [type(binary)]), maplist(put_byte(S), Bytes), close(S)),
+    findall(L, ( member(unfolded(I,Line,G,NB,S0,S1), Log),
+                 format(string(L), "clause ~w (line ~w): unfolded ~w into ~w branch(es), est. table ~D -> ~D",
+                        [I,Line,G,NB,S0,S1]) ), LogS),
+    file_base_name(Model, MB),
+    Meta = Meta0.put(_{ source: MB, unfolding: LogS }),
+    directory_file_path(Out, 'model.json', JF),
+    setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
+    ( memberchk(summary(true), Opts) -> print_ir_summary(IR), forall(member(L, LogS), format("  ~s~n", [L])) ; true ),
+    Cert = Meta.certificate,
+    format("compiled ~w: ~D states in ~w bits, ~w cases, ~D table bytes, M = ~4g, worst case ~w instrs/attempt~n",
+           [MB, Meta.states, Meta.state_bits, Meta.cases, Meta.table_bytes, Meta.bound,
+            Cert.total_worst_case_per_attempt]),
+    ( memberchk(check(true), Opts) -> self_check(M, IR) ; true ),
+    ( memberchk(vectors(V), Opts) -> write_vectors(M, IR, CT, V, Out) ; true ).
+
+self_check(M, IR) :-
+    IR = ir(CT, _, _, _, _), ct_count(CT, N),
+    (   N =< 400
+    ->  check_ir_exhaustive(M, IR, report(P, Bad))
+    ;   check_ir_sampled(M, IR, 2000, report(P, Bad)) ),
+    length(Bad, NB),
+    format("IR vs reference: ~D pairs, ~w mismatches~n", [P, NB]),
+    ( NB > 0 -> Bad = [X|_], format("  first mismatch: ~q~n", [X]), halt(1) ; true ).
+
+% Test vectors for the WASM backend: reference channels with encoded states.
+write_vectors(M, IR, CT, V, Out) :-
+    (   V == all
+    ->  ref_cells(M, Cells), findall(A-B, (member(A,Cells), member(B,Cells)), Pairs)
+    ;   atom(V) -> atom_number(V, N), sample_pairs(CT, N, Pairs)
+    ;   sample_pairs(CT, V, Pairs) ),
+    IR = ir(_, _, _, Bound, _),
+    findall(_{a:As, b:Bs, ch:Chs},
+            ( member(A-B, Pairs), ref_channels(M, A, B, Ch),
+              encode(CT, A, Ac), encode(CT, B, Bc),
+              format(string(As), '~w', [Ac]), format(string(Bs), '~w', [Bc]),
+              findall([Cs,Ds,R], ( member((C-D)-R, Ch), encode(CT, C, Cc), encode(CT, D, Dc),
+                                   format(string(Cs),'~w',[Cc]), format(string(Ds),'~w',[Dc]) ), Chs) ),
+            Vs),
+    exact_or_none(M, CT, Exact),
+    directory_file_path(Out, 'vectors.json', F),
+    setup_call_cleanup(open(F, write, S), json_write_dict(S, _{bound:Bound, exact_bound:Exact, pairs:Vs}, [width(0)]), close(S)),
+    length(Vs, NV), format("wrote ~D test vectors~n", [NV]).
+
+exact_or_none(M, CT, E) :- ct_count(CT, N), ( N =< 400 -> exact_bound(M, E) ; E = null ).
+
+sample_pairs(CT, N, Pairs) :-
+    findall(A-B, (between(1, N, _), rd_check:random_cell(CT, A), rd_check:random_cell(CT, B)), Pairs).
