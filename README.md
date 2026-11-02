@@ -25,21 +25,22 @@ Requires SWI-Prolog (tested with 9.0.4) and Node.js (tested with 24).
 | Model | Legal states | Ordered state pairs | Residual cases | Units after merging | Table bytes | Compile time | Worst case (instrs/attempt) | Throughput |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `rps.pl` (rock-paper-scissors) | 4 | 16 | 5 | 2 | 2,704 | 0.2 s | 342 | 40 M attempts/s |
-| `cavern_tiny.pl` | 129 | 16,641 | 13 | 4 | 101,840 | 0.3 s | 422 | 51 M attempts/s |
-| `cavern_large.pl` | 263,680 | 6.95 × 10^10 | 21 | 10 | 781,744 | 1.1 s | 502 | 41 M attempts/s |
+| `cavern_tiny.pl` | 129 | 16,641 | 13 | 4 | 25,072 | 0.3 s | 432 | 51 M attempts/s |
+| `cavern_large.pl` | 263,680 | 6.95 × 10^10 | 21 | 15 | 47,968 | 1.2 s | 534 | 41 M attempts/s |
 
 Without unfolding, `cavern_large` needs 1,048,717 table entries and 131 s to
 compile; unfolding brings that to 909 entries in 0.6 s before merging.
-Merging then spends memory (909 entries become 19,008, in units of at most
-4,096) to cut the worst case. Each attempt's worst case is the rule part (159, 239 and 319
-instructions) plus a fixed 183 for bond choice, two RNG draws and the update.
+Merging and class compression then trade memory against instructions (see
+"The storage/work curve" below). Each attempt's worst case is the rule part
+(159, 249 and 351 instructions) plus a fixed 183 for bond choice, two RNG
+draws and the update.
 
 Throughput was measured with Node 24 on an Intel Xeon W-3223 (3.5 GHz), one
 thread, 256 × 256 von Neumann grid, random legal initial states: 41 M
 attempts/s on the large model is 621 sweeps/s at 256², or about 1,600 sweeps/s
 at 160². Measured along trajectories (`make perf`), `cavern_large` averages
-300 to 320 instructions per attempt against its certificate of 502; the most
-expensive attempt observed used 435.
+about 310 instructions per attempt against its certificate of 534; the most
+expensive attempt observed used 455.
 
 The cavern models put a geology field, an occupant (none, or a person with
 tribe, profession and energy) and signal channels in each cell. In
@@ -57,6 +58,11 @@ clause has been checked; directives are rejected.
   states `(A,B)` changes atomically to `(C,D)` with hazard `Rate`. `Rate` may be
   a number, an arithmetic expression over body variables, or an atom `N`
   looked up as `rate(N, R)`.
+* `dir(Cell, D, W)` (optional) gives the relative weight W with which a cell
+  in state Cell chooses the neighbour in direction D when it initiates a
+  reaction. See "Directions and topology" below.
+* `clock(Cell, Shape)` or `clock(Cell, Shape, Mean)` (optional) gives cells a
+  gamma-distributed waiting time between attempts. See "Per-cell clocks" below.
 * `color(Cell, Color)` (optional) gives the viewer's colour for a state:
   `'#rrggbb'` or `rgb(R,G,B)`, first matching clause wins. It is compiled like
   a one-cell rule, tabulated over only the fields its body reads.
@@ -82,6 +88,100 @@ add. A clause that gives one `(C,D)` two different rates is rejected. Identity
 outcomes are null events. Every oriented bond is a proposal site, so a rule that
 ignores `B` (for example `r(A, B, empty, B, 0.02)`) fires at 0.02 per bond, and a
 site of degree k loses its occupant at 0.02k.
+
+### Directions and topology
+
+The language is topology-agnostic. A direction is an index 0..deg-1, in
+clockwise order (y grows downward) starting east, and a model reasons about
+directions only through four built-ins, which hold on every topology:
+
+| Built-in | Meaning |
+|---|---|
+| `direction(D)` | D is a direction (0..deg-1) |
+| `is_next_dir(L, R)` | R = (L + 1) mod deg: one step clockwise |
+| `is_opposite(O, D)` | O = (D + deg/2) mod deg |
+| `num_dirs(N)` | N = deg |
+
+The topology is chosen at compile time (`--topology=vn|hex|moore`, degree 4,
+6 or 8; default vn). A model that defines `dir/3` or calls a direction
+built-in compiles to a module for that topology (the runtime refuses others);
+other models run on any topology. The same source can mean different state
+spaces on different topologies: `cell(s(H)) :- direction(H)` has 4, 6 or 8
+headings.
+
+The cell that initiates a reaction (A, at site i) chooses which neighbour it
+acts on. For a state X and each direction D, the weight is the first answer
+of `dir(X, D, W)` in clause order, or 1 if there is none, so `dir(_, _, 1)` is
+the implied default and a specific clause followed by a general one needs no
+cut. A reaction on the bond from i in direction k has hazard
+
+    rate * deg * w(A,k) / sum over k' of w(A,k')
+
+Equal weights give `rate` per bond, the isotropic semantics above, and with no
+`dir/3` the model compiles exactly as before. Weights only redistribute a
+piece's hazard across directions; B is passive. A weight of 0 forbids a
+direction, and all zeros means the state never initiates. Oriented pieces
+carry their heading in their state:
+
+```prolog
+cell(empty).
+cell(s(H)) :- direction(H).
+dir(s(H), H, 30).                                  % run along the heading
+r(s(H), empty, empty, s(H), 1.0).                  % move
+r(s(H), X, s(H2), X, 0.01) :-                      % turn left or right
+    ( is_next_dir(H, H2) ; is_next_dir(H2, H) ).
+```
+
+This is `models/runtumble.pl`: with exclusion, persistent swimmers cluster
+(the mean number of occupied neighbours of a swimmer rises from 1.17 under
+random mixing to about 2.2 on the von Neumann lattice).
+
+For directional models each attempt reads A first and draws the direction
+from A's distribution (from the low half of the second RNG draw) instead of
+uniformly; the rule tables, M and the time scale are unchanged. `dir/3` is
+compiled like the other one-cell predicates: per direction, each clause is
+matched against the cell type and tabulated over the fields it reads; per
+top-level alternative of A, the union of those fields is enumerated,
+first-answer weights are combined per direction, and states with equal weight
+vectors share a distribution class. The kernel's `dir_pick(a, r)` computes A's
+class and compares r with the class's cumulative thresholds
+`round(2^32 P(direction <= k))`, so each direction probability is exact to
+within 2^-32. (All model predicates are tabled, and tabled answers do not
+come back in clause order, so the compiler and the reference evaluate
+`dir/3`, `clock/2,3` and `color/2` clauses in order explicitly.)
+
+### Per-cell clocks
+
+Without `clock/2,3` a model is a continuous-time Markov chain, simulated by
+uniformization. With them, every cell carries its own clock. A cell in state
+X waits a Gamma(Shape, Mean/Shape) time, then makes one attempt: it picks a
+direction, and an outcome of rate r on that bond fires with probability
+`r * deg * Mean`. The clock is resampled after each of the cell's attempts and
+whenever its state is changed by a reaction (as A or as B). The first answer
+in clause order wins, and no answer means `clock(X, 1)`.
+
+* Each reaction's long-run frequency is `r * deg * p_dir` per unit time, as in
+  the Markov model, and Shape = 1 is exactly the Markov model.
+* Larger shapes make a cell's attempts more regular (coefficient of variation
+  1/sqrt(Shape)). Neighbours changed by the same reaction restart together,
+  which gives local synchrony (`models/excitable.pl`).
+* Mean defaults to `1/(deg * M_alt)`, where M_alt bounds the total hazard of
+  any state in X's top-level alternative. An explicit Mean must be at most
+  that, so firing probabilities stay at most 1. The compiler records, per
+  topology, whether every class satisfies this, and the runtime refuses the
+  others.
+
+The kernel for clocked models is event-driven: next times in a binary
+min-heap, an exact `ln` (WebAssembly has none; error below 3e-16), and gamma
+variates sampled as `g(-ln U)` from a table of the unit-mean gamma quantile
+on a grid uniform in ln q (4,096 intervals), computed at compile time by
+Newton's method on the regularized incomplete gamma function. Sampling cost is
+fixed, so the worst case stays certified; a rejection sampler would be
+faster on average but unbounded. Measured on the 256² excitable medium:
+about 2,240 instructions per event (worst observed 4,312, certificate 4,866)
+and 3.4 M events/s. About two thirds of that is the heap: a rescheduled cell
+sinks about 16 levels, twice per event. A calendar queue would make
+scheduling O(1) amortized and is the next step for clocked models.
 
 `lib/rd_ref.pl` implements this semantics directly by grounding. It is the
 oracle every other layer is tested against, and is never used by the compiler.
@@ -149,11 +249,49 @@ the inverse of unfolding: a merged unit's key is the union of the bit ranges
 both cases read (their keys and remaining mask tests), so one lookup replaces
 two sets of tests, keys and row skips. Each stored outcome carries the index
 of its copy program, so cases that copy different fields can share a table.
-Merging stops at 4,096 entries per unit (`--max-merge=N`, `--no-merge`).
+Merging stops at 256 entries per unit after class compression
+(`--max-merge=N`, `--no-merge`; `--no-classes` disables compression).
 Merged rows are computed from the units' own tables, so merging is exact by
 construction (and checked by the differential tests). Because each unit row
 is now one (A,B) class, `M_group = sum of unit row maxima` is a second valid
 bound; the smaller of the two is used. It is exact for `rps` and `cavern_tiny`.
+
+**Equivalence classes and relative outcomes** (`lib/rd_units.pl`). A unit's
+table is indexed by its key fields, but many field values behave identically.
+For each key field, values v and v' are equivalent if the rows agree for every
+assignment of the other fields; the table is then indexed by class tuples,
+and a byte map from raw value to class sits in front of it (one load per
+field). Classes alone do little when an outcome writes a value computed from
+the field (D's energy := A's energy - 1 makes every energy distinct), so
+outcomes are first stored relative to the input where that helps: the output
+field becomes a copy of the input field plus a stored offset, and copies are
+combined by integer addition so the offset and the copied value recombine
+exactly. A link is kept when it reduces the number of distinct stored values
+at that output position. In `cavern_large`, energy collapses from 32 values to
+3 or 4 classes and tribe from 8 to 3 (the marking rule sees tribe mod 3).
+Signal channels stay at 8: diffusion's guard `S1 > S2` compares two fields,
+which per-field classes cannot factor.
+
+**The storage/work curve.** Tabulating every ordered state pair is one end
+(O(S²) rows); straight-line tests with no tables is the other. Between them,
+the merge cap trades table memory for instructions. `make spectrum` builds
+`cavern_large` at several caps, with and without classes:
+
+| Build | Units | Table bytes | Worst case | Mean (measured) | p99 | M attempts/s |
+|---|---:|---:|---:|---:|---:|---:|
+| no merging, classes | 24 | 21,088 | 616 | 308 | 472 | 38.2 |
+| cap 64, classes | 16 | 26,400 | 551 | 314 | 420 | 40.7 |
+| cap 256, classes (default) | 15 | 47,968 | 534 | 312 | 419 | 40.8 |
+| cap 1,024, classes | 12 | 157,752 | 530 | 304 | 426 | 36.3 |
+| cap 4,096, classes | 9 | 794,528 | 513 | 294 | 439 | 40.3 |
+| cap 4,096, no classes | 10 | 781,744 | 502 | 289 | 418 | 41.0 |
+
+For this model the curve is flat: a 37-fold range of table memory moves the
+worst case by 18% and the measured mean by 6%, and throughput not measurably
+(run-to-run noise is about 10%). The mean is dominated by the fixed 183
+instructions of bond choice, RNG and update, so that is where further gains
+are. Classes matter most for rules that inspect fields coarsely, which this
+model has few of; the default cap is 256 entries per unit.
 
 **Code generation** (`lib/rd_codegen.pl`, `lib/rd_wasm.pl`). Each unit is a
 straight-line block: remaining mask tests, key extraction, a row-total skip
@@ -232,11 +370,26 @@ instruction histogram against the certificate. Serve the directory over HTTP
   correlated (joint) alternatives with rule templates that exercise copies,
   keys, demotion, repeated variables, computed rates, accepted and refused
   unfolding, negation and recursion; each is compiled with an exhaustive IR
-  check and an exhaustive WASM check. 240 models (seeds 1 and 2), 0 failures.
+  check and an exhaustive WASM check. 360 models (seeds 1, 2 and 5), 0 failures.
 * `tests/test_rng.mjs`. Bond selection: chi-square tests of visits per site,
   row and column, and arrivals per site (which tests directions), on
   non-square, non-power-of-two grids in all three topologies.
 * `make perf` / `tests/perf.mjs` fails if any attempt exceeds the certificate.
+* `tests/test_dir.mjs`. For every state, sweeping r through the module's
+  `dir_pick` reproduces the reference direction weights, on all three
+  topologies; biased walkers (`models/test/walker.pl`, direction 0 weighted 3)
+  drift at the predicted velocity `sum_k rate * deg * p_k * dx_k`.
+* `tests/test_geometry.mjs`. On each topology, a pointer acting forward, in
+  the opposite direction, or one step clockwise marks exactly the neighbour
+  the built-ins say it should, for every heading.
+* `tests/test_clock.mjs`. `ln` against `Math.log` over 200,000 arguments;
+  gamma samples with shapes 0.5, 1, 3 and 25 against the gamma mean, variance
+  and skewness; per-state clock classes against the reference; shape-1 clocks
+  reproduce the Markov decay curve on all three topologies; shape-10 renewal
+  counts have the theoretical mean and variance (variance 20.2 against 20.0;
+  exponential clocks would give 200).
+* The fuzzer picks a topology per model and adds random `dir/3` (including the
+  built-ins) and `clock/2,3` clauses, checked per state against the reference.
 * `tests/test_sim.mjs`. Time calibration: on all three topologies, the
   surviving fraction of a decaying species matches `exp(-0.3 k t)` within one
   standard deviation on a 128² grid. The same seed gives the same trajectory
@@ -272,9 +425,9 @@ comparison), now fixed. Its design problems:
   prefixes (tests, key, skip) dominate the rest. Merging is greedy, with a
   flat size cap; a cost model that weighs table memory against measured
   frequencies (from the profiling build) could choose merges better.
-* **Cache pressure.** Merged tables for `cavern_large` take 780 KB, which
-  competes with the 512 KB grid for cache at 256². Throughput has not dropped,
-  but larger models will need the memory/instruction trade to be measured.
+* **Comparisons between fields.** Guards such as `S1 > S2` defeat per-field
+  classes; interval-labelled decision diagrams would store them in linear
+  rather than quadratic space.
 * **Demand analysis.** A key field is currently tabulated in full whenever the
   body mentions it. A body that only inspects part of a term (its functor, say)
   could key on that part.

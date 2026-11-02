@@ -97,6 +97,8 @@ instr(global_get(I)) --> [0x23], uleb(I).
 instr(global_set(I)) --> [0x24], uleb(I).
 instr(i32_load(O))  --> [0x28, 0x02], uleb(O).
 instr(i64_load(O))  --> [0x29, 0x03], uleb(O).
+instr(i32_load8_u(O)) --> [0x2D, 0x00], uleb(O).
+instr(i32_load16_u(O)) --> [0x2F, 0x01], uleb(O).
 instr(f64_load(O))  --> [0x2B, 0x03], uleb(O).
 instr(i32_store(O)) --> [0x36, 0x02], uleb(O).
 instr(i64_store(O)) --> [0x37, 0x03], uleb(O).
@@ -108,6 +110,10 @@ instr(i64_const(N)) --> [0x42], sleb64(N).
 instr(f64_const(F)) --> [0x44], { f64_bytes(F, Bs) }, list(Bs).
 instr(Op) --> { simple(Op, Code) }, !, [Code].
 
+simple(i32_lt_s,0x48). simple(i32_gt_s,0x4A). simple(i64_shr_s,0x87).
+simple(f64_neg,0x9A). simple(f64_floor,0x9C). simple(f64_sqrt,0x9F).
+simple(i32_trunc_f64_u,0xAB). simple(f64_convert_i64_s,0xB9). simple(f64_convert_i32_s,0xB7).
+simple(i64_reinterpret_f64,0xBD). simple(f64_reinterpret_i64,0xBF).
 simple(i32_eqz,0x45). simple(i32_eq,0x46). simple(i32_ne,0x47).
 simple(i32_lt_u,0x49). simple(i32_gt_u,0x4B). simple(i32_le_u,0x4D). simple(i32_ge_u,0x4F).
 simple(i64_eqz,0x50). simple(i64_eq,0x51). simple(i64_ne,0x52).

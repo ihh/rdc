@@ -1,4 +1,5 @@
 {
+  "alt_bounds": [1.21, 2.25 ],
   "bound":2.25,
   "case_info": [
     {
@@ -483,15 +484,17 @@
     "width":19
   },
   "certificate": {
-    "attempt_worst_case":319,
+    "attempt_worst_case":351,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":3,
     "per_attempt_overhead":183,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":502,
+    "total_worst_case_per_attempt":534,
     "unit":"wasm instructions executed (static count)"
   },
+  "clock_cost":null,
+  "clocks":null,
   "colors": [
     {"clause":1, "keys": [], "line":63, "ma":"7", "rows": [ [0, 4866104 ] ], "va":"4"},
     {"clause":2, "keys": [], "line":64, "ma":"7", "rows": [ [0, 8022616 ] ], "va":"2"},
@@ -1546,13 +1549,53 @@
       "va":"1"
     }
   ],
+  "directions":"isotropic (no dir/3)",
   "format":"rd-wasm-v2",
-  "grid_offset":798416,
+  "grid_offset":64640,
   "groups": [
-    {"origins": [ [0, 2, 9 ],  [13, 17 ] ], "unit_sizes": [1024, 4096 ], "units":2},
-    {"origins": [ [1, 3, 10 ],  [14, 18 ] ], "unit_sizes": [256, 4096 ], "units":2},
-    {"origins": [ [4, 6, 5, 7 ],  [8, 11 ],  [15, 19 ] ], "unit_sizes": [256, 512, 4096 ], "units":3},
-    {"origins": [ [5, 7, 8 ],  [12, 16 ],  [20 ] ], "unit_sizes": [512, 4096, 64 ], "units":3}
+    {
+      "comps": [
+	["a@1:2 4->3", "b@1:2 4->2" ],
+	["a@3:3 8->8", "b@3:3 8->8" ],
+	["a@6:3 8->8", "b@6:3 8->8" ],
+	["a@9:3 8->8", "b@9:3 8->8" ]
+      ],
+      "origins": [ [0, 2 ],  [9 ],  [13 ],  [17 ] ],
+      "unit_sizes": [6, 64, 64, 64 ],
+      "units":4
+    },
+    {
+      "comps": [
+	["a@1:2 4->3", "a@3:3 8->8", "b@10:3 8->8" ],
+	["a@6:3 8->8", "b@13:3 8->8" ],
+	["a@9:3 8->8", "b@16:3 8->8" ]
+      ],
+      "origins": [ [1, 3, 10 ],  [14 ],  [18 ] ],
+      "unit_sizes": [192, 64, 64 ],
+      "units":3
+    },
+    {
+      "comps": [
+	["a@4:1 2->2", "a@5:5 32->4", "b@1:2 4->2" ],
+	["a@1:3 8->3", "a@10:3 8->8", "b@3:3 8->8" ],
+	["a@13:3 8->8", "b@6:3 8->8" ],
+	["a@16:3 8->8", "b@9:3 8->8" ]
+      ],
+      "origins": [ [4, 6, 5, 7 ],  [8, 11 ],  [15 ],  [19 ] ],
+      "unit_sizes": [16, 192, 64, 64 ],
+      "units":4
+    },
+    {
+      "comps": [
+	["a@4:1 2->2", "a@5:5 32->3" ],
+	["a@1:3 8->3", "a@10:3 8->8", "b@10:3 8->8" ],
+	["a@13:3 8->8", "b@13:3 8->8" ],
+	["a@16:3 8->8", "b@16:3 8->8" ]
+      ],
+      "origins": [ [5, 7 ],  [8, 12 ],  [16 ],  [20 ] ],
+      "unit_sizes": [6, 192, 64, 64 ],
+      "units":4
+    }
   ],
   "init": [
     {"code":"0", "term":"c(cave,none,s(0,0,0))", "weight":55.0},
@@ -1575,24 +1618,26 @@
     {"code":"2", "term":"c(fractured,none,s(0,0,0))", "weight":10.0},
     {"code":"4", "term":"c(rock,none,s(0,0,0))", "weight":30.0}
   ],
-  "initial_pages":13,
-  "module_bytes":791562,
+  "initial_pages":1,
+  "module_bytes":65587,
   "plan": {
     "analyser_bound":2.3499999999999996,
     "cases":21,
     "dispatch":"ab",
     "group_bound":2.25,
     "groups":4,
-    "max_units_per_group":3,
-    "units":10
+    "max_units_per_group":4,
+    "table_entries":1180,
+    "units":15
   },
   "profile":true,
   "profile_bins":4096,
-  "profile_offset":782000,
+  "profile_offset":48224,
   "source":"cavern_large.pl",
   "state_bits":19,
   "states":263680,
-  "table_bytes":781744,
+  "table_bytes":47968,
+  "topology":null,
   "unfolding": [
     "clause 1 (line 26): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",
     "clause 2 (line 28): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",

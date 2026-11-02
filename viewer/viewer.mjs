@@ -70,6 +70,11 @@ async function selectModel(i) {
   brush = palette[0];
   renderSwatches(); renderInfo();
   $('initmode').value = meta.init.length ? 'init' : 'uniform';
+  // topology-specific modules (they use directions) fix the topology
+  if (meta.topology) { $('topo').value = meta.topology; $('topo').disabled = true; }
+  else $('topo').disabled = false;
+  if (meta.clocks) { const ok = Object.entries(meta.clocks.valid).filter(([, v]) => v).map(([k]) => k);
+    if (!ok.includes($('topo').value)) $('topo').value = ok[0]; }
   $('c-cert').textContent = meta.certificate.total_worst_case_per_attempt;
   reset();
 }
@@ -105,6 +110,7 @@ function reset() {
 function swapTo(target) {
   if (!target || target === sim) return;
   target.grid().set(sim.grid());
+  target.clocksReady = false;           // clocked models resample all clocks
   target.attempts = sim.attempts; target.events = sim.events;
   sim = target;
   if (sim === prof) resetProfile(prof);
@@ -205,6 +211,8 @@ function renderInfo() {
     ${m.cases} residual cases, merged into ${p.units} units in ${p.groups} dispatch groups (${p.dispatch}).
     Tables ${m.table_bytes.toLocaleString()} bytes; module ${m.module_bytes.toLocaleString()} bytes.
     Bound M = ${m.bound.toPrecision(4)} (analyser ${p.analyser_bound.toPrecision(4)}).
+    ${m.topology ? `Compiled for the ${m.topology} topology (uses directions).` : 'Runs on any topology.'}
+    ${m.clocks ? `Per-cell clocks: ${m.clocks.classes.map(c => 'shape ' + c.shape + (c.mean ? ', mean ' + c.mean : '')).filter((v, i, a) => a.indexOf(v) === i).join('; ')} (event-driven).` : ''}
     Worst case ${c.total_worst_case_per_attempt} instructions per attempt (${c.attempt_worst_case} in rules + ${c.per_attempt_overhead} bond choice and update).</p>
     ${m.unfolding.length ? '<p>' + m.unfolding.map(esc).join('<br>') + '</p>' : ''}
     <table><tr><th>clause</th><th>case</th><th>key fields</th><th>table</th></tr>${rows}</table>`;
@@ -222,7 +230,8 @@ function paint(ev) {
   const [cx, cy] = s, R = +$('radius').value, g = sim.grid();
   for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
     if (dx * dx + dy * dy > R * R + R) continue;
-    g[((cy + dy + N) % N) * N + (cx + dx + N) % N] = brush.code;
+    const i = ((cy + dy + N) % N) * N + (cx + dx + N) % N;
+    g[i] = brush.code; sim.touch(i);    // clocked models: the painted cell resamples its clock
   }
 }
 canvas.addEventListener('pointerdown', ev => {
@@ -247,7 +256,12 @@ $('run').onclick = () => { running = !running; $('run').textContent = running ? 
 $('step').onclick = () => { sim.run(N * N); draw(); };
 $('reset').onclick = reset;
 $('size').onchange = reset;
-$('topo').onchange = () => { const g = sim.grid().slice(); for (const s of [fast, prof]) if (s) s.configure(N, N, $('topo').value); sim.grid().set(g); };
+$('topo').onchange = () => {
+  const g = sim.grid().slice();
+  try { for (const s of [fast, prof]) if (s) s.configure(N, N, $('topo').value); }
+  catch (e) { $('inspect').innerHTML = `<span class="err">${esc(e.message)}</span>`; $('topo').value = sim.meta.topology || 'vn'; return; }
+  sim.grid().set(g);
+};
 $('model').onchange = e => selectModel(+e.target.value);
 $('profile').onchange = e => swapTo(e.target.checked ? prof : fast);
 const speedLabel = () => { const t = sweepsTarget(); $('speedv').textContent = t === Infinity ? 'max' : t; };

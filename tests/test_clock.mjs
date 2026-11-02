@@ -1,0 +1,76 @@
+// Per-cell clocks: ln accuracy, gamma sampler moments, per-state clock classes
+// against the reference, Markov equivalence for shape 1, renewal statistics.
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { instantiate } from '../runtime/rd_runtime.mjs';
+const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.parse(fs.readFileSync(`${d}/model.json`)));
+
+// 1. ln
+{
+  const sim = await load('out/clocks_mixed'); let worst = 0;
+  for (let i = 0; i < 200000; i++) {
+    const x = i % 2 ? Math.random() : Math.exp((Math.random() - 0.5) * 1400);
+    const e = Math.abs(sim.x.ln(x) - Math.log(x)) / Math.max(1, Math.abs(Math.log(x)));
+    worst = Math.max(worst, e);
+  }
+  assert.ok(worst < 1e-15, `ln relative error ${worst}`);
+  console.log(`ln: worst relative error ${worst.toExponential(2)} over 200k arguments`);
+}
+
+// 2. sampler moments and 3. classes vs reference
+{
+  const sim = await load('out/clocks_mixed');
+  sim.configure(16, 16, 'vn'); sim.seed(42);
+  const vec = JSON.parse(fs.readFileSync('out/clocks_mixed/vectors.json'));
+  for (const { a, shape, mean } of vec.clocks) {
+    const c = sim.meta.clocks.classes[sim.x.clock_class(BigInt(a))];
+    assert.equal(c.shape, shape, `shape for state ${a}`);
+    assert.equal(c.mean, mean, `mean for state ${a}`);
+  }
+  console.log(`clock classes match the reference for ${vec.clocks.length} states`);
+  const f = new Float64Array(sim.x.memory.buffer), base = sim.x.clock_params_ptr();
+  sim.meta.clocks.classes.forEach((c, k) => {
+    const m = f[(base + 32 * k) / 8 + 1], n = 400000;
+    let s1 = 0, s2 = 0, s3 = 0; const xs = new Float64Array(n);
+    for (let i = 0; i < n; i++) { const x = sim.x.clock_sample(k); xs[i] = x; s1 += x; }
+    const mu = s1 / n; for (const x of xs) { s2 += (x - mu) ** 2; s3 += (x - mu) ** 3; }
+    const v = s2 / n, sk = (s3 / n) / v ** 1.5;
+    const ev = m * m / c.shape, esk = 2 / Math.sqrt(c.shape);
+    console.log(`shape ${c.shape}: mean ${mu.toPrecision(5)} (${m.toPrecision(5)}), var ${v.toPrecision(4)} (${ev.toPrecision(4)}), skew ${sk.toFixed(3)} (${esk.toFixed(3)})`);
+    assert.ok(Math.abs(mu - m) < 5 * Math.sqrt(ev / n), 'mean');
+    assert.ok(Math.abs(v / ev - 1) < 0.02, 'variance');
+    assert.ok(Math.abs(sk - esk) < 0.05 + 0.1 * esk, 'skewness');
+  });
+}
+
+// 4. shape-1 clocks are the Markov model: decay fraction exp(-0.3 deg t)
+{
+  const sim = await load('out/decay_clock');
+  const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
+  for (const topo of ['vn', 'hex', 'moore']) {
+    const N = 128; sim.configure(N, N, topo); sim.seed(99); sim.grid().fill(A);
+    let t = 0; while (sim.time() < 0.25) sim.run(N * N);
+    const frac = sim.grid().filter(x => x === A).length / (N * N), want = Math.exp(-0.3 * sim.deg * sim.time());
+    const sd = Math.sqrt(want * (1 - want) / (N * N));
+    console.log(`clocked decay ${topo}: fraction ${frac.toFixed(4)} at t=${sim.time().toFixed(3)} vs ${want.toFixed(4)} (sd ${sd.toFixed(4)})`);
+    assert.ok(Math.abs(frac - want) < 5 * sd, topo);
+  }
+}
+
+// 5. renewal counts with Gamma(10, 0.025) gaps over time T: mean ~ T/mu + (cv^2-1)/2, var ~ T sigma^2/mu^3
+{
+  const sim = await load('out/ticker');
+  const N = 64; sim.configure(N, N, 'vn'); sim.seed(7); sim.grid().fill(0n);
+  const T = 50; while (sim.time() < T) sim.run(1024);
+  // overshoot is at most one event per cell past T; read counts
+  const ct = sim.meta.cell_type, off = BigInt(ct.tag_width), w = BigInt(ct.width - ct.tag_width);
+  const counts = [...sim.grid()].map(c => Number(c));
+  // counts are codes of c(K); the alternative has a single field holding K's code (= K)
+  const mu = 0.25, cv2 = 0.1, t = sim.time();
+  const m = counts.reduce((a, b) => a + b) / counts.length;
+  const v = counts.reduce((a, b) => a + (b - m) ** 2, 0) / counts.length;
+  const em = t / mu + (cv2 - 1) / 2, ev = t * cv2 / mu;
+  console.log(`renewal: mean count ${m.toFixed(2)} (theory ${em.toFixed(2)}), variance ${v.toFixed(2)} (theory ${ev.toFixed(2)}; exponential clocks would give ${(t / mu).toFixed(0)})`);
+  assert.ok(Math.abs(m - em) < 0.5, 'renewal mean');
+  assert.ok(Math.abs(v / ev - 1) < 0.15, 'renewal variance');
+}

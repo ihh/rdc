@@ -1,6 +1,7 @@
 # make test     compile all models, run Prolog and WASM test suites
 # make bench    throughput on a 256x256 grid
-MODELS = decay rps cavern_tiny cavern_large counter
+MODELS = decay rps cavern_tiny cavern_large counter runtumble excitable
+TOPOS = vn hex moore
 SWIPL  = swipl
 
 all: $(MODELS:%=out/%/model.wasm)
@@ -8,6 +9,23 @@ all: $(MODELS:%=out/%/model.wasm)
 out/%/model.wasm: models/%.pl lib/*.pl rdc.pl
 	mkdir -p out
 	$(SWIPL) rdc.pl -- $< out/$* --check --vectors=$(if $(filter cavern_large counter,$*),3000,all)
+
+# topology-specific test models, one build per topology
+out/walker-%/model.wasm: models/test/walker.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/walker-$* --topology=$* --check --vectors=all
+out/pointer-%/model.wasm: models/test/pointer.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/pointer-$* --topology=$*
+out/runtumble-%/model.wasm: models/runtumble.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/runtumble-$* --topology=$* --vectors=all
+# clock test models
+out/clocks_mixed/model.wasm: models/test/clocks_mixed.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/clocks_mixed --vectors=all
+out/decay_clock/model.wasm: models/test/decay_clock.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/decay_clock --vectors=all
+out/ticker/model.wasm: models/test/ticker.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/ticker --vectors=40
+DIRTESTS = $(TOPOS:%=out/walker-%/model.wasm) $(TOPOS:%=out/pointer-%/model.wasm) $(TOPOS:%=out/runtumble-%/model.wasm)
+CLOCKTESTS = out/clocks_mixed/model.wasm out/decay_clock/model.wasm out/ticker/model.wasm
 
 out/%-prof/model.wasm: models/%.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/$*-prof --profile
@@ -17,7 +35,7 @@ models/cavern_tiny.pl models/cavern_large.pl: models/cavern_rules.inc
 
 PROF = rps cavern_tiny cavern_large
 
-test: all $(PROF:%=out/%-prof/model.wasm)
+test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS)
 	$(SWIPL) -g run_tests -t halt tests/test_compiler.pl
 	node tests/test_wasm.mjs out/rps
 	node tests/test_wasm.mjs out/cavern_tiny
@@ -27,6 +45,9 @@ test: all $(PROF:%=out/%-prof/model.wasm)
 	  node tests/test_wasm.mjs out/$$m vectors-harvest.json || exit 1; done
 	node tests/test_sim.mjs
 	node tests/test_rng.mjs
+	node tests/test_dir.mjs $(TOPOS:%=out/walker-%) $(TOPOS:%=out/runtumble-%)
+	node tests/test_geometry.mjs
+	node tests/test_clock.mjs
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)
 	cd v0 && $(SWIPL) -q -g run_tests -t halt -s tests/test_compiler.pl && node tests/test_runtime.mjs
 
@@ -41,20 +62,34 @@ clean:
 
 # Viewer catalogue: fast and profiling builds of each model, checked in so the
 # viewer works as a static page.
-viewer: all
+viewer: all out/runtumble-hex/model.wasm
 	@set -e; echo '[' > viewer/models/index.json.tmp; first=1; \
-	for spec in cavern_large rps cavern_tiny decay; do \
+	for spec in excitable runtumble cavern_large rps cavern_tiny decay; do \
 	  mkdir -p viewer/models/$$spec; \
 	  cp out/$$spec/model.wasm out/$$spec/model.json viewer/models/$$spec/; \
 	  $(SWIPL) rdc.pl -- models/$$spec.pl out/$$spec-prof --profile > /dev/null; \
 	  cp out/$$spec-prof/model.wasm viewer/models/$$spec/model-prof.wasm; \
 	  cp out/$$spec-prof/model.json viewer/models/$$spec/model-prof.json; \
 	done
-	@printf '[\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
+	@mkdir -p viewer/models/runtumble_hex; cp out/runtumble-hex/model.wasm out/runtumble-hex/model.json viewer/models/runtumble_hex/
+	@$(SWIPL) rdc.pl -- models/runtumble.pl out/runtumble-hex-prof --topology=hex --profile > /dev/null
+	@cp out/runtumble-hex-prof/model.wasm viewer/models/runtumble_hex/model-prof.wasm; cp out/runtumble-hex-prof/model.json viewer/models/runtumble_hex/model-prof.json
+	@printf '[\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
 	@rm -f viewer/models/index.json.tmp
 	@du -sh viewer/models
+
+# Storage vs work curve for one model (SPECTRUM_MODEL), over merge caps and
+# with or without equivalence classes.
+SPECTRUM_MODEL ?= cavern_large
+spectrum:
+	@rm -rf out/spectrum; for cap in 1 64 256 1024 4096 16384; do \
+	  for c in class noclass; do flag=$$( [ $$c = noclass ] && echo --no-classes ); \
+	    $(SWIPL) rdc.pl -- models/$(SPECTRUM_MODEL).pl out/spectrum/$$c-$$cap --max-merge=$$cap $$flag > /dev/null; \
+	    $(SWIPL) rdc.pl -- models/$(SPECTRUM_MODEL).pl out/spectrum/$$c-$$cap-prof --max-merge=$$cap $$flag --profile > /dev/null; \
+	  done; done
+	node tests/spectrum.mjs
 
 fuzz:
 	tests/fuzz.sh 50 1
 
-.PHONY: all test bench perf clean viewer fuzz
+.PHONY: all test bench perf clean viewer fuzz spectrum

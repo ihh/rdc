@@ -13,22 +13,50 @@ export class Simulation {
   constructor(x, meta) {
     this.x = x; this.meta = meta; this.M = x.bound();
     this.attempts = 0; this.events = 0;
+    this.clocked = !!meta.clocks;          // per-cell gamma clocks (event-driven kernel)
   }
   configure(w, h, topology = 'vn') {
     if (w < 3 || h < 3) throw RangeError('grid must be at least 3x3');
-    const need = this.x.grid_ptr() + 8 * w * h;
+    if (this.clocked && w * h > (1 << 20)) throw RangeError('clocked models support at most 2^20 cells');
+    if (this.meta.topology && this.meta.topology !== topology)
+      throw RangeError(`this module was compiled for the ${this.meta.topology} topology (it uses directions)`);
+    if (this.clocked && !this.meta.clocks.valid[topology])
+      throw RangeError(`clock means in this model are too long for the ${topology} topology (firing probabilities would exceed 1)`);
+    const need = this.x.grid_ptr() + (this.clocked ? 24 : 8) * w * h;
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
     this.x.configure(w, h, TOPOLOGY[topology]);
     this.w = w; this.h = h; this.deg = DEGREE[TOPOLOGY[topology]];
     this.attempts = 0; this.events = 0;
+    if (this.clocked) {
+      // Per-class clock parameters depend on the degree: mean (explicit or
+      // 1/(deg*M_alt)) and lam = 1/(deg*mean), the scale of u in attempt().
+      const base = this.x.clock_params_ptr(), f = new Float64Array(this.x.memory.buffer);
+      this.meta.clocks.classes.forEach((c, k) => {
+        const mean = c.mean ?? (c.alt_bound > 0 ? 1 / (this.deg * c.alt_bound) : 1 / this.deg);
+        f[(base + 32 * k) / 8] = 1 / (this.deg * mean);
+        f[(base + 32 * k) / 8 + 1] = mean;
+      });
+      this.clocksReady = false;
+    }
   }
+  // Clocked models: (re)sample every cell's clock from now. run() does this
+  // automatically the first time after configure(); call it after rewriting
+  // the grid, or touch(i) after changing single cells.
+  initClocks() { if (this.clocked) { this.x.clock_init(); this.clocksReady = true; } }
+  touch(i) { if (this.clocked && this.clocksReady) this.x.touch(i); }
   seed(s) { this.x.seed(BigInt.asUintN(64, BigInt(s))); }
   grid() { return new BigUint64Array(this.x.memory.buffer, this.x.grid_ptr(), this.w * this.h); }
   // n attempts; returns accepted (state-changing or identity) events
-  run(n) { const e = this.x.run(n); this.attempts += n; this.events += e; return e; }
-  // Physical time: attempts / (oriented bonds * M)
-  time() { return this.M > 0 ? this.attempts / (this.w * this.h * this.deg * this.M) : 0; }
+  run(n) {
+    if (this.clocked && !this.clocksReady) this.initClocks();
+    const e = this.x.run(n); this.attempts += n; this.events += e; return e;
+  }
+  // Physical time: event time for clocked models, else attempts / (oriented bonds * M)
+  time() {
+    if (this.clocked) return this.x.now();
+    return this.M > 0 ? this.attempts / (this.w * this.h * this.deg * this.M) : 0;
+  }
   // All outcomes for an ordered pair, as [c, d, rate] with BigInt codes.
   outcomes(a, b) {
     const out = 16; // reuse low scratch? no: use a region past the grid

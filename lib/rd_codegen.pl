@@ -33,6 +33,7 @@ bounding the total outgoing hazard of every (A,B).
 :- use_module(rd_wasm).
 :- use_module(rd_type).
 :- use_module(rd_units).
+:- use_module(rd_clock).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(aggregate)).
@@ -52,7 +53,16 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     plan_units(IR, Opts, plan(Dispatch, Groups, Bound), PlanStats),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
     tables_base(TB),
-    layout_groups(Groups, TB, Placed, End),
+    layout_groups(Groups, TB, Placed, End0),
+    ( memberchk(dirs(DirSpec), Opts) -> true ; DirSpec = none ),
+    DirOff is (End0 + 7) // 8 * 8,
+    dir_layout(DirSpec, DirOff, DirPlaced, DirEnd, DirBytes0),
+    ( memberchk(clocks(ClockSpec), Opts) -> true ; ClockSpec = none ),
+    CT = ct(_, CTTagW, CTAlts), length(CTAlts, NAlts),
+    alt_bounds(Dispatch, Groups, Bound, NAlts, AltBounds),
+    ClockOff is (DirEnd + 7) // 8 * 8,
+    clock_layout(ClockSpec, AltBounds, ClockOff, ClockPlaced, ClockEnd, ClockBytes),
+    End is (ClockEnd + 7) // 8 * 8,
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -64,35 +74,66 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     dirs_bytes(DirBytes), dirs_base(DB),
     dispatch_code(attempt, Dispatch, Placed, [i32_const(0)], AttemptBody0),
     dispatch_code(enumerate, Dispatch, Placed, [local_get(6)], EnumBody),
-    run_body(GridOff, Bound, Profile, ProfOff, RunBody, StepPlain),
+    nb_setval(rd_dir_tagw, CTTagW),
+    dir_pick_body(DirPlaced, DirPick0),
+    ( DirSpec == none -> DirMode = none ; DirMode = directional ),
+    clock_funcs(ClockPlaced, GridOff, CTTagW, ClockFns0),
+    (   ClockPlaced == none
+    ->  run_body(GridOff, Bound, Profile, ProfOff, DirMode, RunBody, StepPlain), Clocked = false
+    ;   event_run_body(GridOff, Profile, ProfOff, DirMode, ClockPlaced, RunBody, StepPlain), Clocked = true ),
+    (   Profile == true -> instrument(DirPick0, DirPick),
+                           maplist([fn(T,L,B), fn(T,L,B1)]>>instrument(B, B1), ClockFns0, ClockFns)
+    ;   DirPick = DirPick0, ClockFns = ClockFns0 ),
     (   Profile == true -> instrument(AttemptBody0, AttemptBody) ; AttemptBody = AttemptBody0 ),
     Types = [ func([], [i64]), func([i64,i64,f64],[i32]), func([i64,i64,i32],[i32]),
               func([i32],[i32]), func([i32,i32,i32],[]), func([i64],[]),
-              func([],[i32]), func([],[f64]) ],
+              func([],[i32]), func([],[f64]), func([i64,i32],[i32]),
+              func([f64],[f64]), func([i64],[i32]), func([i32],[f64]), func([i32],[]), func([],[]) ],
     next_instrs(NextBody),
     Funcs = [ fn(0, [i64], NextBody),
               fn(1, [i32,i32,i32,f64], AttemptBody),
               fn(2, [i32,i32,i32,i32,i32], EnumBody),
-              fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32], RunBody),
+              fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64], RunBody),
+              % configure(w, h, topology); also lays out the clock arrays
+              % (next times f64, heap u32, heap positions u32) after the grid
               fn(4, [], [ local_get(0), global_set(1), local_get(1), global_set(2),
                           local_get(2), global_set(4),
-                          i32_const(4), local_get(2), i32_const(1), i32_shl, i32_add, global_set(3) ]),
+                          i32_const(4), local_get(2), i32_const(1), i32_shl, i32_add, global_set(3),
+                          local_get(0), local_get(1), i32_mul, global_set(10),
+                          i32_const(GridOff), global_get(10), i32_const(3), i32_shl, i32_add, global_set(6),
+                          global_get(6), global_get(10), i32_const(3), i32_shl, i32_add, global_set(7),
+                          global_get(7), global_get(10), i32_const(2), i32_shl, i32_add, global_set(8),
+                          f64_const(0.0), global_set(9) ]),
               fn(5, [], [ local_get(0), global_set(0) ]),
               fn(6, [], [ i32_const(GridOff) ]),
               fn(7, [], [ f64_const(Bound) ]),
               fn(6, [], [ i32_const(W) ]),
-              fn(6, [], [ i32_const(ProfOff) ]) ],
+              fn(6, [], [ i32_const(ProfOff) ]),
+              fn(8, [i64,i32,i32], DirPick) | ClockFns ],
     Globals = [ global(i64, true, i64_const(0x853C49E6748FEA9B)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(4)), global(i32, true, i32_const(0)),
+                global(i32, true, i32_const(0)),
+                global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
+                global(i32, true, i32_const(0)), global(f64, true, f64_const(0.0)),
                 global(i32, true, i32_const(0)) ],
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
-                export(prof_ptr, func, 9) ],
-    Data = [ data(DB, DirBytes), data(TB, TableBytes) ],
+                export(prof_ptr, func, 9), export(dir_pick, func, 10),
+                export(ln, func, 11), export(clock_class, func, 12), export(clock_sample, func, 13),
+                export(clock_init, func, 16), export(touch, func, 17), export(now, func, 18),
+                export(clock_params_ptr, func, 19) ],
+    Data0 = [ data(DB, DirBytes), data(TB, TableBytes) ],
+    ( DirBytes0 == [] -> Data1 = Data0 ; append(Data0, [data(DirOff, DirBytes0)], Data1) ),
+    ( ClockBytes == [] -> Data = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data) ),
     wasm_module_bytes(module(Types, Funcs, mem(Pages), Globals, Exports, Data), Bytes),
-    certificate(Dispatch, Placed, StepPlain, Cert),
+    ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
+    (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost),
+        clock_cost_parts(ClockFns0, CFixed, CPerLevel),
+        ClockCert = _{ fixed: CFixed, per_heap_level: CPerLevel, heap_levels_assumed: 16 }
+    ;   ClockCost = 0, ClockCert = null ),
+    certificate(Dispatch, Placed, StepPlain, DirCost + ClockCost, Cert),
     length(Bytes, CodeBytes),
     TableBytesN is End - TB,
     ct_json(CT, TypeJson),
@@ -101,11 +142,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     maplist(case_meta, Cases, CaseMeta),
     findall(GM, (member(G, Placed), group_meta(G, GM)), GroupMeta),
     prof_bins(NB),
+    dir_meta(DirSpec, DirMeta),
+    clock_meta(ClockPlaced, ClockMeta),
     Meta = _{ format: "rd-wasm-v2", state_bits: W, states: NStates, bound: Bound,
               grid_offset: GridOff, initial_pages: Pages, cases: NCases,
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
-              plan: PlanStats, groups: GroupMeta,
+              plan: PlanStats, groups: GroupMeta, directions: DirMeta,
+              clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds,
               certificate: Cert, cell_type: TypeJson, case_info: CaseMeta }.
 
 %% ---------------------------------------------------------------------------
@@ -117,9 +161,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
 layout_groups(Groups, Off0, Placed, End) :- foldl(layout_group, Groups, Placed, Off0, End).
 layout_group(Units, PUs, Off0, Off) :- foldl(layout_unit, Units, PUs, Off0, Off).
 
-layout_unit(U, pu(U, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
-    U = u(_, _, Size, Rows, Progs, _),
-    RB = Off0,
+% Per unit: class maps (one byte or u16 per raw value, 2^W entries so any
+% masked value is in range), then the row index, totals and outcomes.
+layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
+    U = u(T, Comps, Size, Rows, Progs, Origins),
+    foldl(place_map, Comps, Comps1, Off0, Off1),
+    U1 = u(T, Comps1, Size, Rows, Progs, Origins),
+    RB is (Off1 + 3) // 4 * 4,
     TB is (RB + 4*(Size+1) + 7) // 8 * 8,
     OB is TB + 8*Size,
     ( Progs = [_] -> Stride = 24 ; Stride = 32 ),
@@ -128,7 +176,17 @@ layout_unit(U, pu(U, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     ( var(MaxRow0) -> MaxRow = 0 ; MaxRow = MaxRow0 ),
     Off is OB + Stride*NOut.
 
-unit_data(pu(u(_,_,Size,Rows,_,_), RB, TB, OB, Stride, _), Bytes) :-
+place_map(k(S,O,W,R,St,id), k(S,O,W,R,St,id), Off, Off) :- !.
+place_map(k(S,O,W,R,St,map(Cls,N)), k(S,O,W,R,St,map(Cls,N,Base,Bytes)), Off0, Off) :-
+    ( N =< 256 -> Bytes = 1 ; Bytes = 2 ),
+    Base is (Off0 + 1) // 2 * 2,
+    Off is Base + Bytes * (1 << W).
+
+% A unit's bytes start where the previous unit ended (units end 8-aligned):
+% maps first (if any), padding, then the row index, totals and outcomes.
+unit_data(pu(u(_,Comps,Size,Rows,_,_), RB, TB, OB, Stride, _), Bytes) :-
+    maps_bytes(Comps, RB, MapBytes, MapEnd),
+    PadM is RB - MapEnd, length(PadMB, PadM), maplist(=(0), PadMB),
     row_index(0, Size, Rows, OB, Stride, Index),
     maplist(u32_bytes, Index, IB0), append(IB0, IB),
     Pad is TB - (RB + 4*(Size+1)), length(PadBytes, Pad), maplist(=(0), PadBytes),
@@ -139,7 +197,22 @@ unit_data(pu(u(_,_,Size,Rows,_,_), RB, TB, OB, Stride, _), Bytes) :-
                   ( Stride =:= 32 -> u64_bytes(P, PBs) ; PBs = [] ),
                   append([RBs, CBs, DBs, PBs], Bs) ), OBs0),
     append(OBs0, OBytes),
-    append([IB, PadBytes, TotBytes, OBytes], Bytes).
+    append([MapBytes, PadMB, IB, PadBytes, TotBytes, OBytes], Bytes).
+
+maps_bytes(Comps, RB, Bytes, End) :-
+    include([k(_,_,_,_,_,M)]>>(M = map(_,_,_,_)), Comps, Ms),
+    (   Ms == [] -> Bytes = [], End = RB
+    ;   Ms = [k(_,_,_,_,_,map(_,_,B0,_))|_],
+        foldl(map_bytes1, Ms, []-B0, Bytes-End) ).
+
+map_bytes1(k(_,_,W,_,_,map(Cls,_,Base,Sz)), Acc-Off, Acc2-End) :-
+    Pad is Base - Off, length(PadL, Pad), maplist(=(0), PadL),
+    N is 1 << W, length(Cls, L), Extra is N - L, length(Ex, Extra), maplist(=(0), Ex),
+    append(Cls, Ex, All),
+    (   Sz =:= 1 -> Vals = All
+    ;   findall(B, (member(V, All), B0 is V /\ 255, B1 is V >> 8, member(B, [B0,B1])), Vals) ),
+    append([Acc, PadL, Vals], Acc2),
+    End is Base + Sz * N.
 
 % Total hazard of each row, summed in scan order (so the skip test u >= total
 % agrees with scanning the row).
@@ -155,10 +228,13 @@ row_index(K, Size, Rows, Addr, Stride, [Addr|Rest]) :-
         Addr1 is Addr + Stride*L, K1 is K+1,
         row_index(K1, Size, Rows1, Addr1, Stride, Rest) ).
 
+% Neighbour offsets per topology, clockwise (y grows downward) from east, so
+% direction indices agree with the language's direction built-ins:
+% is_next_dir(L, R) <=> R = L+1 mod deg, is_opposite(O, D) <=> O = D + deg/2.
 dirs_bytes(Bytes) :-
-    Dirs = [ [1-0, -1-0, 0-1, 0-(-1)],
-             [1-0, -1-0, 0-1, 0-(-1), 1-(-1), -1-1],
-             [1-0, -1-0, 0-1, 0-(-1), 1-1, 1-(-1), -1-1, -1-(-1)] ],
+    Dirs = [ [1-0, 0-1, -1-0, 0-(-1)],
+             [1-0, 0-1, -1-1, -1-0, 0-(-1), 1-(-1)],
+             [1-0, 1-1, 0-1, -1-1, -1-0, -1-(-1), 0-(-1), 1-(-1)] ],
     findall(B, ( member(Ds, Dirs), length(Ds, N), P is 8-N, length(Pad, P),
                  maplist(=(0-0), Pad), append(Ds, Pad, Ds8),
                  member(X-Y, Ds8), member(V, [X,Y]),
@@ -210,7 +286,7 @@ unit_pieces(Mode, pu(u(t(MA,VA,MB,VB),Comps,Size,_,Progs,_), RB, TB, _, Stride, 
     test_instrs(0, MA, VA, TA), test_instrs(1, MB, VB, TBi),
     key_instrs(Comps, KI0),
     % Memory safety for arbitrary (even illegal) state codes.
-    foldl([k(_,_,W,_,_),P0,P1]>>(P1 is P0 << W), Comps, 1, Span),
+    foldl([k(_,_,W,_,_,M),P0,P1]>>( M = map(_,N,_,_) -> P1 is P0*N ; P1 is P0 << W ), Comps, 1, Span),
     (   Span =< Size -> KI = KI0
     ;   append(KI0, [local_tee(3), i32_const(Size), i32_ge_u, br_if(0), local_get(3)], KI) ),
     RB4 is RB + 4,
@@ -259,11 +335,14 @@ key_instrs([K|Ks], Is) :-
     key_comp_instrs(K, I0),
     foldl([KC,A0,A]>>(key_comp_instrs(KC, I1), append([A0, I1, [i32_add]], A)), Ks, I0, Is).
 
-key_comp_instrs(k(Src, Off, W, _, St), Is) :-
+key_comp_instrs(k(Src, Off, W, _, St, M), Is) :-
     src_local(Src, L), Mask is (1 << W) - 1,
     ( Off =:= 0 -> Sh = [] ; Sh = [i64_const(Off), i64_shr_u] ),
+    (   M = map(_, _, Base, 1) -> Cls = [i32_load8_u(Base)]
+    ;   M = map(_, _, Base, 2) -> Cls = [i32_const(1), i32_shl, i32_load16_u(Base)]
+    ;   Cls = [] ),
     ( St =:= 1 -> Mul = [] ; Mul = [i32_const(St), i32_mul] ),
-    append([[local_get(L)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64], Mul], Is).
+    append([[local_get(L)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64], Cls, Mul], Is).
 
 src_local(a, 0).
 src_local(b, 1).
@@ -273,7 +352,7 @@ copy_instrs(Copies, Dst, Is) :-
                  src_local(Src, L), Mask is (1 << W) - 1,
                  ( SO =:= 0 -> S1 = [] ; S1 = [i64_const(SO), i64_shr_u] ),
                  ( DO =:= 0 -> S2 = [] ; S2 = [i64_const(DO), i64_shl] ),
-                 append([[local_get(L)], S1, [i64_const(Mask), i64_and], S2, [i64_or]], I) ), Iss),
+                 append([[local_get(L)], S1, [i64_const(Mask), i64_and], S2, [i64_add]], I) ), Iss),
     append(Iss, Is).
 
 %% ---------------------------------------------------------------------------
@@ -307,7 +386,8 @@ structured(loop(B), loop(B1)) :- instrument(B, B1).
 structured(if(T), if(T1)) :- instrument(T, T1).
 structured(if(T,E), if(T1,E1)) :- instrument(T, T1), instrument(E, E1).
 
-control(br(_)). control(br_if(_)). control(br_table(_,_)). control(return). control(call(1)).
+control(br(_)). control(br_if(_)). control(br_table(_,_)). control(return).
+control(call(N)) :- N =\= 0.
 
 cost_add(N, [global_get(5), i32_const(N), i32_add, global_set(5)]).
 %% ---------------------------------------------------------------------------
@@ -322,7 +402,7 @@ next_instrs([ global_get(0), i64_const(0x9E3779B97F4A7C15), i64_add, global_set(
 
 % run locals: 0 n, 1 i, 2 site, 3 dir, 4 j, 5 cells, 6 a, 7 b, 8 ev, 9 r, 10 x, 11 y,
 % 12 dbase, 13 scratch
-run_body(GridOff, Bound, Profile, ProfOff, Body, StepPlain) :-
+run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     dirs_base(DB),
     Scale is Bound * 2.0 ** -53,
     Exit = [ local_get(1), local_get(0), i32_ge_u, br_if(1) ],
@@ -331,7 +411,44 @@ run_body(GridOff, Bound, Profile, ProfOff, Body, StepPlain) :-
     % direction's bits overlap only u's 21 least significant bits, so any
     % outcome probability moves by less than 2^-32 relative. Multiply-shift
     % bias is below W/2^32 per value. Periodic wrap by compare-and-subtract.
-    StepPlain = [
+    Neighbour = [
+             global_get(4), i32_const(6), i32_shl, local_get(3), i32_const(3), i32_shl, i32_add,
+             local_set(12),
+             local_get(11), local_get(12), i32_load(DB+4), i32_add, global_get(2), i32_add,
+             local_tee(13), local_get(13), global_get(2), i32_ge_u, global_get(2), i32_mul, i32_sub,
+             local_tee(13), local_get(13), global_get(2), i32_ge_u, global_get(2), i32_mul, i32_sub,
+             global_get(1), i32_mul,
+             local_get(10), local_get(12), i32_load(DB), i32_add, global_get(1), i32_add,
+             local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
+             local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
+             i32_add, local_set(4) ],
+    Fire = [ local_get(6), local_get(7),
+             local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(Scale), f64_mul,
+             call(1),
+             if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
+                  local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
+                  local_get(8), i32_const(1), i32_add, local_set(8) ]) ],
+    XY = [   call(0), local_tee(9), i64_const(0xFFFFFFFF), i64_and,
+             global_get(1), i64_extend_i32_u, i64_mul, i64_const(32), i64_shr_u, i32_wrap_i64,
+             local_set(10),
+             local_get(9), i64_const(32), i64_shr_u,
+             global_get(2), i64_extend_i32_u, i64_mul, i64_const(32), i64_shr_u, i32_wrap_i64,
+             local_set(11),
+             local_get(11), global_get(1), i32_mul, local_get(10), i32_add, local_set(2) ],
+    % Directional models: A is read first and picks its direction (dir_pick,
+    % function 10) from the low half of draw 2; -1 means A never initiates.
+    ( DirMode == directional ->
+      append([ XY,
+               [ local_get(2), i32_const(3), i32_shl, i64_load(GridOff), local_set(6),
+                 call(0), local_set(9),
+                 block([ local_get(6), local_get(9), i64_const(0xFFFFFFFF), i64_and, i32_wrap_i64,
+                         call(10), local_tee(3), i32_const(-1), i32_eq, br_if(0) | Rest ]) ],
+               [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
+      append([ Neighbour,
+               [ local_get(4), i32_const(3), i32_shl, i64_load(GridOff), local_set(7) ],
+               Fire ], Rest)
+    ; StepPlain = StepPlain0 ),
+    StepPlain0 = [
              call(0), local_tee(9), i64_const(0xFFFFFFFF), i64_and,
              global_get(1), i64_extend_i32_u, i64_mul, i64_const(32), i64_shr_u, i32_wrap_i64,
              local_set(10),
@@ -386,13 +503,13 @@ run_body(GridOff, Bound, Profile, ProfOff, Body, StepPlain) :-
 % longest row without firing, then one outcome fires (the costliest fire).
 % Per-iteration and per-case costs are static instruction counts.
 
-certificate(Dispatch, Placed, StepPlain, Cert) :-
+certificate(Dispatch, Placed, StepPlain, DirCost, Cert) :-
     ( Dispatch == none -> DCost = 0 ; Dispatch = a(_,_) -> DCost = 6 ; DCost = 12 ),
     aggregate_all(max(W), ( member(G, Placed), foldl(unit_cost, G, 0-0, Scan-MaxFire),
                             W is DCost + Scan + MaxFire + 2 ), Worst0),
     ( var(Worst0) -> Worst = 2 ; Worst = Worst0 ),
     instr_count(StepPlain, S0), next_instrs(NB), length(NB, LNB),
-    Step is S0 + 2*LNB + 5,         % two RNG calls, loop exit test and back edge
+    Step is S0 + 2*LNB + 5 + DirCost,  % RNG calls, loop exit and back edge, direction choice, clocks
     Total is Worst + Step,
     aggregate_all(max(M), (member(G, Placed), member(pu(_,_,_,_,_,M), G)), MaxRow0),
     ( var(MaxRow0) -> MaxRow = 0 ; MaxRow = MaxRow0 ),
@@ -425,9 +542,15 @@ switch_shape(Out, Sel, Bodies) :- unwind(Out, [], Sel, Bodies).
 unwind([block(In)|Rest], Acc, Sel, Bodies) :- !, unwind(In, [Rest|Acc], Sel, Bodies).
 unwind(Sel, Bodies, Sel, Bodies).
 
-group_meta(PUs, _{ units: NU, unit_sizes: Sizes, origins: Os }) :-
+group_meta(PUs, _{ units: NU, unit_sizes: Sizes, origins: Os, comps: CompsJ }) :-
+    findall(CJ, ( member(pu(u(_,Cs,_,_,_,_),_,_,_,_,_), PUs),
+                  findall(D, ( member(k(S,O,W,R,_,M), Cs),
+                               ( M = map(_,N,_,_) -> true ; N = R ),
+                               format(string(D), "~w@~w:~w ~w->~w", [S,O,W,R,N]) ), CJ) ), CompsJ),
     length(PUs, NU),
     findall(S, member(pu(u(_,_,S,_,_,_),_,_,_,_,_), PUs), Sizes),
+    findall(NC, ( member(pu(u(_,Cs,_,_,_,_),_,_,_,_,_), PUs),
+                  aggregate_all(count, member(k(_,_,_,_,_,map(_,_,_,_)), Cs), NC) ), _),
     findall(O, member(pu(u(_,_,_,_,_,O),_,_,_,_,_), PUs), Os).
 
 case_meta(case(Id,I,Line,_,KCs,Rows,Copies,info(Desc,KN,DN)), D) :-
@@ -459,3 +582,378 @@ bind_holes(fld(Hs, _, _), N0, N) :-
 field_json(fld(Hs, Off, sub(CT)), _{ holes: Hs, offset: Off, sub: J }) :- ct_json(CT, J).
 field_json(fld(Hs, Off, joint(W, Ts)), _{ holes: Hs, offset: Off, width: W, tuples: TS }) :-
     maplist([T, TSs]>>maplist([X,Y]>>format(string(Y),'~w',[X]), T, TSs), Ts, TS).
+
+%% ---------------------------------------------------------------------------
+%% Direction choice (dir/3, see rd_dir). Per non-isotropic topology: class
+%% tables per top-level alternative of A (u16 per key) and, per class, the
+%% cumulative thresholds round(2^32 * P(direction <= k)) as u64. dir_pick(a, r)
+%% returns the first k with r < threshold(k), or -1 if A's weights are all 0.
+%% Threshold quantization moves each direction probability by under 2^-32.
+
+dir_layout(none, Off, [], Off, []) :- !.
+dir_layout(dirs(Topos), Off0, Placed, End, Bytes) :-
+    foldl(dir_topo_layout, Topos, Placed0, Off0-[], End-Bytes),
+    exclude(==(iso), Placed0, Placed).
+
+dir_topo_layout(topo(_, isotropic), iso, S, S) :- !.
+dir_topo_layout(topo(T, spec(Alts, Classes)), dt(TId, ND, CumBase, AltsP), Off0-B0, Off-B) :-
+    topo_id(T, TId),
+    Classes = [C0|_], length(C0, ND),
+    CumBase is (Off0 + 7) // 8 * 8,
+    pad(CumBase - Off0, P0),
+    findall(Bs, ( member(Ws, Classes), cumulative(Ws, Cs), member(X, Cs), u64_bytes(X, Bs) ), CBs0),
+    append(CBs0, CBs),
+    length(Classes, NC), Off1 is CumBase + NC*ND*8,
+    foldl(alt_tab_layout, Alts, AltsP, Off1-[], Off-ABs),
+    append([B0, P0, CBs, ABs], B).
+
+alt_tab_layout(alt(Comps, Ids), at(Comps, Base, Size), Off0-B0, Off-B) :-
+    Base is (Off0 + 1) // 2 * 2, pad(Base - Off0, P),
+    length(Ids, Size),
+    findall(X, ( member(I, Ids), ( X is I /\ 255 ; X is I >> 8 ) ), Bs),
+    Off is Base + 2*Size,
+    append([B0, P, Bs], B).
+
+pad(E, L) :- N is E, length(L, N), maplist(=(0), L).
+
+cumulative(Ws, Cs) :-
+    sum_list(Ws, Tot),
+    (   Tot =:= 0 -> maplist([_, 0]>>true, Ws, Cs)
+    ;   foldl({Tot}/[W, A0-L0, A1-[C|L0]]>>( A1 is A0 + W, C is round(A1 / Tot * 2.0**32) ), Ws, 0.0-[], _-Rev),
+        reverse(Rev, Cs0),
+        append(Init, [_], Cs0), append(Init, [4294967296], Cs) ).
+
+topo_id(vn, 0). topo_id(hex, 1). topo_id(moore, 2).
+
+% dir_pick locals: 0 a, 1 r, 2 r64, 3 key, 4 cum
+dir_pick_body(Placed, Body) :-
+    Uniform = [ local_get(2), global_get(3), i64_extend_i32_u, i64_mul,
+                i64_const(32), i64_shr_u, i32_wrap_i64 ],
+    findall(I, ( member(DT, Placed), DT = dt(TId,_,_,_), dir_topo_code(DT, Code),
+                 I = [ global_get(4), i32_const(TId), i32_eq, if(Code) ] ), Is),
+    append(Is, Sel),
+    append([ [local_get(1), i64_extend_i32_u, local_set(2)], Sel, Uniform ], Body).
+
+% Only one topology branch runs: prelude + topology tests + the costliest
+% branch, or the uniform tail.
+dir_pick_cost(Placed, Cost) :-
+    length(Placed, NT),
+    findall(C, ( member(DT, Placed), dir_topo_code(DT, Code), instr_count(Code, C) ), Cs),
+    max_list([7|Cs], Max),
+    Cost is 3 + 4*NT + Max.
+
+dir_topo_code(dt(_, ND, CumBase, [at(Comps, Base, Size)]), Code) :- !,
+    dir_alt_code(ND, CumBase, Comps, Base, Size, Code).
+dir_topo_code(dt(_, ND, CumBase, Alts), Code) :-
+    nb_getval(rd_dir_tagw, TagW),
+    TM is (1 << TagW) - 1, length(Alts, NA), Span is 1 << TagW, S1 is Span - 1,
+    findall(L, (between(0, S1, I), ( I < NA -> L = I ; L = NA )), Labels),
+    maplist({ND,CumBase}/[at(C,B,S), Cd]>>dir_alt_code(ND, CumBase, C, B, S, Cd), Alts, Bodies),
+    switch([local_get(0), i64_const(TM), i64_and, i32_wrap_i64, br_table(Labels, NA)], Bodies, Sw),
+    append(Sw, [i32_const(-1), return], Code).
+
+dir_alt_code(ND, CumBase, Comps, Base, Size, Code) :-
+    (   Comps == [] -> KI = [i32_const(0)]
+    ;   findall(I, ( member(k(a,O,W,_,St), Comps), Mask is (1 << W) - 1,
+                     ( O =:= 0 -> Sh = [] ; Sh = [i64_const(O), i64_shr_u] ),
+                     ( St =:= 1 -> Mu = [] ; Mu = [i32_const(St), i32_mul] ),
+                     append([[local_get(0)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64], Mu], I) ), [I0|Is]),
+        foldl([X, A0, A]>>append([A0, X, [i32_add]], A), Is, I0, KI) ),
+    Stride is ND * 8,
+    Head = [ local_tee(3), i32_const(Size), i32_ge_u, if([i32_const(-1), return]),
+             local_get(3), i32_const(1), i32_shl, i32_load16_u(Base),
+             i32_const(Stride), i32_mul, local_set(4) ],
+    ND1 is ND - 1,
+    findall(T, ( between(0, ND1, K), Off is CumBase + 8*K,
+                 T = [ local_get(2), local_get(4), i64_load(Off), i64_lt_u, if([i32_const(K), return]) ] ), Ts),
+    append(Ts, Tests),
+    append([KI, Head, Tests, [i32_const(-1), return]], Code).
+
+dir_meta(none, "isotropic (no dir/3)") :- !.
+dir_meta(dirs(Ts), D) :-
+    findall(T-V, ( member(topo(T, S), Ts),
+                   ( S == isotropic -> V = "isotropic"
+                   ; S = spec(_, Cs), length(Cs, N), format(string(V), "~w distribution classes", [N]) ) ), Ps),
+    dict_pairs(D, _, Ps).
+
+%% ---------------------------------------------------------------------------
+%% Per-cell clocks (clock/2,3; see rd_clock). Event-driven kernel: every cell
+%% has a next attempt time in a binary min-heap. An event pops the earliest
+%% cell i, lets it attempt (direction, neighbour, outcome with u scaled by the
+%% cell's clock rate lam = 1/(deg*mean)), then resamples i's clock, and j's if
+%% j's state changed. Globals: 6 next-times base (f64 per cell), 7 heap base
+%% (u32 cell index per slot), 8 heap-position base (u32 per cell), 9 now (f64),
+%% 10 number of cells. Class records (32 bytes): lam f64 and mean f64 (written
+%% by the runtime at configure, they depend on the degree), g-table base i32
+%% (0 = exponential).
+
+% Bound on total outgoing hazard per top-level alternative of A: max over the
+% dispatch groups it can reach of the sum of unit row maxima, capped by M.
+alt_bounds(Dispatch, Groups, Bound, NA, Bs) :-
+    maplist(group_bound_cg, Groups, GBs),
+    NA1 is NA - 1,
+    findall(B, ( between(0, NA1, TA),
+                 (   Dispatch = ab(TagW, Labels)
+                 ->  aggregate_all(max(X), ( between(0, NA1, TB), I is (TA << TagW) \/ TB,
+                                             nth0(I, Labels, L), ( nth0(L, GBs, X) -> true ; X = 0.0 ) ), B0)
+                 ;   Dispatch = a(_, Labels)
+                 ->  nth0(TA, Labels, L), ( nth0(L, GBs, B0) -> true ; B0 = 0.0 )
+                 ;   GBs = [B0|_] -> true
+                 ;   B0 = 0.0 ),
+                 B is float(min(B0, Bound)) ), Bs).
+
+group_bound_cg(Units, S) :-
+    foldl([u(_,_,_,Rows,_,_), A0, A1]>>(
+              aggregate_all(max(T), ( member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(X1 is X0+R), Os, 0.0, T) ), M0),
+              ( var(M0) -> M = 0.0 ; M = M0 ), A1 is A0 + M), Units, 0.0, S).
+
+clock_layout(none, _, Off, none, Off, []) :- !.
+clock_layout(clocks(Alts, Classes, Tables), AltBounds, Off0, cp(Off0, AltsP, Classes, AltBounds, TabBases), End, Bytes) :-
+    length(Classes, NC),
+    Off1 is Off0 + 32*NC,
+    foldl([Sh-T, Ts0-O0-B0, [Sh-O0|Ts0]-O1-B1]>>(
+              findall(X, (member(V, T), f64_bytes(V, Bs), member(X, Bs)), TB),
+              length(T, L), O1 is O0 + 8*L, append(B0, TB, B1)),
+          Tables, []-Off1-[], TabBases-Off2-GBytes),
+    findall(RB, ( member(cl(Sh, _, _), Classes),
+                  ( Sh =:= 1.0 -> GB = 0 ; memberchk(Sh-GB, TabBases) ),
+                  u64_bytes(0, Z), u32_bytes(GB, G4), length(P12, 12), maplist(=(0), P12),
+                  append([Z, Z, G4, P12], RB) ), RBs0),
+    append(RBs0, RecBytes),
+    foldl(alt_tab_layout, Alts, AltsP, Off2-[], Off-ABs),
+    End = Off,
+    append([RecBytes, GBytes, ABs], Bytes).
+
+% Functions 11..19 (always present; stubs when the model has no clocks).
+clock_funcs(CP, GridOff, TagW, Fns) :-
+    ln_body(Ln),
+    (   CP == none
+    ->  Class = [i32_const(0)],
+        Sample = [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(0.5), f64_add,
+                   f64_const(1.1102230246251565e-16), f64_mul, call(11), f64_neg ],
+        Down = [], Fix = [], Init = [], Touch = [], ClsBase = 0
+    ;   CP = cp(ClsBase, AltsP, _, _, _),
+        class_body(AltsP, TagW, Class),
+        sample_body(ClsBase, Sample),
+        sift_down_body(Down), heap_fix_body(Fix),
+        init_body(GridOff, Init), touch_body(GridOff, Touch) ),
+    Fns = [ fn(9,  [i64,f64,f64,f64,f64,f64], Ln),
+            fn(10, [i32], Class),
+            fn(11, [i64,f64,i32,i32,f64,i32,f64], Sample),
+            fn(12, [i32,i32,i32,i32], Down),
+            fn(12, [i32,i32,i32,i32], Fix),
+            fn(13, [i32,i32], Init),
+            fn(12, [], Touch),
+            fn(7,  [], [global_get(9)]),
+            fn(6,  [], [i32_const(ClsBase)]) ].
+
+% Natural log for x > 0 (normal): x = m 2^e with m in [sqrt(1/2), sqrt 2),
+% ln m = 2 atanh(s), s = (m-1)/(m+1), |s| < 0.172; the series to s^21 leaves
+% an error below 1e-18.
+ln_body(Is) :-
+    findall(I, ( member(K, [19,17,15,13,11,9,7,5,3,1]), C is 1.0/K,
+                 member(I, [local_get(5), f64_mul, f64_const(C), f64_add]) ), Horner),
+    Ln2 is log(2.0), C21 is 1.0/21,
+    append([ [ local_get(0), i64_reinterpret_f64, local_tee(1),
+               i64_const(52), i64_shr_u, i64_const(0x7FF), i64_and, f64_convert_i64_s,
+               f64_const(1023.0), f64_sub, local_set(2),
+               local_get(1), i64_const(0x000FFFFFFFFFFFFF), i64_and, i64_const(0x3FF0000000000000), i64_or,
+               f64_reinterpret_i64, local_tee(3),
+               f64_const(1.4142135623730951), f64_gt,
+               if([ local_get(3), f64_const(0.5), f64_mul, local_set(3),
+                    local_get(2), f64_const(1.0), f64_add, local_set(2) ]),
+               local_get(3), f64_const(1.0), f64_sub, local_get(3), f64_const(1.0), f64_add, f64_div,
+               local_tee(4), local_get(4), f64_mul, local_set(5),
+               f64_const(C21) ], Horner,
+             [ local_get(4), f64_mul, f64_const(2.0), f64_mul,
+               local_get(2), f64_const(Ln2), f64_mul, f64_add ] ], Is).
+
+class_body([at(Comps, Base, Size)], _, Is) :- !, class_alt(Comps, Base, Size, Is).
+class_body(AltsP, TagW, Is) :-
+    TM is (1 << TagW) - 1, length(AltsP, NA), Span is 1 << TagW, S1 is Span - 1,
+    findall(L, (between(0, S1, I), ( I < NA -> L = I ; L = NA )), Labels),
+    maplist([at(C,B,S), Cd]>>class_alt(C, B, S, Cd), AltsP, Bodies),
+    switch([local_get(0), i64_const(TM), i64_and, i32_wrap_i64, br_table(Labels, NA)], Bodies, Sw),
+    append(Sw, [i32_const(0)], Is).
+
+% locals: 0 a, 1 key
+class_alt(Comps, Base, Size, Code) :-
+    (   Comps == [] -> KI = [i32_const(0)]
+    ;   findall(I, ( member(k(a,O,W,_,St), Comps), Mask is (1 << W) - 1,
+                     ( O =:= 0 -> Sh = [] ; Sh = [i64_const(O), i64_shr_u] ),
+                     ( St =:= 1 -> Mu = [] ; Mu = [i32_const(St), i32_mul] ),
+                     append([[local_get(0)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64], Mu], I) ), [I0|Is]),
+        foldl([X, A0, A]>>append([A0, X, [i32_add]], A), Is, I0, KI) ),
+    append(KI, [ local_tee(1), i32_const(Size), i32_ge_u, if([i32_const(0), return]),
+                 local_get(1), i32_const(1), i32_shl, i32_load16_u(Base), return ], Code).
+
+% sample(cls): mean * g(q) with q = -ln U ~ Exp(1), U in (0,1); g is looked up
+% at ln q on a uniform grid (rd_clock:gamma_g_table).
+% locals: 0 cls, 1 r, 2 q, 3 rec, 4 gb, 5 t, 6 idx, 7 a
+sample_body(ClsBase, Is) :-
+    rd_clock:g_grid(U0, U1), Scale is 4096 / (U1 - U0), Q0 is exp(U0),
+    Is = [
+        call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(0.5), f64_add,
+        f64_const(1.1102230246251565e-16), f64_mul, call(11), f64_neg, local_set(2),
+        local_get(0), i32_const(5), i32_shl, i32_const(ClsBase), i32_add, local_set(3),
+        local_get(3), i32_load(16), local_tee(4), i32_eqz,
+        if([ local_get(3), f64_load(8), local_get(2), f64_mul, return ]),
+        local_get(2), f64_const(Q0), f64_le,
+        if([ local_get(4), f64_load(0), local_get(3), f64_load(8), f64_mul, return ]),
+        local_get(2), call(11), f64_const(U0), f64_sub, f64_const(Scale), f64_mul, local_tee(5),
+        i32_trunc_f64_u, local_tee(6), i32_const(4095), local_get(6), i32_const(4095), i32_lt_u, select,
+        local_set(6),
+        local_get(5), local_get(6), f64_convert_i32_u, f64_sub, local_set(5),
+        local_get(4), local_get(6), i32_const(3), i32_shl, i32_add, local_tee(6), f64_load(0), local_set(7),
+        local_get(7), local_get(6), f64_load(8), local_get(7), f64_sub, local_get(5), f64_mul, f64_add,
+        local_get(3), f64_load(8), f64_mul ].
+
+haddr(L, [local_get(L), i32_const(2), i32_shl, global_get(7), i32_add]).
+paddr(L, [local_get(L), i32_const(2), i32_shl, global_get(8), i32_add]).
+time_of_slot(L, Is) :-
+    haddr(L, H), append(H, [i32_load(0), i32_const(3), i32_shl, global_get(6), i32_add, f64_load(0)], Is).
+
+% swap heap slots in locals P and C (scratch locals 3, 4)
+swap_slots(P, C, Is) :-
+    haddr(P, HP), haddr(C, HC), paddr(3, PA), paddr(4, PB),
+    append([ HP, [i32_load(0), local_set(3)], HC, [i32_load(0), local_set(4)],
+             HP, [local_get(4), i32_store(0)], HC, [local_get(3), i32_store(0)],
+             PB, [local_get(P), i32_store(0)], PA, [local_get(C), i32_store(0)] ], Is).
+
+% sift_down(p) locals: 0 p, 1 l, 2 c, 3 a, 4 b
+sift_down_body([block([loop(Loop)])]) :-
+    time_of_slot(2, TC), time_of_slot(0, TP), swap_slots(0, 2, Sw),
+    haddr_expr_time([local_get(1), i32_const(1), i32_add], TR),
+    time_of_slot(1, TL),
+    append([ [ local_get(0), i32_const(1), i32_shl, i32_const(1), i32_add, local_tee(1),
+               global_get(10), i32_ge_u, br_if(1),
+               local_get(1), local_set(2),
+               local_get(1), i32_const(1), i32_add, global_get(10), i32_lt_u ],
+             [ if(IfBody) ],
+             TC, TP, [f64_lt, i32_eqz, br_if(1)], Sw,
+             [ local_get(2), local_set(0), br(0) ] ], Loop),
+    append([TR, TL, [f64_lt, if([local_get(1), i32_const(1), i32_add, local_set(2)])]], IfBody).
+
+haddr_expr_time(Slot, Is) :-
+    append([Slot, [i32_const(2), i32_shl, global_get(7), i32_add, i32_load(0),
+                   i32_const(3), i32_shl, global_get(6), i32_add, f64_load(0)]], Is).
+
+% heap_fix(p): sift up, then down. locals: 0 p, 1 parent, 2 -, 3 a, 4 b
+heap_fix_body(Is) :-
+    time_of_slot(0, TP), time_of_slot(1, TQ), swap_slots(0, 1, Sw),
+    append([ [ local_get(0), i32_eqz, br_if(1),
+               local_get(0), i32_const(1), i32_sub, i32_const(1), i32_shr_u, local_set(1) ],
+             TP, TQ, [f64_lt, i32_eqz, br_if(1)], Sw,
+             [ local_get(1), local_set(0), br(0) ] ], Loop),
+    Is = [ block([loop(Loop)]), local_get(0), call(14) ].
+
+grid_load(L, GridOff, [local_get(L), i32_const(3), i32_shl, i64_load(GridOff)]).
+taddr(L, [local_get(L), i32_const(3), i32_shl, global_get(6), i32_add]).
+resample(L, GridOff, Is) :-
+    taddr(L, TA), grid_load(L, GridOff, G),
+    append([TA, [global_get(9)], G, [call(12), call(13), f64_add, f64_store(0)]], Is).
+
+% clock_init(): sample every cell's clock from now and heapify. locals 0 i, 1 p
+init_body(GridOff, Is) :-
+    resample(0, GridOff, R), haddr(0, H), paddr(0, P),
+    append([ [ local_get(0), global_get(10), i32_ge_u, br_if(1) ], R,
+             H, [local_get(0), i32_store(0)], P, [local_get(0), i32_store(0)],
+             [ local_get(0), i32_const(1), i32_add, local_set(0), br(0) ] ], L1),
+    Is = [ block([loop(L1)]),
+           global_get(10), i32_const(1), i32_shr_u, local_set(1),
+           block([loop([ local_get(1), i32_eqz, br_if(1),
+                         local_get(1), i32_const(1), i32_sub, local_tee(1), call(14), br(0) ])]) ].
+
+% touch(i): resample one cell (e.g. after painting) and restore the heap.
+touch_body(GridOff, Is) :-
+    resample(0, GridOff, R), paddr(0, P),
+    append([R, P, [i32_load(0), call(15)]], Is).
+
+neighbour_code(Is) :-
+    dirs_base(DB),
+    Is = [ global_get(4), i32_const(6), i32_shl, local_get(3), i32_const(3), i32_shl, i32_add,
+           local_set(12),
+           local_get(11), local_get(12), i32_load(DB+4), i32_add, global_get(2), i32_add,
+           local_tee(13), local_get(13), global_get(2), i32_ge_u, global_get(2), i32_mul, i32_sub,
+           local_tee(13), local_get(13), global_get(2), i32_ge_u, global_get(2), i32_mul, i32_sub,
+           global_get(1), i32_mul,
+           local_get(10), local_get(12), i32_load(DB), i32_add, global_get(1), i32_add,
+           local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
+           local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
+           i32_add, local_set(4) ].
+
+% run(n) for clocked models: n events.
+% locals: 0 n, 1 e, 2 i, 3 dir, 4 j, 5 -, 6 a, 7 b, 8 ev, 9 r, 10 x, 11 y,
+%         12 dbase, 13 scratch, 14 j changed, 15 lam
+event_run_body(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, StepPlain) :-
+    neighbour_code(Nb),
+    grid_load(2, GridOff, GA), grid_load(4, GridOff, GB),
+    resample(2, GridOff, RI), resample(4, GridOff, RJ), paddr(4, PJ),
+    (   DirMode == directional
+    ->  Dir = [ local_get(6), local_get(9), i64_const(0xFFFFFFFF), i64_and, i32_wrap_i64,
+                call(10), local_tee(3), i32_const(-1), i32_eq, br_if(0) ]
+    ;   Dir = [ local_get(9), i64_const(0xFFFFFFFF), i64_and, global_get(3), i64_extend_i32_u, i64_mul,
+                i64_const(32), i64_shr_u, i32_wrap_i64, local_set(3) ] ),
+    append([ Dir, Nb, GB, [local_set(7)],
+             [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15),
+               local_get(6), local_get(7),
+               local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
+               f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
+               call(1),
+               if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
+                    local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
+                    local_get(8), i32_const(1), i32_add, local_set(8),
+                    i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ]) ] ], Main),
+    append([ [ i32_const(0), i32_const(2), i32_shl, global_get(7), i32_add, i32_load(0), local_tee(2),
+               i32_const(3), i32_shl, global_get(6), i32_add, f64_load(0), global_set(9),
+               local_get(2), global_get(1), i32_rem_u, local_set(10),
+               local_get(2), global_get(1), i32_div_u, local_set(11) ],
+             GA, [local_set(6), call(0), local_set(9), i32_const(0), local_set(14)],
+             [ block(Main) ],
+             RI, [ i32_const(0), call(14) ],
+             [ local_get(14), if(RJT) ],
+             [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
+    append([RJ, PJ, [i32_load(0), call(15)]], RJT),
+    Exit = [ local_get(1), local_get(0), i32_ge_u, br_if(1) ],
+    (   Profile == true
+    ->  instrument(StepPlain, StepI), profile_record(ProfOff, Record),
+        append([ [i32_const(0), global_set(5)], Exit, StepI, Record, [br(0)] ], Step)
+    ;   append([ Exit, StepPlain, [br(0)] ], Step) ),
+    Body = [ block([loop(Step)]), local_get(8) ].
+
+profile_record(ProfOff, Record) :-
+    prof_bins(NB), Max is NB - 1, SumOff is ProfOff + 4*NB, MaxOff is SumOff + 8,
+    Record = [ global_get(5), i32_const(Max), global_get(5), i32_const(Max), i32_lt_u, select,
+               i32_const(2), i32_shl, local_tee(13), local_get(13), i32_load(ProfOff),
+               i32_const(1), i32_add, i32_store(ProfOff),
+               i32_const(0), i32_const(0), i64_load(SumOff), global_get(5), i64_extend_i32_u,
+               i64_add, i64_store(SumOff),
+               global_get(5), i32_const(0), i32_load(MaxOff), i32_gt_u,
+               if([ i32_const(0), global_get(5), i32_store(MaxOff) ]) ].
+
+% Static worst case of the clock machinery per event, in two parts: a fixed
+% part (three class lookups; two samples, each an RNG call and a log) and a part
+% per heap level (the sift-down from the root, plus the neighbour's heap fix: a
+% fix that moves up never then moves down, so it costs at most one level more).
+% The certificate reports the total for 2^16 cells (16 levels); levels =
+% ceil(log2(cells)) for other sizes.
+clock_cost(_CP, Fns, Cost) :-
+    clock_cost_parts(Fns, Fixed, PerLevel),
+    Cost is Fixed + 16*PerLevel.
+
+clock_cost_parts(Fns, Fixed, PerLevel) :-
+    Fns = [fn(_,_,Ln), fn(_,_,Class), fn(_,_,Sample), fn(_,_,Down), fn(_,_,Fix)|_],
+    maplist(instr_count, [Ln, Class, Sample, Down, Fix], [CL, CC, CS, CD, CF]),
+    next_instrs(NB), length(NB, LNB),
+    Fixed is 3*CC + 2*(CS + CL + LNB) + CD + CF,
+    PerLevel is CD + max(CF, CD).
+
+clock_meta(none, null) :- !.
+clock_meta(cp(_, _, Classes, AltBounds, _), _{ classes: Cs, valid: _{vn: V4, hex: V6, moore: V8} }) :-
+    findall(_{shape: S, mean: MJ, alt: A, alt_bound: B},
+            ( member(cl(S, M, A), Classes), nth0(A, AltBounds, B),
+              ( M == default -> MJ = null ; MJ = M ) ), Cs),
+    maplist({Classes,AltBounds}/[Deg, V]>>(
+                forall(( member(cl(_, M, A), Classes), M \== default ),
+                       ( nth0(A, AltBounds, B), M * Deg * B =< 1.0 + 1e-12 )) -> V = true ; V = false),
+            [4, 6, 8], [V4, V6, V8]).

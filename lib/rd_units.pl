@@ -7,7 +7,10 @@ The generated attempt() first dispatches on the top-level tags of A and B with
 one br_table, then runs the UNITS of that dispatch group in order. A unit is
 
     u(t(MA,VA,MB,VB), Comps, Size, Rows, Progs, Origins)
-      Comps   key components k(Src, Off, Width, Radix, Stride)
+      Comps   key components k(Src, Off, Width, RawRadix, Stride, Map)
+              Map = id (the raw field value indexes the table) or
+              map(Classes, NClasses): a per-field table from raw value to
+              equivalence class (see "Equivalence classes" below)
       Rows    sorted Key-[o(Rate, CBits, DBits, ProgIndex)]
       Progs   copy programs: lists of cp(Src, SrcOff, Width, Dst, DstOff)
       Origins residual case ids it implements
@@ -41,10 +44,14 @@ opt(Opts, Name, Default, V) :- Opt =.. [Name, V], ( memberchk(Opt, Opts) -> true
 %     Dispatch = none | a(TagW, Labels) | ab(TagW, Labels)
 %       Labels: br_table targets (group index, or the default index = #groups)
 %     Groups = [Units]
-plan_units(ir(ct(_, TagW, Alts), _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), Stats) :-
-    maplist(case_unit, Cases, Units0),
+plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), Stats) :-
+    CT = ct(_, TagW, Alts),
+    nb_setval(rd_units_ct, CT),
+    ( memberchk(classes(false), Opts) -> nb_setval(rd_units_classes, false) ; nb_setval(rd_units_classes, true) ),
+    maplist(case_unit, Cases, Units1),
+    maplist(compress, Units1, Units0),
     length(Alts, NA),
-    opt(Opts, max_merge, 4096, MaxMerge),
+    opt(Opts, max_merge, 256, MaxMerge),
     opt(Opts, merge, true, DoMerge),
     dispatch_mode(TagW, NA, Mode),
     group_keys(Mode, TagW, NA, Keys),            % [ta-tb] (any = -1)
@@ -64,13 +71,14 @@ plan_units(ir(ct(_, TagW, Alts), _, Cases, IRBound, _), Opts, plan(Dispatch, Gro
     aggregate_all(sum(L), (member(G, Groups), length(G, L)), NU),
     aggregate_all(max(L), (member(G, Groups), length(G, L)), MaxU0),
     ( var(MaxU0) -> MaxU = 0 ; MaxU = MaxU0 ),
+    aggregate_all(sum(Z), (member(G, Groups), member(U, G), arg(3, U, Z)), Entries),
     Stats = _{ dispatch: Mode, groups: NG, cases: NC, units: NU, max_units_per_group: MaxU,
-               analyser_bound: IRBound, group_bound: GB }.
+               table_entries: Entries, analyser_bound: IRBound, group_bound: GB }.
 
 case_unit(case(Id,_,_,tests(MA,VA,MB,VB),KCs,Rows,Copies,_),
           u(t(MA,VA,MB,VB), Comps, Size, Rows1, [Copies], [Id])) :-
-    maplist([kc(S,O,W,R,St), k(S,O,W,R,St)]>>true, KCs, Comps),
-    foldl([k(_,_,_,R,_),P0,P1]>>(P1 is P0*R), Comps, 1, Size),
+    maplist([kc(S,O,W,R,St), k(S,O,W,R,St,id)]>>true, KCs, Comps),
+    foldl([k(_,_,_,R,_,_),P0,P1]>>(P1 is P0*R), Comps, 1, Size),
     maplist([K-Os, K-Os1]>>maplist([o(R,C,D), o(R,C,D,0)]>>true, Os, Os1), Rows, Rows1).
 
 dispatch_mode(0, _, none) :- !.
@@ -127,25 +135,28 @@ unit_max_row(u(_,_,_,Rows,_,_), M) :-
 %% ---------------------------------------------------------------------------
 %% Greedy merging within a group
 
+% Candidates are ordered by raw (uncompressed) growth; a merge is accepted if
+% the merged table, after equivalence-class compression, fits MaxMerge.
+% Raw merged tables up to EnumLimit entries are enumerated to find out.
 merge_group(MaxMerge, Units, Out) :-
-    (   findall(c(Growth, I, J, Size),
-                ( nth0(I, Units, U1), nth0(J, Units, U2), I < J,
-                  merged_comps(U1, U2, _, Size), Size =< MaxMerge,
-                  arg(3, U1, S1), arg(3, U2, S2), Growth is Size - S1 - S2 ),
-                Cands),
-        Cands \== []
-    ->  msort(Cands, [c(_, I, J, _)|_]),
+    EnumLimit is min(65536, max(4096, MaxMerge * 16)),
+    findall(c(Growth, I, J),
+            ( nth0(I, Units, U1), nth0(J, Units, U2), I < J,
+              merged_comps(U1, U2, _, Raw), Raw =< EnumLimit,
+              arg(3, U1, S1), arg(3, U2, S2), Growth is Raw - S1 - S2 ),
+            Cands0),
+    msort(Cands0, Cands),
+    (   member(c(_, I, J), Cands),
         nth0(I, Units, U1), nth0(J, Units, U2),
-        merge_units(U1, U2, U),
-        % the merged unit takes the earlier position; order is irrelevant to
-        % the generator (uniformization sums rates in any order)
-        nth0(J, Units, _, Rest0), nth0(I, Rest0, _, Rest1), nth0(I, Units1, U, Rest1),
+        merge_units(U1, U2, U0), compress(U0, U),
+        arg(3, U, Size), Size =< MaxMerge
+    ->  nth0(J, Units, _, Rest0), nth0(I, Rest0, _, Rest1), nth0(I, Units1, U, Rest1),
         merge_group(MaxMerge, Units1, Out)
     ;   Out = Units ).
 
 % Bit ranges a unit reads: key components, and runs of 1-bits in its masks.
 unit_ranges(u(t(MA,_,MB,_), Comps, _, _, _, _), Rs) :-
-    findall(r(S,O,W,kc(R)), member(k(S,O,W,R,_), Comps), R1),
+    findall(r(S,O,W,kc(R)), member(k(S,O,W,R,_,_), Comps), R1),
     mask_runs(MA, RA), mask_runs(MB, RB),
     findall(r(a,O,W,test), member(O-W, RA), R2),
     findall(r(b,O,W,test), member(O-W, RB), R3),
@@ -163,7 +174,7 @@ merged_comps(U1, U2, Comps, Size) :-
     findall(Src, member(r(Src,_,_,_), Rs), Ss0), sort(Ss0, Ss),
     findall(C, (member(Src, Ss), src_components(Src, Rs, Cs), member(C, Cs)), Comps0),
     strides(Comps0, 1, Comps),
-    foldl([k(_,_,_,R,_),P0,P1]>>(P1 is P0*R), Comps, 1, Size).
+    foldl([k(_,_,_,R,_,_),P0,P1]>>(P1 is P0*R), Comps, 1, Size).
 
 src_components(Src, Rs, Comps) :-
     findall(O-r(O,W,K), member(r(Src,O,W,K), Rs), P0), keysort(P0, P1), pairs_values(P1, Sorted),
@@ -178,7 +189,7 @@ take_overlapping([r(O,W,K)|T], End, [r(O,W,K)|G], Rest) :- O < End, !,
     End1 is max(End, O+W), take_overlapping(T, End1, G, Rest).
 take_overlapping(Rest, _, [], Rest).
 
-component(Src, Group, k(Src, O, W, R, _)) :-
+component(Src, Group, k(Src, O, W, R, _, id)) :-
     aggregate_all(min(X), member(r(X,_,_), Group), O),
     aggregate_all(max(E), (member(r(X,Y,_), Group), E is X+Y), End),
     W is End - O,
@@ -187,7 +198,11 @@ component(Src, Group, k(Src, O, W, R, _)) :-
     ;   R is 1 << W ).
 
 strides([], _, []).
-strides([k(S,O,W,R,St)|T], St, [k(S,O,W,R,St)|T2]) :- St2 is St*R, strides(T, St2, T2).
+strides([k(S,O,W,R,St,M)|T], St, [k(S,O,W,R,St,M)|T2]) :-
+    eff_radix(R, M, E), St2 is St*E, strides(T, St2, T2).
+
+eff_radix(R, id, R).
+eff_radix(_, map(_, C), C).
 
 merge_units(U1, U2, u(t(0,0,0,0), Comps, Size, Rows, Progs, Origins)) :-
     merged_comps(U1, U2, Comps, Size),
@@ -207,7 +222,7 @@ merge_units(U1, U2, u(t(0,0,0,0), Comps, Size, Rows, Progs, Origins)) :-
     append(O1, O2, Origins).
 
 key_words([], _, A, B, A, B).
-key_words([k(S,O,_,R,St)|Cs], K, A0, B0, A, B) :-
+key_words([k(S,O,_,R,St,id)|Cs], K, A0, B0, A, B) :-
     V is (K // St) mod R,
     ( S == a -> A1 is A0 \/ (V << O), B1 = B0 ; B1 is B0 \/ (V << O), A1 = A0 ),
     key_words(Cs, K, A1, B1, A, B).
@@ -220,13 +235,153 @@ unit_outcomes(u(t(MA,VA,MB,VB), Comps, _, _, _, _), Assoc, A, B, Shift, Os) :-
     ;   Os = [] ).
 
 unit_key([], _, _, K, K).
-unit_key([k(S,O,W,R,St)|Cs], A, B, K0, K) :-
+unit_key([k(S,O,W,R,St,M)|Cs], A, B, K0, K) :-
     ( S == a -> X = A ; X = B ),
     V is (X >> O) /\ ((1 << W) - 1),
     V < R,
-    K1 is K0 + V*St,
+    ( M = map(Cls, _) -> nth0(V, Cls, C) ; C = V ),
+    K1 is K0 + C*St,
     unit_key(Cs, A, B, K1, K).
 
 dedupe_progs(Progs0, Progs, Map) :-
     list_to_set(Progs0, Progs),
     maplist({Progs}/[P, I]>>nth0(I, Progs, P), Progs0, Map).
+
+%% ---------------------------------------------------------------------------
+%% Equivalence classes and relative outcomes
+%
+% compress(+U, -U2) rewrites a unit whose components are all raw (Map = id):
+%
+% 1. Relative outcomes. An outcome that writes, say, D.energy = A.energy - 1
+%    differs for every energy value, so no two values could share a row.
+%    For a key component (Src,O,W) and an output field of the same width at
+%    (Dst,DO), the outcome can be stored as  Bits - (value << DO)  and the
+%    program given an extra copy cp(Src,O,W,Dst,DO); copies are combined by
+%    integer addition, so the stored offset and the copied value recombine to
+%    the exact output for every input. A link is used for a unit when it
+%    reduces the number of distinct stored values at that output position.
+% 2. Classes. For each component, raw values v and v' are equivalent if the
+%    table rows agree for every assignment of the other components. Rows then
+%    depend on values only through classes (apply the equivalences one
+%    component at a time), so the table is re-indexed by class tuples, and a
+%    small per-field map turns a raw value into its class at run time.
+%    Components wider than 16 bits keep raw indexing.
+
+compress(U, U) :- nb_getval(rd_units_classes, false), !.
+compress(U0, U) :-
+    link_outcomes(U0, U1),
+    classes(U1, U).
+
+%% Relative outcomes ---------------------------------------------------------
+
+link_outcomes(u(T, Comps, Size, Rows, Progs, Os), u(T, Comps, Size, Rows2, Progs2, Os)) :-
+    nb_getval(rd_units_ct, CT),
+    findall(L-OutV-RelV,
+            ( member(Key-Outcomes, Rows), member(o(_,C,D,P), Outcomes), nth0(P, Progs, Prog),
+              link_candidate(CT, Comps, Key, Prog, C, D, L, OutV, RelV) ),
+            Obs),
+    findall(L, member(L-_-_, Obs), Ls0), sort(Ls0, Ls),
+    findall(gain(G, L), ( member(L, Ls),
+                          findall(X, member(L-X-_, Obs), Xs), sort(Xs, SX), length(SX, NX),
+                          findall(Y, member(L-_-Y, Obs), Ys), sort(Ys, SY), length(SY, NY),
+                          NY < NX, G is NY - NX ), Gains0),
+    msort(Gains0, Gains),
+    choose_links(Gains, [], Chosen),
+    (   Chosen == [] -> Rows2 = Rows, Progs2 = Progs
+    ;   foldl(relink_row(CT, Comps, Progs, Chosen), Rows, []-[], Rows1r-NewProgsRev),
+        reverse(Rows1r, Rows1),
+        reverse(NewProgsRev, NewProgs0),
+        append(Progs, NewProgs0, AllProgs),
+        dedupe_progs(AllProgs, Progs2, Map),
+        maplist({Map}/[K-Os0, K-Os1]>>maplist({Map}/[o(R,C,D,P), o(R,C,D,P1)]>>nth0(P, Map, P1), Os0, Os1),
+                Rows1, Rows2) ).
+
+% One output position takes at most one link; one component may feed several.
+choose_links([], Acc, Acc).
+choose_links([gain(_, l(I,Dst,DO))|T], Acc, Out) :-
+    ( memberchk(l(_,Dst,DO), Acc) -> Acc1 = Acc ; Acc1 = [l(I,Dst,DO)|Acc] ),
+    choose_links(T, Acc1, Out).
+
+% A candidate link from component I to an output field of the same width
+% whose bits are written by this outcome (not by one of its copies).
+link_candidate(ct(_, TagW, Alts), Comps, Key, Prog, C, D, l(I, Dst, DO), OutV, RelV) :-
+    nth0(I, Comps, k(_, _, W, R, St, id)),
+    V is (Key // St) mod R,
+    member(Dst-Bits, [c-C, d-D]),
+    \+ ( member(cp(_,_,_,Dst,O0), Prog), O0 < TagW ),       % tag itself copied
+    TM is (1 << TagW) - 1, AI is Bits /\ TM, nth0(AI, Alts, alt(_, Fs, _)),
+    member(fld(_, FOff, sub(SubCT)), Fs), ct_w(SubCT, W),
+    DO is TagW + FOff,
+    \+ ( member(cp(_,_,W2,Dst,O2), Prog), O2 < DO + W, DO < O2 + W2 ),
+    Mask is (1 << W) - 1,
+    OutV is (Bits >> DO) /\ Mask,
+    RelV is OutV - V.
+
+ct_w(ct(W,_,_), W).
+
+relink_row(CT, Comps, Progs, Chosen, Key-Os, Rows0-NP0, [Key-Os2|Rows0]-NP1) :-
+    foldl(relink_outcome(CT, Comps, Progs, Chosen, Key), Os, []-NP0, Os1-NP1),
+    reverse(Os1, Os2).
+
+relink_outcome(CT, Comps, Progs, Chosen, Key, o(R,C,D,P), Acc0-NP0, [o(R,C1,D1,P1)|Acc0]-NP1) :-
+    nth0(P, Progs, Prog),
+    findall(L-OutV-RelV, ( member(L, Chosen),
+                           link_candidate(CT, Comps, Key, Prog, C, D, L, OutV, RelV) ), Apply),
+    (   Apply == []
+    ->  C1 = C, D1 = D, P1 = P, NP1 = NP0
+    ;   foldl({Comps,Key}/[l(I,Dst,DO)-_-_, s(Ca,Da,Ex0), s(Cb,Db,Ex1)]>>(
+                  nth0(I, Comps, k(Src,O,W,R0,St,id)), V is (Key // St) mod R0,
+                  ( Dst == c -> Cb is Ca - (V << DO), Db = Da ; Db is Da - (V << DO), Cb = Ca ),
+                  append(Ex0, [cp(Src,O,W,Dst,DO)], Ex1)),
+              Apply, s(C, D, []), s(C1, D1, Extra)),
+        append(Prog, Extra, NewProg),
+        length(Progs, NP), length(NP0, K), P1 is NP + K,
+        NP1 = [NewProg|NP0] ).
+
+%% Classes --------------------------------------------------------------------
+
+classes(u(T, Comps, Size, Rows, Progs, Os), u(T, Comps2, Size2, Rows2, Progs, Os)) :-
+    list_to_assoc(Rows, Assoc),
+    length(Comps, NC), NC1 is NC - 1,
+    ( NC == 0 -> Parts = [] ; numlist(0, NC1, Idx), maplist(comp_partition(Comps, Size, Assoc), Idx, Parts) ),
+    maplist(new_comp, Comps, Parts, Comps1),
+    strides(Comps1, 1, Comps2),
+    foldl([k(_,_,_,R,_,M),P0,P1]>>(eff_radix(R,M,E), P1 is P0*E), Comps2, 1, Size2),
+    (   Size2 =:= Size -> Rows2 = Rows
+    ;   S1 is Size2 - 1,
+        findall(K2-Os1, ( between(0, S1, K2),
+                          rep_key(Comps, Comps2, K2, 0, Raw), get_assoc(Raw, Assoc, Os1) ), Rows2) ).
+
+% Partition of component I's raw values (or none, for wide components).
+comp_partition(Comps, Size, Assoc, I, Part) :-
+    nth0(I, Comps, k(_,_,W,R,St,id)),
+    (   W > 16 -> Part = none
+    ;   R1 is R - 1,
+        findall(K0, ( between(0, Size, K0), K0 < Size, (K0 // St) mod R =:= 0 ), Base),
+        findall(Sig-V, ( between(0, R1, V),
+                         findall(Os, ( member(B, Base), K is B + V*St,
+                                       ( get_assoc(K, Assoc, Os0) -> msort(Os0, Os) ; Os = [] ) ), SigL),
+                         variant_sha1(SigL, Sig) ),
+                Pairs),
+        number_classes(Pairs, Part) ).
+
+% Class numbers in order of first occurrence.
+number_classes(Pairs, part(Classes, N)) :-
+    foldl([Sig-_, M0-L0, M1-[C|L0]]>>( ( memberchk(Sig-C0, M0) -> C = C0, M1 = M0
+                                        ; length(M0, C), M1 = [Sig-C|M0] ) ),
+          Pairs, []-[], Final-ClsRev),
+    length(Final, N), reverse(ClsRev, Classes).
+
+new_comp(k(S,O,W,R,_,id), none, k(S,O,W,R,_,id)) :- !.
+new_comp(k(S,O,W,R,_,id), part(Cls, N), K) :-
+    ( N =:= R -> K = k(S,O,W,R,_,id) ; K = k(S,O,W,R,_,map(Cls, N)) ).
+
+% Raw key of the representative (first) value of each class: the class index
+% comes from the new (class) strides, the raw value is placed at the old ones.
+rep_key([], [], _, K, K).
+rep_key([k(_,_,_,_,OldSt,id)|Os], [k(_,_,_,R,St,M)|Cs], K2, Acc, Raw) :-
+    eff_radix(R, M, E),
+    Cl is (K2 // St) mod E,
+    ( M = map(Cls, _) -> once(nth0(V, Cls, Cl)) ; V = Cl ),
+    Acc1 is Acc + V*OldSt,
+    rep_key(Os, Cs, K2, Acc1, Raw).

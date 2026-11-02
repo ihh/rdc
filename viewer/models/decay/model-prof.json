@@ -1,4 +1,5 @@
 {
+  "alt_bounds": [0.3, 0.0 ],
   "bound":0.3,
   "case_info": [
     {
@@ -31,16 +32,22 @@
     "total_worst_case_per_attempt":258,
     "unit":"wasm instructions executed (static count)"
   },
+  "clock_cost":null,
+  "clocks":null,
   "colors": [
     {"clause":1, "keys": [], "line":6, "ma":"1", "rows": [ [0, 15182183 ] ], "va":"0"},
     {"clause":2, "keys": [], "line":6, "ma":"1", "rows": [ [0, 2438728 ] ], "va":"1"}
   ],
+  "directions":"isotropic (no dir/3)",
   "format":"rd-wasm-v2",
   "grid_offset":16712,
-  "groups": [ {"origins": [ [0 ] ], "unit_sizes": [1 ], "units":1},  {"origins": [], "unit_sizes": [], "units":0} ],
+  "groups": [
+    {"comps": [ [] ], "origins": [ [0 ] ], "unit_sizes": [1 ], "units":1},
+    {"comps": [], "origins": [], "unit_sizes": [], "units":0}
+  ],
   "init": [ {"code":"0", "term":"a", "weight":1.0} ],
   "initial_pages":1,
-  "module_bytes":1432,
+  "module_bytes":2107,
   "plan": {
     "analyser_bound":0.3,
     "cases":1,
@@ -48,6 +55,7 @@
     "group_bound":0.3,
     "groups":2,
     "max_units_per_group":1,
+    "table_entries":1,
     "units":1
   },
   "profile":true,
@@ -57,5 +65,6 @@
   "state_bits":1,
   "states":2,
   "table_bytes":40,
+  "topology":null,
   "unfolding": []
 }

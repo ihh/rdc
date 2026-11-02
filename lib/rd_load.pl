@@ -4,6 +4,9 @@
                      model_cclauses/2,      % +Model, -CellClauses
                      model_hclauses/2,      % +Model, -HelperClauses
                      model_option/3,        % +Model, +Opt, +Default
+                     model_topology/2,      % +Model, -vn|hex|moore
+                     model_directional/1,   % +Model: uses dir/3 or direction built-ins
+                     topology_degree/2,
                      wrap_negation/2,
                      run_bounded/3,         % +Model, :Goal, +What
                      rd_error/2             % +Kind, +Detail (throws)
@@ -42,6 +45,29 @@ model_hclauses(model(_, _, _, _, H), H).
 
 model_option(model(_,_,_,Opts,_), Opt, Default) :- option_default(Opt, Opts, Default).
 
+model_topology(Model, T) :- model_option(Model, topology(T), vn).
+model_directional(Model) :- model_option(Model, directional(D), false), D == true.
+
+topology_degree(vn, 4).
+topology_degree(hex, 6).
+topology_degree(moore, 8).
+
+%% Direction built-ins, available in every model and the same on every
+%% topology: directions are 0..deg-1 in clockwise order (y grows downward)
+%% starting east; is_next_dir(L, R) holds when R = (L+1) mod deg, and
+%% is_opposite(O, D) when O = (D + deg/2) mod deg.
+direction_builtin(direction/1).
+direction_builtin(is_next_dir/2).
+direction_builtin(is_opposite/2).
+direction_builtin(num_dirs/1).
+
+direction_clauses(T, Cls) :-
+    topology_degree(T, N), N1 is N - 1, Half is N // 2,
+    findall(direction(D), between(0, N1, D), C1),
+    findall(is_next_dir(L, R), (between(0, N1, L), R is (L + 1) mod N), C2),
+    findall(is_opposite(O, D), (between(0, N1, D), O is (D + Half) mod N), C3),
+    append([C1, C2, C3, [num_dirs(N)]], Cls).
+
 % Pure builtins permitted in model bodies.
 allowed_builtin((_,_)).        allowed_builtin((_;_)).
 allowed_builtin((_->_)).       allowed_builtin(\+ _).
@@ -68,15 +94,28 @@ control((_,_)). control((_;_)). control((_->_)). control(\+ _).
 %!  load_model(+File, +Options, -Model)
 %   Options: inference_limit(N) (compile-time budget per top-level query).
 load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
-    Opts = Options,
-    read_source(File, Terms),
+    option_default(topology(Topo), Options, vn),
+    ( topology_degree(Topo, _) -> true ; rd_error(unknown_topology, Topo) ),
+    read_source(File, Terms0),
+    forall(( member(t(H0,_,L0,_), Terms0), functor(H0, F0, A0), direction_builtin(F0/A0) ),
+           rd_error(redefines_direction_builtin, line(L0, F0/A0))),
+    % directional: dir/3 defined, or a direction built-in called anywhere
+    (   \+ \+ ( member(t(H1,_,_,_), Terms0), functor(H1, dir, 3)
+              ; member(t(_,B1,_,_), Terms0), body_call(B1, pos, Q1, _), direction_builtin(Q1) )
+    ->  Dirl = true ; Dirl = false ),
+    exclude([O]>>(O = directional(_)), Options, Options1),
+    ( memberchk(topology(_), Options1) -> Options2 = Options1 ; Options2 = [topology(Topo)|Options1] ),
+    Opts = [directional(Dirl)|Options2],
+    direction_clauses(Topo, DCls),
+    findall(t(C, true, 0, []), member(C, DCls), BuiltinTerms),
+    append(Terms0, BuiltinTerms, Terms),
     partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms, Other),
     ( RTerms == [] -> rd_error(no_reactions, File) ; true ),
     defined_preds(Other, Defined),
     ( memberchk(cell/1, Defined) -> true ; rd_error(no_cell_predicate, File) ),
     forall(member(T, Terms), check_clause(T, Defined)),
     check_stratified(Other, Defined),
-    variant_sha1(File-Terms, Hash), sub_atom(Hash, 0, 12, _, Short),
+    variant_sha1(File-Terms-Topo, Hash), sub_atom(Hash, 0, 12, _, Short),
     atom_concat(rdm_, Short, M),
     install_module(M, Other, Defined),
     desugar_rates(RTerms, Defined, RClauses0),

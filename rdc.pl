@@ -13,6 +13,8 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_check).
 :- use_module(lib/rd_codegen).
 :- use_module(lib/rd_color).
+:- use_module(lib/rd_dir).
+:- use_module(lib/rd_clock).
 :- use_module(library(http/json)).
 :- use_module(library(main)).
 
@@ -21,20 +23,24 @@ and a diagnostic naming the clause and the failed obligation.
 main(Argv) :-
     argv_options(Argv, Pos, Opts),
     ( Pos = [Model, Out] -> true
-    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--profile]~n", []),
+    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--profile] [--topology=vn|hex|moore]~n", []),
       halt(2) ),
     catch(compile(Model, Out, Opts), rd(Kind, Detail),
           ( format(user_error, "REJECTED: ~w~n  ~W~n", [Kind, Detail, [quoted(true), max_depth(12)]]), halt(1) )).
 
 compile(Model, Out, Opts) :-
-    load_model(Model, [], M),
+    ( memberchk(topology(T0), Opts) -> true ; T0 = vn ),
+    load_model(Model, [topology(T0)], M),
     infer_cell_type(M, CT),
     ( memberchk(unfold(false), Opts) -> model_rclauses(M, RCs), Log = []
     ; unfold_reactions(M, [], CT, RCs, Log) ),
     analyze_clauses(M, [], RCs, IR),
     findall(O, ( memberchk(profile(true), Opts), O = profile(true)
                ; memberchk(merge(false), Opts), O = merge(false)
-               ; memberchk(max_merge(MM), Opts), O = max_merge(MM) ), COpts),
+               ; memberchk(max_merge(MM), Opts), O = max_merge(MM)
+               ; memberchk(classes(false), Opts), O = classes(false) ), COpts0),
+    compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, ClockSpec),
+    COpts = [dirs(DirSpec), clocks(ClockSpec)|COpts0],
     ir_wasm(IR, COpts, Bytes, Meta0),
     make_directory_path(Out),
     directory_file_path(Out, 'model.wasm', WF),
@@ -44,7 +50,8 @@ compile(Model, Out, Opts) :-
                         [I,Line,G,NB,S0,S1]) ), LogS),
     file_base_name(Model, MB),
     compile_colors(M, CT, Colors), compile_init(M, CT, Init),
-    Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init }),
+    ( model_directional(M) -> format(string(TopoS), '~w', [T0]), TopoJ = TopoS ; TopoJ = null ),
+    Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, topology: TopoJ }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
     ( memberchk(summary(true), Opts) -> print_ir_summary(IR), forall(member(L, LogS), format("  ~s~n", [L])) ; true ),
@@ -92,8 +99,16 @@ write_vector_file(M, IR, CT, Pairs, Out, Name) :-
                                    format(string(Cs),'~w',[Cc]), format(string(Ds),'~w',[Dc]) ), Chs) ),
             Vs),
     exact_or_none(M, CT, Exact),
+    findall(A, member(A-_, Pairs), As0), sort(As0, As1),
+    model_topology(M, MT),
+    findall(_{a:Cs, topo:T, w:Ws}, ( member(A, As1), T = MT,
+                                     ref_dir_weights(M, A, T, Ws),
+                                     encode(CT, A, Ac), format(string(Cs), '~w', [Ac]) ), DirVs),
+    findall(_{a:Cs, shape:Sh, mean:MJ}, ( member(A, As1), ref_clock(M, A, clock(Sh, Mn)),
+                                          ( Mn == default -> MJ = null ; MJ = Mn ),
+                                          encode(CT, A, Ac), format(string(Cs), '~w', [Ac]) ), ClkVs),
     directory_file_path(Out, Name, F),
-    setup_call_cleanup(open(F, write, S), json_write_dict(S, _{bound:Bound, exact_bound:Exact, pairs:Vs}, [width(0)]), close(S)),
+    setup_call_cleanup(open(F, write, S), json_write_dict(S, _{bound:Bound, exact_bound:Exact, pairs:Vs, dirs:DirVs, clocks:ClkVs}, [width(0)]), close(S)),
     length(Vs, NV), format("wrote ~D test vectors~n", [NV]).
 
 exact_or_none(M, CT, E) :- ct_count(CT, N), ( N =< 400 -> exact_bound(M, E) ; E = null ).

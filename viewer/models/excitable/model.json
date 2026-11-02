@@ -1,0 +1,161 @@
+{
+  "alt_bounds": [0.0004, 1.25, 0.5 ],
+  "bound":1.25,
+  "case_info": [
+    {
+      "clause":"1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(fire,rest,fire,fire,1.0)",
+      "id":0,
+      "key_components":0,
+      "key_fields": [],
+      "line":9,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"2",
+      "copies":1,
+      "demoted": [],
+      "head":"r(fire,X,ref(4),X,0.25)",
+      "id":1,
+      "key_components":0,
+      "key_fields": [],
+      "line":10,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3",
+      "copies":1,
+      "demoted": [],
+      "head":"r(ref(K),X,ref(K1),X,0.5)",
+      "id":2,
+      "key_components":1,
+      "key_fields": ["K" ],
+      "line":11,
+      "max_row":1,
+      "nonempty_rows":3,
+      "table_size":4
+    },
+    {
+      "clause":"4",
+      "copies":1,
+      "demoted": [],
+      "head":"r(ref(1),X,rest,X,0.5)",
+      "id":3,
+      "key_components":0,
+      "key_fields": [],
+      "line":12,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"5",
+      "copies":1,
+      "demoted": [],
+      "head":"r(rest,X,fire,X,0.0004)",
+      "id":4,
+      "key_components":0,
+      "key_fields": [],
+      "line":13,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    }
+  ],
+  "cases":5,
+  "cell_type": {
+    "alts": [
+      {"fields": [], "skeleton":"rest"},
+      {"fields": [], "skeleton":"fire"},
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"},
+		{"fields": [], "skeleton":"3"},
+		{"fields": [], "skeleton":"4"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  }
+	],
+	"skeleton":"ref(§0§)"
+      }
+    ],
+    "tag_width":2,
+    "width":4
+  },
+  "certificate": {
+    "attempt_worst_case":98,
+    "heap_allocation_per_attempt":0,
+    "max_outcomes_per_row":2,
+    "per_attempt_overhead":4768,
+    "runtime_recursion":0,
+    "scratch_bytes":16,
+    "total_worst_case_per_attempt":4866,
+    "unit":"wasm instructions executed (static count)"
+  },
+  "clock_cost": {"fixed":727, "heap_levels_assumed":16, "per_heap_level":238},
+  "clocks": {
+    "classes": [
+      {"alt":0, "alt_bound":0.0004, "mean":0.125, "shape":12.0},
+      {"alt":1, "alt_bound":1.25, "mean":0.125, "shape":12.0},
+      {"alt":2, "alt_bound":0.5, "mean":0.125, "shape":12.0}
+    ],
+    "valid": {"hex":true, "moore":false, "vn":true}
+  },
+  "colors": [
+    {"clause":1, "keys": [], "line":14, "ma":"3", "rows": [ [0, 858922 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":14, "ma":"3", "rows": [ [0, 16765286 ] ], "va":"1"},
+    {
+      "clause":3,
+      "keys": [ {"off":2, "radix":4, "stride":1, "width":2} ],
+      "line":15,
+      "ma":"3",
+      "rows": [ [0, 2792847 ],  [1, 2389612 ],  [2, 1923668 ],  [3, 1457723 ] ],
+      "va":"2"
+    }
+  ],
+  "directions":"isotropic (no dir/3)",
+  "format":"rd-wasm-v2",
+  "grid_offset":33392,
+  "groups": [
+    {"comps": [ [] ], "origins": [ [4 ] ], "unit_sizes": [1 ], "units":1},
+    {"comps": [ [] ], "origins": [ [0, 1 ] ], "unit_sizes": [1 ], "units":1},
+    {"comps": [ [] ], "origins": [ [1 ] ], "unit_sizes": [1 ], "units":1},
+    {"comps": [ ["a@2:2 4->2" ] ], "origins": [ [2, 3 ] ], "unit_sizes": [2 ], "units":1}
+  ],
+  "init": [ {"code":"1", "term":"fire", "weight":2.0},  {"code":"0", "term":"rest", "weight":98.0} ],
+  "initial_pages":1,
+  "module_bytes":36758,
+  "plan": {
+    "analyser_bound":1.25,
+    "cases":5,
+    "dispatch":"ab",
+    "group_bound":1.25,
+    "groups":4,
+    "max_units_per_group":1,
+    "table_entries":5,
+    "units":4
+  },
+  "profile":false,
+  "profile_bins":4096,
+  "profile_offset":0,
+  "source":"excitable.pl",
+  "state_bits":4,
+  "states":6,
+  "table_bytes":33136,
+  "topology":null,
+  "unfolding": []
+}

@@ -42,7 +42,13 @@ write_model(S, KMax, LMax, JMax, Ts) :-
     format(S, 'step(o(K,L), o(K1,L)) :- kmax(KM), K < KM, K1 is K + 1.~n', []),
     format(S, 'dup(o(K,L), o(K1,L)) :- kmax(KM), K < KM, K1 is K + 1.~n', []),
     format(S, 'dup(o(K,L), o(K1,L)) :- K >= 0, kmax(KM), K < KM, K1 is K + 1.~n', []),
-    forall(member(T, Ts), (rate(R), rule(T, R, Txt), format(S, '~w~n', [Txt]))).
+    forall(member(T, Ts), (rate(R), rule(T, R, Txt), format(S, '~w~n', [Txt]))),
+    % random direction preferences (first answer wins, default 1)
+    findall(D, (dir_template(D), random(X), X < 0.35), Ds),
+    forall(member(D, Ds), (dir_rule(D, Txt), format(S, '~w~n', [Txt]))),
+    % random clocks (shapes; one explicit, valid mean)
+    findall(C, (clock_template(C), random(X), X < 0.25), Cs),
+    forall(member(C, Cs), (clock_rule(C, Txt), format(S, '~w~n', [Txt]))).
 
 rule(swap, R, T) :- format(atom(T), 'r(o(K,L), e, e, o(K,L), ~w).', [R]).
 rule(move, R, T) :- format(atom(T), 'r(A, e, e, A, ~w) :- A \\== e.', [R]).
@@ -61,3 +67,17 @@ rule(reach, R, T) :- format(atom(T), 'r(o(K,L), B, o(K2,L), B, ~w) :- reach(K, K
 rule(demote_type, R, T) :- format(atom(T), 'r(o(K,L), e, o(L,L), e, ~w).', [R]).
 rule(demote_joint, R, T) :- format(atom(T), 'r(o(K,L), e, e, w(0,L), ~w).', [R]).
 rule(wjump, R, T) :- format(atom(T), 'r(w(X,Y), o(K,L), o(K,L), w(X,Y), ~w) :- X == Y.', [R]).
+
+dir_template(D) :- member(D, [east_by_k, zero_on_s, opp_w, all_zero_e, computed, next_o]).
+dir_rule(east_by_k, 'dir(o(K,_), 0, W) :- W is K + 1.').
+dir_rule(zero_on_s, 'dir(w(X,Y), 1, 0) :- X == Y.').
+dir_rule(opp_w, 'dir(w(X,_), D, 5) :- X > 0, is_opposite(D, 0).').
+dir_rule(all_zero_e, 'dir(e, _, 0).').
+dir_rule(computed, 'dir(o(K,L), 3, W) :- W is (K + 1) * (L + 2) / 3.').
+dir_rule(next_o, 'dir(o(_,L), D, 4) :- L > 0, is_next_dir(0, D).').
+
+clock_template(C) :- member(C, [by_k, half, three, mean_ok]).
+clock_rule(by_k, 'clock(o(K,_), S) :- S is K + 1.').
+clock_rule(half, 'clock(w(_,_), 0.5).').
+clock_rule(three, 'clock(e, 3).').
+clock_rule(mean_ok, 'clock(o(_,_), 2, M) :- M = 0.0001.').
