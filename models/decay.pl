@@ -3,3 +3,5 @@
 % is exp(-0.3 k t).
 cell(a). cell(b).
 r(a, X, b, X, 0.3).
+color(a, '#e7a967'). color(b, '#253648').
+init(a, 1).

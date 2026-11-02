@@ -3,7 +3,8 @@
                         clause_plan_size/4, % +Model, +CT, +RClause, -EstimatedEntries
                         clauses_overlap/4,  % +Model, +Opts, +CT, +CombinedRClause
                         ir_outcomes/4,      % +IR, +ACode, +BCode, -Channels
-                        print_ir_summary/1
+                        print_ir_summary/1,
+                        match/6, classify/7, key_comp/2, strides/3, enum_keys/4
                       ]).
 
 /** <module> Factored residual compilation of reaction clauses.

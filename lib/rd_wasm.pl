@@ -89,6 +89,7 @@ instr(return)       --> [0x0F].
 instr(unreachable)  --> [0x00].
 instr(call(F))      --> [0x10], uleb(F).
 instr(drop)         --> [0x1A].
+instr(select)       --> [0x1B].
 instr(local_get(I)) --> [0x20], uleb(I).
 instr(local_set(I)) --> [0x21], uleb(I).
 instr(local_tee(I)) --> [0x22], uleb(I).

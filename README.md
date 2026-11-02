@@ -10,7 +10,10 @@ written in SWI-Prolog and emits the WASM binary itself, so it needs no external
 toolchain. The earlier ChatGPT prototype is kept in `v0/` (see "Review of v0" below).
 
 ```
-make test     # compile the models, run 28 Prolog tests, WASM differential and simulation tests
+make test     # compile the models; Prolog tests, WASM differential, RNG, simulation and certificate checks
+make perf     # worst case vs measured instructions per attempt along trajectories
+make viewer   # build viewer/models; then serve the directory and open viewer/
+make fuzz     # 50 random models, each checked exhaustively
 make bench    # attempted updates per second on a 256x256 grid
 swipl rdc.pl -- models/cavern_large.pl out/cavern_large --summary --check
 ```
@@ -19,16 +22,24 @@ Requires SWI-Prolog (tested with 9.0.4) and Node.js (tested with 24).
 
 ## Results on the bundled models
 
-| Model | Legal states | Ordered state pairs | Compiled table entries | Table bytes | Compile time | Worst case (wasm instrs/attempt) | Throughput |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `rps.pl` (rock-paper-scissors) | 4 | 16 | 44 | 1,072 | 0.2 s | 310 | 26 M attempts/s |
-| `cavern_tiny.pl` | 129 | 16,641 | 82 | 2,176 | 0.2 s | 506 | 32 M attempts/s |
-| `cavern_large.pl` | 263,680 | 6.95 × 10^10 | 909 | 22,240 | 1.0 s | 722 | 27 M attempts/s |
-| `cavern_large.pl`, unfolding off | 263,680 | 6.95 × 10^10 | 1,048,717 | about 30 MB | 131 s | | |
+| Model | Legal states | Ordered state pairs | Residual cases | Units after merging | Table bytes | Compile time | Worst case (instrs/attempt) | Throughput |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `rps.pl` (rock-paper-scissors) | 4 | 16 | 5 | 2 | 2,704 | 0.2 s | 342 | 40 M attempts/s |
+| `cavern_tiny.pl` | 129 | 16,641 | 13 | 4 | 101,840 | 0.3 s | 422 | 51 M attempts/s |
+| `cavern_large.pl` | 263,680 | 6.95 × 10^10 | 21 | 10 | 781,744 | 1.1 s | 502 | 41 M attempts/s |
+
+Without unfolding, `cavern_large` needs 1,048,717 table entries and 131 s to
+compile; unfolding brings that to 909 entries in 0.6 s before merging.
+Merging then spends memory (909 entries become 19,008, in units of at most
+4,096) to cut the worst case. Each attempt's worst case is the rule part (159, 239 and 319
+instructions) plus a fixed 183 for bond choice, two RNG draws and the update.
 
 Throughput was measured with Node 24 on an Intel Xeon W-3223 (3.5 GHz), one
-thread, 256 × 256 von Neumann grid, random legal initial states. 27 M
-attempts/s on the large model is 406 sweeps/s at 256², or about 1,000 sweeps/s at 160².
+thread, 256 × 256 von Neumann grid, random legal initial states: 41 M
+attempts/s on the large model is 621 sweeps/s at 256², or about 1,600 sweeps/s
+at 160². Measured along trajectories (`make perf`), `cavern_large` averages
+300 to 320 instructions per attempt against its certificate of 502; the most
+expensive attempt observed used 435.
 
 The cavern models put a geology field, an occupant (none, or a person with
 tribe, profession and energy) and signal channels in each cell. In
@@ -46,6 +57,10 @@ clause has been checked; directives are rejected.
   states `(A,B)` changes atomically to `(C,D)` with hazard `Rate`. `Rate` may be
   a number, an arithmetic expression over body variables, or an atom `N`
   looked up as `rate(N, R)`.
+* `color(Cell, Color)` (optional) gives the viewer's colour for a state:
+  `'#rrggbb'` or `rgb(R,G,B)`, first matching clause wins. It is compiled like
+  a one-cell rule, tabulated over only the fields its body reads.
+* `init(Cell, Weight)` (optional, finite and ground) weights random initial states.
 * Any other predicates are helpers. They may be recursive (every user predicate
   is tabled, so left recursion over finite domains terminates) and may use
   stratified negation `\+ G` on ground goals.
@@ -126,25 +141,70 @@ fixed overhead per case.
 is a valid bound. It is exact for `rps`; for `cavern_tiny` it is 1.55 against
 an exact 1.45 (it counts identity outcomes).
 
-**Code generation** (`lib/rd_codegen.pl`, `lib/rd_wasm.pl`). `attempt(a, b, u)`
-starts with a `br_table` on A's top-level tag, which selects only the cases
-compatible with that alternative. Each case is a straight-line block: mask
-tests, key extraction, a row-total skip (`u >= total` means nothing in the row
-fires: subtract and move on), then a scan of at most one row. Outcomes are
-stored as `(rate, CBits, DBits)`. Copy-through fields are or-ed in with
-shift/mask. `run(n)` draws an oriented bond with the high 32 bits of a
-splitmix64 draw times the bond count, draws `u` from a second draw, and writes
-both sites atomically. Von Neumann, hexagonal (axial) and Moore neighbourhoods
-are runtime options. Physical time is `attempts / (bonds × M)`. Keys are
-bounds-checked, so even illegal state codes cannot read outside the tables.
+**Dispatch and merging** (`lib/rd_units.pl`). `attempt(a, b, u)` starts with
+one `br_table` on the top-level tags of A and B, selecting the group of cases
+compatible with that pair; tag tests the dispatch has established are dropped
+from the cases. Within a group, cases are then merged greedily into *units*,
+the inverse of unfolding: a merged unit's key is the union of the bit ranges
+both cases read (their keys and remaining mask tests), so one lookup replaces
+two sets of tests, keys and row skips. Each stored outcome carries the index
+of its copy program, so cases that copy different fields can share a table.
+Merging stops at 4,096 entries per unit (`--max-merge=N`, `--no-merge`).
+Merged rows are computed from the units' own tables, so merging is exact by
+construction (and checked by the differential tests). Because each unit row
+is now one (A,B) class, `M_group = sum of unit row maxima` is a second valid
+bound; the smaller of the two is used. It is exact for `rps` and `cavern_tiny`.
+
+**Code generation** (`lib/rd_codegen.pl`, `lib/rd_wasm.pl`). Each unit is a
+straight-line block: remaining mask tests, key extraction, a row-total skip
+(`u >= total` means nothing in the row fires: subtract and move on), then a
+scan of at most one row and, if a unit has several copy programs, a
+`br_table` to the right one. `run(n)` uses two splitmix64 draws per attempt:
+x and y from the two halves of the first by multiply-shift, the direction from
+the low half of the second and `u = M (r >> 11) 2^-53` from its high bits (the
+overlap moves outcome probabilities by under 2^-32 relative). Neighbour
+coordinates wrap by compare-and-subtract, with no integer division. Von
+Neumann, hexagonal (axial) and Moore neighbourhoods are runtime options.
+Physical time is `attempts / (bonds × M)`. Keys are bounds-checked, so even
+illegal state codes cannot read outside the tables.
 
 **Certificate** (in `model.json`). The worst-case number of wasm instructions
 executed by one attempt is computed by counting the emitted code: for the
-costliest A-group, every case's prefix plus one full row scan and the costliest
-fire, plus the fixed per-attempt overhead of `run`. There is no runtime
+costliest dispatch group, every unit's prefix plus one full row scan and the
+costliest fire, plus the fixed per-attempt overhead of `run` (bond choice,
+both RNG calls, the update). There is no runtime
 recursion or allocation, and scratch memory is 16 bytes. Budgets on table size
 per case, total table size and state width are enforced before any enumeration,
 and an over-budget program is rejected with the clause, its key fields and their ranges.
+
+## Monitoring worst-case and measured cost
+
+`rdc --profile` builds an instrumented module: before every control
+instruction it adds the number of original instructions executed since the
+last checkpoint to a counter, and `run` records each attempt's total in a
+4,096-bin histogram. The counts are exact for the uninstrumented code, so they
+can be compared with the certificate directly. `make perf` runs each model
+from three kinds of initial condition (uniform random legal states, a few
+large clumps, one background state with 2% speckle) and reports, per time
+window, the mean, p50, p99, p99.9 and maximum instructions per attempt, the
+acceptance rate and the measured attempts/s of the plain build on the same
+trajectory. It fails if any attempt exceeds the certificate.
+
+The mean cannot be predicted reliably from the model alone. Which (A,B) pairs
+are adjacent depends on clumping, so the cost distribution drifts as patterns
+form: in `cavern_large` started from sparse speckle, p99 falls from 419 to 305
+within eight time units as the system organizes. The viewer shows the same measurements live.
+
+## Viewer
+
+`viewer/index.html` loads compiled modules from `viewer/models/` (built by
+`make viewer`) and runs them on the main thread with a per-frame time budget.
+It colours cells with the model's `color/2`, initializes from `init/2` (or
+uniform legal states, or clumps), paints with a brush (shift-click picks a
+cell's state), decodes the state under the cursor, lists the commonest colours,
+and with "measure" checked swaps in the profiling build and plots the live
+instruction histogram against the certificate. Serve the directory over HTTP
+(`python3 -m http.server`) to use it locally.
 
 ## Verification
 
@@ -164,6 +224,19 @@ and an over-budget program is rejected with the clause, its key fields and their
   generator on all 16,641 pairs of `cavern_tiny` and 3,000 random pairs of
   `cavern_large`. Every pair's total hazard is at most M, and sweeping `u`
   through `attempt` reproduces outcome probabilities `rate/M` to 2e-5.
+* `tests/harvest.mjs` collects the ordered neighbour pairs that actually occur
+  along simulations (several topologies, dense and sparse starts); the
+  reference generator is computed for them in Prolog and the WASM module must
+  match (247 pairs for `cavern_tiny`, 4,000 for `cavern_large`).
+* `tests/fuzz.sh N SEED` generates random models mixing atomic, product and
+  correlated (joint) alternatives with rule templates that exercise copies,
+  keys, demotion, repeated variables, computed rates, accepted and refused
+  unfolding, negation and recursion; each is compiled with an exhaustive IR
+  check and an exhaustive WASM check. 240 models (seeds 1 and 2), 0 failures.
+* `tests/test_rng.mjs`. Bond selection: chi-square tests of visits per site,
+  row and column, and arrivals per site (which tests directions), on
+  non-square, non-power-of-two grids in all three topologies.
+* `make perf` / `tests/perf.mjs` fails if any attempt exceeds the certificate.
 * `tests/test_sim.mjs`. Time calibration: on all three topologies, the
   surviving fraction of a decaying species matches `exp(-0.3 k t)` within one
   standard deviation on a 128² grid. The same seed gives the same trajectory
@@ -194,11 +267,14 @@ comparison), now fixed. Its design problems:
 
 ## Limitations and next steps
 
-* **Fewer instructions per attempt.** The worst case is dominated by per-case
-  tests summed over an A-group. Next: dispatch on B's tag too, and *merge*
-  cases in an (A-tag, B-tag) group into one table keyed on the union of their
-  keys (the inverse of unfolding), chosen by the same cost model. Merging reuses
-  the conjunction-tabulation machinery the overlap check already uses.
+* **Fewer instructions per attempt.** About 183 of every attempt's
+  instructions are fixed bond choice, RNG and update, and the per-unit
+  prefixes (tests, key, skip) dominate the rest. Merging is greedy, with a
+  flat size cap; a cost model that weighs table memory against measured
+  frequencies (from the profiling build) could choose merges better.
+* **Cache pressure.** Merged tables for `cavern_large` take 780 KB, which
+  competes with the 512 KB grid for cache at 256². Throughput has not dropped,
+  but larger models will need the memory/instruction trade to be measured.
 * **Demand analysis.** A key field is currently tabulated in full whenever the
   body mentions it. A body that only inspects part of a term (its functor, say)
   could key on that part.
@@ -208,9 +284,11 @@ comparison), now fixed. Its design problems:
 * **Tighter bound.** M counts identity outcomes and uses pairwise test
   compatibility; a tighter M means fewer null proposals.
 * **Geological autonomy and other projection certificates** (report section 3)
-  can be read off the per-case read/write field sets but are not implemented.
-* **Viewer.** `runtime/rd_runtime.mjs` decodes states and draws random legal
-  states, but nothing yet connects a compiled module to a browser UI like
-  `../rd-prolog-lab.html`.
+  can be read off the per-case read/write field sets but are deferred.
+* **Viewer.** Runs on the main thread; a worker with `OffscreenCanvas` would
+  keep painting smooth at high speeds. Colours are per state, with no
+  projection views (geology only, signals only) yet.
+* **Ecology.** The cavern rates are illustrative. With the current ones the
+  population fills the open cave; nothing here is calibrated.
 * `models/cavern_tiny.pl` and `cavern_large.pl` embed `models/cavern_rules.inc`
-  textually, since models cannot load files.
+  and `models/cavern_display.inc` textually, since models cannot load files.

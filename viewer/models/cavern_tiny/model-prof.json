@@ -1,0 +1,391 @@
+{
+  "bound":1.4500000000000002,
+  "case_info": [
+    {
+      "clause":"1.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(fractured,none,s(_)),c(cave,none,s(_)),c(cave,none,s(_)),c(cave,none,s(_)),0.01)",
+      "id":0,
+      "key_components":0,
+      "key_fields": [],
+      "line":21,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"1.1",
+      "copies":5,
+      "demoted": [],
+      "head":"r(c(fractured,none,s(_)),c(cave,person(_,_,_),s(_)),c(cave,none,s(_)),c(cave,person(_,_,_),s(_)),0.01)",
+      "id":1,
+      "key_components":0,
+      "key_fields": [],
+      "line":21,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"2.2",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(rock,none,s(_)),c(cave,none,s(_)),c(fractured,none,s(_)),c(cave,none,s(_)),0.001)",
+      "id":2,
+      "key_components":0,
+      "key_fields": [],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"2.2",
+      "copies":5,
+      "demoted": [],
+      "head":"r(c(rock,none,s(_)),c(cave,person(_,_,_),s(_)),c(fractured,none,s(_)),c(cave,person(_,_,_),s(_)),0.001)",
+      "id":3,
+      "key_components":0,
+      "key_fields": [],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3.3",
+      "copies":4,
+      "demoted": [],
+      "head":"r(c(cave,person(T,P,E),s(_)),c(cave,none,s(_)),c(cave,none,s(_)),c(cave,person(T,P,E1),s(_)),0.2)",
+      "id":4,
+      "key_components":1,
+      "key_fields": ["E" ],
+      "line":28,
+      "max_row":1,
+      "nonempty_rows":9,
+      "table_size":10
+    },
+    {
+      "clause":"4.1.4",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(cave,person(T,P,E),s(_)),B,c(cave,person(T,P,E1),s(_)),B,Rate)",
+      "id":5,
+      "key_components":2,
+      "key_fields": ["P", "E" ],
+      "line":33,
+      "max_row":1,
+      "nonempty_rows":18,
+      "table_size":20
+    },
+    {
+      "clause":"5.5",
+      "copies":6,
+      "demoted": [],
+      "head":"r(c(cave,person(T,P,E),s(_)),c(cave,none,s(_)),c(cave,person(T,P,E1),s(_)),c(cave,person(T,P,4),s(_)),0.05)",
+      "id":6,
+      "key_components":1,
+      "key_fields": ["E" ],
+      "line":38,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":10
+    },
+    {
+      "clause":"6.6",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(cave,person(_,_,0),s(_)),B,c(cave,none,s(_)),B,0.1)",
+      "id":7,
+      "key_components":0,
+      "key_fields": [],
+      "line":43,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"7.1.7",
+      "copies":4,
+      "demoted": [],
+      "head":"r(c(cave,person(T,P,E),s(_)),B,c(cave,person(T,P,E),s(2)),B,0.3)",
+      "id":8,
+      "key_components":0,
+      "key_fields": [],
+      "line":46,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.1.8",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(G1,none,s(_)),c(G2,none,s(_)),c(G1,none,s(_)),c(G2,none,s(_)),0.4)",
+      "id":9,
+      "key_components":2,
+      "key_fields": ["a@3", "b@3" ],
+      "line":50,
+      "max_row":1,
+      "nonempty_rows":3,
+      "table_size":9
+    },
+    {
+      "clause":"8.1.8",
+      "copies":4,
+      "demoted": [],
+      "head":"r(c(G1,none,s(_)),c(cave,person(_,_,_),s(_)),c(G1,none,s(_)),c(cave,person(_,_,_),s(_)),0.4)",
+      "id":10,
+      "key_components":2,
+      "key_fields": ["a@3", "b@7" ],
+      "line":50,
+      "max_row":1,
+      "nonempty_rows":3,
+      "table_size":9
+    },
+    {
+      "clause":"8.1.8",
+      "copies":4,
+      "demoted": [],
+      "head":"r(c(cave,person(_,_,_),s(_)),c(G2,none,s(_)),c(cave,person(_,_,_),s(_)),c(G2,none,s(_)),0.4)",
+      "id":11,
+      "key_components":2,
+      "key_fields": ["a@7", "b@3" ],
+      "line":50,
+      "max_row":1,
+      "nonempty_rows":3,
+      "table_size":9
+    },
+    {
+      "clause":"8.1.8",
+      "copies":6,
+      "demoted": [],
+      "head":"r(c(cave,person(_,_,_),s(_)),c(cave,person(_,_,_),s(_)),c(cave,person(_,_,_),s(_)),c(cave,person(_,_,_),s(_)),0.4)",
+      "id":12,
+      "key_components":2,
+      "key_fields": ["a@7", "b@7" ],
+      "line":50,
+      "max_row":1,
+      "nonempty_rows":3,
+      "table_size":9
+    }
+  ],
+  "cases":13,
+  "cell_type": {
+    "alts": [
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"cave"},
+		{"fields": [], "skeleton":"fractured"},
+		{"fields": [], "skeleton":"rock"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  },
+	  {
+	    "holes": ["§1§" ],
+	    "offset":2,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"0"},
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  }
+	],
+	"skeleton":"c(§0§,none,s(§1§))"
+      },
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
+	      "tag_width":1,
+	      "width":1
+	    }
+	  },
+	  {
+	    "holes": ["§1§" ],
+	    "offset":1,
+	    "sub": {
+	      "alts": [ {"fields": [], "skeleton":"builder"},  {"fields": [], "skeleton":"farmer"} ],
+	      "tag_width":1,
+	      "width":1
+	    }
+	  },
+	  {
+	    "holes": ["§2§" ],
+	    "offset":2,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"0"},
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"},
+		{"fields": [], "skeleton":"3"},
+		{"fields": [], "skeleton":"4"},
+		{"fields": [], "skeleton":"5"},
+		{"fields": [], "skeleton":"6"},
+		{"fields": [], "skeleton":"7"},
+		{"fields": [], "skeleton":"8"},
+		{"fields": [], "skeleton":"9"}
+	      ],
+	      "tag_width":4,
+	      "width":4
+	    }
+	  },
+	  {
+	    "holes": ["§3§" ],
+	    "offset":6,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"0"},
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  }
+	],
+	"skeleton":"c(cave,person(§0§,§1§,§2§),s(§3§))"
+      }
+    ],
+    "tag_width":1,
+    "width":9
+  },
+  "certificate": {
+    "attempt_worst_case":239,
+    "heap_allocation_per_attempt":0,
+    "max_outcomes_per_row":5,
+    "per_attempt_overhead":183,
+    "runtime_recursion":0,
+    "scratch_bytes":16,
+    "total_worst_case_per_attempt":422,
+    "unit":"wasm instructions executed (static count)"
+  },
+  "colors": [
+    {"clause":1, "keys": [], "line":58, "ma":"7", "rows": [ [0, 4866104 ] ], "va":"4"},
+    {"clause":2, "keys": [], "line":59, "ma":"7", "rows": [ [0, 8022616 ] ], "va":"2"},
+    {
+      "clause":3,
+      "keys": [ {"off":3, "radix":3, "stride":1, "width":2} ],
+      "line":60,
+      "ma":"7",
+      "rows": [ [0, 1186342 ],  [1, 1846336 ],  [2, 2506330 ] ],
+      "va":"0"
+    },
+    {
+      "clause":4,
+      "keys": [
+	{"off":1, "radix":2, "stride":1, "width":1},
+	{"off":2, "radix":2, "stride":2, "width":1},
+	{"off":3, "radix":10, "stride":4, "width":4}
+      ],
+      "line":61,
+      "ma":"1",
+      "rows": [
+	[0, 9188661 ],
+	[1, 3504450 ],
+	[2, 5841442 ],
+	[3, 2247978 ],
+	[4, 10041914 ],
+	[5, 3834952 ],
+	[6, 7088425 ],
+	[7, 2710835 ],
+	[8, 10894910 ],
+	[9, 4099918 ],
+	[10, 8269615 ],
+	[11, 3108155 ],
+	[12, 11748163 ],
+	[13, 4430420 ],
+	[14, 9516598 ],
+	[15, 3571012 ],
+	[16, 12535880 ],
+	[17, 4760922 ],
+	[18, 10698045 ],
+	[19, 4033869 ],
+	[20, 13389133 ],
+	[21, 5091424 ],
+	[22, 11879492 ],
+	[23, 4496469 ],
+	[24, 14242386 ],
+	[25, 5421926 ],
+	[26, 13126475 ],
+	[27, 4959326 ],
+	[28, 15095382 ],
+	[29, 5686892 ],
+	[30, 14307922 ],
+	[31, 5422183 ],
+	[32, 15883099 ],
+	[33, 6017394 ],
+	[34, 15554905 ],
+	[35, 5885039 ],
+	[36, 16736352 ],
+	[37, 6347896 ],
+	[38, 16736352 ],
+	[39, 6347896 ]
+      ],
+      "va":"1"
+    }
+  ],
+  "format":"rd-wasm-v2",
+  "grid_offset":118512,
+  "groups": [
+    {"origins": [ [0, 2, 9 ] ], "unit_sizes": [144 ], "units":1},
+    {"origins": [ [1, 3, 10 ] ], "unit_sizes": [36 ], "units":1},
+    {"origins": [ [4, 6, 5, 8, 7, 11 ] ], "unit_sizes": [1152 ], "units":1},
+    {"origins": [ [5, 8, 7, 12 ] ], "unit_sizes": [288 ], "units":1}
+  ],
+  "init": [
+    {"code":"0", "term":"c(cave,none,s(0))", "weight":55.0},
+    {"code":"49", "term":"c(cave,person(0,builder,6),s(0))", "weight":1.0},
+    {"code":"53", "term":"c(cave,person(0,farmer,6),s(0))", "weight":1.0},
+    {"code":"51", "term":"c(cave,person(1,builder,6),s(0))", "weight":1.0},
+    {"code":"55", "term":"c(cave,person(1,farmer,6),s(0))", "weight":1.0},
+    {"code":"2", "term":"c(fractured,none,s(0))", "weight":10.0},
+    {"code":"4", "term":"c(rock,none,s(0))", "weight":30.0}
+  ],
+  "initial_pages":2,
+  "module_bytes":106764,
+  "plan": {
+    "analyser_bound":1.5499999999999998,
+    "cases":13,
+    "dispatch":"ab",
+    "group_bound":1.4500000000000002,
+    "groups":4,
+    "max_units_per_group":1,
+    "units":4
+  },
+  "profile":true,
+  "profile_bins":4096,
+  "profile_offset":102096,
+  "source":"cavern_tiny.pl",
+  "state_bits":9,
+  "states":129,
+  "table_bytes":101840,
+  "unfolding": [
+    "clause 1 (line 21): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",
+    "clause 2 (line 23): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",
+    "clause 3 (line 28): unfolded rate/2 into 1 branch(es), est. table 42 -> 42",
+    "clause 4.1 (line 33): unfolded rate/2 into 1 branch(es), est. table 52 -> 52",
+    "clause 4 (line 33): unfolded max_energy/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 5 (line 38): unfolded rate/2 into 1 branch(es), est. table 42 -> 42",
+    "clause 6 (line 43): unfolded rate/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 7.1 (line 46): unfolded rate/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 7 (line 46): unfolded full_signal/2 into 1 branch(es), est. table 34 -> 33",
+    "clause 8.1 (line 50): unfolded rate/2 into 1 branch(es), est. table 164 -> 164",
+    "clause 8 (line 50): unfolded diffuse/4 into 1 branch(es), est. table 164 -> 164"
+  ]
+}

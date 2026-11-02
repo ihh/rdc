@@ -1,0 +1,61 @@
+{
+  "bound":0.3,
+  "case_info": [
+    {
+      "clause":"1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(a,X,b,X,0.3)",
+      "id":0,
+      "key_components":0,
+      "key_fields": [],
+      "line":5,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    }
+  ],
+  "cases":1,
+  "cell_type": {
+    "alts": [ {"fields": [], "skeleton":"a"},  {"fields": [], "skeleton":"b"} ],
+    "tag_width":1,
+    "width":1
+  },
+  "certificate": {
+    "attempt_worst_case":75,
+    "heap_allocation_per_attempt":0,
+    "max_outcomes_per_row":1,
+    "per_attempt_overhead":183,
+    "runtime_recursion":0,
+    "scratch_bytes":16,
+    "total_worst_case_per_attempt":258,
+    "unit":"wasm instructions executed (static count)"
+  },
+  "colors": [
+    {"clause":1, "keys": [], "line":6, "ma":"1", "rows": [ [0, 15182183 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":6, "ma":"1", "rows": [ [0, 2438728 ] ], "va":"1"}
+  ],
+  "format":"rd-wasm-v2",
+  "grid_offset":296,
+  "groups": [ {"origins": [ [0 ] ], "unit_sizes": [1 ], "units":1},  {"origins": [], "unit_sizes": [], "units":0} ],
+  "init": [ {"code":"0", "term":"a", "weight":1.0} ],
+  "initial_pages":1,
+  "module_bytes":1204,
+  "plan": {
+    "analyser_bound":0.3,
+    "cases":1,
+    "dispatch":"ab",
+    "group_bound":0.3,
+    "groups":2,
+    "max_units_per_group":1,
+    "units":1
+  },
+  "profile":false,
+  "profile_bins":4096,
+  "profile_offset":0,
+  "source":"decay.pl",
+  "state_bits":1,
+  "states":2,
+  "table_bytes":40,
+  "unfolding": []
+}

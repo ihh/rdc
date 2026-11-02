@@ -7,10 +7,11 @@ import { instantiate, decode } from '../runtime/rd_runtime.mjs';
 const dir = process.argv[2];
 const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`));
 const sim = await instantiate(fs.readFileSync(`${dir}/model.wasm`), meta);
-const vec = JSON.parse(fs.readFileSync(`${dir}/vectors.json`));
+const vec = JSON.parse(fs.readFileSync(`${dir}/${process.argv[3] || 'vectors.json'}`));
 sim.configure(8, 8, 'vn');
 
 assert.equal(sim.M, meta.bound);
+if (vec.bound > sim.M * (1 + 1e-12)) console.log(`(codegen bound ${sim.M} tighter than analyser bound ${vec.bound})`);
 let bad = 0, maxTotal = 0;
 for (const { a, b, ch } of vec.pairs) {
   const A = BigInt(a), B = BigInt(b);

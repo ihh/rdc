@@ -66,10 +66,10 @@ export function decode(ct, code) {
     const shift = BigInt(ct.tag_width + f.offset);
     if (f.sub) {
       const v = decode(f.sub, code >> shift);
-      s = s.replace(f.holes[0], v);
+      s = s.split(f.holes[0]).join(v);
     } else {
       const j = Number((code >> shift) & ((1n << BigInt(f.width)) - 1n));
-      f.holes.forEach((h, k) => { s = s.replace(h, f.tuples[j][k]); });
+      f.holes.forEach((h, k) => { s = s.split(h).join(f.tuples[j][k]); });
     }
   }
   return s;
@@ -104,4 +104,21 @@ export function randomState(ct, rnd = Math.random) {
     code |= v << shift;
   }
   return code;
+}
+
+// ---- profiling builds (rdc --profile) ----------------------------------------
+// The kernel counts the exact number of original wasm instructions executed by
+// every attempt (bond selection, dispatch, units, fire) into a histogram.
+export function readProfile(sim) {
+  const m = sim.meta; if (!m.profile) throw Error('not a profiling build');
+  const base = sim.x.prof_ptr(), nb = m.profile_bins;
+  const bins = new Uint32Array(sim.x.memory.buffer, base, nb);
+  const sum = new BigUint64Array(sim.x.memory.buffer, base + 4 * nb, 1)[0];
+  const max = new Uint32Array(sim.x.memory.buffer, base + 4 * nb + 8, 1)[0];
+  let n = 0; for (const c of bins) n += c;
+  const q = p => { let acc = 0; const t = p * n; for (let i = 0; i < nb; i++) { acc += bins[i]; if (acc >= t) return i; } return nb - 1; };
+  return { attempts: n, mean: n ? Number(sum) / n : 0, p50: q(0.5), p99: q(0.99), p999: q(0.999), max };
+}
+export function resetProfile(sim) {
+  const m = sim.meta; new Uint8Array(sim.x.memory.buffer, sim.x.prof_ptr(), 4 * m.profile_bins + 16).fill(0);
 }
