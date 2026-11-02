@@ -118,6 +118,7 @@ simple(i32_eqz,0x45). simple(i32_eq,0x46). simple(i32_ne,0x47).
 simple(i32_lt_u,0x49). simple(i32_gt_u,0x4B). simple(i32_le_u,0x4D). simple(i32_ge_u,0x4F).
 simple(i64_eqz,0x50). simple(i64_eq,0x51). simple(i64_ne,0x52).
 simple(i64_lt_u,0x54). simple(i64_gt_u,0x56). simple(i64_le_u,0x58). simple(i64_ge_u,0x5A).
+simple(f64_abs,0x99). simple(f64_nearest,0x9E). simple(i64_trunc_f64_s,0xB0).
 simple(f64_eq,0x61). simple(f64_ne,0x62). simple(f64_min,0xA4). simple(f64_max,0xA5). simple(f64_lt,0x63). simple(f64_gt,0x64). simple(f64_le,0x65). simple(f64_ge,0x66).
 simple(i32_add,0x6A). simple(i32_sub,0x6B). simple(i32_mul,0x6C). simple(i32_div_u,0x6E).
 simple(i32_rem_u,0x70). simple(i32_and,0x71). simple(i32_or,0x72). simple(i32_xor,0x73).

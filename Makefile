@@ -28,10 +28,14 @@ out/clocks_mixed/model.wasm: models/test/clocks_mixed.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/clocks_mixed --vectors=all
 out/decay_clock/model.wasm: models/test/decay_clock.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/decay_clock --vectors=all
+out/seasonal/model.wasm: models/test/seasonal.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/seasonal --vectors=all
+out/timed_mix/model.wasm: models/test/timed_mix.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/timed_mix --vectors=all
 out/ticker/model.wasm: models/test/ticker.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/ticker --vectors=40
 DIRTESTS = $(TOPOS:%=out/walker-%/model.wasm) $(TOPOS:%=out/pointer-%/model.wasm) $(TOPOS:%=out/runtumble-%/model.wasm)
-CLOCKTESTS = out/clocks_mixed/model.wasm $(TOPOS:%=out/decay_clock-%/model.wasm) out/ticker/model.wasm
+CLOCKTESTS = out/seasonal/model.wasm out/timed_mix/model.wasm out/clocks_mixed/model.wasm $(TOPOS:%=out/decay_clock-%/model.wasm) out/ticker/model.wasm
 WORLDTESTS = $(TOPOS:%=out/decay-%/model.wasm) $(TOPOS:%=out/counter-%/model.wasm)
 
 out/%-prof/model.wasm: models/%.pl lib/*.pl rdc.pl
@@ -55,6 +59,7 @@ test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS
 	node tests/test_dir.mjs $(TOPOS:%=out/walker-%) $(TOPOS:%=out/runtumble-%)
 	node tests/test_geometry.mjs
 	node tests/test_clock.mjs
+	node tests/test_time.mjs
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)
 	cd v0 && $(SWIPL) -q -g run_tests -t halt -s tests/test_compiler.pl && node tests/test_runtime.mjs
 

@@ -113,6 +113,16 @@ test(species_and_faces_desugar) :-
     ref_dir_weights(M, f, side, Ws), assertion(Ws == [0.0, 1.0, 0.0, 0.0]),
     ref_cells(M, Cells), assertion(Cells == [e, f]).
 
+test(time_rates_match_reference_at_several_times) :-
+    forall(member(F, ['models/test/seasonal.pl', 'models/test/timed_mix.pl']),
+           ( compile(F, M, IR, _),
+             forall(member(T, [0.0, 0.7, 2.5, 9.1]),
+                    ( nb_setval(rd_time, T), check_ir_exhaustive(M, IR, report(_, Bad)), assertion(Bad == []) )) )),
+    nb_setval(rd_time, 0.0).
+
+test(time_rate_bound_is_static_rate) :-
+    compile('models/test/seasonal.pl', _, ir(_,_,_,Bound,_), _), assertion(abs(Bound - 0.6) < 1e-12).
+
 :- end_tests(semantics).
 
 :- begin_tests(rejections).
@@ -134,5 +144,11 @@ test(unexported_world_predicate) :- rejects('models/test/reject_unexported.pl', 
 test(world_predicate_redefined)   :- rejects('models/test/reject_world_redefined.pl', redefines_world_predicate).
 test(world_mismatch, [throws(rd(world_mismatch, _))]) :-
     load_model('models/test/world_hex.pl', [world(vn)], _).
+
+test(time_in_guard)        :- rejects('models/test/reject_time_guard.pl', time_used_outside_rate).
+test(time_rate_unbounded)  :- rejects('models/test/reject_time_unbounded.pl', time_rate_unbounded).
+test(time_rate_negative)   :- rejects('models/test/reject_time_negative.pl', time_rate_may_be_negative).
+test(time_in_dir)          :- rejects('models/test/reject_time_dir.pl', time_outside_reaction).
+test(time_in_output)       :- rejects('models/test/reject_time_output.pl', time_in_output).
 
 :- end_tests(rejections).

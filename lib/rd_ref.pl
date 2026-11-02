@@ -35,7 +35,10 @@ ref_cells(Model, Cells) :-
 %   Outs: sorted list of o(C,D,Rate) for one clause, including identities.
 ref_clause_outcomes(Model, rc(I,H,Body,Line,_), A, B, Outs) :-
     model_module(Model, M),
-    copy_term(H-Body, r(A1,B1,C,D,R)-Body1),
+    copy_term(H-Body, r(A1,B1,C,D,R)-Body0),
+    % time(T) is the current time (nb rd_time, default 0)
+    ( nb_current(rd_time, Now) -> true ; Now = 0.0 ),
+    bind_time(Body0, Now, Body1),
     ( A1 = A, B1 = B ->
         run_bounded(Model, findall(o(C,D,R), M:Body1, Raw), clause(I,Line))
     ; Raw = [] ),
@@ -75,3 +78,8 @@ ref_generator(Model, Entries) :-
     ref_cells(Model, Cells),
     findall(g(A,B,Chs), (member(A,Cells), member(B,Cells),
                          ref_channels(Model, A, B, Chs), Chs \== []), Entries).
+
+bind_time(V, _, V) :- var(V), !.
+bind_time((A,B), N, (A1,B1)) :- !, bind_time(A, N, A1), bind_time(B, N, B1).
+bind_time(time(T), N, T = N) :- !.
+bind_time(G, _, G).

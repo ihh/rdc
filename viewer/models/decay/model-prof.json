@@ -48,7 +48,7 @@
   ],
   "init": [ {"code":"0", "term":"a", "weight":1.0} ],
   "initial_pages":1,
-  "module_bytes":1939,
+  "module_bytes":3072,
   "plan": {
     "analyser_bound":0.3,
     "cases":1,
@@ -66,6 +66,7 @@
   "state_bits":1,
   "states":2,
   "table_bytes":40,
+  "time_rates": [],
   "unfolding": [],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

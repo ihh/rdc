@@ -27,7 +27,7 @@ gen(Dir, K) :-
     setup_call_cleanup(open(F, write, S), write_model(S, KMax, LMax, JMax, Ts), close(S)).
 
 template(T) :- member(T, [swap, move, inc, flip, exch, eq, ratefn, unfold_ok, unfold_overlap,
-                          neg, joint_inc, joint_move, anyswap, reach, wjump]).
+                          neg, joint_inc, joint_move, anyswap, reach, wjump, timed_inc, timed_swap]).
 
 rate(R) :- pick([0.1, 0.25, 0.5, 1.0, 0.05], R).
 
@@ -67,6 +67,9 @@ rule(reach, R, T) :- format(atom(T), 'r(o(K,L), B, o(K2,L), B, ~w) :- reach(K, K
 rule(demote_type, R, T) :- format(atom(T), 'r(o(K,L), e, o(L,L), e, ~w).', [R]).
 rule(demote_joint, R, T) :- format(atom(T), 'r(o(K,L), e, e, w(0,L), ~w).', [R]).
 rule(wjump, R, T) :- format(atom(T), 'r(w(X,Y), o(K,L), o(K,L), w(X,Y), ~w) :- X == Y.', [R]).
+
+rule(timed_inc, R, T) :- format(atom(T), 'r(o(K,L), B, o(K1,L), B, ~w * exp(-Tm) * (K + 1)) :- time(Tm), kmax(KM), K < KM, K1 is K + 1.', [R]).
+rule(timed_swap, R, T) :- format(atom(T), 'r(o(K,L), e, e, o(K,L), ~w * (1 + cos(Tm)) / 2) :- time(Tm).', [R]).
 
 dir_template(D) :- member(D, [east_by_k, zero_on_s, opp_w, all_zero_e, computed, next_o]).
 dir_rule(east_by_k, 'dir(o(K,_), 0, W) :- W is K + 1.').

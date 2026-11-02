@@ -34,6 +34,7 @@ bounding the total outgoing hazard of every (A,B).
 :- use_module(rd_type).
 :- use_module(rd_units).
 :- use_module(rd_clock).
+:- use_module(rd_texpr).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(aggregate)).
@@ -52,6 +53,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     IR = ir(CT, W, Cases, _, _),
     plan_units(IR, Opts, plan(Dispatch, Groups, Bound), PlanStats),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
+    % time-dependent rates: distinct expressions get indices 1.. (0 = constant)
+    findall(E, ( member(G, Groups), member(u(_,_,_,Rows,_,_), G), member(_-Os, Rows),
+                 member(o(x(_, E),_,_,_), Os) ), Es0),
+    list_to_set(Es0, TExprs), nb_setval(rd_texprs, TExprs),
     tables_base(TB),
     layout_groups(Groups, TB, Placed, End0),
     ( memberchk(dirs(DirSpec), Opts) -> true ; DirSpec = none ),
@@ -91,11 +96,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     Types = [ func([], [i64]), func([i64,i64,f64],[i32]), func([i64,i64,i32],[i32]),
               func([i32],[i32]), func([i32,i32,i32],[]), func([i64],[]),
               func([],[i32]), func([],[f64]), func([i64,i32],[i32]),
-              func([f64],[f64]), func([i64],[i32]), func([i32],[f64]), func([i32],[]), func([],[]) ],
+              func([f64],[f64]), func([i64],[i32]), func([i32],[f64]), func([i32],[]), func([],[]),
+              func([i32,f64],[f64]), func([f64],[]) ],
     next_instrs(NextBody),
     Funcs = [ fn(0, [i64], NextBody),
-              fn(1, [i32,i32,i32,f64], AttemptBody),
-              fn(2, [i32,i32,i32,i32,i32], EnumBody),
+              fn(1, [i32,i32,i32,f64,i32], AttemptBody),
+              fn(2, [i32,i32,i32,i32,i32,i32], EnumBody),
               fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64], RunBody),
               % configure(w, h, topology); also lays out the clock event tree
               % after the grid (see tree_layout_instrs)
@@ -105,7 +111,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               fn(7, [], [ f64_const(Bound) ]),
               fn(6, [], [ i32_const(W) ]),
               fn(6, [], [ i32_const(ProfOff) ]),
-              fn(8, [i64,i32,i32], DirPick) | ClockFns ],
+              fn(8, [i64,i32,i32], DirPick) | MoreFns ],
     % sheared boundary: global 11 = (H/N) mod W, global 12 = (W - global 11) mod W
     (   ShearN > 0
     ->  ShearCfg = [ local_get(1), i32_const(ShearN), i32_div_u, local_get(0), i32_rem_u, global_set(11),
@@ -116,6 +122,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                i32_const(0), global_set(4), i32_const(K), global_set(3),
                local_get(0), local_get(1), i32_mul, global_set(10) ],
              TreeCfg, [ f64_const(0.0), global_set(9) ], ShearCfg ], ConfigureBody),
+    math_funcs(MathFns),
+    eval_body(EvalBody),
+    append([ClockFns, MathFns, [ fn(14, [], EvalBody), fn(15, [], [local_get(0), global_set(9)]) ]], MoreFns),
     Globals = [ global(i64, true, i64_const(0x853C49E6748FEA9B)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(4)), global(i32, true, i32_const(0)),
@@ -131,7 +140,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 export(prof_ptr, func, 9), export(dir_pick, func, 10),
                 export(ln, func, 11), export(clock_class, func, 12), export(clock_sample, func, 13),
                 export(clock_init, func, 16), export(touch, func, 17), export(now, func, 18),
-                export(clock_params_ptr, func, 19) ],
+                export(clock_params_ptr, func, 19), export(exp, func, 20), export(sin, func, 21),
+                export(cos, func, 22), export(eval_rate, func, 23), export(set_now, func, 24) ],
     Data0 = [ data(DB, DirBytes), data(TB, TableBytes) ],
     ( DirBytes0 == [] -> Data1 = Data0 ; append(Data0, [data(DirOff, DirBytes0)], Data1) ),
     ( ClockBytes == [] -> Data = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data) ),
@@ -151,6 +161,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(GM, (member(G, Placed), group_meta(G, GM)), GroupMeta),
     prof_bins(NB),
     dir_meta(DirSpec, DirMeta),
+    findall(J, ( member(E, TExprs), format(string(J), '~w', [E]) ), TExprsJ),
     clock_meta(ClockPlaced, ClockMeta),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
@@ -159,7 +170,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               grid_offset: GridOff, initial_pages: Pages, cases: NCases,
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
-              plan: PlanStats, groups: GroupMeta, directions: DirMeta,
+              plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds,
               certificate: Cert, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -181,7 +192,7 @@ layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     RB is (Off1 + 3) // 4 * 4,
     TB is (RB + 4*(Size+1) + 7) // 8 * 8,
     OB is TB + 8*Size,
-    ( Progs = [_] -> Stride = 24 ; Stride = 32 ),
+    ( Progs = [_], \+ unit_timed(U) -> Stride = 24 ; Stride = 32 ),
     aggregate_all(sum(L), (member(_-Os, Rows), length(Os, L)), NOut),
     aggregate_all(max(L), (member(_-Os, Rows), length(Os, L)), MaxRow0),
     ( var(MaxRow0) -> MaxRow = 0 ; MaxRow = MaxRow0 ),
@@ -195,6 +206,14 @@ place_map(k(S,O,W,R,St,map(Cls,N)), k(S,O,W,R,St,map(Cls,N,Base,Bytes)), Off0, O
 
 % A unit's bytes start where the previous unit ended (units end 8-aligned):
 % maps first (if any), padding, then the row index, totals and outcomes.
+unit_timed(u(_,_,_,Rows,_,_)) :- member(_-Os, Rows), member(o(x(_,_),_,_,_), Os), !.
+
+% outcome slot at offset 24 (32-byte strides): low half copy-program index,
+% high half time-expression index (0 = constant rate)
+outcome_slot(P, R, Slot) :-
+    (   R = x(_, E) -> nb_getval(rd_texprs, Es), nth1(EI, Es, E0), E0 == E, ! ; EI = 0 ),
+    Slot is P \/ (EI << 32).
+
 unit_data(pu(u(_,Comps,Size,Rows,_,_), RB, TB, OB, Stride, _), Bytes) :-
     maps_bytes(Comps, RB, MapBytes, MapEnd),
     PadM is RB - MapEnd, length(PadMB, PadM), maplist(=(0), PadMB),
@@ -204,8 +223,9 @@ unit_data(pu(u(_,Comps,Size,Rows,_,_), RB, TB, OB, Stride, _), Bytes) :-
     row_totals(0, Size, Rows, Totals),
     maplist(f64_bytes, Totals, TB0), append(TB0, TotBytes),
     findall(Bs, ( member(_-Os, Rows), member(o(R,Cb,Db,P), Os),
-                  f64_bytes(R, RBs), u64_bytes(Cb, CBs), u64_bytes(Db, DBs),
-                  ( Stride =:= 32 -> u64_bytes(P, PBs) ; PBs = [] ),
+                  rd_analyze:rate_ub(R, RU),
+                  f64_bytes(RU, RBs), u64_bytes(Cb, CBs), u64_bytes(Db, DBs),
+                  ( Stride =:= 32 -> outcome_slot(P, R, Slot), u64_bytes(Slot, PBs) ; PBs = [] ),
                   append([RBs, CBs, DBs, PBs], Bs) ), OBs0),
     append(OBs0, OBytes),
     append([MapBytes, PadMB, IB, PadBytes, TotBytes, OBytes], Bytes).
@@ -229,7 +249,7 @@ map_bytes1(k(_,_,W,_,_,map(Cls,_,Base,Sz)), Acc-Off, Acc2-End) :-
 % agrees with scanning the row).
 row_totals(K, Size, _, []) :- K >= Size, !.
 row_totals(K, Size, Rows, [T|Ts]) :-
-    ( Rows = [K-Os|Rows1] -> foldl([o(R,_,_,_),A0,A1]>>(A1 is A0+R), Os, 0.0, T) ; T = 0.0, Rows1 = Rows ),
+    ( Rows = [K-Os|Rows1] -> foldl([o(R,_,_,_),A0,A1]>>(rd_analyze:rate_ub(R,U), A1 is A0+U), Os, 0.0, T) ; T = 0.0, Rows1 = Rows ),
     K1 is K+1, row_totals(K1, Size, Rows1, Ts).
 
 row_index(K, Size, Rows, Addr, Stride, [Addr|Rest]) :-
@@ -286,7 +306,29 @@ unit_code(Mode, PU, [block(Body)]) :-
     ( Mode == attempt -> Loop = Loop0 ; append([LoopPre, Fire, LoopPost], Loop) ),
     append(Prefix, [loop(Loop)], Body).
 
-unit_pieces(Mode, pu(u(t(MA,VA,MB,VB),Comps,Size,_,Progs,_), RB, TB, _, Stride, _),
+unit_pieces(Mode, pu(U, RB, TB, OB, Stride, MR), Pieces) :-
+    unit_pieces1(Mode, pu(U, RB, TB, OB, Stride, MR), Pieces0),
+    (   unit_timed(U) -> timed_pieces(Mode, Pieces0, Pieces) ; Pieces = Pieces0 ).
+
+% Time-dependent outcomes: the stored rate is the bound U. attempt: after
+% selection, fire with probability r(now)/U (thinning), else nothing happens.
+% enumerate: report r(now). (attempt local 7 / enumerate local 8: expression)
+timed_pieces(attempt, pieces(P, LP, Fire, Post), pieces(P, LP, Fire1, Post)) :-
+    Thin = [ local_get(4), i32_load(28), local_tee(7),
+             if([ local_get(7), global_get(9), call(23),
+                  call(0), i64_const(11), i64_shr_u, f64_convert_i64_u,
+                  f64_const(1.1102230246251565e-16), f64_mul, local_get(4), f64_load(0), f64_mul,
+                  f64_le, if([ i32_const(0), return ]) ]) ],
+    append(Thin, Fire, Fire1).
+timed_pieces(enumerate, pieces(P, LP, Fire, Post), pieces(P, LP1, Fire, Post)) :-
+    Old = [ local_get(7), local_get(4), f64_load(0), f64_store(0) ],
+    New = [ local_get(7), local_get(4), f64_load(0),
+            local_get(4), i32_load(28), local_tee(8), global_get(9), call(23),
+            local_get(8), i32_eqz, select, f64_store(0) ],
+    append(Pre, OldTail, LP), append(Old, Rest, OldTail), !,
+    append([Pre, New, Rest], LP1).
+
+unit_pieces1(Mode, pu(u(t(MA,VA,MB,VB),Comps,Size,_,Progs,_), RB, TB, _, Stride, _),
             pieces(Prefix, LoopPre, Fire, LoopPost)) :-
     test_instrs(0, MA, VA, TA), test_instrs(1, MB, VB, TBi),
     key_instrs(Comps, KI0),
@@ -699,7 +741,7 @@ alt_bounds(Dispatch, Groups, Bound, NA, Bs) :-
 
 group_bound_cg(Units, S) :-
     foldl([u(_,_,_,Rows,_,_), A0, A1]>>(
-              aggregate_all(max(T), ( member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(X1 is X0+R), Os, 0.0, T) ), M0),
+              aggregate_all(max(T), ( member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), M0),
               ( var(M0) -> M = 0.0 ; M = M0 ), A1 is A0 + M), Units, 0.0, S).
 
 clock_layout(none, _, Off, none, Off, []) :- !.
@@ -1001,3 +1043,77 @@ clock_meta(cp(_, _, Classes, AltBounds, _), _{ classes: Cs, valid: V }) :-
     nb_getval(rd_world_degree, Deg),
     (   forall(( member(cl(_, M, A), Classes), M \== default ),
                ( nth0(A, AltBounds, B), M * Deg * B =< 1.0 + 1e-12 )) -> V = true ; V = false ).
+
+%% ---------------------------------------------------------------------------
+%% Time-dependent rates: eval_rate(e, t) (function 23) evaluates expression e
+%% (1..) at t; 0 or an unknown index gives 0. exp, sin, cos (20-22) are
+%% range-reduced polynomial approximations (relative error ~1e-16 for moderate
+%% arguments).
+
+eval_body(Is) :-
+    nb_getval(rd_texprs, Es),
+    (   Es == [] -> Is = [f64_const(0.0)]
+    ;   length(Es, N), N1 is N - 1, numlist(0, N1, Ls),
+        findall(B, ( member(E, Es), texpr_wasm(E, 1, C), append(C, [return], B) ), Bodies),
+        % br_table index = expression index: 0 -> default (after the switch), e -> body e-1
+        switch([local_get(0), br_table([N|Ls], N)], Bodies, Sw),
+        append(Sw, [f64_const(0.0)], Is) ).
+
+math_funcs([ fn(9, [f64,f64,f64,i64,i64], Exp), fn(9, [f64,f64,f64,i32,f64,f64], Sin),
+             fn(9, [f64,f64,f64,i32,f64,f64], Cos) ]) :-
+    exp_body(Exp), sincos_body(0, Sin), sincos_body(1, Cos).
+
+% exp(x) = 2^k e^r, k = nearest(x / ln 2), |r| <= ln2/2; Taylor to r^13.
+% locals 0 x, 1 k, 2 r, 3 p, 4 ki, 5 k1
+exp_body(Is) :-
+    findall(C, ( between(0, 13, N0), N is 13 - N0, fact(N, F), C is 1.0 / F ), [C13|Cs]),
+    findall(I, ( member(C, Cs), member(I, [local_get(2), f64_mul, f64_const(C), f64_add]) ), Horner),
+    Is0 = [ local_get(0), f64_const(709.782712893384), f64_gt, if([ f64_const(inf), return ]),
+            local_get(0), f64_const(-745.2), f64_lt, if([ f64_const(0.0), return ]),
+            local_get(0), f64_const(1.4426950408889634), f64_mul, f64_nearest, local_tee(1),
+            f64_const(0.6931471803691238), f64_mul, local_get(0), f64_sub, f64_neg,
+            local_get(1), f64_const(1.9082149292705877e-10), f64_mul, f64_sub, local_set(2),
+            f64_const(C13) ],
+    Tail = [ local_set(3),
+             local_get(1), i64_trunc_f64_s, local_tee(4), i64_const(2), i64_div_s_bits, local_set(5),
+             local_get(3),
+             local_get(5), i64_const(1023), i64_add, i64_const(52), i64_shl, f64_reinterpret_i64, f64_mul,
+             local_get(4), local_get(5), i64_sub, i64_const(1023), i64_add, i64_const(52), i64_shl,
+             f64_reinterpret_i64, f64_mul ],
+    append([Is0, Horner, Tail], Is1),
+    % i64 division by 2 truncating toward zero: (k + (k >>> 63)) >> 1
+    replace_div2(Is1, Is).
+
+replace_div2([], []).
+replace_div2([i64_const(2), i64_div_s_bits|T], [i64_const(63), i64_shr_u, local_get(4), i64_add, i64_const(1), i64_shr_s|T2]) :- !,
+    replace_div2(T, T2).
+replace_div2([X|T], [X|T2]) :- replace_div2(T, T2).
+
+fact(0, 1) :- !.
+fact(N, F) :- N1 is N - 1, fact(N1, F1), F is N * F1.
+
+% sin (Off = 0) / cos (Off = 1): k = nearest(x * 2/pi), r = x - k pi/2 (three
+% part Cody-Waite), quadrant q = (k + Off) mod 4.
+% locals 0 x, 1 k, 2 r, 3 r2, 4 q, 5 s, 6 c
+sincos_body(Off, Is) :-
+    findall(C, ( between(1, 8, N0), N is 9 - N0, M is 2*N + 1, fact(M, F), S is (-1)**N, C is S / F ), SCs),
+    findall(C, ( between(1, 9, N0), N is 10 - N0, M is 2*N, fact(M, F), S is (-1)**N, C is S / F ), CCs),
+    horner(SCs, SH), horner(CCs, CH),
+    append([ [ local_get(0), f64_const(0.6366197723675814), f64_mul, f64_nearest, local_set(1),
+               local_get(0), local_get(1), f64_const(1.5707963267341256), f64_mul, f64_sub,
+               local_get(1), f64_const(6.077100506303966e-11), f64_mul, f64_sub,
+               local_get(1), f64_const(2.0222662487959506e-21), f64_mul, f64_sub, local_tee(2),
+               local_get(2), f64_mul, local_set(3),
+               local_get(1), i64_trunc_f64_s, i32_wrap_i64, i32_const(Off), i32_add, i32_const(3), i32_and,
+               local_set(4) ],
+             SH, [ local_get(3), f64_mul, f64_const(1.0), f64_add, local_get(2), f64_mul, local_set(5) ],
+             CH, [ local_get(3), f64_mul, f64_const(1.0), f64_add, local_set(6) ],
+             [ local_get(4), i32_eqz, if([ local_get(5), return ]),
+               local_get(4), i32_const(1), i32_eq, if([ local_get(6), return ]),
+               local_get(4), i32_const(2), i32_eq, if([ local_get(5), f64_neg, return ]),
+               local_get(6), f64_neg ] ], Is).
+
+% Horner over r2 (local 3) for coefficients highest first, leaving the sum
+% without the constant term's final step (caller multiplies by r2 and adds 1).
+horner([C|Cs], [f64_const(C)|Is]) :-
+    findall(I, ( member(K, Cs), member(I, [local_get(3), f64_mul, f64_const(K), f64_add]) ), Is).

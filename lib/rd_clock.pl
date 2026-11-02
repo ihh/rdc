@@ -1,4 +1,5 @@
 :- module(rd_clock, [ compile_clocks/3,     % +Model, +CT, -Spec
+                      compile_clocks/4,     % +Model, +CT, +Opts, -Spec (force: default clocks)
                       g_grid/2,
                       ref_clock/3,          % +Model, +Cell, -clock(Shape, Mean|default)
                       gamma_g_table/3       % +Shape, +N, -Table
@@ -50,9 +51,18 @@ clock_clauses(Model, CCs) :-
     model_hclauses(Model, hclauses(HCs, _)),
     findall(hc(H,B,L), ( member(hc(H,B,L), HCs), ( functor(H, clock, 2) ; functor(H, clock, 3) ) ), CCs).
 
-compile_clocks(Model, CT, Spec) :-
+compile_clocks(Model, CT, Spec) :- compile_clocks(Model, CT, [], Spec).
+
+% force(true): a model without clock/2,3 that still needs the clocked kernel
+% (it uses time/1) gets the default clock(_, 1) for every state.
+compile_clocks(Model, CT, Opts, Spec) :-
     clock_clauses(Model, CCs),
-    (   CCs == [] -> Spec = none
+    (   CCs == [], memberchk(force(true), Opts)
+    ->  CT = ct(_, _, Alts), length(Alts, NA), NA1 is NA - 1,
+        findall(alt([], [AI]), between(0, NA1, AI), AltsOut),
+        findall(cl(1.0, default, AI), between(0, NA1, AI), Classes),
+        Spec = clocks(AltsOut, Classes, [])
+    ;   CCs == [] -> Spec = none
     ;   findall(CC, ( nth1(I, CCs, HC), clock_case(Model, CT, I, HC, CC) ), Cases),
         CT = ct(_, TagW, Alts), length(Alts, NA), NA1 is NA - 1,
         findall(at(AI, Comps, Vals), ( between(0, NA1, AI), alt_values(TagW, AI, Cases, Comps, Vals) ), ATs),

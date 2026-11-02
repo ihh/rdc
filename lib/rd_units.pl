@@ -129,7 +129,7 @@ group_bound(Units, S) :-
     foldl([U,A0,A1]>>(unit_max_row(U, M), A1 is A0+M), Units, 0.0, S).
 
 unit_max_row(u(_,_,_,Rows,_,_), M) :-
-    aggregate_all(max(T), (member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(X1 is X0+R), Os, 0.0, T)), M0),
+    aggregate_all(max(T), (member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T)), M0),
     ( var(M0) -> M = 0.0 ; M = M0 ).
 
 %% ---------------------------------------------------------------------------

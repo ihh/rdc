@@ -40,7 +40,10 @@ compile(Model, Out, Opts) :-
                ; memberchk(merge(false), Opts), O = merge(false)
                ; memberchk(max_merge(MM), Opts), O = max_merge(MM)
                ; memberchk(classes(false), Opts), O = classes(false) ), COpts0),
-    compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, ClockSpec),
+    % time/1 in a reaction body needs the clocked kernel (default clock(_, 1))
+    model_rclauses(M, RCs0),
+    ( member(rc(_,_,RB,_,_), RCs0), sub_term(TG, RB), nonvar(TG), TG = time(_) -> ForceClk = true ; ForceClk = false ),
+    compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, [force(ForceClk)], ClockSpec),
     COpts = [dirs(DirSpec), clocks(ClockSpec), world(World)|COpts0],
     ir_wasm(IR, COpts, Bytes, Meta0),
     make_directory_path(Out),
@@ -92,6 +95,19 @@ write_vectors(M, IR, CT, V, Out) :-
 
 write_vector_file(M, IR, CT, Pairs, Out, Name) :-
     IR = ir(_, _, _, Bound, _),
+    % time-dependent models: channels at several times as well (key "at")
+    IR = ir(_, _, Cases, _, _),
+    ( member(case(_,_,_,_,_,Rows,_,_), Cases), member(_-Os, Rows), member(o(x(_,_),_,_), Os) -> Times = [0.0, 0.7, 2.5, 9.1] ; Times = [] ),
+    findall(T-TV, ( member(T, Times), nb_setval(rd_time, T),
+                    findall(_{a:As, b:Bs, ch:Chs},
+                            ( member(A-B, Pairs), ref_channels(M, A, B, Ch),
+                              encode(CT, A, Ac), encode(CT, B, Bc),
+                              format(string(As), '~w', [Ac]), format(string(Bs), '~w', [Bc]),
+                              findall([Cs,Ds,R], ( member((C-D)-R, Ch), encode(CT, C, Cc), encode(CT, D, Dc),
+                                                   format(string(Cs),'~w',[Cc]), format(string(Ds),'~w',[Dc]) ), Chs) ),
+                            TV) ), AtTimes0),
+    nb_setval(rd_time, 0.0),
+    findall(_{t:T, pairs:TV}, member(T-TV, AtTimes0), AtTimes),
     findall(_{a:As, b:Bs, ch:Chs},
             ( member(A-B, Pairs), ref_channels(M, A, B, Ch),
               encode(CT, A, Ac), encode(CT, B, Bc),
@@ -109,7 +125,7 @@ write_vector_file(M, IR, CT, Pairs, Out, Name) :-
                                           ( Mn == default -> MJ = null ; MJ = Mn ),
                                           encode(CT, A, Ac), format(string(Cs), '~w', [Ac]) ), ClkVs),
     directory_file_path(Out, Name, F),
-    setup_call_cleanup(open(F, write, S), json_write_dict(S, _{bound:Bound, exact_bound:Exact, pairs:Vs, dirs:DirVs, clocks:ClkVs}, [width(0)]), close(S)),
+    setup_call_cleanup(open(F, write, S), json_write_dict(S, _{bound:Bound, exact_bound:Exact, pairs:Vs, dirs:DirVs, clocks:ClkVs, at:AtTimes}, [width(0)]), close(S)),
     length(Vs, NV), format("wrote ~D test vectors~n", [NV]).
 
 exact_or_none(M, CT, E) :- ct_count(CT, N), ( N =< 400 -> exact_bound(M, E) ; E = null ).

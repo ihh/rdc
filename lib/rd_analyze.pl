@@ -35,6 +35,22 @@ case is re-tabulated. Budgets are enforced before any enumeration.
 :- use_module(library(apply)).
 :- use_module(library(pairs)).
 :- use_module(library(aggregate)).
+:- use_module(rd_texpr).
+
+%% Rates of outcomes are numbers, or x(Upper, Expr) for time-dependent rates
+%% (Expr over '$t', Upper its certified bound over t >= 0; see rd_texpr).
+rate_ub(R, R) :- number(R), !.
+rate_ub(x(U, _), U).
+
+rate_at(R, _, R) :- number(R), !.
+rate_at(x(_, E), T, V) :- texpr_eval(E, T, V).
+
+% time(T) goals at the top level of a reaction body: removed, T kept unbound.
+time_split(B, B, []) :- var(B), !.
+time_split((A, B), C, Ts) :- !, time_split(A, A1, T1), time_split(B, B1, T2), append(T1, T2, Ts),
+    ( A1 == true -> C = B1 ; B1 == true -> C = A1 ; C = (A1, B1) ).
+time_split(time(T), true, [T]) :- !.
+time_split(G, G, []).
 
 opt(Opts, Name, Default, V) :- Opt =.. [Name, V], ( memberchk(Opt, Opts) -> true ; V = Default ).
 
@@ -100,14 +116,15 @@ combine_tests(Tests, Src, M, V) :-
 %% One case of one clause
 
 clause_case(Model, Opts, CT, rc(I, H, Body, Line, Names), Case) :-
-    copy_term(t(H, Body, Names), t(r(PA,PB,PC,PD,PR), B1, N1)),
+    copy_term(t(H, Body, Names), t(r(PA,PB,PC,PD,PR), B0, N1)),
+    time_split(B0, B1, TVs),
     match(PA, CT, 0, a, TA, RA),
     match(PB, CT, 0, b, TB, RB),
     append(TA, TB, Tests), append(RA, RB, Recs),
     combine_tests(Tests, a, MA, VA), combine_tests(Tests, b, MB, VB),
     classify(Recs, B1, PR, PC, PD, KeyRecs, PassRecs),
     head_description(PA, PB, PC, PD, PR, N1, Desc),
-    tabulate_loop(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR,B1,N1), I-Line-Desc,
+    tabulate_loop(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,B1,N1), I-Line-Desc,
                   KeyComps, Rows, Copies, Demoted, FinalKeys),
     Rows \== [],
     maplist(rec_name(N1), FinalKeys, KeyNames),
@@ -203,7 +220,7 @@ key_comp(joint(_, Src, Off, W, Ts), kc(Src, Off, W, Radix, _)) :- length(Ts, Rad
 strides([], _, []).
 strides([kc(S,O,W,R,St)|T], St, [kc(S,O,W,R,St)|T2]) :- St2 is St*R, strides(T, St2, T2).
 
-tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR,Body,Names), I-Line-Desc, Result) :-
+tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I-Line-Desc, Result) :-
     maplist(key_comp, KeyRecs, KCs0), strides(KCs0, 1, KCs),
     foldl([kc(_,_,_,R,_),S0,S1]>>(S1 is S0*R), KCs, 1, TableSize),
     opt(Opts, max_case_table, 1 << 20, MaxT),
@@ -213,12 +230,17 @@ tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR,Body,Names), I-Lin
         rd_error(case_table_over_budget, clause(I, Line, Desc, key(KN, Radices), size(TableSize, MaxT))) ),
     maplist([whole(V,_,_,_),V]>>true, PassRecs, PVs),
     model_module(Model, M),
-    run_bounded(Model,
-        findall(Key-Outs,
-                ( enum_keys(KeyRecs, KCs, 0, Key),
-                  findall(o(PVs, PA, PB, PC, PD, PR), M:Body, Outs) ),
-                Raw),
-        clause(I, Line)),
+    % With time(T) in the body, T stays unbound: using it outside the rate
+    % (in a guard) raises an instantiation error, reported as such.
+    catch(run_bounded(Model,
+              findall(Key-Outs,
+                      ( enum_keys(KeyRecs, KCs, 0, Key),
+                        findall(o(PVs, PA, PB, PC, PD, PR-TVs), M:Body, Outs) ),
+                      Raw),
+              clause(I, Line)),
+          error(instantiation_error, _),
+          ( TVs \== [] -> rd_error(time_used_outside_rate, clause(I, Line, Desc))
+          ; rd_error(instantiation_error_in_body, clause(I, Line, Desc)) )),
     process_rows(Raw, CT, PassRecs, I-Line-Desc, Rows0, CopySets, Demote),
     (   Demote \== [] -> sort(Demote, Idxs), Result = demote(Idxs)
     ;   consistent_copies(CopySets, PassRecs, Copies, Bad),
@@ -239,12 +261,15 @@ process_rows([Key-Outs|T], CT, PassRecs, Where, [Key-Os|Rows], CopySets, Demote)
     foldl(process_outcome(CT, PassRecs, Where), Outs, []-([]-[]), Os0-(CS0-D0)),
     sort(Os0, Os1),
     functional_row(Os1, Where),
-    exclude([o(_,_,R)]>>(R =:= 0), Os1, Os2),
+    exclude([o(_,_,R)]>>(rate_ub(R, U), U =:= 0), Os1, Os2),
     maplist([o(C,D,R),o(R,C,D)]>>true, Os2, Os),
     process_rows(T, CT, PassRecs, Where, Rows, CS1, D1),
     append(CS0, CS1, CopySets), append(D0, D1, Demote).
 
-process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR), Os-(CS-Dm), [o(Cb,Db,Rate)|Os]-(CS2-Dm2)) :-
+process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs), Os-(CS-Dm), [o(Cb,Db,Rate)|Os]-(CS2-Dm2)) :-
+    (   maplist(=('$t'), TVs) -> true
+    ;   rd_error(time_variable_bound_in_body, clause(I, Line, Desc)) ),
+    (   ( sub_term(X, PC-PD), X == '$t' ) -> rd_error(time_in_output, clause(I, Line, Desc)) ; true ),
     rate_value(PR, I-Line-Desc, PA, PB, Rate),
     (   encode_out(CT, PC, PVs, 0, c, Cb, CopC), encode_out(CT, PD, PVs, 0, d, Db, CopD)
     ->  append(CopC, CopD, Cops), msort(Cops, CopsS),
@@ -257,6 +282,16 @@ process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR), Os-(CS-D
         findall(K, (nth0(K, PVs, V), member_eq(V, OVs2)), Ks),
         Cb = 0, Db = 0, CS2 = CS, append(Ks, Dm, Dm2) ).
 
+rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
+    ground(PR), sub_term(X, PR), X == '$t', !,
+    texpr_check(PR, clause(I, Line, Desc)),
+    texpr_bounds(PR, Lo, Hi),
+    (   Lo \== ninf, Lo >= 0 -> true
+    ;   rd_error(time_rate_may_be_negative, clause(I, Line, Desc, inputs(PA,PB), PR, lower(Lo))) ),
+    (   Hi \== inf -> true
+    ;   rd_error(time_rate_unbounded, clause(I, Line, Desc, inputs(PA,PB), PR)) ),
+    U is float(Hi),
+    ( U =:= 0 -> Rate = 0.0 ; Rate = x(U, PR) ).
 rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
     (   number(PR) -> R0 = PR
     ;   ground(PR), catch(R0 is PR, _, fail) -> true
@@ -350,7 +385,7 @@ case_top_profile(case(_,_,_,tests(MA,VA,MB,VB),KCs,Rows,_,_), Profile) :-
             ( member(Key-Os, Rows),
               top_alt(a, MA, VA, KCs, Key, IA),
               top_alt(b, MB, VB, KCs, Key, IB),
-              aggregate_all(sum(R), member(o(R,_,_), Os), T) ),
+              aggregate_all(sum(U), (member(o(R,_,_), Os), rate_ub(R, U)), T) ),
             Ps0),
     msort(Ps0, Ps1), max_per_pair(Ps1, Profile).
 
@@ -382,7 +417,8 @@ ir_outcomes(ir(CT, _, Cases, _, _), A, B, Channels) :-
               A /\ MA =:= VA, B /\ MB =:= VB,
               foldl({A,B}/[kc(S,O,W,_,St),K0,K1]>>(src(S,A,B,X), K1 is K0 + ((X >> O) /\ ((1<<W)-1))*St), KCs, 0, Key),
               memberchk(Key-Os, Rows),
-              member(o(R, Cb, Db), Os),
+              member(o(R0, Cb, Db), Os),
+              ( nb_current(rd_time, Tnow) -> true ; Tnow = 0.0 ), rate_at(R0, Tnow, R), R > 0,
               apply_copies(Copies, c, A, B, Cb, Cc),
               apply_copies(Copies, d, A, B, Db, Dc),
               \+ (Cc =:= A, Dc =:= B),

@@ -230,6 +230,36 @@ two gamma samples (two logs each) take about 130 ns and the two tree updates
 about 120 ns. Cheaper sampling and Morton-ordered leaves (so that a cell and
 its neighbour share most of their path) are the next steps.
 
+### Time-dependent rates
+
+`time(T)` at the top level of a reaction body binds T to the current global
+time, and T may then appear in the rate, and only there:
+
+```prolog
+r(a, X, b, X, 0.3 * (1 + sin(T))) :- time(T).
+```
+
+Rates are arithmetic terms over T built from numbers, `pi`, `+ - * /`,
+integer powers, `min`, `max`, `abs`, `sqrt`, `sin`, `cos` and `exp`. Models that
+use time are simulated with per-cell clocks (default `clock(_, 1)`, so the
+law is the time-inhomogeneous CTMC). A cell's next attempt date is drawn when
+the cell is written (or after its own attempt) and is never revised; at the
+attempt epoch t an outcome fires with probability `k * mu * q(t)`, with rates
+evaluated at t.
+
+The compiler bounds each time-dependent rate over t in [0, inf) by interval
+arithmetic and rejects rates that are unbounded (`exp(T)`) or may be negative
+(`sin(T)`), as well as T in a guard, in an output, or outside reaction
+bodies (`dir/3`, `clock/2,3`, helpers). The bound U is the outcome's static
+rate, so tables, row skips and M are unchanged. After an outcome is selected
+by U, it fires with probability r(t)/U (thinning, one extra uniform draw),
+which makes its probability exactly r(t)/lambda. The kernel evaluates the
+expressions with its own `exp`, `sin` and `cos` (range reduction and
+polynomials; relative error about 2e-16 for moderate arguments).
+`tests/test_time.mjs` checks those functions, the module's per-pair rates at
+four times against the reference, and a seasonal decay against its closed
+form `exp(-0.3 k (t + 1 - cos t))`.
+
 `lib/rd_ref.pl` implements this semantics directly by grounding. It is the
 oracle every other layer is tested against, and is never used by the compiler.
 
@@ -393,7 +423,7 @@ instruction histogram against the certificate. Serve the directory over HTTP
 
 ## Verification
 
-* `tests/test_compiler.pl` (35 tests). The IR is checked against the reference
+* `tests/test_compiler.pl` (42 tests). The IR is checked against the reference
   generator on every ordered pair for `rps`, `decay`, `cavern_tiny` and the
   semantic test models, and on random pairs for `cavern_large` (whose
   reference uses the original, un-unfolded clauses). Other tests cover set

@@ -141,6 +141,7 @@ allowed_builtin(sum_list(_,_)). allowed_builtin(max_list(_,_)). allowed_builtin(
 allowed_builtin(atom(_)).      allowed_builtin(number(_)).  allowed_builtin(integer(_)).
 allowed_builtin(atomic(_)).    allowed_builtin(compound(_)).
 allowed_builtin(functor(_,_,_)). allowed_builtin(arg(_,_,_)). allowed_builtin(_ =.. _).
+allowed_builtin(time(_)).      % reaction bodies only (checked in load_model)
 
 control((_,_)). control((_;_)). control((_->_)). control(\+ _).
 
@@ -160,6 +161,9 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     forall(( member(t(H0,_,L0,_), Terms01), functor(H0, F0, A0),
              ( memberchk(F0/A0, WorldPreds) ; world_core(F0/A0) ; memberchk(F0/A0, WExports) ) ),
            rd_error(redefines_world_predicate, line(L0, F0/A0))),
+    % time(T) may appear only in reaction bodies
+    forall(( member(t(H2,B2,L2,_), Terms01), \+ functor(H2, r, 5), body_call(B2, pos, time/1, _) ),
+           rd_error(time_outside_reaction, line(L2, H2))),
     desugar_species(Terms01, Terms02),
     desugar_faces(Terms02, Terms0),
     % directional: dir/3 defined, or a world predicate called anywhere

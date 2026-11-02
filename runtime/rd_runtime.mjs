@@ -72,6 +72,8 @@ export class Simulation {
     for (let i = 0; i < n; i++) res.push([u[3 * i + 1], u[3 * i + 2], f[3 * i]]);
     return res;
   }
+  // Set the global clock (for tests of time-dependent rates).
+  setTime(t) { this.x.set_now(t); }
   attempt(a, b, u) {
     const fired = this.x.attempt(BigInt.asIntN(64, a), BigInt.asIntN(64, b), u);
     const m = new BigUint64Array(this.x.memory.buffer, 0, 2);

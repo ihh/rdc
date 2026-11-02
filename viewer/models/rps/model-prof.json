@@ -122,7 +122,7 @@
     {"code":"3", "term":"red", "weight":1.0}
   ],
   "initial_pages":1,
-  "module_bytes":5242,
+  "module_bytes":6375,
   "plan": {
     "analyser_bound":1.37,
     "cases":5,
@@ -140,6 +140,7 @@
   "state_bits":2,
   "states":4,
   "table_bytes":2704,
+  "time_rates": [],
   "unfolding": [],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

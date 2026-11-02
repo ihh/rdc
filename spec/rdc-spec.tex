@@ -24,6 +24,7 @@ A program $P$ is a finite set of clauses over terms, with conjunction, disjuncti
 \item \p{dir(S,D,W)}: $w(s,d)$ = first answer, else $1$. \p{faces(S,D)} abbreviates $w(s,d)=[d=d^*]$.
 \item \p{clock(S,K)}, \p{clock(S,K,Mu)}: shape $\kappa_s$, mean $\mu_s$; first answer, else $\kappa_s{=}1$.
 \item \p{world(N)}: selects $W$ (default \p{vn}).
+\item \p{time(T)}, in reaction bodies only: the current time; $T$ may occur only in the rate, a term over $T$ ($+,-,\times,/,$ powers, $\min,\max,|\cdot|,\sqrt{},\sin,\cos,\exp$) proved bounded and nonnegative on $t\ge0$ by interval arithmetic.
 \end{itemize}
 
 \section{3 Statistical law}
@@ -37,7 +38,7 @@ Equal weights give hazard $q$ per oriented bond. \emph{Clocked case}: each site 
 \Phi_i f&=\textstyle f(x,\mathbf a^{i\to0})+\sum_d p_{x_i}(d)\sum_{(c,e)}k\mu_{x_i}q(x_i,x_j;c,e)\\[-1pt]
 &\qquad\cdot\big(f(x^{i,j}_{c,e},\mathbf a^{i,j\to0})-f(x,\mathbf a^{i\to0})\big),
 \end{align*}
-$j=i\oplus\delta_d$, with $a_j$ reset only if $e\ne x_j$. Admissibility: $k\mu_s\max_b\sum q(s,b;\cdot)\le1$; by default $\mu_s=1/(kM_s)$, $M_s$ a certified bound on that sum. Facts: (i) $\kappa\equiv1$ gives $\mathcal L$ for every admissible $\mu$ (thinning); (ii) per attempt, expected firings over mean gap equal $kp\,q$ for all $\kappa$, so $\kappa$ shapes temporal correlation, not intensity; (iii) uniformization with $M\ge\max_{a,b}\sum q(a,b;\cdot)$ (bonds proposed at rate $|\Lambda|kM$, $d\sim p_{x_i}$, accepted w.p.\ $q/M$) samples $\mathcal L$ exactly.
+$j=i\oplus\delta_d$, with $a_j$ reset only if $e\ne x_j$. Admissibility: $k\mu_s\max_b\sum q(s,b;\cdot)\le1$; by default $\mu_s=1/(kM_s)$, $M_s$ a certified bound on that sum. Facts: (i) $\kappa\equiv1$ gives $\mathcal L$ for every admissible $\mu$ (thinning); (ii) per attempt, expected firings over mean gap equal $kp\,q$ for all $\kappa$, so $\kappa$ shapes temporal correlation, not intensity; (iii) with time, $q=q(\cdot;t)$ is evaluated at the attempt epoch and drawn dates are never revised; outcomes are selected by a certified $\bar q\ge\sup_t q$ and fire w.p.\ $q(t)/\bar q$ (thinning), so $\kappa\equiv1$ gives the inhomogeneous CTMC; (iv) uniformization with $M\ge\max_{a,b}\sum q(a,b;\cdot)$ (bonds proposed at rate $|\Lambda|kM$, $d\sim p_{x_i}$, accepted w.p.\ $q/M$) samples $\mathcal L$ exactly.
 
 \section{4 Admissible implementations}
 An implementation is admissible if its path law equals \S3 up to declared, bounded perturbations: probability quantization ($2^{-32}$ thresholds; multiply-shift bias ${\le}|\Lambda|2^{-32}$), floating rounding, approximate transcendentals ($\ln$ to $3{\cdot}10^{-16}$, tabulated gamma quantiles), and an RNG assumed i.i.d.\ uniform. Bit-identity across implementations (CPU, GPU, f32/f64) is not required; reproducibility per seed within one is. Conformance: exact equality of $q$ on finite domains (all pairs, or pairs harvested from trajectories), and distributional tests with known laws.
