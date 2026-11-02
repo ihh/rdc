@@ -100,7 +100,7 @@
     {"code":"11", "term":"s(5)", "weight":5.0}
   ],
   "initial_pages":1,
-  "module_bytes":4345,
+  "module_bytes":4331,
   "plan": {
     "analyser_bound":1.02,
     "cases":2,

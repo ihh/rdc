@@ -96,7 +96,7 @@
     {"code":"7", "term":"s(3)", "weight":7.5}
   ],
   "initial_pages":1,
-  "module_bytes":3430,
+  "module_bytes":3416,
   "plan": {
     "analyser_bound":1.02,
     "cases":2,

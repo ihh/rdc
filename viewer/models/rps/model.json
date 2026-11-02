@@ -122,7 +122,7 @@
     {"code":"3", "term":"red", "weight":1.0}
   ],
   "initial_pages":1,
-  "module_bytes":4810,
+  "module_bytes":4790,
   "plan": {
     "analyser_bound":1.37,
     "cases":5,

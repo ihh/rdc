@@ -48,7 +48,7 @@
   ],
   "init": [ {"code":"0", "term":"a", "weight":1.0} ],
   "initial_pages":1,
-  "module_bytes":1953,
+  "module_bytes":1939,
   "plan": {
     "analyser_bound":0.3,
     "cases":1,

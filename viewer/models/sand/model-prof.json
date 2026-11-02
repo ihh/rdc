@@ -57,7 +57,7 @@
     {"code":"2", "term":"stone", "weight":10.0}
   ],
   "initial_pages":1,
-  "module_bytes":2685,
+  "module_bytes":2671,
   "plan": {
     "analyser_bound":1.0,
     "cases":1,

@@ -205,17 +205,30 @@ in clause order wins, and no answer means `clock(X, 1)`.
   topology, whether every class satisfies this, and the runtime refuses the
   others.
 
-The kernel for clocked models is event-driven: next times in a binary
-min-heap, an exact `ln` (WebAssembly has none; error below 3e-16), and gamma
-variates sampled as `g(-ln U)` from a table of the unit-mean gamma quantile
-on a grid uniform in ln q (4,096 intervals), computed at compile time by
-Newton's method on the regularized incomplete gamma function. Sampling cost is
-fixed, so the worst case stays certified; a rejection sampler would be
-faster on average but unbounded. Measured on the 256² excitable medium:
-about 2,240 instructions per event (worst observed 4,312, certificate 4,866)
-and 3.4 M events/s. About two thirds of that is the heap: a rescheduled cell
-sinks about 16 levels, twice per event. A calendar queue would make
-scheduling O(1) amortized and is the next step for clocked models.
+The kernel for clocked models is event-driven. Next attempt times sit in a
+fixed-size 4-ary tournament tree: the leaves are the cells' times, padded
+with +inf to 4^k, and each internal node holds the minimum of its four
+children. The shape is fixed at `configure`, so there are no pointers, swaps
+or position arrays. The next event is found by descending from the root
+(the child equal to the node's value, chosen without branches), and a
+rescheduled cell updates its path upward, stopping where a node is unchanged.
+Both are k = ceil(log4 cells) levels, 8 at 256², against 16 for a binary heap,
+and the event order is exact (the trajectories are identical to the heap's).
+A calendar queue would be O(1) amortized but has an O(N) worst case, which
+the per-attempt certificate cannot accommodate. Gamma variates are sampled as
+`g(-ln U)` from a table of the unit-mean gamma quantile on a grid uniform in
+ln q (4,096 intervals), computed at compile time by Newton's method on the
+regularized incomplete gamma function, with an exact `ln` (WebAssembly has
+none; error below 3e-16). Sampling cost is fixed, so the worst case stays
+certified.
+
+Measured on the 256² excitable medium: about 1,420 instructions per event
+(worst observed about 2,200, certificate 2,502; the binary heap averaged
+2,240 against a certificate of 4,866) and 3.4 M events/s, unchanged from the
+heap. The queue is no longer the bottleneck: of about 290 ns per event, the
+two gamma samples (two logs each) take about 130 ns and the two tree updates
+about 120 ns. Cheaper sampling and Morton-ordered leaves (so that a cell and
+its neighbour share most of their path) are the next steps.
 
 `lib/rd_ref.pl` implements this semantics directly by grounding. It is the
 oracle every other layer is tested against, and is never used by the compiler.
@@ -458,6 +471,11 @@ comparison), now fixed. Its design problems:
 
 ## Limitations and next steps
 
+* **Full tabulation.** A larger merge cap does not make the compiler
+  tabulate state pairs: merging stops at one table per dispatch group keyed on
+  the field classes the rules read (copy fields never enter a key), and merges
+  are evaluated by enumerating the merged table, capped at 65,536 raw entries.
+  Building merged tables from their parts would lift that cap.
 * **Fewer instructions per attempt.** About 183 of every attempt's
   instructions are fixed bond choice, RNG and update, and the per-unit
   prefixes (tests, key, skip) dominate the rest. Merging is greedy, with a
