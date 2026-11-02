@@ -60,7 +60,11 @@ model_directional(Model) :- model_option(Model, directional(D), false), D == tru
 %
 %   neighbours([d(DX,DY), ...]).   backend: neighbour offsets; list order is
 %                                  the direction order (indices 0..k-1)
-%   boundary(periodic, periodic).  backend: x and y boundary conditions
+%   boundary(periodic, Y).         backend: x is periodic; Y is periodic
+%                                  (x,y) ~ (x, y+H), or periodic_sheared(N):
+%                                  (x,y) ~ (x - H/N, y + H), needing H mod N = 0
+%                                  (N = 2 maps an axial hex torus onto a
+%                                  rectangle)
 %   exports([F/A, ...]).           vocabulary visible to models
 %
 % Rules may use the allowed builtins, the world's own predicates, and three
@@ -86,7 +90,9 @@ load_world(Spec, Options, world(Name, K, Offs, Facts)) :-
         sort(Offs, SO), length(SO, K)
     ->  true ; rd_error(world_bad_neighbours, File-Offs) ),
     (   member(t(boundary(BX, BY), true, _, _), Terms0) -> true ; rd_error(world_missing_boundary, File) ),
-    ( BX == periodic, BY == periodic -> true ; rd_error(world_boundary_unsupported, File-boundary(BX,BY)) ),
+    (   BX == periodic, BY == periodic -> Bnd = periodic
+    ;   BX == periodic, BY = periodic_sheared(SN), integer(SN), SN >= 1 -> Bnd = sheared(SN)
+    ;   rd_error(world_boundary_unsupported, File-boundary(BX,BY)) ),
     (   member(t(exports(Ex), true, _, _), Terms0), is_list(Ex) -> true ; rd_error(world_missing_exports, File) ),
     exclude([t(H,_,_,_)]>>(functor(H,F,A), memberchk(F/A, [neighbours/1, boundary/2, exports/1])), Terms0, Rules),
     K1 is K - 1,
@@ -107,7 +113,7 @@ load_world(Spec, Options, world(Name, K, Offs, Facts)) :-
     sort(Facts0, ExFacts),
     findall(direction(D), between(0, K1, D), DirFacts),
     append([[num_dirs(K)], DirFacts, ExFacts], Facts1),
-    Facts = facts(Facts1, Ex).
+    Facts = facts(Facts1, Ex, Bnd).
 
 world_file(Spec, File, Name) :-
     (   atom(Spec), exists_file(Spec) -> File = Spec, file_base_name(Spec, B), file_name_extension(Name, _, B)
@@ -149,7 +155,7 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     (   memberchk(world(WO), Options) -> true ; memberchk(topology(WO), Options) -> true ; WO = none ),
     (   WN0 \== none, WO \== none, WN0 \== WO -> rd_error(world_mismatch, model(WN0)-option(WO))
     ;   WN0 \== none -> WSpec = WN0 ; WO \== none -> WSpec = WO ; WSpec = vn ),
-    load_world(WSpec, Options, World), World = world(_, _, _, facts(WFacts, WExports)),
+    load_world(WSpec, Options, World), World = world(_, _, _, facts(WFacts, WExports, _)),
     findall(F/A, ( member(Fc, WFacts), functor(Fc, F, A) ), WP0), sort(WP0, WorldPreds),
     forall(( member(t(H0,_,L0,_), Terms01), functor(H0, F0, A0),
              ( memberchk(F0/A0, WorldPreds) ; world_core(F0/A0) ; memberchk(F0/A0, WExports) ) ),

@@ -101,7 +101,7 @@ model may use.
 
 ```prolog
 neighbours([d(1,0), d(0,1), d(-1,0), d(0,-1)]).        % back end: offsets, in direction order
-boundary(periodic, periodic).                            % back end: x and y boundaries
+boundary(periodic, periodic).                            % back end: x periodic; y periodic or periodic_sheared(N)
 exports([is_up/1, is_down/1, is_level/1, is_mirror/2]).  % vocabulary visible to models
 is_down(D) :- offset(D, d(0,1)).                         % rules over direction/1, num_dirs/1, offset/2
 ```
@@ -119,15 +119,22 @@ is model x world.
 |---|---|---|
 | `vn` | 4, clockwise from east | `is_next_dir/2`, `is_opposite/2` |
 | `moore` | 8, clockwise from east | `is_next_dir/2`, `is_opposite/2` |
-| `hex` | 6, axial coordinates, rotational order | `is_next_dir/2`, `is_opposite/2` |
+| `hex` | 6, axial coordinates, rotational order; `periodic_sheared(2)` | `is_next_dir/2`, `is_opposite/2` |
 | `side` | von Neumann, with gravity | `is_up/1`, `is_down/1`, `is_level/1`, `is_mirror/2` (no rotation) |
 | `compass` | Moore | `compass(D, Name)`, `is_next_dir/2`, `is_opposite/2` |
 
 In the standard worlds `is_next_dir(L, R)` means R = L+1 mod k and
 `is_opposite(O, D)` means O = D + k/2 mod k; opposition negates the offset,
 while "next" is a cyclic order (a 45-degree turn is not a lattice symmetry).
-The kernels currently support periodic boundaries and offsets within
-distance 1, up to 16 neighbours. The same source can mean different state
+Neighbour offsets are the same at every site. The lattice is
+`Z^2 / <(W,0), (s,H)>`: `periodic` has s = 0, and `periodic_sheared(N)` has
+s = -H/N and needs H divisible by N, so crossing the bottom edge shifts x by
+H/N and crossing the top shifts it back. For axial hex coordinates N = 2 is
+the shear that makes the torus a rectangle; the viewer draws sheared worlds
+with each row offset accordingly, so a hex world wraps seamlessly in both
+directions on screen. The kernels support offsets within distance 1 and up to
+16 neighbours; `tests/test_geometry.mjs` checks every boundary crossing
+against a reference torus. The same source can mean different state
 spaces in different worlds: `cell(s(H)) :- direction(H)` has 4, 6 or 8
 headings. `models/sand.pl` uses the side world.
 

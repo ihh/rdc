@@ -7,7 +7,7 @@ import { instantiate } from '../runtime/rd_runtime.mjs';
 const zero = 0n;  // c(0, 0)
 // chi-square p-value upper tail via Wilson-Hilferty normal approximation
 const chi2z = (x, k) => ((x / k) ** (1 / 3) - (1 - 2 / (9 * k))) / Math.sqrt(2 / (9 * k));
-for (const [topo, W, H] of [['vn', 30, 22], ['hex', 31, 17], ['moore', 24, 24]]) {
+for (const [topo, W, H] of [['vn', 30, 22], ['hex', 31, 18], ['moore', 24, 24]]) {
   const sim = await instantiate(fs.readFileSync(`out/counter-${topo}/model.wasm`), JSON.parse(fs.readFileSync(`out/counter-${topo}/model.json`)));
   const ct = sim.meta.cell_type, alt = ct.alts[0];
   const kOff = BigInt(ct.tag_width + alt.fields[0].offset), dOff = BigInt(ct.tag_width + alt.fields[1].offset);

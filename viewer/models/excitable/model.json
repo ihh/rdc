@@ -139,7 +139,7 @@
   ],
   "init": [ {"code":"1", "term":"fire", "weight":2.0},  {"code":"0", "term":"rest", "weight":98.0} ],
   "initial_pages":1,
-  "module_bytes":36595,
+  "module_bytes":36605,
   "plan": {
     "analyser_bound":1.25,
     "cases":5,
@@ -158,5 +158,5 @@
   "states":6,
   "table_bytes":33136,
   "unfolding": [],
-  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ]}
+  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

@@ -110,7 +110,7 @@ instr(i64_const(N)) --> [0x42], sleb64(N).
 instr(f64_const(F)) --> [0x44], { f64_bytes(F, Bs) }, list(Bs).
 instr(Op) --> { simple(Op, Code) }, !, [Code].
 
-simple(i32_lt_s,0x48). simple(i32_gt_s,0x4A). simple(i64_shr_s,0x87).
+simple(i32_lt_s,0x48). simple(i32_gt_s,0x4A). simple(i32_ge_s,0x4E). simple(i64_shr_s,0x87).
 simple(f64_neg,0x9A). simple(f64_floor,0x9C). simple(f64_sqrt,0x9F).
 simple(i32_trunc_f64_u,0xAB). simple(f64_convert_i64_s,0xB9). simple(f64_convert_i32_s,0xB7).
 simple(i64_reinterpret_f64,0xBD). simple(f64_reinterpret_i64,0xBF).

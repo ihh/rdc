@@ -20,6 +20,8 @@ export class Simulation {
     // the topology argument, if given, must name it.
     if (topology && topology !== this.meta.world.name)
       throw RangeError(`this module was compiled for the ${this.meta.world.name} world`);
+    const N = this.meta.world.shear;
+    if (N && h % N) throw RangeError(`the ${this.meta.world.name} world needs a height divisible by ${N} (sheared vertical wrap)`);
     if (this.clocked && !this.meta.clocks.valid)
       throw RangeError('clock means in this model are too long for its world (firing probabilities would exceed 1)');
     const need = this.x.grid_ptr() + (this.clocked ? 24 : 8) * w * h;

@@ -6,7 +6,7 @@ import { instantiate, decode, randomState, readProfile, resetProfile } from '../
 const $ = id => document.getElementById(id);
 const canvas = $('grid'), ctx = canvas.getContext('2d');
 let cat = [], entry = null, sim = null, fast = null, prof = null, meta = null;
-let N = 128, running = true, image = null, pix = null;
+let N = 128, S = 1, running = true, image = null, pix = null;
 let colorCache = new Map(), brush = null, palette = [];
 let windowStart = performance.now(), windowAttempts = 0, windowEvents = 0, lastRate = 0;
 
@@ -86,8 +86,13 @@ function sampleInit() {
 function reset() {
   N = +$('size').value;
   for (const s of [fast, prof]) if (s) { s.configure(N, N); s.seed(Math.floor(Math.random() * 2 ** 32)); }
-  canvas.width = canvas.height = N;
-  image = ctx.createImageData(N, N); pix = new Uint32Array(image.data.buffer);
+  // Sheared worlds (vertical wrap shifted by H/S) are drawn as a seamless
+  // rectangle: each cell S pixels wide, row r shifted by floor(r/S) cells
+  // plus (r mod S) pixels. For hex (S = 2) rows are sqrt(3)/2 apart.
+  S = meta.world.shear || 1;
+  canvas.width = S * N; canvas.height = N;
+  canvas.style.aspectRatio = S === 2 ? `${N} / ${(N * Math.sqrt(3) / 2).toFixed(2)}` : '1';
+  image = ctx.createImageData(S * N, N); pix = new Uint32Array(image.data.buffer);
   const g = sim.grid(), mode = $('initmode').value;
   if (mode === 'init' && meta.init.length) for (let i = 0; i < g.length; i++) g[i] = sampleInit();
   else if (mode === 'uniform') for (let i = 0; i < g.length; i++) g[i] = randomState(meta.cell_type);
@@ -157,7 +162,11 @@ function draw() {
     const key = wide ? u32[2 * i] + u32[2 * i + 1] * 4294967296 : u32[2 * i];
     let c = colorCache.get(key);
     if (c === undefined) { c = rgbOf(g[i]); colorCache.set(key, c); if (colorCache.size > 200000) colorCache.clear(); }
-    pix[i] = abgr(c);
+    if (S === 1) pix[i] = abgr(c);
+    else {
+      const q = i % N, r = (i - q) / N, px = ((q + Math.floor(r / S)) % N) * S + (r % S), row = r * S * N, v = abgr(c);
+      for (let k = 0; k < S; k++) pix[row + (px + k) % (S * N)] = v;
+    }
     if (counts) { const e = counts.get(c); if (e) e.n++; else counts.set(c, { n: 1, code: g[i] }); }
   }
   ctx.putImageData(image, 0, 0);
@@ -218,8 +227,12 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 function site(ev) {
   const r = canvas.getBoundingClientRect();
-  const x = Math.floor((ev.clientX - r.left) / r.width * N), y = Math.floor((ev.clientY - r.top) / r.height * N);
-  return x >= 0 && y >= 0 && x < N && y < N ? [x, y] : null;
+  const px = Math.floor((ev.clientX - r.left) / r.width * S * N), y = Math.floor((ev.clientY - r.top) / r.height * N);
+  if (px < 0 || y < 0 || px >= S * N || y >= N) return null;
+  // invert the sheared drawing: display column -> cell column
+  const dc = Math.floor(((px - (y % S)) + S * N) % (S * N) / S);
+  const x = ((dc - Math.floor(y / S)) % N + N) % N;
+  return [x, y];
 }
 let painting = false;
 function paint(ev) {

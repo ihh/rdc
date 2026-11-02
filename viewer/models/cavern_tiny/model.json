@@ -383,7 +383,7 @@
     {"code":"4", "term":"c(rock,none,s(0))", "weight":30.0}
   ],
   "initial_pages":1,
-  "module_bytes":31549,
+  "module_bytes":31559,
   "plan": {
     "analyser_bound":1.5499999999999998,
     "cases":13,
@@ -414,5 +414,5 @@
     "clause 8.1 (line 50): unfolded rate/2 into 1 branch(es), est. table 164 -> 164",
     "clause 8 (line 50): unfolded diffuse/4 into 1 branch(es), est. table 164 -> 164"
   ],
-  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ]}
+  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

@@ -95,18 +95,18 @@ test(type_product_not_enumerated) :-
     infer_cell_type(M, CT), ct_count(CT, 263680).
 
 test(world_vocabulary_side) :-
-    load_world(side, [], world(side, 4, _, facts(Fs, Ex))),
+    load_world(side, [], world(side, 4, _, facts(Fs, Ex, periodic))),
     assertion(Ex == [is_up/1, is_down/1, is_level/1, is_mirror/2]),
     assertion(memberchk(is_down(1), Fs)), assertion(memberchk(is_up(3), Fs)),
     assertion(memberchk(is_mirror(0, 2), Fs)),
     assertion(\+ memberchk(is_next_dir(_, _), Fs)).
 
 test(world_vocabulary_compass) :-
-    load_world(compass, [], world(compass, 8, _, facts(Fs, _))),
+    load_world(compass, [], world(compass, 8, _, facts(Fs, _, _))),
     assertion(memberchk(compass(6, north), Fs)), assertion(memberchk(is_opposite(2, 6), Fs)).
 
 test(world_declared_in_model) :-
-    load_model('models/test/world_hex.pl', [], M), model_world(M, world(hex, 6, _, _)).
+    load_model('models/test/world_hex.pl', [], M), model_world(M, world(hex, 6, _, facts(_, _, sheared(2)))).
 
 test(species_and_faces_desugar) :-
     compile('models/test/faces_down.pl', M, _, _),

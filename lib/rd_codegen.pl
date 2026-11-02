@@ -71,7 +71,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     Pages is GridOff // 65536 + 1,
     findall(Bs, (member(G, Placed), member(PU, G), unit_data(PU, Bs)), DataLists),
     append(DataLists, TableBytes),
-    ( memberchk(world(world(WName, K, Offs, _)), Opts) -> true ; WName = vn, K = 4, Offs = [d(1,0),d(0,1),d(-1,0),d(0,-1)] ),
+    (   memberchk(world(world(WName, K, Offs, facts(_, _, Bnd))), Opts) -> true
+    ;   WName = vn, K = 4, Offs = [d(1,0),d(0,1),d(-1,0),d(0,-1)], Bnd = periodic ),
+    ( Bnd = sheared(ShearN) -> nb_setval(rd_world_shear, ShearN) ; ShearN = 0, nb_setval(rd_world_shear, none) ),
     dirs_bytes(Offs, DirBytes), dirs_base(DB),
     dispatch_code(attempt, Dispatch, Placed, [i32_const(0)], AttemptBody0),
     dispatch_code(enumerate, Dispatch, Placed, [local_get(6)], EnumBody),
@@ -104,20 +106,26 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                           i32_const(GridOff), global_get(10), i32_const(3), i32_shl, i32_add, global_set(6),
                           global_get(6), global_get(10), i32_const(3), i32_shl, i32_add, global_set(7),
                           global_get(7), global_get(10), i32_const(2), i32_shl, i32_add, global_set(8),
-                          f64_const(0.0), global_set(9) ]),
+                          f64_const(0.0), global_set(9) | ShearCfg ]),
               fn(5, [], [ local_get(0), global_set(0) ]),
               fn(6, [], [ i32_const(GridOff) ]),
               fn(7, [], [ f64_const(Bound) ]),
               fn(6, [], [ i32_const(W) ]),
               fn(6, [], [ i32_const(ProfOff) ]),
               fn(8, [i64,i32,i32], DirPick) | ClockFns ],
+    % sheared boundary: global 11 = (H/N) mod W, global 12 = (W - global 11) mod W
+    (   ShearN > 0
+    ->  ShearCfg = [ local_get(1), i32_const(ShearN), i32_div_u, local_get(0), i32_rem_u, global_set(11),
+                     local_get(0), global_get(11), i32_sub, local_get(0), i32_rem_u, global_set(12) ]
+    ;   ShearCfg = [] ),
     Globals = [ global(i64, true, i64_const(0x853C49E6748FEA9B)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(4)), global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(0)), global(f64, true, f64_const(0.0)),
-                global(i32, true, i32_const(0)) ],
+                global(i32, true, i32_const(0)),
+                global(i32, true, i32_const(0)), global(i32, true, i32_const(0)) ],
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -147,7 +155,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     clock_meta(ClockPlaced, ClockMeta),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
-    Meta = _{ format: "rd-wasm-v3", world: _{name: WNameS, degree: K, neighbours: OffsJ},
+    Meta = _{ format: "rd-wasm-v3", world: _{name: WNameS, degree: K, neighbours: OffsJ, shear: ShearN},
               state_bits: W, states: NStates, bound: Bound,
               grid_offset: GridOff, initial_pages: Pages, cases: NCases,
               module_bytes: CodeBytes, table_bytes: TableBytesN,
@@ -409,17 +417,7 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     % direction's bits overlap only u's 21 least significant bits, so any
     % outcome probability moves by less than 2^-32 relative. Multiply-shift
     % bias is below W/2^32 per value. Periodic wrap by compare-and-subtract.
-    Neighbour = [
-             global_get(4), i32_const(6), i32_shl, local_get(3), i32_const(3), i32_shl, i32_add,
-             local_set(12),
-             local_get(11), local_get(12), i32_load(DB+4), i32_add, global_get(2), i32_add,
-             local_tee(13), local_get(13), global_get(2), i32_ge_u, global_get(2), i32_mul, i32_sub,
-             local_tee(13), local_get(13), global_get(2), i32_ge_u, global_get(2), i32_mul, i32_sub,
-             global_get(1), i32_mul,
-             local_get(10), local_get(12), i32_load(DB), i32_add, global_get(1), i32_add,
-             local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
-             local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
-             i32_add, local_set(4) ],
+    neighbour_code(Neighbour),
     Fire = [ local_get(6), local_get(7),
              local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(Scale), f64_mul,
              call(1),
@@ -867,18 +865,37 @@ touch_body(GridOff, Is) :-
     resample(0, GridOff, R), paddr(0, P),
     append([R, P, [i32_load(0), call(15)]], Is).
 
+% j from (x, y) = (local 10, local 11) and direction (local 3); result in
+% local 4. Periodic in x; in y periodic, or sheared: crossing the bottom edge
+% adds H/N to x (global 11 = (H/N) mod W), crossing the top subtracts it
+% (global 12 = (W - global 11) mod W). Wraps use compare-and-subtract.
 neighbour_code(Is) :-
     dirs_base(DB),
-    Is = [ global_get(4), i32_const(6), i32_shl, local_get(3), i32_const(3), i32_shl, i32_add,
-           local_set(12),
-           local_get(11), local_get(12), i32_load(DB+4), i32_add, global_get(2), i32_add,
-           local_tee(13), local_get(13), global_get(2), i32_ge_u, global_get(2), i32_mul, i32_sub,
-           local_tee(13), local_get(13), global_get(2), i32_ge_u, global_get(2), i32_mul, i32_sub,
-           global_get(1), i32_mul,
-           local_get(10), local_get(12), i32_load(DB), i32_add, global_get(1), i32_add,
-           local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
-           local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
-           i32_add, local_set(4) ].
+    nb_getval(rd_world_shear, Shear),
+    Dbase = [ global_get(4), i32_const(6), i32_shl, local_get(3), i32_const(3), i32_shl, i32_add,
+              local_set(12) ],
+    WrapW = [ local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub ],
+    (   Shear == none
+    ->  append([ Dbase,
+                 [ local_get(11), local_get(12), i32_load(DB+4), i32_add, global_get(2), i32_add,
+                   local_tee(13), local_get(13), global_get(2), i32_ge_u, global_get(2), i32_mul, i32_sub,
+                   local_tee(13), local_get(13), global_get(2), i32_ge_u, global_get(2), i32_mul, i32_sub,
+                   global_get(1), i32_mul,
+                   local_get(10), local_get(12), i32_load(DB), i32_add, global_get(1), i32_add ],
+                 WrapW, WrapW, [ i32_add, local_set(4) ] ], Is)
+    ;   append([ Dbase,
+                 [ local_get(11), local_get(12), i32_load(DB+4), i32_add, local_tee(13),
+                   i32_const(0), i32_lt_s,
+                   if([ local_get(13), global_get(2), i32_add, local_set(13),
+                        global_get(12), local_set(5) ],
+                      [ local_get(13), global_get(2), i32_ge_s,
+                        if([ local_get(13), global_get(2), i32_sub, local_set(13),
+                             global_get(11), local_set(5) ],
+                           [ i32_const(0), local_set(5) ]) ]),
+                   local_get(13), global_get(1), i32_mul,
+                   local_get(10), local_get(12), i32_load(DB), i32_add, global_get(1), i32_add,
+                   local_get(5), i32_add ],
+                 WrapW, WrapW, WrapW, [ i32_add, local_set(4) ] ], Is) ).
 
 % run(n) for clocked models: n events.
 % locals: 0 n, 1 e, 2 i, 3 dir, 4 j, 5 -, 6 a, 7 b, 8 ev, 9 r, 10 x, 11 y,
