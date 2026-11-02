@@ -1549,8 +1549,9 @@
       "va":"1"
     }
   ],
+  "directional":false,
   "directions":"isotropic (no dir/3)",
-  "format":"rd-wasm-v2",
+  "format":"rd-wasm-v3",
   "grid_offset":48224,
   "groups": [
     {
@@ -1619,7 +1620,7 @@
     {"code":"4", "term":"c(rock,none,s(0,0,0))", "weight":30.0}
   ],
   "initial_pages":1,
-  "module_bytes":63456,
+  "module_bytes":63293,
   "plan": {
     "analyser_bound":2.3499999999999996,
     "cases":21,
@@ -1637,7 +1638,6 @@
   "state_bits":19,
   "states":263680,
   "table_bytes":47968,
-  "topology":null,
   "unfolding": [
     "clause 1 (line 26): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",
     "clause 2 (line 28): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",
@@ -1652,5 +1652,6 @@
     "clause 8.2 (line 55): unfolded rate/2 into 1 branch(es), est. table 384 -> 384",
     "clause 8.1 (line 55): unfolded rate/2 into 1 branch(es), est. table 384 -> 384",
     "clause 8 (line 55): unfolded diffuse/4 into 3 branch(es), est. table 1,048,704 -> 1,152"
-  ]
+  ],
+  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ]}
 }

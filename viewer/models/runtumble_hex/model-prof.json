@@ -81,8 +81,9 @@
       "va":"1"
     }
   ],
+  "directional":true,
   "directions": {"hex":"7 distribution classes"},
-  "format":"rd-wasm-v2",
+  "format":"rd-wasm-v3",
   "grid_offset":17608,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
@@ -99,7 +100,7 @@
     {"code":"11", "term":"s(5)", "weight":5.0}
   ],
   "initial_pages":1,
-  "module_bytes":4393,
+  "module_bytes":4246,
   "plan": {
     "analyser_bound":1.02,
     "cases":2,
@@ -117,6 +118,6 @@
   "state_bits":4,
   "states":7,
   "table_bytes":936,
-  "topology":"hex",
-  "unfolding": []
+  "unfolding": [],
+  "world": {"degree":6, "name":"hex", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 1 ],  [-1, 0 ],  [0, -1 ],  [1, -1 ] ]}
 }

@@ -47,9 +47,9 @@ or isotropic, when every state has equal weights.
 :- use_module(library(aggregate)).
 :- use_module(library(pairs)).
 
-% Directions are indices 0..deg-1, clockwise (y down) from east; the kernel's
-% neighbour table (rd_codegen:dirs_bytes) uses the same order.
-topology_dirs(T, Dirs) :- topology_degree(T, N), N1 is N - 1, numlist(0, N1, Dirs).
+% Directions are indices 0..k-1 in the world's neighbour order; the kernel's
+% neighbour table is generated from the same list.
+topology_dirs(Model, Dirs) :- model_degree(Model, N), N1 is N - 1, numlist(0, N1, Dirs).
 
 dir_clauses(Model, DCs) :-
     model_hclauses(Model, hclauses(HCs, _)),
@@ -64,8 +64,10 @@ compile_dirs(Model, CT, Spec) :-
         topology_spec(Model, CT, DCs, T, S),
         Spec = dirs([topo(T, S)]) ).
 
-topology_spec(Model, CT, DCs, T, Spec) :-
-    topology_dirs(T, Dirs),
+topology_spec(Model, CT, DCs, T, Spec) :- topology_spec1(Model, CT, DCs, T, Spec).
+
+topology_spec1(Model, CT, DCs, _T, Spec) :-
+    topology_dirs(Model, Dirs),
     % clause cases per direction: dc(ClauseIndex, DirIndex, MA, VA, KCs, RowsAssoc)
     findall(DC, ( nth0(K, Dirs, Dir), nth1(I, DCs, HC), dir_case(Model, CT, I, HC, K, Dir, DC) ), Cases),
     CT = ct(_, TagW, Alts), length(Alts, NA), NA1 is NA - 1,
@@ -174,9 +176,9 @@ kstrides([k(S,O,W,R,St)|T], St, [k(S,O,W,R,St)|T2]) :- St2 is St*R, kstrides(T, 
 %% Reference: per-direction weights of one ground cell, by direct evaluation
 %% of the clauses in source order. (dir/3 itself is tabled, and tabled answers
 %% do not come back in clause order, so it is not called directly.)
-ref_dir_weights(Model, Cell, Topology, Ws) :-
+ref_dir_weights(Model, Cell, _World, Ws) :-
     model_module(Model, M),
-    topology_dirs(Topology, Dirs),
+    topology_dirs(Model, Dirs),
     dir_clauses(Model, DCs),
     maplist(ref_weight(M, DCs, Cell), Dirs, Ws).
 

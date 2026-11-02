@@ -7,9 +7,9 @@ const [m, maxPairs = '4000'] = process.argv.slice(2);
 const sim = await instantiate(fs.readFileSync(`out/${m}/model.wasm`), JSON.parse(fs.readFileSync(`out/${m}/model.json`)));
 const N = 64, pairs = new Set(), limit = Number(maxPairs);
 let z = 77; const rnd = () => ((z = (Math.imul(z, 1664525) + 1013904223) >>> 0) / 4294967296);
-for (const topo of ['vn', 'hex', 'moore']) {
+for (const topo of [sim.meta.world.name]) {
   for (const sparse of [false, true]) {
-    sim.configure(N, N, topo); sim.seed(pairs.size + 1);
+    sim.configure(N, N); sim.seed(pairs.size + 1);
     const g0 = sim.grid(), bg = randomState(sim.meta.cell_type, rnd);
     for (let i = 0; i < g0.length; i++) g0[i] = !sparse || rnd() < 0.1 ? randomState(sim.meta.cell_type, rnd) : bg;
     for (let snap = 0; snap < 8; snap++) {

@@ -8,7 +8,7 @@ const dir = process.argv[2];
 const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`));
 const sim = await instantiate(fs.readFileSync(`${dir}/model.wasm`), meta);
 const vec = JSON.parse(fs.readFileSync(`${dir}/${process.argv[3] || 'vectors.json'}`));
-sim.configure(8, 8, meta.topology || 'vn');
+sim.configure(8, 8);
 
 assert.equal(sim.M, meta.bound);
 if (vec.bound > sim.M * (1 + 1e-12)) console.log(`(codegen bound ${sim.M} tighter than analyser bound ${vec.bound})`);

@@ -36,7 +36,7 @@ for (const m of process.argv.slice(2)) {
   console.log('  scenario  window   time   mean   p50   p99  p99.9   max   accepted   M attempts/s');
   let worstSeen = 0;
   for (const [name, init] of Object.entries(scenarios)) {
-    for (const sim of [fast, prof]) { sim.configure(N, N, 'vn'); sim.seed(11); init(sim, lcg(5)); }
+    for (const sim of [fast, prof]) { sim.configure(N, N); sim.seed(11); init(sim, lcg(5)); }
     for (let w = 0; w < WINDOWS; w++) {
       const n = SWEEPS * N * N;
       resetProfile(prof);

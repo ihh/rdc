@@ -1,22 +1,28 @@
 # make test     compile all models, run Prolog and WASM test suites
 # make bench    throughput on a 256x256 grid
-MODELS = decay rps cavern_tiny cavern_large counter runtumble excitable
+MODELS = decay rps cavern_tiny cavern_large counter runtumble excitable sand
 TOPOS = vn hex moore
 SWIPL  = swipl
 
 all: $(MODELS:%=out/%/model.wasm)
 
-out/%/model.wasm: models/%.pl lib/*.pl rdc.pl
+out/%/model.wasm: models/%.pl lib/*.pl rdc.pl worlds/*.pl
 	mkdir -p out
 	$(SWIPL) rdc.pl -- $< out/$* --check --vectors=$(if $(filter cavern_large counter,$*),3000,all)
 
 # topology-specific test models, one build per topology
-out/walker-%/model.wasm: models/test/walker.pl lib/*.pl rdc.pl
-	$(SWIPL) rdc.pl -- $< out/walker-$* --topology=$* --check --vectors=all
-out/pointer-%/model.wasm: models/test/pointer.pl lib/*.pl rdc.pl
-	$(SWIPL) rdc.pl -- $< out/pointer-$* --topology=$*
-out/runtumble-%/model.wasm: models/runtumble.pl lib/*.pl rdc.pl
-	$(SWIPL) rdc.pl -- $< out/runtumble-$* --topology=$* --vectors=all
+out/walker-%/model.wasm: models/test/walker.pl lib/*.pl rdc.pl worlds/*.pl
+	$(SWIPL) rdc.pl -- $< out/walker-$* --world=$* --check --vectors=all
+out/pointer-%/model.wasm: models/test/pointer.pl lib/*.pl rdc.pl worlds/*.pl
+	$(SWIPL) rdc.pl -- $< out/pointer-$* --world=$*
+out/runtumble-%/model.wasm: models/runtumble.pl lib/*.pl rdc.pl worlds/*.pl
+	$(SWIPL) rdc.pl -- $< out/runtumble-$* --world=$* --vectors=all
+out/decay-%/model.wasm: models/decay.pl lib/*.pl rdc.pl worlds/*.pl
+	$(SWIPL) rdc.pl -- $< out/decay-$* --world=$*
+out/counter-%/model.wasm: models/counter.pl lib/*.pl rdc.pl worlds/*.pl
+	$(SWIPL) rdc.pl -- $< out/counter-$* --world=$*
+out/decay_clock-%/model.wasm: models/test/decay_clock.pl lib/*.pl rdc.pl worlds/*.pl
+	$(SWIPL) rdc.pl -- $< out/decay_clock-$* --world=$*
 # clock test models
 out/clocks_mixed/model.wasm: models/test/clocks_mixed.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/clocks_mixed --vectors=all
@@ -25,7 +31,8 @@ out/decay_clock/model.wasm: models/test/decay_clock.pl lib/*.pl rdc.pl
 out/ticker/model.wasm: models/test/ticker.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/ticker --vectors=40
 DIRTESTS = $(TOPOS:%=out/walker-%/model.wasm) $(TOPOS:%=out/pointer-%/model.wasm) $(TOPOS:%=out/runtumble-%/model.wasm)
-CLOCKTESTS = out/clocks_mixed/model.wasm out/decay_clock/model.wasm out/ticker/model.wasm
+CLOCKTESTS = out/clocks_mixed/model.wasm $(TOPOS:%=out/decay_clock-%/model.wasm) out/ticker/model.wasm
+WORLDTESTS = $(TOPOS:%=out/decay-%/model.wasm) $(TOPOS:%=out/counter-%/model.wasm)
 
 out/%-prof/model.wasm: models/%.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/$*-prof --profile
@@ -35,7 +42,7 @@ models/cavern_tiny.pl models/cavern_large.pl: models/cavern_rules.inc
 
 PROF = rps cavern_tiny cavern_large
 
-test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS)
+test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS)
 	$(SWIPL) -g run_tests -t halt tests/test_compiler.pl
 	node tests/test_wasm.mjs out/rps
 	node tests/test_wasm.mjs out/cavern_tiny
@@ -64,7 +71,7 @@ clean:
 # viewer works as a static page.
 viewer: all out/runtumble-hex/model.wasm
 	@set -e; echo '[' > viewer/models/index.json.tmp; first=1; \
-	for spec in excitable runtumble cavern_large rps cavern_tiny decay; do \
+	for spec in sand excitable runtumble cavern_large rps cavern_tiny decay; do \
 	  mkdir -p viewer/models/$$spec; \
 	  cp out/$$spec/model.wasm out/$$spec/model.json viewer/models/$$spec/; \
 	  $(SWIPL) rdc.pl -- models/$$spec.pl out/$$spec-prof --profile > /dev/null; \
@@ -72,9 +79,9 @@ viewer: all out/runtumble-hex/model.wasm
 	  cp out/$$spec-prof/model.json viewer/models/$$spec/model-prof.json; \
 	done
 	@mkdir -p viewer/models/runtumble_hex; cp out/runtumble-hex/model.wasm out/runtumble-hex/model.json viewer/models/runtumble_hex/
-	@$(SWIPL) rdc.pl -- models/runtumble.pl out/runtumble-hex-prof --topology=hex --profile > /dev/null
+	@$(SWIPL) rdc.pl -- models/runtumble.pl out/runtumble-hex-prof --world=hex --profile > /dev/null
 	@cp out/runtumble-hex-prof/model.wasm viewer/models/runtumble_hex/model-prof.wasm; cp out/runtumble-hex-prof/model.json viewer/models/runtumble_hex/model-prof.json
-	@printf '[\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
+	@printf '[\n {"name":"sand","title":"Falling sand (side-view world)","profile":true},\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
 	@rm -f viewer/models/index.json.tmp
 	@du -sh viewer/models
 

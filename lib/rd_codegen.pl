@@ -71,10 +71,11 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     Pages is GridOff // 65536 + 1,
     findall(Bs, (member(G, Placed), member(PU, G), unit_data(PU, Bs)), DataLists),
     append(DataLists, TableBytes),
-    dirs_bytes(DirBytes), dirs_base(DB),
+    ( memberchk(world(world(WName, K, Offs, _)), Opts) -> true ; WName = vn, K = 4, Offs = [d(1,0),d(0,1),d(-1,0),d(0,-1)] ),
+    dirs_bytes(Offs, DirBytes), dirs_base(DB),
     dispatch_code(attempt, Dispatch, Placed, [i32_const(0)], AttemptBody0),
     dispatch_code(enumerate, Dispatch, Placed, [local_get(6)], EnumBody),
-    nb_setval(rd_dir_tagw, CTTagW),
+    nb_setval(rd_dir_tagw, CTTagW), nb_setval(rd_world_degree, K),
     dir_pick_body(DirPlaced, DirPick0),
     ( DirSpec == none -> DirMode = none ; DirMode = directional ),
     clock_funcs(ClockPlaced, GridOff, CTTagW, ClockFns0),
@@ -98,7 +99,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               % (next times f64, heap u32, heap positions u32) after the grid
               fn(4, [], [ local_get(0), global_set(1), local_get(1), global_set(2),
                           local_get(2), global_set(4),
-                          i32_const(4), local_get(2), i32_const(1), i32_shl, i32_add, global_set(3),
+                          i32_const(0), global_set(4), i32_const(K), global_set(3),
                           local_get(0), local_get(1), i32_mul, global_set(10),
                           i32_const(GridOff), global_get(10), i32_const(3), i32_shl, i32_add, global_set(6),
                           global_get(6), global_get(10), i32_const(3), i32_shl, i32_add, global_set(7),
@@ -144,7 +145,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     prof_bins(NB),
     dir_meta(DirSpec, DirMeta),
     clock_meta(ClockPlaced, ClockMeta),
-    Meta = _{ format: "rd-wasm-v2", state_bits: W, states: NStates, bound: Bound,
+    format(string(WNameS), '~w', [WName]),
+    findall([X,Y], member(d(X,Y), Offs), OffsJ),
+    Meta = _{ format: "rd-wasm-v3", world: _{name: WNameS, degree: K, neighbours: OffsJ},
+              state_bits: W, states: NStates, bound: Bound,
               grid_offset: GridOff, initial_pages: Pages, cases: NCases,
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
@@ -228,16 +232,10 @@ row_index(K, Size, Rows, Addr, Stride, [Addr|Rest]) :-
         Addr1 is Addr + Stride*L, K1 is K+1,
         row_index(K1, Size, Rows1, Addr1, Stride, Rest) ).
 
-% Neighbour offsets per topology, clockwise (y grows downward) from east, so
-% direction indices agree with the language's direction built-ins:
-% is_next_dir(L, R) <=> R = L+1 mod deg, is_opposite(O, D) <=> O = D + deg/2.
-dirs_bytes(Bytes) :-
-    Dirs = [ [1-0, 0-1, -1-0, 0-(-1)],
-             [1-0, 0-1, -1-1, -1-0, 0-(-1), 1-(-1)],
-             [1-0, 1-1, 0-1, -1-1, -1-0, -1-(-1), 0-(-1), 1-(-1)] ],
-    findall(B, ( member(Ds, Dirs), length(Ds, N), P is 8-N, length(Pad, P),
-                 maplist(=(0-0), Pad), append(Ds, Pad, Ds8),
-                 member(X-Y, Ds8), member(V, [X,Y]),
+% Neighbour table: the world's offsets, in its direction order, as (dx, dy)
+% i32 pairs at dirs_base (room for 16). The kernel indexes it by direction.
+dirs_bytes(Offs, Bytes) :-
+    findall(B, ( member(d(X,Y), Offs), member(V, [X,Y]),
                  V32 is V /\ 0xFFFFFFFF, u32_bytes(V32, B4), member(B, B4) ), Bytes).
 
 %% ---------------------------------------------------------------------------
@@ -623,7 +621,7 @@ cumulative(Ws, Cs) :-
         reverse(Rev, Cs0),
         append(Init, [_], Cs0), append(Init, [4294967296], Cs) ).
 
-topo_id(vn, 0). topo_id(hex, 1). topo_id(moore, 2).
+topo_id(_, 0).            % one world per module: the table is always number 0
 
 % dir_pick locals: 0 a, 1 r, 2 r64, 3 key, 4 cum
 dir_pick_body(Placed, Body) :-
@@ -949,11 +947,10 @@ clock_cost_parts(Fns, Fixed, PerLevel) :-
     PerLevel is CD + max(CF, CD).
 
 clock_meta(none, null) :- !.
-clock_meta(cp(_, _, Classes, AltBounds, _), _{ classes: Cs, valid: _{vn: V4, hex: V6, moore: V8} }) :-
+clock_meta(cp(_, _, Classes, AltBounds, _), _{ classes: Cs, valid: V }) :-
     findall(_{shape: S, mean: MJ, alt: A, alt_bound: B},
             ( member(cl(S, M, A), Classes), nth0(A, AltBounds, B),
               ( M == default -> MJ = null ; MJ = M ) ), Cs),
-    maplist({Classes,AltBounds}/[Deg, V]>>(
-                forall(( member(cl(_, M, A), Classes), M \== default ),
-                       ( nth0(A, AltBounds, B), M * Deg * B =< 1.0 + 1e-12 )) -> V = true ; V = false),
-            [4, 6, 8], [V4, V6, V8]).
+    nb_getval(rd_world_degree, Deg),
+    (   forall(( member(cl(_, M, A), Classes), M \== default ),
+               ( nth0(A, AltBounds, B), M * Deg * B =< 1.0 + 1e-12 )) -> V = true ; V = false ).

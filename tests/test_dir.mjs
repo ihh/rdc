@@ -13,8 +13,8 @@ for (const d of process.argv.slice(2)) {
   const sim = await load(d), vec = JSON.parse(fs.readFileSync(`${d}/vectors.json`));
   let checked = 0;
   for (const { a, topo, w } of vec.dirs) {
-    if (sim.meta.topology && sim.meta.topology !== topo) continue;
-    sim.configure(8, 8, topo);
+    if (topo !== sim.meta.world.name) continue;
+    sim.configure(8, 8);
     const K = 1 << 16, freq = new Array(w.length).fill(0); let none = 0;
     for (let i = 0; i < K; i++) {
       const r = Math.floor((i + 0.5) * 2 ** 32 / K) >>> 0;
@@ -51,7 +51,7 @@ for (const topo of (process.env.TOPOS || 'vn,hex,moore').split(',')) {
   const mx = offs.reduce((s, [dx], k) => s + deg * wts[k] / tot * dx * dx, 0);
   let sx = 0, sy = 0;
   for (let tr = 0; tr < trials; tr++) {
-    sim.configure(N, N, topo); sim.seed(Number(process.env.SEEDBASE || 1000) + tr);
+    sim.configure(N, N); sim.seed(Number(process.env.SEEDBASE || 1000) + tr);
     const g = sim.grid(); g.fill(BigInt(E)); g[32 * N + 32] = BigInt(W);
     sim.run(Math.round(t * N * N * deg * sim.M));
     const at = sim.grid().findIndex(v => v === BigInt(W));

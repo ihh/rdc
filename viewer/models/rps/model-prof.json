@@ -97,8 +97,9 @@
     {"clause":3, "keys": [], "line":16, "ma":"3", "rows": [ [0, 7530146 ] ], "va":"2"},
     {"clause":4, "keys": [], "line":17, "ma":"3", "rows": [ [0, 6860287 ] ], "va":"1"}
   ],
+  "directional":false,
   "directions":"isotropic (no dir/3)",
-  "format":"rd-wasm-v2",
+  "format":"rd-wasm-v3",
   "grid_offset":19376,
   "groups": [
     {
@@ -121,7 +122,7 @@
     {"code":"3", "term":"red", "weight":1.0}
   ],
   "initial_pages":1,
-  "module_bytes":5409,
+  "module_bytes":5246,
   "plan": {
     "analyser_bound":1.37,
     "cases":5,
@@ -139,6 +140,6 @@
   "state_bits":2,
   "states":4,
   "table_bytes":2704,
-  "topology":null,
-  "unfolding": []
+  "unfolding": [],
+  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ]}
 }

@@ -12,7 +12,7 @@ for (const topo of ['vn', 'hex', 'moore']) {
   const codeOf = term => { for (let k = 0n; k < 1n << BigInt(ct.width); k++) if (decode(ct, k) === term) return k; throw Error(term); };
   const E = codeOf('e'), M = codeOf('m');
   for (const kind of ['fwd', 'opp', 'next']) for (let h = 0; h < deg; h++) {
-    sim.configure(N, N, topo); sim.seed(h + 1);
+    sim.configure(N, N); sim.seed(h + 1);
     const g = sim.grid(); g.fill(E); g[c * N + c] = codeOf(`p(${kind},${h})`);
     sim.run(20000);
     const at = [...sim.grid()].findIndex(v => v === M);

@@ -1,0 +1,80 @@
+{
+  "alt_bounds": [0.0, 1.0, 0.0 ],
+  "bound":1.0,
+  "case_info": [
+    {
+      "clause":"1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(sand,empty,empty,sand,1.0)",
+      "id":0,
+      "key_components":0,
+      "key_fields": [],
+      "line":11,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    }
+  ],
+  "cases":1,
+  "cell_type": {
+    "alts": [
+      {"fields": [], "skeleton":"empty"},
+      {"fields": [], "skeleton":"sand"},
+      {"fields": [], "skeleton":"stone"}
+    ],
+    "tag_width":2,
+    "width":2
+  },
+  "certificate": {
+    "attempt_worst_case":71,
+    "heap_allocation_per_attempt":0,
+    "max_outcomes_per_row":1,
+    "per_attempt_overhead":338,
+    "runtime_recursion":0,
+    "scratch_bytes":16,
+    "total_worst_case_per_attempt":409,
+    "unit":"wasm instructions executed (static count)"
+  },
+  "clock_cost":null,
+  "clocks":null,
+  "colors": [
+    {"clause":1, "keys": [], "line":5, "ma":"3", "rows": [ [0, 726562 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":6, "ma":"3", "rows": [ [0, 15188605 ] ], "va":"1"},
+    {"clause":3, "keys": [], "line":7, "ma":"3", "rows": [ [0, 7041664 ] ], "va":"2"}
+  ],
+  "directional":true,
+  "directions": {"side":"2 distribution classes"},
+  "format":"rd-wasm-v3",
+  "grid_offset":16784,
+  "groups": [
+    {"comps": [], "origins": [], "unit_sizes": [], "units":0},
+    {"comps": [ [] ], "origins": [ [0 ] ], "unit_sizes": [1 ], "units":1}
+  ],
+  "init": [
+    {"code":"0", "term":"empty", "weight":60.0},
+    {"code":"1", "term":"sand", "weight":30.0},
+    {"code":"2", "term":"stone", "weight":10.0}
+  ],
+  "initial_pages":1,
+  "module_bytes":2675,
+  "plan": {
+    "analyser_bound":1.0,
+    "cases":1,
+    "dispatch":"ab",
+    "group_bound":1.0,
+    "groups":2,
+    "max_units_per_group":1,
+    "table_entries":1,
+    "units":1
+  },
+  "profile":true,
+  "profile_bins":4096,
+  "profile_offset":368,
+  "source":"sand.pl",
+  "state_bits":2,
+  "states":3,
+  "table_bytes":112,
+  "unfolding": [],
+  "world": {"degree":4, "name":"side", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ]}
+}

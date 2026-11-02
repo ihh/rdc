@@ -20,7 +20,7 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
 // 2. sampler moments and 3. classes vs reference
 {
   const sim = await load('out/clocks_mixed');
-  sim.configure(16, 16, 'vn'); sim.seed(42);
+  sim.configure(16, 16); sim.seed(42);
   const vec = JSON.parse(fs.readFileSync('out/clocks_mixed/vectors.json'));
   for (const { a, shape, mean } of vec.clocks) {
     const c = sim.meta.clocks.classes[sim.x.clock_class(BigInt(a))];
@@ -45,10 +45,10 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
 
 // 4. shape-1 clocks are the Markov model: decay fraction exp(-0.3 deg t)
 {
-  const sim = await load('out/decay_clock');
-  const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
   for (const topo of ['vn', 'hex', 'moore']) {
-    const N = 128; sim.configure(N, N, topo); sim.seed(99); sim.grid().fill(A);
+    const sim = await load(`out/decay_clock-${topo}`);
+    const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
+    const N = 128; sim.configure(N, N); sim.seed(99); sim.grid().fill(A);
     let t = 0; while (sim.time() < 0.25) sim.run(N * N);
     const frac = sim.grid().filter(x => x === A).length / (N * N), want = Math.exp(-0.3 * sim.deg * sim.time());
     const sd = Math.sqrt(want * (1 - want) / (N * N));
@@ -60,7 +60,7 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
 // 5. renewal counts with Gamma(10, 0.025) gaps over time T: mean ~ T/mu + (cv^2-1)/2, var ~ T sigma^2/mu^3
 {
   const sim = await load('out/ticker');
-  const N = 64; sim.configure(N, N, 'vn'); sim.seed(7); sim.grid().fill(0n);
+  const N = 64; sim.configure(N, N); sim.seed(7); sim.grid().fill(0n);
   const T = 50; while (sim.time() < T) sim.run(1024);
   // overshoot is at most one event per cell past T; read counts
   const ct = sim.meta.cell_type, off = BigInt(ct.tag_width), w = BigInt(ct.width - ct.tag_width);

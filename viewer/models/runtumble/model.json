@@ -79,8 +79,9 @@
       "va":"1"
     }
   ],
+  "directional":true,
   "directions": {"vn":"5 distribution classes"},
-  "format":"rd-wasm-v2",
+  "format":"rd-wasm-v3",
   "grid_offset":784,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
@@ -95,7 +96,7 @@
     {"code":"7", "term":"s(3)", "weight":7.5}
   ],
   "initial_pages":1,
-  "module_bytes":2933,
+  "module_bytes":2770,
   "plan": {
     "analyser_bound":1.02,
     "cases":2,
@@ -113,6 +114,6 @@
   "state_bits":3,
   "states":5,
   "table_bytes":528,
-  "topology":"vn",
-  "unfolding": []
+  "unfolding": [],
+  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ]}
 }

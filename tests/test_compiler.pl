@@ -6,6 +6,7 @@
 :- use_module('../lib/rd_unfold').
 :- use_module('../lib/rd_check').
 :- use_module('../lib/rd_codegen').
+:- use_module('../lib/rd_dir').
 :- use_module(library(plunit)).
 
 compile(File, M, IR, Log) :-
@@ -93,6 +94,25 @@ test(type_product_not_enumerated) :-
     load_model('models/cavern_large.pl', [inference_limit(200_000)], M),
     infer_cell_type(M, CT), ct_count(CT, 263680).
 
+test(world_vocabulary_side) :-
+    load_world(side, [], world(side, 4, _, facts(Fs, Ex))),
+    assertion(Ex == [is_up/1, is_down/1, is_level/1, is_mirror/2]),
+    assertion(memberchk(is_down(1), Fs)), assertion(memberchk(is_up(3), Fs)),
+    assertion(memberchk(is_mirror(0, 2), Fs)),
+    assertion(\+ memberchk(is_next_dir(_, _), Fs)).
+
+test(world_vocabulary_compass) :-
+    load_world(compass, [], world(compass, 8, _, facts(Fs, _))),
+    assertion(memberchk(compass(6, north), Fs)), assertion(memberchk(is_opposite(2, 6), Fs)).
+
+test(world_declared_in_model) :-
+    load_model('models/test/world_hex.pl', [], M), model_world(M, world(hex, 6, _, _)).
+
+test(species_and_faces_desugar) :-
+    compile('models/test/faces_down.pl', M, _, _),
+    ref_dir_weights(M, f, side, Ws), assertion(Ws == [0.0, 1.0, 0.0, 0.0]),
+    ref_cells(M, Cells), assertion(Cells == [e, f]).
+
 :- end_tests(semantics).
 
 :- begin_tests(rejections).
@@ -109,5 +129,10 @@ test(table_budget)        :- rejects('models/test/reject_table_budget.pl', case_
 test(overlapping_cells)   :- rejects('models/test/reject_overlapping_cells.pl', overlapping_cell_clauses).
 test(unconstrained_cell)  :- rejects('models/test/reject_unconstrained_cell.pl', unconstrained_cell_variable).
 test(state_too_wide)      :- rejects('models/test/reject_too_wide.pl', state_encoding_too_wide).
+
+test(unexported_world_predicate) :- rejects('models/test/reject_unexported.pl', predicate_not_allowed).
+test(world_predicate_redefined)   :- rejects('models/test/reject_world_redefined.pl', redefines_world_predicate).
+test(world_mismatch, [throws(rd(world_mismatch, _))]) :-
+    load_model('models/test/world_hex.pl', [world(vn)], _).
 
 :- end_tests(rejections).

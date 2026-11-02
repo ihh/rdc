@@ -20,6 +20,10 @@ swipl rdc.pl -- models/cavern_large.pl out/cavern_large --summary --check
 
 Requires SWI-Prolog (tested with 9.0.4) and Node.js (tested with 24).
 
+The language, the worlds, the statistical law every implementation must
+sample, and the cost model are defined on one page in
+[`spec/rdc-spec.pdf`](spec/rdc-spec.pdf) (source `spec/rdc-spec.tex`).
+
 ## Results on the bundled models
 
 | Model | Legal states | Ordered state pairs | Residual cases | Units after merging | Table bytes | Compile time | Worst case (instrs/attempt) | Throughput |
@@ -89,25 +93,48 @@ outcomes are null events. Every oriented bond is a proposal site, so a rule that
 ignores `B` (for example `r(A, B, empty, B, 0.02)`) fires at 0.02 per bond, and a
 site of degree k loses its occupant at 0.02k.
 
-### Directions and topology
+### Worlds and directions
 
-The language is topology-agnostic. A direction is an index 0..deg-1, in
-clockwise order (y grows downward) starting east, and a model reasons about
-directions only through four built-ins, which hold on every topology:
+A model is compiled against a **world**: a small Prolog file in `worlds/`
+that defines both the topology back end and the direction vocabulary the
+model may use.
 
-| Built-in | Meaning |
-|---|---|
-| `direction(D)` | D is a direction (0..deg-1) |
-| `is_next_dir(L, R)` | R = (L + 1) mod deg: one step clockwise |
-| `is_opposite(O, D)` | O = (D + deg/2) mod deg |
-| `num_dirs(N)` | N = deg |
+```prolog
+neighbours([d(1,0), d(0,1), d(-1,0), d(0,-1)]).        % back end: offsets, in direction order
+boundary(periodic, periodic).                            % back end: x and y boundaries
+exports([is_up/1, is_down/1, is_level/1, is_mirror/2]).  % vocabulary visible to models
+is_down(D) :- offset(D, d(0,1)).                         % rules over direction/1, num_dirs/1, offset/2
+```
 
-The topology is chosen at compile time (`--topology=vn|hex|moore`, degree 4,
-6 or 8; default vn). A model that defines `dir/3` or calls a direction
-built-in compiles to a module for that topology (the runtime refuses others);
-other models run on any topology. The same source can mean different state
-spaces on different topologies: `cell(s(H)) :- direction(H)` has 4, 6 or 8
-headings.
+A direction is an index 0..k-1 into the world's neighbour list. World rules
+may use `direction/1`, `num_dirs/1` and `offset/2`; each exported predicate is
+evaluated at load time to ground facts and injected into the model. A model
+sees `direction/1`, `num_dirs/1` and the exports, and nothing else, so the
+world decides how much of its geometry a model can know (calling an
+unexported predicate is a compile error). The model names its world with a
+`world(Name).` fact or `--world=NAME|FILE` (default `vn`); a compiled module
+is model x world.
+
+| World | Neighbours | Vocabulary |
+|---|---|---|
+| `vn` | 4, clockwise from east | `is_next_dir/2`, `is_opposite/2` |
+| `moore` | 8, clockwise from east | `is_next_dir/2`, `is_opposite/2` |
+| `hex` | 6, axial coordinates, rotational order | `is_next_dir/2`, `is_opposite/2` |
+| `side` | von Neumann, with gravity | `is_up/1`, `is_down/1`, `is_level/1`, `is_mirror/2` (no rotation) |
+| `compass` | Moore | `compass(D, Name)`, `is_next_dir/2`, `is_opposite/2` |
+
+In the standard worlds `is_next_dir(L, R)` means R = L+1 mod k and
+`is_opposite(O, D)` means O = D + k/2 mod k; opposition negates the offset,
+while "next" is a cyclic order (a 45-degree turn is not a lattice symmetry).
+The kernels currently support periodic boundaries and offsets within
+distance 1, up to 16 neighbours. The same source can mean different state
+spaces in different worlds: `cell(s(H)) :- direction(H)` has 4, 6 or 8
+headings. `models/sand.pl` uses the side world.
+
+`species(S, Color)` declares legal states and their display colour together
+(it stands for `cell(S)` and `color(S, Color)` with the same body), and
+`faces(S, D)` says a state acts only in direction D (it stands for a `dir/3`
+clause giving D weight 1 and the others 0).
 
 The cell that initiates a reaction (A, at site i) chooses which neighbour it
 acts on. For a state X and each direction D, the weight is the first answer
@@ -346,7 +373,7 @@ instruction histogram against the certificate. Serve the directory over HTTP
 
 ## Verification
 
-* `tests/test_compiler.pl` (28 tests). The IR is checked against the reference
+* `tests/test_compiler.pl` (35 tests). The IR is checked against the reference
   generator on every ordered pair for `rps`, `decay`, `cavern_tiny` and the
   semantic test models, and on random pairs for `cavern_large` (whose
   reference uses the original, un-unfolded clauses). Other tests cover set
@@ -379,6 +406,10 @@ instruction histogram against the certificate. Serve the directory over HTTP
   `dir_pick` reproduces the reference direction weights, on all three
   topologies; biased walkers (`models/test/walker.pl`, direction 0 weighted 3)
   drift at the predicted velocity `sum_k rate * deg * p_k * dx_k`.
+* World tests (`tests/test_compiler.pl`): the side and compass vocabularies
+  evaluate to the right facts; calling an unexported world predicate,
+  redefining one, or declaring a world that conflicts with `--world` is
+  rejected; `species/2` and `faces/2` desugar correctly.
 * `tests/test_geometry.mjs`. On each topology, a pointer acting forward, in
   the opposite direction, or one step clockwise marks exactly the neighbour
   the built-ins say it should, for every heading.

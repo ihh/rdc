@@ -23,14 +23,15 @@ and a diagnostic naming the clause and the failed obligation.
 main(Argv) :-
     argv_options(Argv, Pos, Opts),
     ( Pos = [Model, Out] -> true
-    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--profile] [--topology=vn|hex|moore]~n", []),
+    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--profile] [--world=NAME|FILE]~n", []),
       halt(2) ),
     catch(compile(Model, Out, Opts), rd(Kind, Detail),
           ( format(user_error, "REJECTED: ~w~n  ~W~n", [Kind, Detail, [quoted(true), max_depth(12)]]), halt(1) )).
 
 compile(Model, Out, Opts) :-
-    ( memberchk(topology(T0), Opts) -> true ; T0 = vn ),
-    load_model(Model, [topology(T0)], M),
+    findall(O, ( memberchk(world(Wn), Opts), O = world(Wn) ; memberchk(topology(Tn), Opts), O = world(Tn) ), WOpts),
+    load_model(Model, WOpts, M),
+    model_world(M, World), World = world(WName, _, _, _),
     infer_cell_type(M, CT),
     ( memberchk(unfold(false), Opts) -> model_rclauses(M, RCs), Log = []
     ; unfold_reactions(M, [], CT, RCs, Log) ),
@@ -40,7 +41,7 @@ compile(Model, Out, Opts) :-
                ; memberchk(max_merge(MM), Opts), O = max_merge(MM)
                ; memberchk(classes(false), Opts), O = classes(false) ), COpts0),
     compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, ClockSpec),
-    COpts = [dirs(DirSpec), clocks(ClockSpec)|COpts0],
+    COpts = [dirs(DirSpec), clocks(ClockSpec), world(World)|COpts0],
     ir_wasm(IR, COpts, Bytes, Meta0),
     make_directory_path(Out),
     directory_file_path(Out, 'model.wasm', WF),
@@ -50,8 +51,8 @@ compile(Model, Out, Opts) :-
                         [I,Line,G,NB,S0,S1]) ), LogS),
     file_base_name(Model, MB),
     compile_colors(M, CT, Colors), compile_init(M, CT, Init),
-    ( model_directional(M) -> format(string(TopoS), '~w', [T0]), TopoJ = TopoS ; TopoJ = null ),
-    Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, topology: TopoJ }),
+    ( model_directional(M) -> Dirl = true ; Dirl = false ), _ = WName,
+    Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, directional: Dirl }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
     ( memberchk(summary(true), Opts) -> print_ir_summary(IR), forall(member(L, LogS), format("  ~s~n", [L])) ; true ),

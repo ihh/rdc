@@ -113,7 +113,7 @@
       {"alt":1, "alt_bound":1.25, "mean":0.125, "shape":12.0},
       {"alt":2, "alt_bound":0.5, "mean":0.125, "shape":12.0}
     ],
-    "valid": {"hex":true, "moore":false, "vn":true}
+    "valid":true
   },
   "colors": [
     {"clause":1, "keys": [], "line":14, "ma":"3", "rows": [ [0, 858922 ] ], "va":"0"},
@@ -127,8 +127,9 @@
       "va":"2"
     }
   ],
+  "directional":false,
   "directions":"isotropic (no dir/3)",
-  "format":"rd-wasm-v2",
+  "format":"rd-wasm-v3",
   "grid_offset":33392,
   "groups": [
     {"comps": [ [] ], "origins": [ [4 ] ], "unit_sizes": [1 ], "units":1},
@@ -138,7 +139,7 @@
   ],
   "init": [ {"code":"1", "term":"fire", "weight":2.0},  {"code":"0", "term":"rest", "weight":98.0} ],
   "initial_pages":1,
-  "module_bytes":36758,
+  "module_bytes":36595,
   "plan": {
     "analyser_bound":1.25,
     "cases":5,
@@ -156,6 +157,6 @@
   "state_bits":4,
   "states":6,
   "table_bytes":33136,
-  "topology":null,
-  "unfolding": []
+  "unfolding": [],
+  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ]}
 }

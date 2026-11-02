@@ -13,7 +13,7 @@ function init(sim) { const r = lcg(9), g = sim.grid(); const init = sim.meta.ini
 console.log('build            units  table bytes  worst  mean   p99   M attempts/s');
 for (const l of labels) {
   const f = await load(`${dir}/${l}`), p = await load(`${dir}/${l}-prof`);
-  for (const s of [f, p]) { s.configure(N, N, 'vn'); s.seed(3); init(s); s.run(20 * N * N); }
+  for (const s of [f, p]) { s.configure(N, N); s.seed(3); init(s); s.run(20 * N * N); }
   resetProfile(p); p.run(30 * N * N); const pr = readProfile(p);
   let best = 0; for (let rep = 0; rep < 3; rep++) { const n = 30 * N * N, t0 = performance.now(); f.run(n); best = Math.max(best, n / ((performance.now() - t0) / 1000)); }
   const m = f.meta;

@@ -4,14 +4,14 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { instantiate } from '../runtime/rd_runtime.mjs';
-const sim = await instantiate(fs.readFileSync('out/counter/model.wasm'), JSON.parse(fs.readFileSync('out/counter/model.json')));
-const ct = sim.meta.cell_type, alt = ct.alts[0];
-const kOff = BigInt(ct.tag_width + alt.fields[0].offset), dOff = BigInt(ct.tag_width + alt.fields[1].offset);
 const zero = 0n;  // c(0, 0)
 // chi-square p-value upper tail via Wilson-Hilferty normal approximation
 const chi2z = (x, k) => ((x / k) ** (1 / 3) - (1 - 2 / (9 * k))) / Math.sqrt(2 / (9 * k));
 for (const [topo, W, H] of [['vn', 30, 22], ['hex', 31, 17], ['moore', 24, 24]]) {
-  sim.configure(W, H, topo); sim.seed(2024); sim.grid().fill(zero);
+  const sim = await instantiate(fs.readFileSync(`out/counter-${topo}/model.wasm`), JSON.parse(fs.readFileSync(`out/counter-${topo}/model.json`)));
+  const ct = sim.meta.cell_type, alt = ct.alts[0];
+  const kOff = BigInt(ct.tag_width + alt.fields[0].offset), dOff = BigInt(ct.tag_width + alt.fields[1].offset);
+  sim.configure(W, H); sim.seed(2024); sim.grid().fill(zero);
   const visits = 600 * W * H;          // mean 600 per site (< 1023 cap)
   // arrivals capped at 15: run in batches and harvest
   const arr = new Float64Array(W * H), vis = new Float64Array(W * H);

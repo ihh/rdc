@@ -70,11 +70,8 @@ async function selectModel(i) {
   brush = palette[0];
   renderSwatches(); renderInfo();
   $('initmode').value = meta.init.length ? 'init' : 'uniform';
-  // topology-specific modules (they use directions) fix the topology
-  if (meta.topology) { $('topo').value = meta.topology; $('topo').disabled = true; }
-  else $('topo').disabled = false;
-  if (meta.clocks) { const ok = Object.entries(meta.clocks.valid).filter(([, v]) => v).map(([k]) => k);
-    if (!ok.includes($('topo').value)) $('topo').value = ok[0]; }
+  // a module is compiled for one world (neighbours, directions)
+  $('topo').innerHTML = `<option>${meta.world.name} (${meta.world.degree} neighbours)</option>`; $('topo').disabled = true;
   $('c-cert').textContent = meta.certificate.total_worst_case_per_attempt;
   reset();
 }
@@ -88,7 +85,7 @@ function sampleInit() {
 }
 function reset() {
   N = +$('size').value;
-  for (const s of [fast, prof]) if (s) { s.configure(N, N, $('topo').value); s.seed(Math.floor(Math.random() * 2 ** 32)); }
+  for (const s of [fast, prof]) if (s) { s.configure(N, N); s.seed(Math.floor(Math.random() * 2 ** 32)); }
   canvas.width = canvas.height = N;
   image = ctx.createImageData(N, N); pix = new Uint32Array(image.data.buffer);
   const g = sim.grid(), mode = $('initmode').value;
@@ -211,7 +208,7 @@ function renderInfo() {
     ${m.cases} residual cases, merged into ${p.units} units in ${p.groups} dispatch groups (${p.dispatch}).
     Tables ${m.table_bytes.toLocaleString()} bytes; module ${m.module_bytes.toLocaleString()} bytes.
     Bound M = ${m.bound.toPrecision(4)} (analyser ${p.analyser_bound.toPrecision(4)}).
-    ${m.topology ? `Compiled for the ${m.topology} topology (uses directions).` : 'Runs on any topology.'}
+    World: ${m.world.name} (${m.world.degree} neighbours, periodic).${m.directional ? ' The model uses directions.' : ''}
     ${m.clocks ? `Per-cell clocks: ${m.clocks.classes.map(c => 'shape ' + c.shape + (c.mean ? ', mean ' + c.mean : '')).filter((v, i, a) => a.indexOf(v) === i).join('; ')} (event-driven).` : ''}
     Worst case ${c.total_worst_case_per_attempt} instructions per attempt (${c.attempt_worst_case} in rules + ${c.per_attempt_overhead} bond choice and update).</p>
     ${m.unfolding.length ? '<p>' + m.unfolding.map(esc).join('<br>') + '</p>' : ''}
@@ -256,12 +253,7 @@ $('run').onclick = () => { running = !running; $('run').textContent = running ? 
 $('step').onclick = () => { sim.run(N * N); draw(); };
 $('reset').onclick = reset;
 $('size').onchange = reset;
-$('topo').onchange = () => {
-  const g = sim.grid().slice();
-  try { for (const s of [fast, prof]) if (s) s.configure(N, N, $('topo').value); }
-  catch (e) { $('inspect').innerHTML = `<span class="err">${esc(e.message)}</span>`; $('topo').value = sim.meta.topology || 'vn'; return; }
-  sim.grid().set(g);
-};
+
 $('model').onchange = e => selectModel(+e.target.value);
 $('profile').onchange = e => swapTo(e.target.checked ? prof : fast);
 const speedLabel = () => { const t = sweepsTarget(); $('speedv').textContent = t === Infinity ? 'max' : t; };

@@ -4,9 +4,11 @@
                      model_cclauses/2,      % +Model, -CellClauses
                      model_hclauses/2,      % +Model, -HelperClauses
                      model_option/3,        % +Model, +Opt, +Default
-                     model_topology/2,      % +Model, -vn|hex|moore
-                     model_directional/1,   % +Model: uses dir/3 or direction built-ins
-                     topology_degree/2,
+                     model_topology/2,      % +Model, -WorldName
+                     model_world/2,         % +Model, -world(Name, Degree, Offsets, Exports)
+                     model_degree/2,        % +Model, -Degree
+                     model_directional/1,   % +Model: uses directions (world-specific module)
+                     load_world/3,          % +NameOrFile, +Options, -World
                      wrap_negation/2,
                      run_bounded/3,         % +Model, :Goal, +What
                      rd_error/2             % +Kind, +Detail (throws)
@@ -45,28 +47,73 @@ model_hclauses(model(_, _, _, _, H), H).
 
 model_option(model(_,_,_,Opts,_), Opt, Default) :- option_default(Opt, Opts, Default).
 
-model_topology(Model, T) :- model_option(Model, topology(T), vn).
+model_world(Model, W) :- model_option(Model, world(W), none), W \== none.
+model_topology(Model, Name) :- model_world(Model, world(Name, _, _, _)).
+model_degree(Model, K) :- model_world(Model, world(_, K, _, _)).
 model_directional(Model) :- model_option(Model, directional(D), false), D == true.
 
-topology_degree(vn, 4).
-topology_degree(hex, 6).
-topology_degree(moore, 8).
+%% ---------------------------------------------------------------------------
+%% Worlds
+%
+% A world file (worlds/NAME.pl, or any path) is pure Prolog with three
+% required facts and the rules for its vocabulary:
+%
+%   neighbours([d(DX,DY), ...]).   backend: neighbour offsets; list order is
+%                                  the direction order (indices 0..k-1)
+%   boundary(periodic, periodic).  backend: x and y boundary conditions
+%   exports([F/A, ...]).           vocabulary visible to models
+%
+% Rules may use the allowed builtins, the world's own predicates, and three
+% predicates derived from neighbours/1: direction(D) (0..k-1), num_dirs(K)
+% and offset(D, d(DX,DY)). Every exported predicate is evaluated at load time
+% to a finite set of ground facts, which are injected into the model. Models
+% always see direction/1 and num_dirs/1, and only the world's exports beyond
+% those: a world that exports no rotation offers none.
+%
+% The current kernels support periodic boundaries and offsets with
+% |DX|, |DY| =< 1, up to 16 neighbours.
 
-%% Direction built-ins, available in every model and the same on every
-%% topology: directions are 0..deg-1 in clockwise order (y grows downward)
-%% starting east; is_next_dir(L, R) holds when R = (L+1) mod deg, and
-%% is_opposite(O, D) when O = (D + deg/2) mod deg.
-direction_builtin(direction/1).
-direction_builtin(is_next_dir/2).
-direction_builtin(is_opposite/2).
-direction_builtin(num_dirs/1).
+world_core(direction/1). world_core(num_dirs/1). world_core(offset/2).
 
-direction_clauses(T, Cls) :-
-    topology_degree(T, N), N1 is N - 1, Half is N // 2,
-    findall(direction(D), between(0, N1, D), C1),
-    findall(is_next_dir(L, R), (between(0, N1, L), R is (L + 1) mod N), C2),
-    findall(is_opposite(O, D), (between(0, N1, D), O is (D + Half) mod N), C3),
-    append([C1, C2, C3, [num_dirs(N)]], Cls).
+load_world(Spec, Options, world(Name, K, Offs, Facts)) :-
+    world_file(Spec, File, Name),
+    read_source(File, Terms0),
+    (   member(t(neighbours(Offs), true, _, _), Terms0), ground(Offs) -> true
+    ;   rd_error(world_missing_neighbours, File) ),
+    length(Offs, K),
+    ( K >= 1, K =< 16 -> true ; rd_error(world_degree_unsupported, File-K) ),
+    (   forall(member(O, Offs), (O = d(X,Y), integer(X), integer(Y), abs(X) =< 1, abs(Y) =< 1, O \== d(0,0))),
+        sort(Offs, SO), length(SO, K)
+    ->  true ; rd_error(world_bad_neighbours, File-Offs) ),
+    (   member(t(boundary(BX, BY), true, _, _), Terms0) -> true ; rd_error(world_missing_boundary, File) ),
+    ( BX == periodic, BY == periodic -> true ; rd_error(world_boundary_unsupported, File-boundary(BX,BY)) ),
+    (   member(t(exports(Ex), true, _, _), Terms0), is_list(Ex) -> true ; rd_error(world_missing_exports, File) ),
+    exclude([t(H,_,_,_)]>>(functor(H,F,A), memberchk(F/A, [neighbours/1, boundary/2, exports/1])), Terms0, Rules),
+    K1 is K - 1,
+    findall(t(C, true, 0, []), ( between(0, K1, D), ( C = direction(D) ; nth0(D, Offs, Off), C = offset(D, Off) ) ), CoreA),
+    Core = [t(num_dirs(K), true, 0, [])|CoreA],
+    append(Rules, Core, All),
+    defined_preds(All, Defined),
+    forall(member(T, Rules), check_clause(T, Defined)),
+    forall(member(F/A, Ex), ( memberchk(F/A, Defined) -> true ; rd_error(world_export_undefined, File-(F/A)) )),
+    variant_sha1(File-All, Hash), sub_atom(Hash, 0, 12, _, Short), atom_concat(rdw_, Short, WM),
+    install_module(WM, All, Defined),
+    option_default(inference_limit(Lim), Options, 5_000_000),
+    findall(Fact, ( member(F/A, Ex), functor(G, F, A),
+                    call_with_inference_limit(findall(G, WM:G, Gs), Lim, Res),
+                    ( Res == inference_limit_exceeded -> rd_error(world_export_not_finite, F/A) ; true ),
+                    member(Fact, Gs),
+                    ( ground(Fact) -> true ; rd_error(world_export_nonground, Fact) ) ), Facts0),
+    sort(Facts0, ExFacts),
+    findall(direction(D), between(0, K1, D), DirFacts),
+    append([[num_dirs(K)], DirFacts, ExFacts], Facts1),
+    Facts = facts(Facts1, Ex).
+
+world_file(Spec, File, Name) :-
+    (   atom(Spec), exists_file(Spec) -> File = Spec, file_base_name(Spec, B), file_name_extension(Name, _, B)
+    ;   module_property(rd_load, file(Here)), file_directory_name(Here, Lib), file_directory_name(Lib, Root),
+        atomic_list_concat([Root, '/worlds/', Spec, '.pl'], F1),
+        ( exists_file(F1) -> File = F1, Name = Spec ; rd_error(unknown_world, Spec) ) ).
 
 % Pure builtins permitted in model bodies.
 allowed_builtin((_,_)).        allowed_builtin((_;_)).
@@ -94,20 +141,28 @@ control((_,_)). control((_;_)). control((_->_)). control(\+ _).
 %!  load_model(+File, +Options, -Model)
 %   Options: inference_limit(N) (compile-time budget per top-level query).
 load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
-    option_default(topology(Topo), Options, vn),
-    ( topology_degree(Topo, _) -> true ; rd_error(unknown_topology, Topo) ),
-    read_source(File, Terms0),
-    forall(( member(t(H0,_,L0,_), Terms0), functor(H0, F0, A0), direction_builtin(F0/A0) ),
-           rd_error(redefines_direction_builtin, line(L0, F0/A0))),
-    % directional: dir/3 defined, or a direction built-in called anywhere
+    read_source(File, Terms00),
+    % world: a world(Name) fact in the model, or the world option; default vn
+    findall(WN, member(t(world(WN), true, _, _), Terms00), WNs),
+    exclude([t(H,_,_,_)]>>(functor(H, world, 1)), Terms00, Terms01),
+    (   WNs = [WN0] -> true ; WNs == [] -> WN0 = none ; rd_error(several_world_declarations, WNs) ),
+    (   memberchk(world(WO), Options) -> true ; memberchk(topology(WO), Options) -> true ; WO = none ),
+    (   WN0 \== none, WO \== none, WN0 \== WO -> rd_error(world_mismatch, model(WN0)-option(WO))
+    ;   WN0 \== none -> WSpec = WN0 ; WO \== none -> WSpec = WO ; WSpec = vn ),
+    load_world(WSpec, Options, World), World = world(_, _, _, facts(WFacts, WExports)),
+    findall(F/A, ( member(Fc, WFacts), functor(Fc, F, A) ), WP0), sort(WP0, WorldPreds),
+    forall(( member(t(H0,_,L0,_), Terms01), functor(H0, F0, A0),
+             ( memberchk(F0/A0, WorldPreds) ; world_core(F0/A0) ; memberchk(F0/A0, WExports) ) ),
+           rd_error(redefines_world_predicate, line(L0, F0/A0))),
+    desugar_species(Terms01, Terms02),
+    desugar_faces(Terms02, Terms0),
+    % directional: dir/3 defined, or a world predicate called anywhere
     (   \+ \+ ( member(t(H1,_,_,_), Terms0), functor(H1, dir, 3)
-              ; member(t(_,B1,_,_), Terms0), body_call(B1, pos, Q1, _), direction_builtin(Q1) )
+              ; member(t(_,B1,_,_), Terms0), body_call(B1, pos, Q1, _), memberchk(Q1, WorldPreds) )
     ->  Dirl = true ; Dirl = false ),
-    exclude([O]>>(O = directional(_)), Options, Options1),
-    ( memberchk(topology(_), Options1) -> Options2 = Options1 ; Options2 = [topology(Topo)|Options1] ),
-    Opts = [directional(Dirl)|Options2],
-    direction_clauses(Topo, DCls),
-    findall(t(C, true, 0, []), member(C, DCls), BuiltinTerms),
+    exclude([O]>>(O = directional(_) ; O = world(_) ; O = topology(_)), Options, Options1),
+    Opts = [directional(Dirl), world(World)|Options1],
+    findall(t(C, true, 0, []), member(C, WFacts), BuiltinTerms),
     append(Terms0, BuiltinTerms, Terms),
     partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms, Other),
     ( RTerms == [] -> rd_error(no_reactions, File) ; true ),
@@ -115,7 +170,7 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     ( memberchk(cell/1, Defined) -> true ; rd_error(no_cell_predicate, File) ),
     forall(member(T, Terms), check_clause(T, Defined)),
     check_stratified(Other, Defined),
-    variant_sha1(File-Terms-Topo, Hash), sub_atom(Hash, 0, 12, _, Short),
+    variant_sha1(File-Terms, Hash), sub_atom(Hash, 0, 12, _, Short),
     atom_concat(rdm_, Short, M),
     install_module(M, Other, Defined),
     desugar_rates(RTerms, Defined, RClauses0),
@@ -125,6 +180,26 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     findall(hc(H,B1,L), (member(t(H,B,L,_), Other), wrap_negation(B, B1)), HClauses0),
     callgraph_recursive(Other, Defined, Rec),
     HClauses = hclauses(HClauses0, Rec).
+
+% species(S, Color) :- Body  declares legal states and their display colour:
+% it stands for  cell(S) :- Body  and  color(S, Color) :- Body.
+desugar_species(Ts0, Ts) :-
+    (   \+ ( member(t(H,_,_,_), Ts0), functor(H, species, 2) ) -> Ts = Ts0
+    ;   ( member(t(H,_,L,_), Ts0), ( functor(H, cell, 1) ; functor(H, color, 2) ) )
+    ->  rd_error(species_with_cell_or_color, line(L, H))
+    ;   findall(T, ( member(T0, Ts0),
+                     (   T0 = t(species(S, C), B, L, N)
+                     ->  ( T = t(cell(S), B, L, N) ; T = t(color(S, C), B, L, N) )
+                     ;   T = T0 ) ), Ts) ).
+
+% faces(S, D): a cell in state S acts only in direction D. It stands for a
+% dir/3 clause placed before the model's own:
+%   dir(S, D, W) :- faces(S, F), ( D == F -> W = 1 ; W = 0 ).
+desugar_faces(Ts0, Ts) :-
+    (   member(t(H,_,_,_), Ts0), functor(H, faces, 2)
+    ->  Syn = t(dir(S, D, W), (faces(S, F), (D == F -> W = 1 ; W = 0)), 0, []),
+        ( nth0(I, Ts0, t(H1,_,_,_)), functor(H1, dir, 3) -> nth0(I, Ts, Syn, Ts0) ; append(Ts0, [Syn], Ts) )
+    ;   Ts = Ts0 ).
 
 numbered([], _, []).
 numbered([rc(H,B,L,Names)|T], I, [rc(I,H,B,L,Names)|T2]) :- I2 is I+1, numbered(T, I2, T2).
@@ -195,7 +270,7 @@ install_module(M, Terms, Defined) :-
     ( current_module(M) -> true
     ; tmp_file_stream(text, Tmp, S),
       format(S, ':- module(~q, []).~n', [M]),
-      forall(member(P, Defined), format(S, ':- table ~q.~n', [P])),
+      forall(member(P, Defined), format(S, ':- table ~q.~n:- discontiguous ~q.~n', [P, P])),
       forall(member(t(H,B,_,_), Terms),
              ( wrap_negation(B, B1), portray_clause(S, (H :- B1)) )),
       close(S),

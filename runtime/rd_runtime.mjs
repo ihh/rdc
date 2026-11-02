@@ -1,8 +1,6 @@
 // Loader and helpers for modules produced by rdc.pl (format rd-wasm-v1).
 // Works in Node and in browsers (pass bytes and meta yourself in a browser).
 
-export const TOPOLOGY = { vn: 0, hex: 1, moore: 2 };
-export const DEGREE = [4, 6, 8];
 
 export async function instantiate(bytes, meta) {
   const { instance } = await WebAssembly.instantiate(bytes, {});
@@ -15,18 +13,20 @@ export class Simulation {
     this.attempts = 0; this.events = 0;
     this.clocked = !!meta.clocks;          // per-cell gamma clocks (event-driven kernel)
   }
-  configure(w, h, topology = 'vn') {
+  configure(w, h, topology) {
     if (w < 3 || h < 3) throw RangeError('grid must be at least 3x3');
     if (this.clocked && w * h > (1 << 20)) throw RangeError('clocked models support at most 2^20 cells');
-    if (this.meta.topology && this.meta.topology !== topology)
-      throw RangeError(`this module was compiled for the ${this.meta.topology} topology (it uses directions)`);
-    if (this.clocked && !this.meta.clocks.valid[topology])
-      throw RangeError(`clock means in this model are too long for the ${topology} topology (firing probabilities would exceed 1)`);
+    // A module is compiled for one world (its neighbour table and directions);
+    // the topology argument, if given, must name it.
+    if (topology && topology !== this.meta.world.name)
+      throw RangeError(`this module was compiled for the ${this.meta.world.name} world`);
+    if (this.clocked && !this.meta.clocks.valid)
+      throw RangeError('clock means in this model are too long for its world (firing probabilities would exceed 1)');
     const need = this.x.grid_ptr() + (this.clocked ? 24 : 8) * w * h;
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
-    this.x.configure(w, h, TOPOLOGY[topology]);
-    this.w = w; this.h = h; this.deg = DEGREE[TOPOLOGY[topology]];
+    this.x.configure(w, h, 0);
+    this.w = w; this.h = h; this.deg = this.meta.world.degree;
     this.attempts = 0; this.events = 0;
     if (this.clocked) {
       // Per-class clock parameters depend on the degree: mean (explicit or

@@ -80,7 +80,7 @@ canvas#hist{width:100%;height:70px;display:block;background:#08121d;border-radiu
     </div>
     <div class="row">
       <label class="ctl">Grid <select id="size"><option>64</option><option selected>128</option><option>192</option><option>256</option></select></label>
-      <label class="ctl">Topology <select id="topo"><option value="vn">von Neumann 4</option><option value="hex">hex 6</option><option value="moore">Moore 8</option></select></label>
+      <label class="ctl">World <select id="topo" disabled></select></label>
       <label class="ctl">Sweeps/s <input id="speed" type="range" min="0" max="100" value="45"><span id="speedv" class="mono"></span></label>
     </div>
     <div class="board"><canvas id="grid" width="128" height="128" aria-label="Simulation grid; drag to paint"></canvas></div>
