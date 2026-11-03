@@ -3,7 +3,7 @@
 %
 % State: c(Geology, Occupant, Plant, Scent). Occupants, plants and scent live
 % only in cave.
-%   Geology  rock | fertile | cave
+%   Geology  rock | fertile | wall | cave
 %   Occupant none | p(Tribe, Profession, Energy, Age, Cargo) | portal(Tribe, K)
 %   Plant    none | plant(Distance, Stock)
 %   Scent    none | scent(Tribe, Level)
@@ -12,12 +12,13 @@ include('portals.pl').
 include('plants.pl').
 include('demography.pl').
 include('scent.pl').
+include('construction.pl').
 include('display.pl').
 
 cell(c(G, none, none, none)) :- solid(G).
 cell(c(cave, O, P, S)) :- occupant(O), flora(P), odour(S).
 
-solid(rock). solid(fertile).
+solid(rock). solid(fertile). solid(wall).
 occupant(none).
 occupant(p(T, Pr, E, A, C)) :- tribe(T), prof(Pr), energy(E), age(A), cargo(C).
 occupant(portal(T, K)) :- tribe(T), portal_life(L), between(1, L, K).

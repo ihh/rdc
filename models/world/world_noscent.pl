@@ -1,4 +1,6 @@
-% Control variant of world.pl: scent does not steer movement, so any
-% segregation comes from kin clustering alone.
-include('parameters_noscent.pl').
+% Control: scent is laid and spreads but does not steer movement.
+include('parameters.pl').
 include('core.pl').
+override(none, 0).
+override(own_scent, 1.0).
+override(foreign_scent, 1.0).

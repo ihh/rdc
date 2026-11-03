@@ -511,9 +511,10 @@ comparison), now fixed. Its design problems:
 ## The cavern world
 
 `models/world/` is the start of the report's civilization model, in modules
-(`include/1`): state `c(Geology, Occupant, Plant, Scent)`, 2,612,579 states in
-27 bits. `world.pl` includes `parameters.pl` and `core.pl`; the control
-variants `world_nofarm.pl` and `world_noscent.pl` swap only the parameters.
+(`include/1`): state `c(Geology, Occupant, Plant, Scent)`, 2,612,580 states in
+27 bits. `world.pl` includes `parameters.pl` and `core.pl`; each variant
+(`world_nofarm`, `world_noscent`, `world_scarce`, `world_scarce_nofarm`)
+replaces individual rates with `override/2` facts.
 
 * Geology is a noisy biased voter model on solid (rock, fertile) and open
   ground: solid next to cave opens, cave next to solid fills in, and rare
@@ -528,29 +529,41 @@ variants `world_nofarm.pl` and `world_noscent.pl` swap only the parameters.
 * Tribal scent: people mark their cell, scent fades and spreads one level
   weaker; movement onto one's own tribe's scent is faster (x2) and onto
   another tribe's slower (x0.25).
+* Construction: builders quarry adjacent rock into cargo and spend it walling
+  off empty cave scented by another tribe. Walls are solid ground that geology
+  neither copies nor fills; they crumble back to cave slowly.
 
-`node tests/world_run.mjs out/world 128 1500 2 250` reports, per seed and
-time: open-cave fraction, cave/solid interface density, plant cover and stock,
-scent cover, population, tribes and their effective number, segregation (the
+`node tests/world_run.mjs out/world 128 3000 2 750` reports, per seed and
+time: open-cave fraction, interface density, plant cover and stock, scent
+cover, population, tribes and their effective number, segregation (the
 same-tribe share of adjacent person pairs over the share expected from random
-mixing), profession mix, energy and cargo. On 128², two seeds each, at t = 1,500:
+mixing), farmer and builder shares, energy, walls, rooms and people in rooms.
+A room is a connected region of open ground (4-neighbour) of at most 100
+cells with at least half of its solid boundary built wall.
 
-| variant | population | segregation | farmers |
-|---|---|---|---|
-| world | 2,760 to 2,850 | 3.7 | 29 to 30% |
-| no scent effect on movement | 2,640 to 2,910 | 2.8 to 2.9 | 32 to 34% |
-| farming gives no advantage | 2,730 to 3,120 | 3.6 to 3.9 | 30% |
+On 128², two seeds each, at t = 3,000:
 
-The cave fraction holds at 39 to 44% with interface density levelling off
-near 0.25. The population dips when the portals close, then grows on food;
-plant stock is still being drawn down at t = 1,500, so it has not yet reached
-carrying capacity. Kin clustering (births next to parents) alone gives
-segregation 2.8; scent raises it to 3.7. The farmer share is the same with
-and without the farming advantage, so it is set by imitation and innovation
-drifting toward an even split, not by selection: at these food levels
-grazing keeps everyone fed (mean energy 11 of 15 in all variants). All eight
-tribes survive. The model compiles in about 16 s to 37 cases and runs at
-about 5.2 M events/s on the clocked kernel.
+| variant | population | cave | energy | farmers | builders | walls | rooms |
+|---|---|---|---|---|---|---|---|
+| world | 4,460 to 5,710 | 53 to 63% | 11.4 | 30 to 34% | 32 to 34% | 1,160 to 1,460 | 27 to 33 |
+| scarce food (regrow / 4) | 1,120 to 1,520 | 45 to 49% | 8.5 | 30 to 40% | 36 to 39% | 210 to 300 | 1 to 2 |
+| scarce, farming no advantage | 1,210 to 1,870 | 49 to 54% | 8.5 | 26 to 35% | 36 to 41% | 230 to 330 | 1 |
+
+Earlier controls (t = 1,500, before construction): kin clustering alone gives
+segregation 2.8 and scent raises it to 3.7; the farmer share is the same with
+and without the farming advantage.
+
+Three things are not yet right. Quarrying outpaces geology, so open cave
+keeps growing (40% to 53 to 63%) and the population with it; there is no
+equilibrium yet. Rooms form in the well-fed world but hardly at all under
+scarcity. Scarcity lowers energy and population, yet farmers still show no
+clear advantage, because farming as written only moves food (harvest, carry,
+give) and never makes more of it; selection cannot favour a profession that
+does not change total production. Farmers that sow or tend plants are the
+next change.
+
+The world compiles in 15 to 20 s per variant and runs at about 5.3 to 5.5 M
+events/s on the clocked kernel.
 
 Default clock rates are per state: each state's bound is the maximum over
 neighbours of its total outgoing hazard, computed over the bits the rules read
