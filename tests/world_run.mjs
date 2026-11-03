@@ -24,7 +24,7 @@ function info(code) {
   let v = cache.get(code); if (v) return v;
   const [G, O, P, S = 'none'] = args(decode(meta.cell_type, code));   // c(G,O,P[,S])
   const p = O.startsWith('p(') ? args(O) : null, pl = P.startsWith('plant(') ? args(P) : null;
-  v = { cave: G === 'cave', wall: G === 'wall', person: !!p, portal: O.startsWith('portal'), tribe: p ? +p[0] : -1,
+  v = { cave: G === 'cave', wall: O === 'wall', person: !!p, portal: O.startsWith('portal'), tribe: p ? +p[0] : -1,
         prof: p ? p[1] : '', energy: p ? +p[2] : 0, cargo: p ? +p[4] : 0, plant: !!pl, stock: pl ? +pl[1] : 0,
         scent: S !== 'none' };
   cache.set(code, v); return v;
@@ -56,19 +56,19 @@ for (let s = 1; s <= SEEDS; s++) {
     const alive = tr.filter(x => x > 0).length;
     const H = pop ? -tr.filter(x => x).reduce((a, x) => a + (x / pop) * Math.log(x / pop), 0) : 0;
     const t = sim.time();
-    // enclosures: connected open ground (4-neighbour, torus); a room is a
+    // enclosures: connected open ground (cave without a wall; 4-neighbour, torus); a room is a
     // component of at most 100 cells with at least half its solid boundary wall
     const comp = new Int32Array(g.length).fill(-1); let rooms = 0, inroom = 0, walls = 0, build = 0;
     for (let i = 0; i < g.length; i++) { const v = info(g[i]); if (v.wall) walls++; if (v.person && v.prof === 'builder') build++; }
     for (let i0 = 0; i0 < g.length; i0++) {
-      if (comp[i0] >= 0 || !info(g[i0]).cave) continue;
+      if (comp[i0] >= 0 || !info(g[i0]).cave || info(g[i0]).wall) continue;
       const stack = [i0]; comp[i0] = i0; let size = 0, wb = 0, sb = 0, people = 0;
       while (stack.length) {
         const i = stack.pop(); size++; if (info(g[i]).person) people++;
         const x = i % N, y = (i - x) / N;
         for (const j of [y * N + (x + 1) % N, y * N + (x + N - 1) % N, ((y + 1) % N) * N + x, ((y + N - 1) % N) * N + x]) {
           const w = info(g[j]);
-          if (w.cave) { if (comp[j] < 0) { comp[j] = i0; stack.push(j); } } else { sb++; if (w.wall) wb++; }
+          if (w.cave && !w.wall) { if (comp[j] < 0) { comp[j] = i0; stack.push(j); } } else { sb++; if (w.wall) wb++; }
         }
       }
       if (size <= 100 && sb && wb >= sb / 2) { rooms++; inroom += people; }

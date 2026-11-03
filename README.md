@@ -524,14 +524,19 @@ replaces individual rates with `override/2` facts.
 * Plants seed next to fertile rock, spread at most three steps, and regrow
   stock. Food is the only energy source: everyone grazes; farmers also
   harvest into cargo, eat from it, and feed hungry neighbours (transfers
-  conserve food). Juveniles imitate an adult neighbour's profession at a rate
+  conserve food) and sow a unit of cargo on a bare neighbour, making a plant
+  that regrows but does not spread. Juveniles imitate an adult neighbour's profession at a rate
   proportional to the adult's energy, and rarely innovate.
 * Tribal scent: people mark their cell, scent fades and spreads one level
   weaker; movement onto one's own tribe's scent is faster (x2) and onto
   another tribe's slower (x0.25).
-* Construction: builders quarry adjacent rock into cargo and spend it walling
-  off empty cave scented by another tribe. Walls are solid ground that geology
-  neither copies nor fills; they crumble back to cave slowly.
+* Construction: builders with energy to spare (cost 3) wall off empty cave
+  scented by another tribe. A wall is an occupant of a cave cell, not
+  geology, so geology rules never read it and cave that fills in takes its
+  wall with it. Walls block movement, births and plants, and crumble slowly.
+  No rule outside geology.pl writes the geology field, which keeps geology
+  autonomous (lumpable); an earlier version let builders quarry rock and
+  broke this.
 
 `node tests/world_run.mjs out/world 128 3000 2 750` reports, per seed and
 time: open-cave fraction, interface density, plant cover and stock, scent
@@ -543,24 +548,23 @@ cells with at least half of its solid boundary built wall.
 
 On 128², two seeds each, at t = 3,000:
 
-| variant | population | cave | energy | farmers | builders | walls | rooms |
-|---|---|---|---|---|---|---|---|
-| world | 4,460 to 5,710 | 53 to 63% | 11.4 | 30 to 34% | 32 to 34% | 1,160 to 1,460 | 27 to 33 |
-| scarce food (regrow / 4) | 1,120 to 1,520 | 45 to 49% | 8.5 | 30 to 40% | 36 to 39% | 210 to 300 | 1 to 2 |
-| scarce, farming no advantage | 1,210 to 1,870 | 49 to 54% | 8.5 | 26 to 35% | 36 to 41% | 230 to 330 | 1 |
+| variant | population | cave | plant cover | energy | farmers | builders | walls | rooms |
+|---|---|---|---|---|---|---|---|---|
+| world | 3,210 to 3,260 | 43% | 59 to 61% | 12.6 | 59 to 65% | 9% | 640 to 670 | 54 to 60 |
+| scarce food (regrow / 4) | 860 to 1,210 | 42 to 44% | 44 to 47% | 8.8 | 55 to 58% | 9 to 15% | 300 to 360 | 10 to 23 |
+| scarce, farming no advantage | 390 to 540 | 38 to 40% | 35 to 36% | 8.8 | 21 to 44% | 10 to 17% | 120 to 200 | 3 to 7 |
 
 Earlier controls (t = 1,500, before construction): kin clustering alone gives
-segregation 2.8 and scent raises it to 3.7; the farmer share is the same with
-and without the farming advantage.
+segregation 2.8 and scent raises it to 3.7; with farming that only moved
+food (no sowing), the farmer share was the same with and without the
+farming advantage.
 
-Three things are not yet right. Quarrying outpaces geology, so open cave
-keeps growing (40% to 53 to 63%) and the population with it; there is no
-equilibrium yet. Rooms form in the well-fed world but hardly at all under
-scarcity. Scarcity lowers energy and population, yet farmers still show no
-clear advantage, because farming as written only moves food (harvest, carry,
-give) and never makes more of it; selection cannot favour a profession that
-does not change total production. Farmers that sow or tend plants are the
-next change.
+Sowing makes farming productive, and selection now favours it: farmers rise
+to 55 to 65% where they sow, against 21 to 44% (drift) where they cannot.
+Under scarce food, sowing raises plant cover from 35 to 46% and roughly
+doubles the population. Builders, who pay energy for walls with no return,
+fall to about a tenth. With quarrying gone the open-cave fraction holds at
+38 to 44%. Rooms form in every variant, more where people are numerous.
 
 The world compiles in 15 to 20 s per variant and runs at about 5.3 to 5.5 M
 events/s on the clocked kernel.

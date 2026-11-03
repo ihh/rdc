@@ -8,6 +8,7 @@ max_cargo(3).
 max_spread(3).
 max_stock(3).
 max_scent(4).
+build_cost(3).                % energy a builder spends on a wall
 food_energy(4).               % energy per unit of food
 hungry(6).                    % energy below which an individual eats or is fed
 portal_life(6).
@@ -39,14 +40,14 @@ base_rate(own_scent,   2.0).       % movement factor onto own tribe's scent
 base_rate(foreign_scent, 0.25).    % movement factor onto another tribe's scent
 
 % construction
-base_rate(quarry,    0.005).       % a builder digs adjacent rock into its cargo
-base_rate(build,     0.2).        % a builder walls off cave scented by another tribe
+base_rate(build,     0.05).       % a builder walls off cave scented by another tribe
 base_rate(wall_decay, 0.0005).    % a wall crumbles back to cave
 
 % people
 base_rate(graze,       0.3).       % eat one unit from a plant here or adjacent
 base_rate(harvest,     0.3).       % farmers: take a unit into cargo
 base_rate(eat_cargo,   0.3).       % farmers eat from cargo when hungry
+base_rate(sow,       0.1).       % farmers sow a unit of cargo on a bare neighbour
 base_rate(give,        0.3).       % farmers feed a hungry neighbour from cargo
 base_rate(metabolism,  0.04).
 base_rate(starve,      0.2).

@@ -6,3 +6,4 @@ override(regrow, 0.01).
 override(harvest, 0).
 override(eat_cargo, 0).
 override(give, 0).
+override(sow, 0).
