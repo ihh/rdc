@@ -214,9 +214,23 @@ desugar_faces(Ts0, Ts) :-
 numbered([], _, []).
 numbered([rc(H,B,L,Names)|T], I, [rc(I,H,B,L,Names)|T2]) :- I2 is I+1, numbered(T, I2, T2).
 
-read_source(File, Terms) :-
-    setup_call_cleanup(open(File, read, In, [encoding(utf8)]),
-                       read_all(In, Terms), close(In)).
+read_source(File, Terms) :- read_source(File, [], Terms).
+
+% include('file.pl') splices that file's clauses in (path relative to the
+% including file); a file included twice on one chain is an error.
+read_source(File, Chain, Terms) :-
+    absolute_file_name(File, Abs, [access(read)]),
+    ( memberchk(Abs, Chain) -> rd_error(include_cycle, Abs) ; true ),
+    setup_call_cleanup(open(Abs, read, In, [encoding(utf8)]),
+                       read_all(In, Terms0), close(In)),
+    file_directory_name(Abs, Dir),
+    foldl({Dir,Abs,Chain}/[T, A0, A1]>>(
+              (   T = t(include(F), true, _, _)
+              ->  ( atom(F) -> true ; rd_error(include_needs_a_file_name, F) ),
+                  directory_file_path(Dir, F, Path),
+                  read_source(Path, [Abs|Chain], Sub), append(A0, Sub, A1)
+              ;   append(A0, [T], A1) )),
+          Terms0, [], Terms).
 
 read_all(In, Terms) :-
     read_term(In, T, [syntax_errors(error), term_position(P), variable_names(Names)]),

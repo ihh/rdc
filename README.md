@@ -93,6 +93,12 @@ outcomes are null events. Every oriented bond is a proposal site, so a rule that
 ignores `B` (for example `r(A, B, empty, B, 0.02)`) fires at 0.02 per bond, and a
 site of degree k loses its occupant at 0.02k.
 
+### Modules
+
+A model may be split across files with `include('file.pl').` facts (paths
+relative to the including file); the clauses are spliced in where the fact
+appears, and cycles are rejected. `models/world/world.pl` is built this way.
+
 ### Worlds and directions
 
 A model is compiled against a **world**: a small Prolog file in `worlds/`
@@ -501,6 +507,23 @@ comparison), now fixed. Its design problems:
    any executable code.
 5. **No helpers.** Only ground facts and comparison guards: no recursion,
    negation or helper rules.
+
+## The cavern world (phase C)
+
+`models/world/` is the start of the report's civilization model, built in
+modules: autonomous geology (rates never read occupants), temporary
+immigration through portals that close at t = 100 (using `time/1`), and
+demography (foraging that needs an empty neighbour, metabolism, starvation,
+ageing, energy-limited birth with inheritance, rare tribe drift).
+`node tests/world_run.mjs out/world 128 600 2` runs seeds and reports open-cave
+fraction, population, tribes and their effective number, age structure and
+energy. First results on 128²: the population persists and keeps growing after
+the portals close (about 2,250 at t = 100, about 7,000 at t = 600), with a stable
+age structure; all eight tribes survive but stay fully mixed (no tribal
+dynamics yet); the cave fraction is still rising (erosion outpaces collapse),
+so neither geology nor population is at equilibrium. Food is not yet modelled
+(foraging only needs space). The model compiles in 2 s to 22 cases and runs at
+about 6 M events/s on the clocked kernel.
 
 ## Limitations and next steps
 
