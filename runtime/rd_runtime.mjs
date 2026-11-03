@@ -26,7 +26,7 @@ export class Simulation {
       throw RangeError('clock means in this model are too long for its world (firing probabilities would exceed 1)');
     // clocks: times padded to 4^k, a 64-byte level table, internal levels (< 4^k/3 nodes)
     let p4 = 1; while (p4 < w * h) p4 *= 4;
-    const need = this.x.grid_ptr() + 8 * w * h + (this.clocked ? 8 * p4 + 64 + 8 * Math.ceil(p4 / 3) + 64 : 0);
+    const need = this.x.grid_ptr() + 8 * w * h + (this.clocked ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 : 0);
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
     this.x.configure(w, h, 0);

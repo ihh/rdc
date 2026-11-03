@@ -41,14 +41,14 @@
   "directional":false,
   "directions":"isotropic (no dir/3)",
   "format":"rd-wasm-v3",
-  "grid_offset":16712,
+  "grid_offset":18760,
   "groups": [
     {"comps": [ [] ], "origins": [ [0 ] ], "unit_sizes": [1 ], "units":1},
     {"comps": [], "origins": [], "unit_sizes": [], "units":0}
   ],
   "init": [ {"code":"0", "term":"a", "weight":1.0} ],
   "initial_pages":1,
-  "module_bytes":3072,
+  "module_bytes":5061,
   "plan": {
     "analyser_bound":0.3,
     "cases":1,
@@ -61,11 +61,11 @@
   },
   "profile":true,
   "profile_bins":4096,
-  "profile_offset":296,
+  "profile_offset":2344,
   "source":"decay.pl",
   "state_bits":1,
   "states":2,
-  "table_bytes":40,
+  "table_bytes":2088,
   "time_rates": [],
   "unfolding": [],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}

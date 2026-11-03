@@ -82,7 +82,7 @@
   "directional":true,
   "directions": {"vn":"5 distribution classes"},
   "format":"rd-wasm-v3",
-  "grid_offset":17200,
+  "grid_offset":19248,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {"comps": [ ["a@1:2 4->2" ] ], "origins": [ [0, 1 ] ], "unit_sizes": [2 ], "units":1},
@@ -96,7 +96,7 @@
     {"code":"7", "term":"s(3)", "weight":7.5}
   ],
   "initial_pages":1,
-  "module_bytes":4549,
+  "module_bytes":6537,
   "plan": {
     "analyser_bound":1.02,
     "cases":2,
@@ -109,11 +109,11 @@
   },
   "profile":true,
   "profile_bins":4096,
-  "profile_offset":784,
+  "profile_offset":2832,
   "source":"runtumble.pl",
   "state_bits":3,
   "states":5,
-  "table_bytes":528,
+  "table_bytes":2576,
   "time_rates": [],
   "unfolding": [],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}

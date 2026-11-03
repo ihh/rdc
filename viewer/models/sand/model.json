@@ -46,7 +46,7 @@
   "directional":true,
   "directions": {"side":"2 distribution classes"},
   "format":"rd-wasm-v3",
-  "grid_offset":368,
+  "grid_offset":2416,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {"comps": [ [] ], "origins": [ [0 ] ], "unit_sizes": [1 ], "units":1}
@@ -57,7 +57,7 @@
     {"code":"2", "term":"stone", "weight":10.0}
   ],
   "initial_pages":1,
-  "module_bytes":3183,
+  "module_bytes":5184,
   "plan": {
     "analyser_bound":1.0,
     "cases":1,
@@ -74,7 +74,7 @@
   "source":"sand.pl",
   "state_bits":2,
   "states":3,
-  "table_bytes":112,
+  "table_bytes":2160,
   "time_rates": [],
   "unfolding": [],
   "world": {"degree":4, "name":"side", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}

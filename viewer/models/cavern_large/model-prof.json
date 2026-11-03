@@ -1552,7 +1552,7 @@
   "directional":false,
   "directions":"isotropic (no dir/3)",
   "format":"rd-wasm-v3",
-  "grid_offset":64640,
+  "grid_offset":66688,
   "groups": [
     {
       "comps": [
@@ -1619,8 +1619,8 @@
     {"code":"2", "term":"c(fractured,none,s(0,0,0))", "weight":10.0},
     {"code":"4", "term":"c(rock,none,s(0,0,0))", "weight":30.0}
   ],
-  "initial_pages":1,
-  "module_bytes":66553,
+  "initial_pages":2,
+  "module_bytes":68544,
   "plan": {
     "analyser_bound":2.3499999999999996,
     "cases":21,
@@ -1633,11 +1633,11 @@
   },
   "profile":true,
   "profile_bins":4096,
-  "profile_offset":48224,
+  "profile_offset":50272,
   "source":"cavern_large.pl",
   "state_bits":19,
   "states":263680,
-  "table_bytes":47968,
+  "table_bytes":50016,
   "time_rates": [],
   "unfolding": [
     "clause 1 (line 26): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",

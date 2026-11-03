@@ -65,7 +65,7 @@ iv(sin(_), -1.0, 1.0) :- !.
 iv(cos(_), -1.0, 1.0) :- !.
 iv(exp(A), L, H) :- !, iv(A, L0, H0), ex(L0, L), ex(H0, H).
 
-pow_iv(A, 0, 1.0, 1.0) :- !.
+pow_iv(_, 0, 1.0, 1.0) :- !.
 pow_iv(A, N, L, H) :- N1 is N - 1, iv(A*A**N1, L, H).
 
 neg(inf, ninf) :- !.  neg(ninf, inf) :- !.  neg(X, Y) :- Y is -X.

@@ -1,6 +1,6 @@
 :- module(rd_clock, [ compile_clocks/3,     % +Model, +CT, -Spec
                       compile_clocks/4,     % +Model, +CT, +Opts, -Spec (force: default clocks)
-                      g_grid/2,
+                      g_grid_e/2,
                       ref_clock/3,          % +Model, +Cell, -clock(Shape, Mean|default)
                       gamma_g_table/3       % +Shape, +N, -Table
                     ]).
@@ -72,7 +72,7 @@ compile_clocks(Model, CT, Opts, Spec) :-
                     maplist({Classes,AI}/[Sh-Mn, Id]>>nth0(Id, Classes, cl(Sh, Mn, AI)), Vals, Ids),
                 ATs, AltsOut),
         findall(Sh, (member(cl(Sh,_,_), Classes), Sh =\= 1.0), Shs0), sort(Shs0, Shs),
-        maplist([Sh, Sh-T]>>gamma_g_table(Sh, 4096, T), Shs, Tables),
+        maplist([Sh, Sh-T]>>gamma_g_table(Sh, 0, T), Shs, Tables),
         Spec = clocks(AltsOut, Classes, Tables) ).
 
 % One clause case: key fields read by the body, shape and mean; rows give
@@ -137,19 +137,21 @@ ref_clock(Model, Cell, clock(S, M)) :-
 %
 % A unit-mean gamma variate with shape k is X = g(q), q ~ Exp(1), where
 % g(q) solves  Q(k, k*g) = exp(-q)  (Q the regularized upper incomplete gamma).
-% Near q = 0, g grows like q^(1/k), steeply for large k; for large q it is
-% nearly linear. So g is tabulated on a grid uniform in ln q, from 1e-12 to 40
-% (4096 intervals, linear interpolation), which is smooth at both ends. Below
-% 1e-12 (probability 1e-12) the first entry is used; q never exceeds 40 since
-% U >= 2^-54. The kernel draws q = -ln U and looks up ln q.
+% g grows like q^(1/k) near 0 (steeply for large k) and is nearly linear for
+% large q, so it is tabulated on a grid uniform in the bits of q: the points
+% q = 2^e (1 + j/128) for e = -40..5 and j = 0..127, plus 2^6 (5,889 entries).
+% That spacing is logarithmic across binades and uniform within one, and the
+% kernel finds a variate's position from q's exponent and top mantissa bits,
+% then interpolates linearly, with no logarithm. Below 2^-40 (probability
+% 1e-12) the first entry is used; q never exceeds 38 since U >= 2^-54.
 
-g_grid(U0, U1) :- U0 is log(1.0e-12), U1 is log(40.0).
+g_grid_e(-40, 5).
 
-gamma_g_table(K, N, Table) :-
-    g_grid(U0, U1), Du is (U1 - U0) / N,
-    numlist(0, N, Is),
-    foldl({K,U0,Du}/[I, X0-Acc, X1-[X1|Acc]]>>( Q is exp(U0 + I*Du), solve_g(K, Q, X0, X1) ),
-          Is, 0.0-[], _-Rev),
+gamma_g_table(K, _N, Table) :-
+    g_grid_e(E0, E1),
+    findall(Q, ( between(E0, E1, E), between(0, 127, J), Q is 2.0**E * (1 + J/128) ), Qs0),
+    E2 is E1 + 1, QEnd is 2.0**E2, append(Qs0, [QEnd], Qs),
+    foldl({K}/[Q, X0-Acc, X1-[X1|Acc]]>>solve_g(K, Q, X0, X1), Qs, 0.0-[], _-Rev),
     reverse(Rev, Table).
 
 % Newton on h(x) = ln Q(k, kx) + q, safeguarded by bisection; g increases with

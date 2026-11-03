@@ -84,7 +84,7 @@
   "directional":true,
   "directions": {"hex":"7 distribution classes"},
   "format":"rd-wasm-v3",
-  "grid_offset":1192,
+  "grid_offset":3240,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {"comps": [ ["a@1:3 6->3" ] ], "origins": [ [0, 1 ] ], "unit_sizes": [3 ], "units":1},
@@ -100,7 +100,7 @@
     {"code":"11", "term":"s(5)", "weight":5.0}
   ],
   "initial_pages":1,
-  "module_bytes":4648,
+  "module_bytes":6649,
   "plan": {
     "analyser_bound":1.02,
     "cases":2,
@@ -117,7 +117,7 @@
   "source":"runtumble.pl",
   "state_bits":4,
   "states":7,
-  "table_bytes":936,
+  "table_bytes":2984,
   "time_rates": [],
   "unfolding": [],
   "world": {
