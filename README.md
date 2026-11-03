@@ -508,22 +508,43 @@ comparison), now fixed. Its design problems:
 5. **No helpers.** Only ground facts and comparison guards: no recursion,
    negation or helper rules.
 
-## The cavern world (phase C)
+## The cavern world
 
-`models/world/` is the start of the report's civilization model, built in
-modules: autonomous geology (rates never read occupants), temporary
-immigration through portals that close at t = 100 (using `time/1`), and
-demography (foraging that needs an empty neighbour, metabolism, starvation,
-ageing, energy-limited birth with inheritance, rare tribe drift).
-`node tests/world_run.mjs out/world 128 600 2` runs seeds and reports open-cave
-fraction, population, tribes and their effective number, age structure and
-energy. First results on 128²: the population persists and keeps growing after
-the portals close (about 2,250 at t = 100, about 7,000 at t = 600), with a stable
-age structure; all eight tribes survive but stay fully mixed (no tribal
-dynamics yet); the cave fraction is still rising (erosion outpaces collapse),
-so neither geology nor population is at equilibrium. Food is not yet modelled
-(foraging only needs space). The model compiles in 2 s to 22 cases and runs at
-about 6 M events/s on the clocked kernel.
+`models/world/` is the start of the report's civilization model, in modules
+(`include/1`): state `c(Geology, Occupant, Plant)`, 79,171 states in 21 bits.
+
+* Geology is a noisy biased voter model on solid (rock, fertile) and open
+  ground: solid next to cave opens, cave next to solid fills in, and rare
+  spontaneous flips seed defects, so the caves settle into blobs. Rates never
+  read occupants or plants.
+* Portals (using `time/1`) bring immigrants until t = 100, then close.
+* Plants seed next to fertile rock, spread at most three steps, and regrow
+  stock. Food is the only energy source: everyone grazes; farmers also
+  harvest into cargo, eat from it, and feed hungry neighbours (transfers
+  conserve food). Professions are inherited, imitated by juveniles from adult
+  neighbours, and rarely innovated.
+
+`node tests/world_run.mjs out/world 128 1500 2 100` reports, per seed and
+time: open-cave fraction, cave/solid interface density, plant cover and stock,
+population, tribes and their effective number, profession mix, energy and
+cargo. On 128²: the cave fraction holds at 39 to 44% with interface density
+levelling off near 0.25 (blobs, slowly coarsening); the population dips when
+the portals close, then grows on food to about 2,800 to 3,300 by t = 1,500 while
+plant stock is drawn down, so it is approaching a food-limited carrying
+capacity; farmers rise from none to 30 to 45% with no quota (whether by
+selection or by imitation drift needs a control run); all eight tribes
+survive but stay mixed. The model compiles in about 5 s to 32 cases and runs
+at about 5 to 6 M events/s on the clocked kernel.
+
+Default clock rates are per state: each state's bound is the maximum over
+neighbours of its total outgoing hazard, computed over the bits the rules read
+(narrowest ranges first, within the enumeration budget), so idle cells never
+act and rock acts rarely. For shape-1 clocks this does not change the law; on
+this model each event covers about 1.8 times more simulated time than with
+per-alternative rates. `--trace` prints each clause's compile time and table
+size; the whole compilation is bounded by a total inference budget (a rule
+that read a whole occupant term once took over ten minutes to tabulate; with
+its fields copied instead it takes milliseconds).
 
 ## Limitations and next steps
 
