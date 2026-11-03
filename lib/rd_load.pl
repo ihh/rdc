@@ -322,8 +322,15 @@ desugar_rates([t(r(A,B,C,D,R),Body0,Line,Names)|T], Defined, [rc(r(A,B,C,D,R1),B
 %   model's compile-time inference budget. Exceeding it is a rejection.
 run_bounded(model(_,_,_,Opts,_), Goal, What) :-
     option_default(inference_limit(Lim), Opts, 50_000_000),
+    option_default(total_inference_limit(Tot), Opts, 4_000_000_000),
+    statistics(inferences, I0),
     call_with_inference_limit(Goal, Lim, Res),
-    ( Res == inference_limit_exceeded -> rd_error(compile_budget_exceeded, What-Lim) ; true ).
+    ( Res == inference_limit_exceeded -> rd_error(compile_budget_exceeded, What-Lim) ; true ),
+    % the whole compilation is also bounded (the spec's I_max)
+    statistics(inferences, I1),
+    ( nb_current(rd_inferences, U0) -> true ; U0 = 0 ),
+    U is U0 + I1 - I0, nb_setval(rd_inferences, U),
+    ( U =< Tot -> true ; rd_error(compile_budget_exceeded_total, What-used(U, Tot)) ).
 
 option_default(Opt, Opts, Default) :-
     ( memberchk(Opt, Opts) -> true ; arg(1, Opt, Default) ).

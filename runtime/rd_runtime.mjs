@@ -37,8 +37,9 @@ export class Simulation {
       // 1/(deg*M_alt)) and lam = 1/(deg*mean), the scale of u in attempt().
       const base = this.x.clock_params_ptr(), f = new Float64Array(this.x.memory.buffer);
       this.meta.clocks.classes.forEach((c, k) => {
-        const mean = c.mean ?? (c.alt_bound > 0 ? 1 / (this.deg * c.alt_bound) : 1 / this.deg);
-        f[(base + 32 * k) / 8] = 1 / (this.deg * mean);
+        // a class with no outgoing hazard (bound 0) never acts: infinite mean
+        const mean = c.mean ?? (c.alt_bound > 0 ? 1 / (this.deg * c.alt_bound) : Infinity);
+        f[(base + 32 * k) / 8] = mean === Infinity ? 0 : 1 / (this.deg * mean);
         f[(base + 32 * k) / 8 + 1] = mean;
       });
       this.clocksReady = false;

@@ -65,7 +65,7 @@ analyze_clauses(Model, Opts, RCs, ir(CT, W, Cases, Bound, stats(NCases, TotalEnt
     ct_width(CT, W),
     opt(Opts, max_width, 64, MaxW),
     ( W =< MaxW -> true ; rd_error(state_encoding_too_wide, bits(W, MaxW)) ),
-    findall(Case, (member(RC, RCs), clause_case(Model, Opts, CT, RC, Case)), Cases0),
+    findall(Case, ( member(RC, RCs), traced_clause(Model, Opts, CT, RC, Case) ), Cases0),
     number_cases(Cases0, 0, Cases),
     length(Cases, NCases),
     aggregate_all(sum(S), (member(C, Cases), case_table_size(C, S)), TotalEntries0),
@@ -78,6 +78,20 @@ analyze_clauses(Model, Opts, RCs, ir(CT, W, Cases, Bound, stats(NCases, TotalEnt
     TopMask is (1 << TopTagW) - 1,
     nb_setval(rd_top_tag_mask, TopMask), nb_setval(rd_width, W),
     uniformization_bound(Cases, Bound).
+
+% With --trace (env RDC_TRACE=1), report each clause's tabulation time and
+% table sizes, to find the clauses that dominate compilation.
+traced_clause(Model, Opts, CT, RC, Case) :-
+    (   getenv('RDC_TRACE', _)
+    ->  RC = rc(I, _, _, Line, _),
+        statistics(cputime, T0),
+        findall(C, clause_case(Model, Opts, CT, RC, C), Cs),
+        statistics(cputime, T1), DT is T1 - T0,
+        findall(Sz, ( member(C, Cs), case_table_size(C, Sz) ), Szs), sum_list(Szs, SzT),
+        length(Cs, NC),
+        format(user_error, "  clause ~w (line ~w): ~w cases, ~D table entries, ~3f s~n", [I, Line, NC, SzT, DT]),
+        member(Case, Cs)
+    ;   clause_case(Model, Opts, CT, RC, Case) ).
 
 number_cases([], _, []).
 number_cases([case(_,I,L,T,K,R,Cp,Inf)|Cs], N, [case(N,I,L,T,K,R,Cp,Inf)|Cs2]) :-

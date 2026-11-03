@@ -66,7 +66,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     CT = ct(_, CTTagW, CTAlts), length(CTAlts, NAlts),
     alt_bounds(Dispatch, Groups, Bound, NAlts, AltBounds),
     ClockOff is (DirEnd + 7) // 8 * 8,
-    clock_layout(ClockSpec, AltBounds, ClockOff, ClockPlaced, ClockEnd, ClockBytes),
+    nb_setval(rd_dir_tagw, CTTagW),
+    refine_clocks(ClockSpec, Dispatch, Groups, CTTagW, NAlts, AltBounds, ClockSpec1),
+    clock_layout(ClockSpec1, AltBounds, ClockOff, ClockPlaced, ClockEnd, ClockBytes),
     % log table (for the division-free ln): 128 x (1/c_j, ln c_j), c_j = 1 + j/128
     MathOff is (ClockEnd + 7) // 8 * 8, nb_setval(rd_ln_table, MathOff),
     findall(B, ( between(0, 127, J), C is 1 + J/128, R is 1/C, L is log(C),
@@ -1019,7 +1021,9 @@ event_run_body(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, St
                     local_get(8), i32_const(1), i32_add, local_set(8),
                     i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ]) ] ], Main),
     append([ [ call(14), local_tee(2),
-               i32_const(3), i32_shl, global_get(6), i32_add, f64_load(0), global_set(9),
+               i32_const(3), i32_shl, global_get(6), i32_add, f64_load(0), local_tee(15),
+               f64_const(inf), f64_eq, br_if(1),          % every cell idle: stop
+               local_get(15), global_set(9),
                % y = floor(i / W) as trunc((i + 1/2) / W): exact for i < 2^20
                local_get(2), f64_convert_i32_u, f64_const(0.5), f64_add, global_get(14), f64_mul,
                i32_trunc_f64_u, local_set(11),
@@ -1066,13 +1070,12 @@ clock_cost_parts(Fns, Fixed, PerLevel) :-
     PerLevel is 2*CUL.
 
 clock_meta(none, null) :- !.
-clock_meta(cp(_, _, Classes, AltBounds, _), _{ classes: Cs, valid: V }) :-
-    findall(_{shape: S, mean: MJ, alt: A, alt_bound: B},
-            ( member(cl(S, M, A), Classes), nth0(A, AltBounds, B),
-              ( M == default -> MJ = null ; MJ = M ) ), Cs),
+clock_meta(cp(_, _, Classes, _, _), _{ classes: Cs, valid: V }) :-
+    findall(_{shape: S, mean: MJ, alt_bound: B},
+            ( member(cl(S, M, B), Classes), ( M == default -> MJ = null ; MJ = M ) ), Cs),
     nb_getval(rd_world_degree, Deg),
-    (   forall(( member(cl(_, M, A), Classes), M \== default ),
-               ( nth0(A, AltBounds, B), M * Deg * B =< 1.0 + 1e-12 )) -> V = true ; V = false ).
+    (   forall(( member(cl(_, M, B), Classes), M \== default ), M * Deg * B =< 1.0 + 1e-12 )
+    ->  V = true ; V = false ).
 
 %% ---------------------------------------------------------------------------
 %% Time-dependent rates: eval_rate(e, t) (function 23) evaluates expression e
@@ -1147,3 +1150,117 @@ sincos_body(Off, Is) :-
 % without the constant term's final step (caller multiplies by r2 and adds 1).
 horner([C|Cs], [f64_const(C)|Is]) :-
     findall(I, ( member(K, Cs), member(I, [local_get(3), f64_mul, f64_const(K), f64_add]) ), Is).
+
+%% ---------------------------------------------------------------------------
+%% Per-state default clock rates.
+%
+% A cell's default clock mean is 1/(k * M_s), where M_s bounds its total
+% outgoing hazard; any valid bound gives the same law for shape 1, but a loose
+% one wastes events. M_s is computed per state, not per top-level alternative:
+% for each alternative, the bits read by the clock clauses and by the A side
+% of every rule unit are enumerated (bounded), and
+%   M_s = max over B-alternatives of the sum over units of the largest row
+%         total consistent with s.
+% Classes become cl(Shape, Mean | default, M_s). States with M_s = 0 never act
+% as A and are never scheduled. Over budget, the alternative keeps its
+% per-alternative bound.
+
+refine_clocks(none, _, _, _, _, _, none) :- !.
+refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBounds,
+              clocks(Alts1, Classes1, Tables)) :-
+    maplist(unit_amax, Groups, GroupMaxes),
+    NA1 is NA - 1,
+    findall(ACls, ( between(0, NA1, AI),
+                    nth0(AI, Alts, alt(OC, OIds)),
+                    alt_group_indices(Dispatch, TagW, NA, AI, GIs),
+                    refine_alt(AI, OC, OIds, Classes, GIs, Groups, GroupMaxes, AltBounds, ACls) ), PerAlt),
+    findall(Cl, ( member(at(_, Vals), PerAlt), member(Cl, Vals) ), All0),
+    list_to_set(All0, Classes1),
+    maplist({Classes1}/[at(Comps, Vals), alt(Comps, Ids)]>>
+                maplist({Classes1}/[V, I]>>nth0(I, Classes1, V), Vals, Ids), PerAlt, Alts1).
+
+alt_group_indices(none, _, _, _, [0]) :- !.
+alt_group_indices(a(_, Labels), _, _, AI, [G]) :- !, nth0(AI, Labels, G).
+alt_group_indices(ab(TagW, Labels), _, NA, AI, GIs) :- !,
+    NA1 is NA - 1,
+    findall(G, ( between(0, NA1, TB), I is (AI << TagW) \/ TB, nth0(I, Labels, G) ), GIs0),
+    sort(GIs0, GIs).
+
+% Per unit: A tests, its A-side components (position in the key), and a map
+% from A-part index tuples to the largest row total.
+unit_amax(Units, UMs) :- maplist(unit_amax1, Units, UMs).
+unit_amax1(u(t(MA,VA,_,_), Comps, _, Rows, _, _), um(MA, VA, ACs, Assoc)) :-
+    include([k(S,_,_,_,_,_)]>>(S == a), Comps, ACs),
+    findall(Tup-T, ( member(Key-Os, Rows), a_tuple_of_key(ACs, Key, Tup),
+                     foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), Ps0),
+    msort(Ps0, Ps1), max_by_key(Ps1, Ps),
+    list_to_assoc(Ps, Assoc).
+
+a_tuple_of_key(ACs, Key, Tup) :-
+    findall(I, ( member(k(_,_,_,R,St,M), ACs), rd_units:eff_radix(R, M, E), I is (Key // St) mod E ), Tup).
+
+max_by_key([], []).
+max_by_key([K-V|T], Out) :-
+    ( T = [K2-V2|T2], K2 == K -> V3 is max(V, V2), max_by_key([K-V3|T2], Out) ; Out = [K-V|Out1], max_by_key(T, Out1) ).
+
+um_contrib(um(MA, VA, ACs, Assoc), A, C) :-
+    (   A /\ MA =:= VA, a_tuple_of_word(ACs, A, Tup), get_assoc(Tup, Assoc, C0) -> C = C0 ; C = 0.0 ).
+
+a_tuple_of_word([], _, []).
+a_tuple_of_word([k(_,O,W,R,_,M)|Cs], A, [I|Is]) :-
+    V is (A >> O) /\ ((1 << W) - 1), V < R,
+    ( M = map(Cls, _) -> nth0(V, Cls, I) ; I = V ),
+    a_tuple_of_word(Cs, A, Is).
+
+refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps, Vals)) :-
+    nb_getval(rd_dir_tagw, TagW), TM is (1 << TagW) - 1, NotTM is \TM,
+    findall(r(O,W,kc(R)), member(k(a,O,W,R,_), OC), R1),
+    findall(r(O,W,K), ( member(G, GIs), nth0(G, Groups, Us), member(u(t(MA,_,_,_),Cs,_,_,_,_), Us),
+                        (   member(k(a,O,W,R,_,M), Cs), ( M == id -> K = kc(R) ; K = test )
+                        ;   M1 is MA /\ NotTM, rd_dir:mask_runs(M1, Runs), member(O-W, Runs), K = test ) ), R2),
+    % the clock clauses' ranges always; rule ranges narrowest first, within budget
+    rd_dir:coalesce_ranges(R1, _),
+    msort(R2, R2s), predsort([O, r(_,W1,_), r(_,W2,_)]>>(compare(O0, W1-x, W2-y), (O0 == (=) -> O = (<) ; O = O0)), R2s, R2w),
+    choose_ranges(R2w, R1, Chosen),
+    rd_dir:coalesce_ranges(Chosen, Comps0),
+    foldl([k(_,_,_,R,_),P0,P1]>>(P1 is P0*R), Comps0, 1, Size),
+    (   Size =< 65536, Comps0 \== []
+    ->  Comps = Comps0, S1 is Size - 1,
+        findall(UMs, ( member(G, GIs), nth0(G, Groups, Us), maplist(unit_amax_on(Comps), Us, UMs) ), GroupUMs),
+        findall(cl(Sh, Mn, Bnd),
+                ( between(0, S1, Key), rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
+                  old_class(OC, OIds, A, Classes, Sh, Mn),
+                  findall(Sum, ( member(UMs, GroupUMs),
+                                 foldl({A}/[UM, X0, X1]>>(um_contrib(UM, A, C), X1 is X0 + C), UMs, 0.0, Sum) ), Sums),
+                  max_list([0.0|Sums], Bnd0), Bnd is float(Bnd0) ), Vals)
+    ;   Comps = OC, nth0(AI, AltBounds, B),
+        findall(cl(Sh, Mn, B), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals) ).
+
+% Add rule ranges (narrowest first) while the enumeration stays within budget.
+choose_ranges([], Acc, Acc).
+choose_ranges([R|Rs], Acc, Out) :-
+    rd_dir:coalesce_ranges([R|Acc], Cs),
+    foldl([k(_,_,_,X,_),P0,P1]>>(P1 is P0*X), Cs, 1, Size),
+    ( Size =< 65536 -> choose_ranges(Rs, [R|Acc], Out) ; choose_ranges(Rs, Acc, Out) ).
+
+% A unit's contribution as a function of the chosen bits: its A components
+% fully inside the chosen ranges are looked up, the others maximized over;
+% A tests on bits outside the chosen ranges are assumed to pass.
+unit_amax_on(Comps, u(t(MA,VA,_,_), UComps, _, Rows, _, _), um(MA1, VA1, ACs, Assoc)) :-
+    covered_mask(Comps, CM),
+    MA1 is MA /\ CM, VA1 is VA /\ CM,
+    findall(I-C, ( nth0(I, UComps, C), C = k(a,O,W,_,_,_), Mk is ((1 << W) - 1) << O, Mk /\ CM =:= Mk ), ICs),
+    pairs_values(ICs, ACs),
+    findall(Tup-T, ( member(Key-Os, Rows), a_tuple_of_key(ACs, Key, Tup),
+                     foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), Ps0),
+    msort(Ps0, Ps1), max_by_key(Ps1, Ps),
+    list_to_assoc(Ps, Assoc).
+
+covered_mask(Comps, M) :- foldl([k(_,O,W,_,_),M0,M1]>>(M1 is M0 \/ (((1 << W) - 1) << O)), Comps, 0, M).
+
+old_class(OC, OIds, A, Classes, Sh, Mn) :-
+    findall(V*St-R, ( member(k(a,O,W,R,St), OC), V is (A >> O) /\ ((1 << W) - 1) ), Ps),
+    (   forall(member(V*_-R, Ps), V < R)
+    ->  foldl([V*St-_, K0, K1]>>(K1 is K0 + V*St), Ps, 0, Key),
+        nth0(Key, OIds, Id), nth0(Id, Classes, cl(Sh, Mn, _))
+    ;   Sh = 1.0, Mn = default ).

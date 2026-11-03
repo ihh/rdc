@@ -49,7 +49,7 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
     const sim = await load(`out/decay_clock-${topo}`);
     const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
     const N = 128; sim.configure(N, N); sim.seed(99); sim.grid().fill(A);
-    let t = 0; while (sim.time() < 0.25) sim.run(N * N);
+    while (sim.time() < 0.25) sim.run(64);      // small batches: idle cells never act, so events/time varies
     const frac = sim.grid().filter(x => x === A).length / (N * N), want = Math.exp(-0.3 * sim.deg * sim.time());
     const sd = Math.sqrt(want * (1 - want) / (N * N));
     console.log(`clocked decay ${topo}: fraction ${frac.toFixed(4)} at t=${sim.time().toFixed(3)} vs ${want.toFixed(4)} (sd ${sd.toFixed(4)})`);
