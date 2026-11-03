@@ -511,30 +511,46 @@ comparison), now fixed. Its design problems:
 ## The cavern world
 
 `models/world/` is the start of the report's civilization model, in modules
-(`include/1`): state `c(Geology, Occupant, Plant)`, 79,171 states in 21 bits.
+(`include/1`): state `c(Geology, Occupant, Plant, Scent)`, 2,612,579 states in
+27 bits. `world.pl` includes `parameters.pl` and `core.pl`; the control
+variants `world_nofarm.pl` and `world_noscent.pl` swap only the parameters.
 
 * Geology is a noisy biased voter model on solid (rock, fertile) and open
   ground: solid next to cave opens, cave next to solid fills in, and rare
   spontaneous flips seed defects, so the caves settle into blobs. Rates never
-  read occupants or plants.
+  read occupants, plants or scent.
 * Portals (using `time/1`) bring immigrants until t = 100, then close.
 * Plants seed next to fertile rock, spread at most three steps, and regrow
   stock. Food is the only energy source: everyone grazes; farmers also
   harvest into cargo, eat from it, and feed hungry neighbours (transfers
-  conserve food). Professions are inherited, imitated by juveniles from adult
-  neighbours, and rarely innovated.
+  conserve food). Juveniles imitate an adult neighbour's profession at a rate
+  proportional to the adult's energy, and rarely innovate.
+* Tribal scent: people mark their cell, scent fades and spreads one level
+  weaker; movement onto one's own tribe's scent is faster (x2) and onto
+  another tribe's slower (x0.25).
 
-`node tests/world_run.mjs out/world 128 1500 2 100` reports, per seed and
+`node tests/world_run.mjs out/world 128 1500 2 250` reports, per seed and
 time: open-cave fraction, cave/solid interface density, plant cover and stock,
-population, tribes and their effective number, profession mix, energy and
-cargo. On 128²: the cave fraction holds at 39 to 44% with interface density
-levelling off near 0.25 (blobs, slowly coarsening); the population dips when
-the portals close, then grows on food to about 2,800 to 3,300 by t = 1,500 while
-plant stock is drawn down, so it is approaching a food-limited carrying
-capacity; farmers rise from none to 30 to 45% with no quota (whether by
-selection or by imitation drift needs a control run); all eight tribes
-survive but stay mixed. The model compiles in about 5 s to 32 cases and runs
-at about 5 to 6 M events/s on the clocked kernel.
+scent cover, population, tribes and their effective number, segregation (the
+same-tribe share of adjacent person pairs over the share expected from random
+mixing), profession mix, energy and cargo. On 128², two seeds each, at t = 1,500:
+
+| variant | population | segregation | farmers |
+|---|---|---|---|
+| world | 2,760 to 2,850 | 3.7 | 29 to 30% |
+| no scent effect on movement | 2,640 to 2,910 | 2.8 to 2.9 | 32 to 34% |
+| farming gives no advantage | 2,730 to 3,120 | 3.6 to 3.9 | 30% |
+
+The cave fraction holds at 39 to 44% with interface density levelling off
+near 0.25. The population dips when the portals close, then grows on food;
+plant stock is still being drawn down at t = 1,500, so it has not yet reached
+carrying capacity. Kin clustering (births next to parents) alone gives
+segregation 2.8; scent raises it to 3.7. The farmer share is the same with
+and without the farming advantage, so it is set by imitation and innovation
+drifting toward an even split, not by selection: at these food levels
+grazing keeps everyone fed (mean energy 11 of 15 in all variants). All eight
+tribes survive. The model compiles in about 16 s to 37 cases and runs at
+about 5.2 M events/s on the clocked kernel.
 
 Default clock rates are per state: each state's bound is the maximum over
 neighbours of its total outgoing hazard, computed over the bits the rules read
