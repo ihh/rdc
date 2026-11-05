@@ -508,6 +508,57 @@ comparison), now fixed. Its design problems:
 5. **No helpers.** Only ground facts and comparison guards: no recursion,
    negation or helper rules.
 
+## Food webs and mean field
+
+The world will be assembled from parts that sit near equilibria we can
+predict. `rdmf.pl` exports a model's pair generator (states and channels,
+from the reference semantics), and `tools/meanfield.py` derives the
+mean-field equations from it: with rates per oriented bond and degree k,
+
+    dp_s/dt = k * sum over channels (A,B)->(C,D) at rate R of
+              R p_A p_B ([C=s] + [D=s] - [A=s] - [B=s]).
+
+It finds every fixed point, including those on invariant faces (sets of
+absent layer values that no channel can recreate, such as "no foxes"), and
+reports the Jacobian eigenvalues, so a stable point is also uninvadable.
+`--pair` adds the pair approximation (Matsuda et al. 1992), derived from the
+same table: a channel on bond (A,B) changes that bond and the k-1 other bonds
+of each cell, whose states are drawn from q(x|A) = P[A,x]/p_A.
+`tests/foodweb_run.mjs` runs the lattice and a shuffled control (the grid
+permuted every 0.05 time units, which removes neighbour correlations) and
+prints layer totals beside both predictions. `make foodweb` does all of it.
+
+`models/foodweb/` builds webs from tables (`web_rules.pl`): plants that
+spread onto bare cells by soil type, herbivores that graze (eating is
+reproducing, as in lattice Lotka-Volterra), a predation matrix, deaths,
+movement, and self-limitation. Cells have layers c(Soil, Plant, Animal), so
+animals walk over plants. Outputs close a nutrient cycle: grazing leaves dung
+and a death leaves a carcass, both of which enrich the soil, and plants spread
+faster on rich soil.
+
+Findings so far:
+
+* The shuffled control matches mean field to within 0.002 in every state,
+  which checks the derivation, the rates and the time units end to end.
+* With one species per cell, movement is only into empty ground, so it
+  cannot mix a dense lattice: at 25 times the mobility, foxes in a
+  grass-rabbit-fox chain stay at 0.12 against a mean-field 0.31. With
+  layers, mobility mixes: the fox error falls from 0.065 to 0.042 to 0.022
+  as mobility goes from 0.2 to 1 to 5, and the pair approximation is closer
+  than mean field throughout.
+* In the six-species web (grass, shrub, rabbit, deer, fox, wolf), the
+  mean-field analysis predicted which tunings exclude a species before any
+  lattice run: wolves eating foxes and rabbits shut foxes out; more shrubs
+  feed deer and wolves and push rabbits below what foxes need. Slow,
+  immobile shrubs grazed by deer collapsed into tight patches on the lattice
+  (0.004 against 0.077, clumping index 221), a failure that neither mean
+  field nor the pair approximation can see; faster shrub spread removed it.
+* The current web has a stable interior mean-field equilibrium (leading
+  eigenvalue -0.008) with all six species present. On the lattice all six
+  persist in both seeds, with deviations up to about 0.1: foxes double (0.08
+  to 0.10 against 0.044), feeding on clumped rabbits, and grass gains on
+  shrub.
+
 ## The cavern world
 
 `models/world/` is the start of the report's civilization model, in modules

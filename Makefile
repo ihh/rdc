@@ -104,4 +104,14 @@ spectrum:
 fuzz:
 	tests/fuzz.sh 50 1
 
-.PHONY: all test bench perf clean viewer fuzz spectrum
+# Food webs: mean field and pair approximation from the rule table, then the
+# lattice and a shuffled (well-mixed) control.
+FOODWEBS = chain web
+foodweb:
+	@for w in $(FOODWEBS); do \
+	  swipl rdmf.pl -- models/foodweb/$$w.pl out/$${w}_mf.json && \
+	  python3 tools/meanfield.py out/$${w}_mf.json --pair --t=1500 --json=out/$${w}_mfres.json && \
+	  swipl rdc.pl -- models/foodweb/$$w.pl out/$$w && \
+	  node tests/foodweb_run.mjs out/$$w out/$${w}_mfres.json 128 1500 2 || exit 1; done
+
+.PHONY: all test bench perf clean viewer fuzz spectrum foodweb
