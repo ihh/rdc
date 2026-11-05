@@ -177,6 +177,9 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms, Other),
     ( RTerms == [] -> rd_error(no_reactions, File) ; true ),
     defined_preds(Other, Defined),
+    % a model may not redefine a Prolog builtin (it would fail obscurely later)
+    forall(( member(F/A, Defined), functor(G, F, A), predicate_property(system:G, built_in) ),
+           ( member(t(H0, _, L0, _), Other), functor(H0, F, A) -> rd_error(redefines_builtin, line(L0, F/A)) ; true )),
     ( memberchk(cell/1, Defined) -> true ; rd_error(no_cell_predicate, File) ),
     forall(member(T, Terms), check_clause(T, Defined)),
     check_stratified(Other, Defined),

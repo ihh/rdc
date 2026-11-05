@@ -130,6 +130,7 @@ test(time_rate_bound_is_static_rate) :-
 test(unbound_output)      :- rejects('models/test/reject_unbound_output.pl', unbound_output).
 test(illegal_output)      :- rejects('models/test/reject_illegal_output.pl', illegal_output_state).
 test(nonfunctional_rate)  :- rejects('models/test/reject_nonfunctional_rate.pl', nonfunctional_rate).
+test(redefines_builtin)   :- rejects('models/test/reject_builtin.pl', redefines_builtin).
 test(negative_rate)       :- rejects('models/test/reject_negative_rate.pl', rate_not_finite_nonnegative).
 test(infinite_cells)      :- rejects('models/test/reject_infinite_cells.pl', compile_budget_exceeded).
 test(directive)           :- rejects('models/test/reject_directive.pl', directive_not_allowed).

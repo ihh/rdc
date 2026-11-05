@@ -559,6 +559,51 @@ Findings so far:
   to 0.10 against 0.044), feeding on clumped rabbits, and grass gains on
   shrub.
 
+## Shelter, compactness and patrols
+
+`models/settle/` asks whether compact settlements protect people better than
+scattered huts. Cells are c(Ground, Animal); ground is a hut or wild ground
+with a home gradient (levels 3 to 0) spreading out from huts. Wolves live on
+deer, cannot enter huts, and kill someone in a hut at shield/1 times the
+open-ground rate. Gatherers roam and return: outbound they drift down the
+gradient and forage on wild ground, then carry food up the gradient and give
+birth only in a hut. Hunters (a fraction of births, no reproduction) kill
+adjacent wolves; patrolling hunters drift out to the gradient's edge and back,
+wandering hunters move at random. Variants set the hunter fraction, patrol,
+whether people can step past one another (pass/1), whether gatherers rest at
+home after each birth (rest/1), and the shield. `node tests/settle_run.mjs
+OUTDIR` lays out the same number of huts (6% of cells) as one compact block,
+16 villages, or scattered single cells, and reports populations, the share of
+people in huts, and where hunters spend their time.
+
+On 128², two seeds, means over t = 750 to 1,500 (people = gatherers + hunters):
+
+| setting | compact | villages | scattered |
+|---|---|---|---|
+| no hunters, people queue at doors | 84 | 257 | 2,553 |
+| no hunters, people pass | 285 | 1,004 | 4,265 |
+| patrolling hunters, pass | 327 | 1,181 | 6,058 (wolves 1,257 -> 45) |
+| wandering hunters, pass | 313 | 1,011 | 5,793 |
+| no hunters, rest at home, shield 0.5 | 151 | 331 | 273 |
+| patrolling hunters, rest, shield 0.5 | 45 (1 seed extinct) | 37 (1 extinct) | 94 |
+
+Compactness trades exposure at home against access. A compact block shields
+everyone but its edge, but every foraging trip is long, and doors (the
+perimeter) limit how fast people get in and out. Scattered huts put almost
+every cell within three steps of home. When risk is taken on trips, scattered
+huts win by an order of magnitude; when people spend more time at home and
+huts shield less, mid-sized villages win and compact blocks still lose.
+Hunters help only when numerous enough to suppress wolves locally (the
+scattered layout, where wolves fall from 1,257 to 45); in small populations
+they are a tax, a fifth of births that never reproduce. Patrolling keeps
+more hunters in the band around a compact block (44% against 26% for
+wanderers before people could pass, which also kept compact settlements from
+dying out), but once people pass, patrol beats wandering by only 5 to 10%.
+
+The deer-wolf system was tuned with the mean-field tool: at the first
+setting mean field predicted wolves at 0.108 but they died out on the
+lattice; at the adopted setting they persist at about 14% (mean field 22%).
+
 ## The cavern world
 
 `models/world/` is the start of the report's civilization model, in modules
