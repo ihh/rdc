@@ -1206,12 +1206,12 @@ dir_meta(dirs(Ts), D) :-
 
 %% ---------------------------------------------------------------------------
 %% Per-cell clocks (clock/2,3; see rd_clock). Event-driven kernel: every cell
-%% has a next attempt time in a binary min-heap. An event pops the earliest
-%% cell i, lets it attempt (direction, neighbour, outcome with u scaled by the
-%% cell's clock rate lam = 1/(deg*mean)), then resamples i's clock, and j's if
-%% j's state changed. Globals: 6 next-times base (f64 per cell), 7 heap base
-%% (u32 cell index per slot), 8 heap-position base (u32 per cell), 9 now (f64),
-%% 10 number of cells. Class records (32 bytes): lam f64 and mean f64 (written
+%% has a next attempt time in the event tree below. An event takes the
+%% earliest cell i, lets it attempt (direction, neighbour, outcome with u scaled
+%% by the cell's clock rate lam = 1/(deg*mean)), then resamples i's clock, and
+%% j's if j's state changed. Globals: 6 next-times base (f64 per cell), 7 and 8
+%% the tree (see below), 9 now (f64), 10 number of cells.
+%% Class records (32 bytes): lam f64 and mean f64 (written
 %% by the runtime at configure, they depend on the degree), g-table base i32
 %% (0 = exponential).
 
@@ -1267,9 +1267,9 @@ clock_funcs(CP, GridOff, TagW, Fns) :-
     Fns = [ fn(9,  [i64,f64,f64,f64,i32], Ln),
             fn(10, [i32], Class),
             fn(11, [i64,f64,i32,i32,i64,i32,f64], Sample),
-            fn(6,  [], Down),
-            fn(12, [i32,i32,f64,i32,i32,f64,i32], Fix),
-            fn(13, [i32,i32], Init),
+            fn(6,  [i32,i64,i32], Down),
+            fn(12, [i32,i32,i64,i32,i64,i64], Fix),
+            fn(13, [i32,i32,i64,i64], Init),
             fn(12, [], Touch),
             fn(7,  [], [global_get(9)]),
             fn(6,  [], [i32_const(ClsBase)]) ].
@@ -1399,86 +1399,82 @@ zig_slow_body(Is) :-
 % exp1() (function 27): one Exp(1) variate; locals 0 i64, 1 i32, 2 f64
 exp1_body(Is) :- zig_fast(0, 1, 2, Is).
 
-%% Event tree: a fixed-size 4-ary tournament tree over the cells' next times.
-%% Leaves are the times array (cell i at times + 8i), padded with +inf to
-%% 4^k >= cells; level l (1..k) has 4^(k-l) nodes of 16 bytes: the minimum
-%% time of the four children (f64) and the leaf that attains it (i32). The root
-%% (level k) therefore names the next cell directly. Globals: 6 times base,
-%% 8 level table (u32 base address of level l at 8 + 4l; level 0 = times),
-%% 13 = k. The shape is fixed at configure; no pointers or position arrays.
+%% Event tree: a fixed-size 4-ary tree of minimum times over the cells' next
+%% times, stored as one implicit array: node 0 is the root, the children of
+%% node n are 4n+1..4n+4, its parent is (n-1)>>2. Each internal node holds
+%% only the minimum time below it. The leaves are the times array (cell i is
+%% node L0 + i, L0 = (4^k-1)/3), padded with +inf to 4^k >= cells. The array
+%% base A is 24 mod 32, so every group of four children fills one aligned 32
+%% bytes, at A + 8 + 32n for parent n. next() finds the earliest cell by
+%% walking down from the root to the child equal to its parent; update(i)
+%% walks up i's path, recomputing minima, and stops at an unchanged node.
+%% Globals: 6 times base (A + 8 L0), 7 L0, 8 A, 13 k. The shape is fixed at
+%% configure; there are no pointers or position arrays.
 
-% configure: k = ceil(log4 cells), times after the grid, then the level table
-% (64 bytes) and the internal levels. locals 3 s, 4 k, 5 b, 6 l
+% configure: k = ceil(log4 cells), then A after the grid, then the times.
+% locals 3 s (= 4^k), 4 k
 tree_layout_instrs(GridOff, [
-    i32_const(GridOff), global_get(10), i32_const(3), i32_shl, i32_add, global_set(6),
     i32_const(1), local_set(3), i32_const(0), local_set(4),
     block([loop([ local_get(3), global_get(10), i32_ge_u, br_if(1),
                   local_get(3), i32_const(2), i32_shl, local_set(3),
                   local_get(4), i32_const(1), i32_add, local_set(4), br(0) ])]),
     local_get(4), global_set(13),
-    global_get(6), local_get(3), i32_const(3), i32_shl, i32_add, global_set(8),
-    global_get(8), global_get(6), i32_store(0),
-    global_get(8), i32_const(64), i32_add, local_set(5),
-    i32_const(1), local_set(6),
-    block([loop([ local_get(6), local_get(4), i32_gt_u, br_if(1),
-                  global_get(8), local_get(6), i32_const(2), i32_shl, i32_add, local_get(5), i32_store(0),
-                  local_get(5), local_get(3), local_get(6), i32_const(1), i32_shl, i32_shr_u,
-                  i32_const(4), i32_shl, i32_add, local_set(5),
-                  local_get(6), i32_const(1), i32_add, local_set(6), br(0) ])]),
-    local_get(5), global_set(7) ]).
+    local_get(3), i32_const(1), i32_sub, i32_const(3), i32_div_u, global_set(7),
+    i32_const(GridOff + 31), global_get(10), i32_const(3), i32_shl, i32_add,
+    i32_const(-32), i32_and, i32_const(24), i32_add, global_set(8),
+    global_get(8), global_get(7), i32_const(3), i32_shl, i32_add, global_set(6) ]).
 
-% base address of level (local L) or (local L) - 1
-tbl(L, [local_get(L), i32_const(2), i32_shl, global_get(8), i32_add, i32_load(0)]).
-tbl_below(L, [local_get(L), i32_const(1), i32_sub, i32_const(2), i32_shl, global_get(8), i32_add, i32_load(0)]).
+% Times are nonnegative, so their bit patterns order as unsigned i64s. The tree
+% compares them as integers, which compile to conditional moves; f64 minima
+% and comparisons compile to branches on x86-64.
+% Minimum of the four children of the node whose group address is in local G,
+% using i64 locals X and Y.
+min4(G, X, Y, Is) :-
+    min2(G, 8, 16, X, Y, P), min2(G, 24, 32, X, Y, Q),
+    % the first pair's minimum waits on the stack while the second pair uses X and Y
+    minxy(X, Y, M), append([P, Q, [local_set(Y), local_set(X)], M], Is).
+min2(G, O1, O2, X, Y, Is) :-
+    minxy(X, Y, M), append([[local_get(G), i64_load(O1), local_set(X), local_get(G), i64_load(O2), local_set(Y)], M], Is).
+minxy(X, Y, [local_get(X), local_get(Y), local_get(X), local_get(Y), i64_lt_u, select]).
 
-% Minimum of four candidates, with the index of the first that attains it,
-% branchless. Value k at A + VS*k; index k is the constant k (leaves) or the i32
-% at A + VS*k + 8 (nodes). Leaves the result in locals 3 (value) and 4 (index).
-min4_idx(A, leaf, Is) :-
-    findall(I, ( between(1, 3, K), O is 8*K,
-                 member(I, [ local_get(A), f64_load(O), local_tee(6), local_get(3), f64_lt, local_set(7),
-                             i32_const(K), local_get(4), local_get(7), select, local_set(4),
-                             local_get(6), local_get(3), local_get(7), select, local_set(3) ]) ), Rest),
-    append([local_get(A), f64_load(0), local_set(3), i32_const(0), local_set(4)], Rest, Is).
-min4_idx(A, node, Is) :-
-    findall(I, ( between(1, 3, K), O is 16*K, OI is O + 8,
-                 member(I, [ local_get(A), f64_load(O), local_tee(6), local_get(3), f64_lt, local_set(7),
-                             local_get(A), i32_load(OI), local_get(4), local_get(7), select, local_set(4),
-                             local_get(6), local_get(3), local_get(7), select, local_set(3) ]) ), Rest),
-    append([local_get(A), f64_load(0), local_set(3), local_get(A), i32_load(8), local_set(4)], Rest, Is).
+% group address of parent P: A + 32 P
+group_addr(P, G, [local_get(P), i32_const(5), i32_shl, global_get(8), i32_add, local_set(G)]).
 
-% next() -> cell with the earliest time: the root's index (cell 0 if k = 0).
-next_cell_body([ global_get(13), i32_eqz, if([i32_const(0), return]),
-                 global_get(13), i32_const(2), i32_shl, global_get(8), i32_add, i32_load(0), i32_load(8) ]).
+% next() -> the cell with the earliest time. From the root, step to the first
+% child whose time equals the parent's (the parent is the minimum of its
+% children, so one does). locals 0 n, 1 v (i64), 2 g
+next_cell_body(Is) :-
+    next_cell_pieces(Pre, Loop, Post),
+    append([Pre, [block([loop(Loop)])], Post], Is).
 
-% Store (value, index) at the node address in local 5, or stop if unchanged.
-store_or_stop(Br, [ local_get(5), f64_load(0), local_get(3), f64_eq,
-                    local_get(5), i32_load(8), local_get(4), i32_eq, i32_and, br_if(Br),
-                    local_get(5), local_get(3), f64_store(0), local_get(5), local_get(4), i32_store(8) ]).
+next_cell_pieces([ global_get(13), i32_eqz, if([i32_const(0), return]),
+                   global_get(8), i64_load(0), local_set(1), i32_const(0), local_set(0) ],
+                 Loop, [ local_get(0), global_get(7), i32_sub ]) :-
+    group_addr(0, 2, G),
+    append([ G,
+             [ local_get(0), i32_const(2), i32_shl, i32_const(1), i32_add,
+               i32_const(0), i32_const(1), i32_const(2), i32_const(3),
+               local_get(2), i64_load(24), local_get(1), i64_eq, select,
+               local_get(2), i64_load(16), local_get(1), i64_eq, select,
+               local_get(2), i64_load(8), local_get(1), i64_eq, select,
+               i32_add, local_tee(0), global_get(7), i32_lt_u, br_if(0) ] ], Loop).
 
-% update(i): recompute (min, argmin) up i's path; stop when a node is unchanged.
-% locals 0 n, 1 l, 2 a, 3 bv, 4 bi, 5 addr, 6 tv, 7 c
+% update(i): recompute the minima on i's path; stop at an unchanged node.
+% locals 0 c (node), 1 p (parent), 2 g, 3 m, 4 parent address, 5 6 scratch (m, 5, 6 i64)
 update_body(Is) :-
-    update_pieces(L1, Loop),
-    append(L1, [ i32_const(2), local_set(1), block([loop(Loop)]) ], Inner),
-    Is = [ block(Inner) ].
+    update_pieces(Pre, Loop),
+    append(Pre, [block([loop(Loop)])], Is).
 
-update_pieces(L1, Loop) :-
-    min4_idx(2, leaf, ML), min4_idx(2, node, MN),
-    store_or_stop(0, S1), store_or_stop(2, SL),
-    append([ [ global_get(13), i32_eqz, br_if(0),
-               local_get(0), i32_const(2), i32_shr_u, local_tee(0),
-               i32_const(5), i32_shl, global_get(6), i32_add, local_set(2) ], ML,
-             [ local_get(0), i32_const(2), i32_shl, local_get(4), i32_add, local_set(4),
-               i32_const(1), i32_const(2), i32_shl, global_get(8), i32_add, i32_load(0),
-               local_get(0), i32_const(4), i32_shl, i32_add, local_set(5) ], S1 ], L1),
-    append([ [ local_get(1), global_get(13), i32_gt_u, br_if(1),
-               local_get(0), i32_const(2), i32_shr_u, local_tee(0), i32_const(6), i32_shl,
-               local_get(1), i32_const(1), i32_sub, i32_const(2), i32_shl, global_get(8), i32_add, i32_load(0),
-               i32_add, local_set(2) ], MN,
-             [ local_get(1), i32_const(2), i32_shl, global_get(8), i32_add, i32_load(0),
-               local_get(0), i32_const(4), i32_shl, i32_add, local_set(5) ], SL,
-             [ local_get(1), i32_const(1), i32_add, local_set(1), br(0) ] ], Loop).
+update_pieces([ local_get(0), global_get(7), i32_add, local_set(0) ], Loop) :-
+    group_addr(1, 2, G), min4(2, 5, 6, M),
+    append([ [ local_get(0), i32_eqz, br_if(1),
+               local_get(0), i32_const(1), i32_sub, i32_const(2), i32_shr_u, local_set(1) ],
+             G, M,
+             [ local_set(3),
+               local_get(1), i32_const(3), i32_shl, global_get(8), i32_add, local_tee(4),
+               i64_load(0), local_get(3), i64_eq, br_if(1),
+               local_get(4), local_get(3), i64_store(0),
+               local_get(1), local_set(0), br(0) ] ], Loop).
 
 grid_load(L, GridOff, [local_get(L), i32_const(3), i32_shl, i64_load(GridOff)]).
 taddr(L, [local_get(L), i32_const(3), i32_shl, global_get(6), i32_add]).
@@ -1487,25 +1483,22 @@ resample(L, GridOff, Is) :-
     append([TA, [global_get(9)], G, [call(12), call(13), f64_add, f64_store(0)]], Is).
 
 % clock_init(): sample every cell's clock from now, pad to 4^k with +inf,
-% reset the internal nodes to (+inf, -1), then update every cell's path
-% (a node is correct once all its children have been visited).
-% locals 0 i, 1 end
+% then compute the internal nodes from the last to the root, so each node's
+% children are ready before it. locals 0 i, 1 end, 2 3 scratch (i64)
 init_body(GridOff, Is) :-
-    resample(0, GridOff, R), taddr(0, TA),
+    resample(0, GridOff, R), taddr(0, TA), min4(1, 2, 3, M),
     append([ [ local_get(0), global_get(10), i32_ge_u, br_if(1) ], R,
              [ local_get(0), i32_const(1), i32_add, local_set(0), br(0) ] ], L1),
     append([ [ local_get(0), local_get(1), i32_ge_u, br_if(1) ], TA, [ f64_const(inf), f64_store(0),
              local_get(0), i32_const(1), i32_add, local_set(0), br(0) ] ], L2),
-    L3 = [ local_get(0), global_get(7), i32_ge_u, br_if(1),
-           local_get(0), f64_const(inf), f64_store(0), local_get(0), i32_const(-1), i32_store(8),
-           local_get(0), i32_const(16), i32_add, local_set(0), br(0) ],
-    L4 = [ local_get(0), global_get(10), i32_ge_u, br_if(1),
-           local_get(0), call(15), local_get(0), i32_const(1), i32_add, local_set(0), br(0) ],
+    append([ [ local_get(0), i32_eqz, br_if(1),
+               local_get(0), i32_const(1), i32_sub, local_tee(0), i32_const(3), i32_shl, global_get(8), i32_add,
+               local_get(0), i32_const(5), i32_shl, global_get(8), i32_add, local_set(1) ], M,
+             [ i64_store(0), br(0) ] ], L3),
     Is = [ i32_const(0), local_set(0), block([loop(L1)]),
            i32_const(1), global_get(13), i32_const(1), i32_shl, i32_shl, local_set(1),
            block([loop(L2)]),
-           global_get(8), i32_const(64), i32_add, local_set(0), block([loop(L3)]),
-           i32_const(0), local_set(0), block([loop(L4)]) ].
+           global_get(7), local_set(0), block([loop(L3)]) ].
 
 % touch(i): resample one cell (e.g. after painting) and update its path.
 touch_body(GridOff, Is) :-
@@ -1603,13 +1596,15 @@ clock_cost(_CP, Fns, Cost) :-
     Cost is Fixed + 8*PerLevel.
 
 clock_cost_parts(Fns, Fixed, PerLevel) :-
-    Fns = [fn(_,_,Ln), fn(_,_,Class), fn(_,_,Sample), fn(_,_,Next)|_],
-    maplist(instr_count, [Ln, Class, Sample, Next], [CL, CC, CS, CN]),
-    update_pieces(L1, Loop), instr_count(L1, CU1), instr_count(Loop, CUL),
+    Fns = [fn(_,_,Ln), fn(_,_,Class), fn(_,_,Sample)|_],
+    maplist(instr_count, [Ln, Class, Sample], [CL, CC, CS]),
+    next_cell_pieces(NPre, NLoop, NPost), maplist(instr_count, [NPre, NLoop, NPost], [CN0, CNL, CN1]),
+    update_pieces(UPre, ULoop), instr_count(UPre, CU0), instr_count(ULoop, CUL),
     next_instrs(NB), length(NB, LNB),
-    % two updates (i, and j if it changed): level 1 each, then one loop step per level
-    Fixed is 3*CC + 2*(CS + CL + LNB) + CN + 2*(CU1 + 4) + 2,
-    PerLevel is 2*CUL.
+    % next(): one step per level; two updates (i, and j if it changed): one
+    % step per level each, plus the final check at the root
+    Fixed is 3*CC + 2*(CS + CL + LNB) + CN0 + CN1 + 2*(CU0 + 4) + 2,
+    PerLevel is CNL + 2*CUL.
 
 clock_meta(none, null) :- !.
 clock_meta(cp(_, _, Classes, _, _), _{ classes: Cs, valid: V }) :-

@@ -212,14 +212,25 @@ in clause order wins, and no answer means `clock(X, 1)`.
   others.
 
 The kernel for clocked models is event-driven. Next attempt times sit in a
-fixed-size 4-ary tournament tree: the leaves are the cells' times, padded
-with +inf to 4^k, and each internal node holds the minimum of its four
-children and the cell that attains it, so the root names the next cell
-directly. The shape is fixed at `configure` (no pointers, swaps or position
-arrays). A rescheduled cell updates its path upward with branchless
-min-with-index steps, stopping where a node is unchanged; that is k =
-ceil(log4 cells) levels, 8 at 256², against 16 for a binary heap. Event order
-is exact: trajectories are identical to the binary heap's. A calendar queue
+fixed-size 4-ary tree of minima, stored as one implicit array: node 0 is the
+root, the children of node n are 4n+1..4n+4, and the leaves are the cells'
+times, padded with +inf to 4^k. Each internal node holds only the minimum
+time below it. The array starts at 24 mod 32 bytes, so each group of four
+children fills one aligned 32-byte block. To find the next cell, the kernel
+walks down from the root, at each level to the first child whose time equals
+its parent's. A rescheduled cell walks up its path, recomputing four-way
+minima, and stops where a node is unchanged. Both walks take k =
+ceil(log4 cells) levels, 8 at 256², against 16 for a binary heap. The shape
+is fixed at `configure` (no pointers, swaps or position arrays). Event order
+is exact: trajectories are identical to the binary heap's.
+
+Times are nonnegative, so their bit patterns order as unsigned 64-bit
+integers, and the tree compares them as integers. On x86-64, f64 minima and
+comparisons compile to branches, which mispredict about half the time when
+the minimum's position is random; integer selects compile to conditional
+moves. The previous tree stored each node's minimum with the cell attaining
+it and compared as f64: dropping the cell index cut the instructions per
+event by a fifth, and the integer compares made events 1.5 times faster. A calendar queue
 would be O(1) amortized but has an O(N) worst case, which the per-attempt
 certificate cannot accommodate.
 
@@ -243,11 +254,11 @@ below 5e-16. Cell coordinates come from the index by multiplying by a
 precomputed 1/W instead of dividing. Sampling and scheduling costs are fixed,
 so the worst case stays certified.
 
-Measured on the 256² excitable medium: 5.7 M events/s (from 3.4 M with the
-first heap kernel), about 1,290 instructions per event, worst observed 2,395
-against a certificate of 2,780. At 32² (everything in L1) an event takes
-117 ns, and 171 ns at 256², so about a third of the time at 256² is cache
-misses on randomly located cells.
+Measured on the 256² excitable medium: 8.7 M events/s (from 3.4 M with the
+first heap kernel and 5.7 M with the previous tree), about 1,020
+instructions per event, worst observed 1,616 against a certificate of 2,155.
+At 32² (everything in L1) an event takes 66 ns, and 114 ns at 256², so about
+40% of the time at 256² is cache misses on randomly located cells.
 
 ### Time-dependent rates
 
@@ -325,14 +336,14 @@ model with each rate replaced by its daily mean:
 | constant rates (daily means) | 0.5 | 58 M | 443 |
 | piecewise linear (exact epochs) | 0.5 (0.1 to 1.1 over the day) | 33 M | 253 |
 | thinning, even epochs (`--no-harmonic`) | 1.7 | 48 M | 107 |
-| per-cell clocks (`--clocked`) | 1.7 | 5.7 M | 13 |
+| per-cell clocks (`--clocked`) | 1.7 | 8.7 M | 20 |
 
 The harmonic kernel runs a version of the model written with sine and cosine
 (`0.6 − 0.5 cos ωt`, `0.3 + 0.3 cos ωt`) at 25 M attempts/s and 104 time
 units/s. Drawing Exp(1) as −ln U cost about 14 ns per attempt; the ziggurat
 raised the piecewise-linear kernel from 22.5 M to 33 M attempts/s, the
 harmonic kernel from 19 M to 25 M and the clocks from 5.3 M to 5.7 M
-events/s. With no Exp(1) draw at all the piecewise-linear kernel would run
+events/s (before the tree change above). With no Exp(1) draw at all the piecewise-linear kernel would run
 at 41 M attempts/s.
 
 The compiler bounds each time-dependent rate over t in [0, inf) by interval
