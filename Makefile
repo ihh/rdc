@@ -36,12 +36,14 @@ out/seasonal_clocked/model.wasm: models/test/seasonal.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/seasonal_clocked --clocked
 out/daily_decay/model.wasm: models/test/daily_decay.pl models/lib/daily.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/daily_decay --vectors=all
-out/sunlit/model.wasm: models/test/sunlit.pl models/lib/daily.pl models/lib/sun.pl lib/*.pl rdc.pl
-	$(SWIPL) rdc.pl -- $< out/sunlit --vectors=all
+out/daily_rps/model.wasm: models/test/daily_rps.pl models/lib/daily.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/daily_rps --vectors=all --check
+out/seasonal_thin/model.wasm: models/test/seasonal.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/seasonal_thin --no-harmonic
 out/ticker/model.wasm: models/test/ticker.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/ticker --vectors=40
 DIRTESTS = $(TOPOS:%=out/walker-%/model.wasm) $(TOPOS:%=out/pointer-%/model.wasm) $(TOPOS:%=out/runtumble-%/model.wasm)
-CLOCKTESTS = out/seasonal/model.wasm out/seasonal_clocked/model.wasm out/daily_decay/model.wasm out/sunlit/model.wasm out/timed_mix/model.wasm out/clocks_mixed/model.wasm $(TOPOS:%=out/decay_clock-%/model.wasm) out/ticker/model.wasm
+CLOCKTESTS = out/seasonal/model.wasm out/seasonal_clocked/model.wasm out/daily_decay/model.wasm out/daily_rps/model.wasm out/seasonal_thin/model.wasm out/timed_mix/model.wasm out/clocks_mixed/model.wasm $(TOPOS:%=out/decay_clock-%/model.wasm) out/ticker/model.wasm
 WORLDTESTS = $(TOPOS:%=out/decay-%/model.wasm) $(TOPOS:%=out/counter-%/model.wasm)
 
 out/%-prof/model.wasm: models/%.pl lib/*.pl rdc.pl

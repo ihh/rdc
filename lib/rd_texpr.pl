@@ -1,7 +1,8 @@
 :- module(rd_texpr, [ texpr_check/2,      % +Expr, +Where   (rejects unsupported operators)
                       texpr_bounds/3,     % +Expr, -Lo, -Hi  over t in [0, inf)
                       texpr_eval/3,       % +Expr, +T, -Value
-                      texpr_wasm/3        % +Expr, +TLocal, -Instrs
+                      texpr_wasm/3,       % +Expr, +TLocal, -Instrs
+                      texpr_harmonic/5    % +Expr, -Omega, -A, -B, -C
                     ]).
 
 /** <module> Time-dependent rate expressions.
@@ -35,7 +36,47 @@ ok(E) :- E =.. [F, A, B], memberchk(F, [+, -, *, /, min, max]), !, ok(A), ok(B).
 ok(E) :- E =.. [F, A], memberchk(F, [abs, sqrt, sin, cos, exp]), ok(A).
 
 %% Interval arithmetic (conservative). inf is represented by the atom inf.
-texpr_bounds(E, Lo, Hi) :- iv(E, Lo, Hi).
+texpr_bounds(E, Lo, Hi) :-
+    (   texpr_harmonic(E, _, A, B, C)
+    ->  R is sqrt(B*B + C*C), Lo0 is A - R, Hi is float(A + R),
+        % exact bounds; rounding below zero by 1e-12 of the peak counts as zero
+        ( Lo0 < 0, Lo0 >= -1e-12 * Hi -> Lo = 0.0 ; Lo = Lo0 )
+    ;   iv(E, Lo, Hi) ).
+
+%% Harmonic rates: E = A + B sin(W t) + C cos(W t) with one angular frequency
+%% W > 0. Recognized through sums, differences, negation, multiplication and
+%% division by time-free factors, and sin/cos of W t + phase (the phase is
+%% folded into B and C). Fails for anything else (the rate is then thinned).
+texpr_harmonic(E, W, A, B, C) :-
+    lin(E, Ts),
+    findall(W0, ( member(k(K0, W0, _), Ts), K0 \== one ), Ws0), sort(Ws0, Ws),
+    (   Ws = [] -> fail
+    ;   Ws = [W1|Rest], forall(member(W2, Rest), abs(W2 - W1) =< 1e-12 * W1), W = W1 ),
+    sum_kind(Ts, one, A), sum_kind(Ts, s, B), sum_kind(Ts, c, C).
+
+sum_kind(Ts, K, S) :- foldl([k(K1,_,X),S0,S1]>>( K1 == K -> S1 is S0 + X ; S1 = S0 ), Ts, 0.0, S).
+
+% lin(E, Terms): Terms are k(one, 0, X), k(s, W, X) or k(c, W, X).
+lin(E, [k(one, 0, V)]) :- \+ has_t(E), !, texpr_eval(E, 0, V).
+lin(A+B, Ts) :- !, lin(A, T1), lin(B, T2), append(T1, T2, Ts).
+lin(A-B, Ts) :- !, lin(A, T1), lin(B, T2), scale(T2, -1, T3), append(T1, T3, Ts).
+lin(-A, Ts) :- !, lin(A, T1), scale(T1, -1, Ts).
+lin(A*B, Ts) :- \+ has_t(B), !, lin(A, T1), texpr_eval(B, 0, K), scale(T1, K, Ts).
+lin(A*B, Ts) :- \+ has_t(A), !, lin(B, T1), texpr_eval(A, 0, K), scale(T1, K, Ts).
+lin(A/B, Ts) :- \+ has_t(B), !, lin(A, T1), texpr_eval(B, 0, K), K =\= 0, K1 is 1/K, scale(T1, K1, Ts).
+lin(sin(X), Ts) :- !, angle(X, W, P), Cp is cos(P), Sp is sin(P),
+    ( W > 0 -> Ts = [k(s, W, Cp), k(c, W, Sp)] ; W1 is -W, Ts = [k(s, W1, -Cp), k(c, W1, Sp)] ).
+lin(cos(X), Ts) :- angle(X, W, P), Cp is cos(P), Sp is sin(P),
+    ( W > 0 -> Ts = [k(c, W, Cp), k(s, W, -Sp)] ; W1 is -W, Ts = [k(c, W1, Cp), k(s, W1, Sp)] ).
+
+% X is W t + P: checked at three times
+angle(X, W, P) :- has_t(X),
+    texpr_eval(X, 0, P), texpr_eval(X, 1, X1), W is X1 - P, W =\= 0,
+    texpr_eval(X, 2.5, X2), abs(X2 - (P + 2.5*W)) =< 1e-12 * max(1, abs(X2)),
+    texpr_eval(X, 7.0, X3), abs(X3 - (P + 7.0*W)) =< 1e-12 * max(1, abs(X3)).
+
+scale(Ts, K, Ts1) :- maplist({K}/[k(Kd,W,X), k(Kd,W,Y)]>>(Y is X*K), Ts, Ts1).
+has_t(E) :- sub_term(X, E), X == '$t', !.
 
 iv(X, X, X) :- number(X), !.
 iv('$t', 0.0, inf) :- !.

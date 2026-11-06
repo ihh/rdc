@@ -51,6 +51,11 @@ ir_wasm(IR, Bytes, Meta) :- ir_wasm(IR, [], Bytes, Meta).
 
 ir_wasm(IR, Opts, Bytes, Meta) :-
     IR = ir(CT, W, Cases, _, _),
+    % harmonic mode is decided first: it lets plan_units bound M by the peak
+    % of each row's summed (A, B, C) vector
+    findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases), member(_-COs, CRows),
+                 member(o(x(_, E),_,_), COs) ), CEs0),
+    list_to_set(CEs0, CEs), harmonic_mode(CEs, Opts, HMode), nb_setval(rd_harmonic, HMode),
     plan_units(IR, Opts, plan(Dispatch, Groups, Bound), PlanStats),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
     % time-dependent rates: distinct expressions get indices 1.. (0 = constant)
@@ -108,7 +113,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     Funcs = [ fn(0, [i64], NextBody),
               fn(1, [i32,i32,i32,f64,i32], AttemptBody),
               fn(2, [i32,i32,i32,i32,i32,i32], EnumBody),
-              fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64], RunBody),
+              fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64], RunBody),
               % configure(w, h, topology); also lays out the clock event tree
               % after the grid (see tree_layout_instrs)
               fn(4, [i32,i32,i32,i32], ConfigureBody),
@@ -125,6 +130,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   ShearCfg = [] ),
     ( ClockPlaced == none -> TreeCfg = [] ; tree_layout_instrs(GridOff, TreeCfg) ),
     ( Bound > 0 -> DtNum is 1.0 / (K * Bound) ; DtNum = 0.0 ),
+    (   nb_getval(rd_harmonic, harmonic(_))
+    ->  nb_getval(rd_harmonic, harmonic(HW)),
+        DtSC = [ global_get(15), f64_const(HW), f64_mul, call(22), global_set(18),
+                 global_get(15), f64_const(HW), f64_mul, call(21), global_set(19) ],
+        harmonic_set_instrs([global_get(9)], NowSC), append(DtSC, NowSC, HarmCfg),
+        append([local_get(0), global_set(9)], NowSC, SetNowBody)
+    ;   HarmCfg = [], SetNowBody = [local_get(0), global_set(9)] ),
     append([ [ local_get(0), global_set(1), local_get(1), global_set(2),
                i32_const(0), global_set(4), i32_const(K), global_set(3),
                local_get(0), local_get(1), i32_mul, global_set(10) ],
@@ -132,11 +144,11 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                         f64_const(1.0), local_get(0), f64_convert_i32_u, f64_div, global_set(14),
                         % dt per uniformized attempt: 1 / (cells * deg * M) (0 if M = 0)
                         f64_const(DtNum), local_get(0), local_get(1), i32_mul, f64_convert_i32_u, f64_div,
-                        global_set(15) ],
+                        global_set(15) | HarmCfg ],
              ShearCfg ], ConfigureBody),
     math_funcs(MathFns),
     eval_body(EvalBody),
-    append([ClockFns, MathFns, [ fn(14, [], EvalBody), fn(15, [], [local_get(0), global_set(9)]) ]], MoreFns),
+    append([ClockFns, MathFns, [ fn(14, [], EvalBody), fn(15, [], SetNowBody) ]], MoreFns),
     Globals = [ global(i64, true, i64_const(0x853C49E6748FEA9B)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(4)), global(i32, true, i32_const(0)),
@@ -146,7 +158,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(0)), global(f64, true, f64_const(0.0)),
-                global(f64, true, f64_const(0.0)) ],
+                global(f64, true, f64_const(0.0)),
+                % 16, 17: sin, cos of W now; 18, 19: cos, sin of W dt (harmonic mode)
+                global(f64, true, f64_const(0.0)), global(f64, true, f64_const(1.0)),
+                global(f64, true, f64_const(1.0)), global(f64, true, f64_const(0.0)) ],
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -177,6 +192,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     dir_meta(DirSpec, DirMeta),
     findall(J, ( member(E, TExprs), format(string(J), '~w', [E]) ), TExprsJ),
     clock_meta(ClockPlaced, ClockMeta),
+    (   TExprs == [] -> TMode = null
+    ;   nb_getval(rd_harmonic, harmonic(HW1)) -> TMode = _{ kind: "harmonic", omega: HW1 }
+    ;   TMode = _{ kind: "thinning" } ),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
     Meta = _{ format: "rd-wasm-v3", world: _{name: WNameS, degree: K, neighbours: OffsJ, shear: ShearN},
@@ -185,6 +203,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
+              time_mode: TMode,
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds,
               certificate: Cert, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -205,8 +224,9 @@ layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     U1 = u(T, Comps1, Size, Rows, Progs, Origins),
     RB is (Off1 + 3) // 4 * 4,
     TB is (RB + 4*(Size+1) + 7) // 8 * 8,
-    OB is TB + 8*Size,
-    ( Progs = [_], \+ unit_timed(U) -> Stride = 24 ; Stride = 32 ),
+    ( harmonic_unit(U) -> TotW = 24, Stride = 48
+    ; TotW = 8, ( Progs = [_], \+ unit_timed(U) -> Stride = 24 ; Stride = 32 ) ),
+    OB is TB + TotW*Size,
     aggregate_all(sum(L), (member(_-Os, Rows), length(Os, L)), NOut),
     aggregate_all(max(L), (member(_-Os, Rows), length(Os, L)), MaxRow0),
     ( var(MaxRow0) -> MaxRow = 0 ; MaxRow = MaxRow0 ),
@@ -222,6 +242,24 @@ place_map(k(S,O,W,R,St,map(Cls,N)), k(S,O,W,R,St,map(Cls,N,Base,Bytes)), Off0, O
 % maps first (if any), padding, then the row index, totals and outcomes.
 unit_timed(u(_,_,_,Rows,_,_)) :- member(_-Os, Rows), member(o(x(_,_),_,_,_), Os), !.
 
+% Harmonic mode: every time-dependent rate is A + B sin(W t) + C cos(W t)
+% with one W, and there are no per-cell clocks. Timed units then store each
+% outcome's rate as the vector (A, B, C) and each row total as a vector sum;
+% the kernel keeps s = sin(W t), c = cos(W t) in globals 16, 17 and scores a
+% rate as A + B s + C c, so selection needs no thinning and no sin or cos.
+harmonic_mode(TExprs, Opts, Mode) :-
+    (   TExprs \== [], \+ memberchk(harmonic(false), Opts),
+        ( memberchk(clocks(CS), Opts) -> CS == none ; true ),
+        maplist([E, W]>>texpr_harmonic(E, W, _, _, _), TExprs, [W0|Ws]),
+        forall(member(W1, Ws), abs(W1 - W0) =< 1e-12 * W0)
+    ->  Mode = harmonic(W0)
+    ;   Mode = none ).
+
+harmonic_unit(U) :- nb_current(rd_harmonic, harmonic(_)), unit_timed(U).
+
+rate_vec(R, A, 0.0, 0.0) :- number(R), !, A is float(R).
+rate_vec(x(_, E), A, B, C) :- texpr_harmonic(E, _, A0, B0, C0), A is float(A0), B is float(B0), C is float(C0).
+
 % outcome slot at offset 24 (32-byte strides): low half copy-program index,
 % high half time-expression index (0 = constant rate)
 outcome_slot(P, R, Slot) :-
@@ -234,13 +272,17 @@ unit_data(pu(u(_,Comps,Size,Rows,_,_), RB, TB, OB, Stride, _), Bytes) :-
     row_index(0, Size, Rows, OB, Stride, Index),
     maplist(u32_bytes, Index, IB0), append(IB0, IB),
     Pad is TB - (RB + 4*(Size+1)), length(PadBytes, Pad), maplist(=(0), PadBytes),
-    row_totals(0, Size, Rows, Totals),
+    (   Stride =:= 48
+    ->  row_totals_vec(0, Size, Rows, Totals)
+    ;   row_totals(0, Size, Rows, Totals) ),
     maplist(f64_bytes, Totals, TB0), append(TB0, TotBytes),
     findall(Bs, ( member(_-Os, Rows), member(o(R,Cb,Db,P), Os),
-                  rd_analyze:rate_ub(R, RU),
+                  (   Stride =:= 48 -> rate_vec(R, RU, RB1, RC1), f64_bytes(RB1, B1s), f64_bytes(RC1, C1s),
+                                       append(B1s, C1s, Tail)
+                  ;   rd_analyze:rate_ub(R, RU), Tail = [] ),
                   f64_bytes(RU, RBs), u64_bytes(Cb, CBs), u64_bytes(Db, DBs),
-                  ( Stride =:= 32 -> outcome_slot(P, R, Slot), u64_bytes(Slot, PBs) ; PBs = [] ),
-                  append([RBs, CBs, DBs, PBs], Bs) ), OBs0),
+                  ( Stride >= 32 -> outcome_slot(P, R, Slot), u64_bytes(Slot, PBs) ; PBs = [] ),
+                  append([RBs, CBs, DBs, PBs, Tail], Bs) ), OBs0),
     append(OBs0, OBytes),
     append([MapBytes, PadMB, IB, PadBytes, TotBytes, OBytes], Bytes).
 
@@ -265,6 +307,15 @@ row_totals(K, Size, _, []) :- K >= Size, !.
 row_totals(K, Size, Rows, [T|Ts]) :-
     ( Rows = [K-Os|Rows1] -> foldl([o(R,_,_,_),A0,A1]>>(rd_analyze:rate_ub(R,U), A1 is A0+U), Os, 0.0, T) ; T = 0.0, Rows1 = Rows ),
     K1 is K+1, row_totals(K1, Size, Rows1, Ts).
+
+% Harmonic units: (A, B, C) per row, flattened.
+row_totals_vec(K, Size, _, []) :- K >= Size, !.
+row_totals_vec(K, Size, Rows, [A, B, C|Ts]) :-
+    (   Rows = [K-Os|Rows1]
+    ->  foldl([o(R,_,_,_), A0-B0-C0, A1-B1-C1]>>( rate_vec(R, X, Y, Z), A1 is A0+X, B1 is B0+Y, C1 is C0+Z ),
+              Os, 0.0-0.0-0.0, A-B-C)
+    ;   A = 0.0, B = 0.0, C = 0.0, Rows1 = Rows ),
+    K1 is K+1, row_totals_vec(K1, Size, Rows1, Ts).
 
 row_index(K, Size, Rows, Addr, Stride, [Addr|Rest]) :-
     K =< Size,
@@ -322,7 +373,8 @@ unit_code(Mode, PU, [block(Body)]) :-
 
 unit_pieces(Mode, pu(U, RB, TB, OB, Stride, MR), Pieces) :-
     unit_pieces1(Mode, pu(U, RB, TB, OB, Stride, MR), Pieces0),
-    (   unit_timed(U) -> timed_pieces(Mode, Pieces0, Pieces) ; Pieces = Pieces0 ).
+    (   Stride =:= 48 -> Pieces = Pieces0
+    ;   unit_timed(U) -> timed_pieces(Mode, Pieces0, Pieces) ; Pieces = Pieces0 ).
 
 % Time-dependent outcomes: the stored rate is the bound U. attempt: after
 % selection, fire with probability r(now)/U (thinning), else nothing happens.
@@ -354,19 +406,27 @@ unit_pieces1(Mode, pu(u(t(MA,VA,MB,VB),Comps,Size,_,Progs,_), RB, TB, _, Stride,
     Row = [ local_get(3), i32_const(2), i32_shl, local_tee(4), i32_load(RB4), local_set(5),
             local_get(4), i32_load(RB), local_set(4) ],
     % Row-total skip: if u >= the row's total, nothing in this row fires.
-    Skip = [ local_get(2), local_get(3), i32_const(3), i32_shl, f64_load(TB), local_tee(6),
-             f64_ge, if([ local_get(2), local_get(6), f64_sub, local_set(2), br(1) ]) ],
+    (   Stride =:= 48
+    ->  TB8 is TB + 8, TB16 is TB + 16,
+        Total = [ local_get(3), i32_const(24), i32_mul, local_tee(7), f64_load(TB),
+                  local_get(7), f64_load(TB8), global_get(16), f64_mul, f64_add,
+                  local_get(7), f64_load(TB16), global_get(17), f64_mul, f64_add ],
+        Rate = [ local_get(4), f64_load(0), local_get(4), f64_load(32), global_get(16), f64_mul, f64_add,
+                 local_get(4), f64_load(40), global_get(17), f64_mul, f64_add ]
+    ;   Total = [ local_get(3), i32_const(3), i32_shl, f64_load(TB) ],
+        Rate = [ local_get(4), f64_load(0) ] ),
+    append([ [local_get(2)], Total, [ local_tee(6),
+             f64_ge, if([ local_get(2), local_get(6), f64_sub, local_set(2), br(1) ]) ] ], Skip),
     ( Mode == attempt -> Pre = Skip ; Pre = [] ),
     append([TA, TBi, KI, [local_set(3)], Pre, Row], Prefix),
     Advance = [ local_get(4), i32_const(Stride), i32_add, local_set(4), br(0) ],
     (   Mode == attempt
-    ->  LoopPre = [ local_get(4), local_get(5), i32_ge_u, br_if(1),
-                    local_get(2), local_get(4), f64_load(0), f64_sub, local_tee(2),
-                    f64_const(0.0), f64_lt ],
+    ->  append([ [ local_get(4), local_get(5), i32_ge_u, br_if(1), local_get(2) ], Rate,
+                 [ f64_sub, local_tee(2), f64_const(0.0), f64_lt ] ], LoopPre),
         maplist(fire_attempt, Progs, FireBodies)
-    ;   LoopPre = [ local_get(4), local_get(5), i32_ge_u, br_if(1),
-                    local_get(2), local_get(6), i32_const(24), i32_mul, i32_add, local_set(7),
-                    local_get(7), local_get(4), f64_load(0), f64_store(0) ],
+    ;   append([ [ local_get(4), local_get(5), i32_ge_u, br_if(1),
+                   local_get(2), local_get(6), i32_const(24), i32_mul, i32_add, local_set(7),
+                   local_get(7) ], Rate, [ f64_store(0) ] ], LoopPre),
         maplist(fire_enumerate, Progs, FireBodies0),
         FireBodies = FireBodies0 ),
     (   FireBodies = [F1] -> Fire0 = F1
@@ -534,10 +594,22 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     % deg M) before each attempt, so the thinning step evaluates r(t) at the
     % attempt's own time; run() starts from now (local 16) and ends exactly at
     % now + n * dt.
-    (   nb_current(rd_texprs, TEs), TEs \== []
+    % Harmonic mode instead rotates (s, c) = (sin W t, cos W t) by W dt per
+    % attempt (globals 18, 19 = cos W dt, sin W dt), after setting them exactly
+    % from now at the start of each run(); the error over a run of n attempts
+    % is about n * 1e-16. now itself is only needed at the end.
+    TEnd0 = [ local_get(16), local_get(0), f64_convert_i32_u, global_get(15), f64_mul, f64_add, global_set(9) ],
+    (   nb_current(rd_harmonic, harmonic(_))
+    ->  harmonic_set_instrs([global_get(9)], SetSC),
+        append([global_get(9), local_set(16)], SetSC, TStart),
+        Rotate = [ global_get(16), global_get(18), f64_mul, global_get(17), global_get(19), f64_mul, f64_add, local_set(17),
+                   global_get(17), global_get(18), f64_mul, global_get(16), global_get(19), f64_mul, f64_sub, global_set(17),
+                   local_get(17), global_set(16) ],
+        append(Rotate, StepPlain1, StepPlain),
+        append(TEnd0, SetSC, TEnd)
+    ;   nb_current(rd_texprs, TEs), TEs \== []
     ->  StepPlain = [ global_get(9), global_get(15), f64_add, global_set(9) | StepPlain1 ],
-        TStart = [ global_get(9), local_set(16) ],
-        TEnd = [ local_get(16), local_get(0), f64_convert_i32_u, global_get(15), f64_mul, f64_add, global_set(9) ]
+        TStart = [ global_get(9), local_set(16) ], TEnd = TEnd0
     ;   StepPlain = StepPlain1, TStart = [], TEnd = [] ),
     (   Profile == true
     ->  % reset, count the step, then record the attempt's total in the histogram
@@ -554,6 +626,12 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     ;   append([ Exit, StepPlain, [br(0)] ], Step) ),
     append([ TStart, [ global_get(1), global_get(2), i32_mul, local_set(5),
                        block([ loop(Step) ]) ], TEnd, [ local_get(8) ] ], Body).
+
+% globals 16, 17 = sin(W x), cos(W x) for x pushed by TimeCode
+harmonic_set_instrs(TimeCode, Is) :-
+    nb_getval(rd_harmonic, harmonic(W)),
+    append([ TimeCode, [f64_const(W), f64_mul, call(21), global_set(16)],
+             TimeCode, [f64_const(W), f64_mul, call(22), global_set(17)] ], Is).
 
 %% ---------------------------------------------------------------------------
 %% Resource certificate, computed on the emitted instructions.

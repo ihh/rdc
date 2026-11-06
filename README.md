@@ -250,19 +250,40 @@ r(a, X, b, X, 0.3 * (1 + sin(T))) :- time(T).
 
 Rates are arithmetic terms over T built from numbers, `pi`, `+ - * /`,
 integer powers, `min`, `max`, `abs`, `sqrt`, `sin`, `cos` and `exp`. Such
-models stay on the uniformization kernel: the kernel keeps the global time,
-advancing it by 1/(cells · deg · M) per attempt, and an attempt that selects a
-time-dependent outcome fires it with probability r(t)/U at the attempt's own
-time (thinning against the bound U below). This is exact for the
-time-inhomogeneous chain and costs one rate evaluation, only on attempts that
-select such an outcome. `--clocked` puts a model on per-cell clocks instead
-(default `clock(_, 1)`); there a cell's next attempt date is drawn when the
-cell is written (or after its own attempt) and is never revised, and rates are
-evaluated at the attempt epoch in the same way. On `timed_mix.pl` at 256²,
-with every cell active, the uniformization kernel simulates 114 time units
-per second against 29 for the clocked kernel. The clocked kernel can still
-win when most cells are idle, since a state with no outgoing hazard is never
-scheduled.
+models stay on the uniformization kernel, which keeps the global time,
+advancing it by 1/(cells · deg · M) per attempt. There are two modes.
+
+* **Harmonic.** If every time-dependent rate has the form
+  A + B sin(ωt) + C cos(ωt) with one ω (recognized through sums, constant
+  factors and phases; `rd_texpr:texpr_harmonic/5`), each rate is stored as the
+  vector (A, B, C) and each row total as the vector sum. The kernel keeps
+  s = sin(ωt) and c = cos(ωt) in two globals, set exactly at the start of each
+  `run()` and rotated by ωdt per attempt (18 instructions; the error over a
+  run of n attempts is about n · 1e-16). A rule's rate is A + Bs + Cc, so the
+  row skip and the outcome scan work as for constant rates, with no rejection
+  step and no sin or cos per firing. The rate is checked to be nonnegative
+  exactly (A ≥ sqrt(B² + C²)), and M is the largest peak of a row's summed
+  vector, A + sqrt(B² + C²), which is below the sum of the rules' peaks when
+  they peak at different times of day.
+* **Thinning**, for anything else (or with `--no-harmonic`). The stored rate
+  is the outcome's bound U, and an attempt that selects the outcome fires it
+  with probability r(t)/U, evaluated at the attempt's own time.
+
+`--clocked` puts a model on per-cell clocks instead (default `clock(_, 1)`),
+with thinning at each attempt epoch; a cell's next attempt date is drawn when
+the cell is written (or after its own attempt) and is never revised. The
+clocked kernel can still win when most cells are idle, since a state with no
+outgoing hazard is never scheduled.
+
+On `models/test/daily_rps.pl` at 256² (every cell active), and on the same
+model with its rates replaced by constants:
+
+| Kernel | M | Attempts/s | Time units/s |
+|---|---:|---:|---:|
+| constant rates | 0.9 | 49 M | 208 |
+| harmonic | 1.1 | 48 M | 166 |
+| thinning (`--no-harmonic`) | 1.7 | 32 M | 72 |
+| per-cell clocks (`--clocked`) | 1.7 | 4.6 M | 10 |
 
 The compiler bounds each time-dependent rate over t in [0, inf) by interval
 arithmetic and rejects rates that are unbounded (`exp(T)`) or may be negative
@@ -277,37 +298,26 @@ polynomials; relative error about 2e-16 for moderate arguments).
 four times against the reference, and a seasonal decay against its closed
 form `exp(-0.3 k (t + 1 - cos t))`.
 
-#### Daily and seasonal rates: `models/lib/daily.pl` and `sun.pl`
+#### Daily rates: `models/lib/daily.pl`
 
 World models reach time through a header rather than through `time/1`
 directly. A model includes `models/lib/daily.pl`, defines `day_length/1`, and
-gives each time-dependent rate a profile of nonnegative weights on a fixed
-basis:
+gives each time-dependent rate three numbers, its mean and its sine and cosine
+amplitudes over the day:
 
 ```prolog
 include('../lib/daily.pl').
 day_length(20).
-daily(wolf_move, [always-0.05, night-0.4]).
+daily(wolf_move, 0.25, 0, 0.2).     % 0.25 + 0.2 cos(2 pi t / 20): peaks at midnight
 r(c(G, wolf), c(H, none), c(G, none), c(H, wolf), R) :- time(T), daily_rate(wolf_move, T, R).
 ```
 
-The basis is `always`, `night`, `day`, `morning` and `evening` (raised
-cosines, each in [0, 1]). The header declares `time_via(daily_rate/3)`, and
-the loader then rejects any reaction that uses T other than by passing it to
-`daily_rate/3`. Every rate is therefore a nonnegative combination of the basis,
-never negative, and bounded by the sum of its weights; the share of attempts
-the kernel discards for that rate is 1 minus its mean over that sum.
-
-`models/lib/sun.pl` adds one more basis function, `sun`: sunlight on flat
-ground on a planet with an axial tilt, an eccentric orbit (equation of the
-centre to first order, and inverse-square distance) and precession of
-perihelion through the seasons, at a given latitude. It is one closed-form
-expression in sin, cos, sqrt, min and max, so days lengthen and shorten and
-seasons drift without being cut into harmonics. Interval arithmetic bounds it
-at the highest possible solar elevation (0.98 at latitude 0.9 with Earth's
-tilt). `tests/test_time.mjs` checks it against an independent formula at
-4,000 times (agreement to 4e-16), and checks day/night decay through `daily.pl`
-against its closed form.
+The header declares `time_via(daily_rate/3)`, and the loader then rejects any
+reaction that uses T other than by passing it to `daily_rate/3`. Every rate
+in such a model is therefore a vector on the basis 1, sin, cos at one
+frequency, which is the harmonic mode above. Rules that act only in a window
+of the day (a pulse or wavelet) would be further basis functions, with longer
+vectors; one daily frequency is all the header offers for now.
 
 `lib/rd_ref.pl` implements this semantics directly by grounding. It is the
 oracle every other layer is tested against, and is never used by the compiler.

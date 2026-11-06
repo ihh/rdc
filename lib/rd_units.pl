@@ -36,6 +36,7 @@ analyser's case-level bound; the plan uses the smaller of the two.
 :- use_module(library(assoc)).
 :- use_module(library(aggregate)).
 :- use_module(library(pairs)).
+:- use_module(rd_texpr).
 
 opt(Opts, Name, Default, V) :- Opt =.. [Name, V], ( memberchk(Opt, Opts) -> true ; V = Default ).
 
@@ -129,8 +130,20 @@ group_bound(Units, S) :-
     foldl([U,A0,A1]>>(unit_max_row(U, M), A1 is A0+M), Units, 0.0, S).
 
 unit_max_row(u(_,_,_,Rows,_,_), M) :-
-    aggregate_all(max(T), (member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T)), M0),
+    aggregate_all(max(T), (member(_-Os, Rows), row_peak(Os, T)), M0),
     ( var(M0) -> M = 0.0 ; M = M0 ).
+
+% A row's largest total hazard. In harmonic mode (see rd_codegen) the kernel
+% scores the row's summed vector (A, B, C) at the current time, so its peak is
+% A + sqrt(B^2 + C^2); otherwise the sum of the outcomes' bounds.
+row_peak(Os, T) :-
+    (   nb_current(rd_harmonic, harmonic(_)),
+        foldl([o(R,_,_,_), A0-B0-C0, A1-B1-C1]>>(
+                  (   number(R) -> X = R, Y = 0, Z = 0
+                  ;   R = x(_, E), rd_texpr:texpr_harmonic(E, _, X, Y, Z) ),
+                  A1 is A0+X, B1 is B0+Y, C1 is C0+Z ), Os, 0-0-0, A-B-C)
+    ->  T is A + sqrt(B*B + C*C)
+    ;   foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ).
 
 %% ---------------------------------------------------------------------------
 %% Greedy merging within a group
