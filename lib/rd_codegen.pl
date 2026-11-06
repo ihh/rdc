@@ -56,9 +56,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases), member(_-COs, CRows),
                  member(o(x(_, E),_,_), COs) ), CEs0),
     % Gaps between board-level attempts (see epoch_gap/2): batches of B
-    % attempts with Gamma(B) durations; B = 1 is Exp(1) gaps, B = 0 the mean
+    % attempts with Gamma(B) durations; B = 1 is Exp(1) gaps, B = 0 the mean.
+    % Constant-rate models default to mean steps, which keep the tighter
+    % certificate; time-varying rates default to batches of 64, which keep
+    % the board-wide fluctuations
     ( memberchk(exact_epochs(true), Opts) -> EpB = 1
     ; memberchk(epoch_batch(EpB0), Opts) -> EpB = EpB0
+    ; CEs0 == [] -> EpB = 0
     ; EpB = 64 ),
     must_be(nonneg, EpB),
     ( EpB =:= 0 -> Epochs = mean ; EpB =:= 1 -> Epochs = exact ; Epochs = batch(EpB) ),

@@ -117,7 +117,8 @@ for (const [d, H, mode] of decays) {
 // use up exactly n of the integrated attempt rate cells deg int m. With
 // --exact-epochs attempts are a Poisson process of rate cells deg m(t), so
 // the integrated rate n attempts use up is Gamma(n, 1); by default (batches
-// of B) that holds for n a multiple of B, counted from seed().
+// of B, the default for time-varying rates) that holds for n a multiple of
+// B, counted from seed(). Constant-rate models default to mean steps.
 {
   const sim = await load('out/timed_mix'); sim.configure(64, 64); sim.seed(3);
   assert.equal(sim.meta.time_mode.kind, 'thinning');
@@ -126,6 +127,10 @@ for (const [d, H, mode] of decays) {
   const want = (50 * 1000 + 49 * 50 / 2) * dt;
   assert.ok(Math.abs(sim.time() - want) < 1e-12 * want, `${sim.time()} vs ${want}`);
   console.log(`thinning clock: ${sim.time().toFixed(6)} after ${sim.attempts} attempts (expected ${want.toFixed(6)})`);
+}
+{ // defaults: mean steps for constant rates, batches of 64 for time-varying ones
+  for (const [d, e] of [['out/decay', 'mean'], ['out/seasonal', 'batch'], ['out/daily_decay', 'batch']])
+    assert.equal((await load(d)).meta.epochs, e, d);
 }
 for (const d of ['out/seasonal_mean', 'out/daily_decay_mean']) {
   const sim = await load(d), N = 32; sim.configure(N, N); sim.seed(17);
@@ -138,7 +143,7 @@ for (const d of ['out/seasonal_mean', 'out/daily_decay_mean']) {
   assert.ok(worst < 1e-9, `${d}: ${worst}`);
 }
 for (const d of ['out/seasonal_exact', 'out/daily_decay_exact', 'out/daily_rps_exact', 'out/daily_alt_exact', 'out/seasonal_thin_exact', 'out/decay_exact',
-                 'out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt', 'out/seasonal_thin', 'out/decay']) {
+                 'out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt', 'out/seasonal_thin', 'out/decay_batch']) {
   const sim = await load(d), N = 32; sim.configure(N, N); sim.seed(17);
   const B = sim.meta.epoch_batch;
   assert.equal(sim.meta.epochs, d.endsWith('_exact') ? 'exact' : 'batch');
@@ -267,7 +272,7 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
 // attempt count and lose most of it early on.
 {
   const N = 32, T = 0.3, runs = 1000, res = {};
-  for (const d of ['out/decay', 'out/decay_exact', 'out/decay_mean']) {
+  for (const d of ['out/decay_batch', 'out/decay_exact', 'out/decay_mean']) {
     const sim = await load(d); sim.configure(N, N);
     const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
     const xs = [];

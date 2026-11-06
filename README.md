@@ -37,12 +37,12 @@ compile; unfolding brings that to 909 entries in 0.6 s before merging.
 Merging and class compression then trade memory against instructions (see
 "The storage/work curve" below). Each attempt's worst case is the rule part
 (159, 249 and 351 instructions) plus a fixed 183 for bond choice, two RNG
-draws and the update. These figures are for mean steps (`--epoch-batch=0`).
-The default, batches of 64 attempts with Gamma-distributed lengths (see
-"Attempt epochs" below), keeps board-wide fluctuations of the time; it adds
-986 to each worst case (one batch refill, charged to every attempt) and
-costs `cavern_large` about 9% of its throughput (34 M against 37 M
-attempts/s in one interleaved measurement).
+draws and the update. These figures are for mean steps, the default for
+constant-rate models. Batches of 64 attempts with Gamma-distributed lengths
+(`--epoch-batch=64`, see "Attempt epochs" below) keep board-wide
+fluctuations of the time; they add 986 to each worst case (one batch
+refill, charged to every attempt) and cost `cavern_large` about 9% of its
+throughput (34 M against 37 M attempts/s in one interleaved measurement).
 
 Throughput was measured with Node 24 on an Intel Xeon W-3223 (3.5 GHz), one
 thread, 256 × 256 von Neumann grid, random legal initial states: 41 M
@@ -325,9 +325,9 @@ thinning, and the harmonic and piecewise-linear daily rates alike.
 
 * **B = 1** (`--exact-epochs`): each gap is Exp(1) from the ziggurat, and the
   attempts are a Poisson process, exactly.
-* **B = 0**, mean steps: each gap is 1. With constant rates the state is the
-  same function of the attempt sequence either way, so this is the exact
-  process conditioned on the number of attempts made by each time. Averages
+* **B = 0**, mean steps (the default for constant-rate models): each gap
+  is 1. With constant rates the state is the same function of the attempt
+  sequence either way, so this is the exact process conditioned on the number of attempts made by each time. Averages
   of board-wide quantities change by about ½ h''(t) t / (G M) (h the exact
   average), of order 1/cells, and the law of anything that depends on m
   cells (counting every cell whose attempts can affect it by time t) by at
@@ -336,7 +336,7 @@ thinning, and the harmonic and piecewise-linear daily rates alike.
   attempt count adds, h'(t)² t / (G M), which is of the order of their own:
   for pure decay to surviving fraction ρ it is the share ρ ln(1/ρ) / (1 − ρ)
   of the exact variance, nearly all of it at the start and half at ρ = 0.3.
-* **B ≥ 2**, batches (the default, B = 64): every B attempts the kernel draws
+* **B ≥ 2**, batches (the default for time-dependent rates, B = 64): every B attempts the kernel draws
   the batch's length L ~ Gamma(B, 1) and spaces its attempts L/B apart. The
   B-th, 2B-th, ... attempts then fall exactly at Poisson epochs, so board
   totals keep the attempt count's variance on every scale above a batch;
@@ -390,7 +390,7 @@ model with each rate replaced by its daily mean:
 Attempts/s with each choice of epochs (the machine's speed varied by about
 10% between runs; each column was measured interleaved with the others):
 
-| Kernel | Mean attempt rate per bond | Mean steps | Batches of 64 (default) | Exact epochs |
+| Kernel | Mean attempt rate per bond | Mean steps | Batches of 64 | Exact epochs |
 |---|---:|---:|---:|---:|
 | constant rates (daily means) | 0.5 | 55 M | 48 M | 45 M |
 | piecewise linear | 0.5 (0.1 to 1.1 over the day) | 39 M | 37 M | 31 M |
