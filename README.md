@@ -449,6 +449,45 @@ mode; other shapes fall back to thinning or `--clocked`.
 `lib/rd_ref.pl` implements this semantics directly by grounding. It is the
 oracle every other layer is tested against, and is never used by the compiler.
 
+#### Basis mode: rates that mix time profiles
+
+When neither the harmonic nor the piecewise-linear mode applies, the
+compiler tries to write every time-dependent rate as c0 + sum c_k phi_k(t),
+with time-free coefficients c_k > 0 and at most 8 bounded functions
+phi_k >= 0 (`texpr_basis/2`: the phi_k are the maximal subterms containing
+the time that are not sums, differences, or products and quotients with
+time-free factors; constants are folded and the identity is checked
+numerically). The generator is then L_0 + sum phi_k(t) L_k, so the process
+is a superposition of independent channels. Each L_k is compiled as a
+constant-rate model with its own tables and bound M_k; the kernel keeps each
+channel's next proposal time, runs the earliest, and draws that channel's
+next time:
+
+* periodic piecewise-linear phi_k: exact inversion, a quadratic per segment;
+* exp(a t + b) with a < 0: exact inversion with one logarithm, and the
+  channel stops once its integral is used up;
+* anything else: thinned against its maximum, evaluated only when one of
+  its outcomes is selected.
+
+It is chosen automatically when its mean proposal rate is at most half the
+thinning bound (a basis proposal costs about twice a thinned one); `--basis`
+forces it and `--no-basis` turns it off. Detection is syntactic: equal
+functions written differently become separate channels; products of time
+functions and negative coefficients are not decomposed, and such models fall
+back to thinning against a constant bound.
+
+| model (256², mean of 5 runs) | mode | attempts/s | time units/s |
+|---|---|---:|---:|
+| `daily_rps` | piecewise linear | 37.8 M | 288 |
+| `daily_rps --basis` | basis (3 channels) | 29.7 M | 226 |
+| `basis_pulses` (narrow pulses of periods 4 and 30, decaying transient) | basis (4 channels) | 33.2 M | 525 |
+| `basis_pulses --no-basis` | thinning | 44.9 M | 26 |
+
+`tests/test_time.mjs` checks the mixed decay model `models/test/basis_decay.pl`
+(a constant, an exponential, triangular pulses of periods 4 and 30, |sin t|:
+five channels) against exp(-k int r) with every kind of epochs, and runs the
+daily models' rate, long-run and ODE tests on forced basis builds.
+
 ## How it compiles
 
 ```

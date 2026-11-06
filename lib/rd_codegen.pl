@@ -67,9 +67,23 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     must_be(nonneg, EpB),
     ( EpB =:= 0 -> Epochs = mean ; EpB =:= 1 -> Epochs = exact ; Epochs = batch(EpB) ),
     nb_setval(rd_epochs, Epochs),
-    list_to_set(CEs0, CEs), harmonic_mode(CEs, Opts, HMode), nb_setval(rd_harmonic, HMode),
-    ( HMode == none -> pl_mode(CEs, Opts, PMode) ; PMode = none ), nb_setval(rd_pl, PMode),
-    plan_units(IR, Opts, plan(Dispatch, Groups, Bound0), PlanStats),
+    list_to_set(CEs0, CEs),
+    % --basis puts basis mode first (for comparisons)
+    ( memberchk(basis(true), Opts) -> HMode = none ; harmonic_mode(CEs, Opts, HMode) ), nb_setval(rd_harmonic, HMode),
+    ( HMode == none, \+ memberchk(basis(true), Opts) -> pl_mode(CEs, Opts, PMode) ; PMode = none ), nb_setval(rd_pl, PMode),
+    nb_setval(rd_basis_chans, []),
+    (   HMode == none, PMode == none, CEs \== [], \+ memberchk(basis(false), Opts),
+        ( memberchk(clocks(BCS), Opts) -> BCS == none ; true ),
+        basis_mode(CEs, BM0),
+        basis_plan(IR, Opts, BM0, Chans, PlanStats0), basis_mean_rate(Chans, BMR),
+        % chosen when its mean proposal rate is at most half the thinning
+        % bound (a basis proposal costs about twice a thinned one)
+        IR = ir(_, _, _, IRBound, _),
+        ( memberchk(basis(true), Opts) -> true ; BMR =< 0.5 * IRBound )
+    ->  BMode = BM0, PlanStats = PlanStats0,
+        Chans = [ch(_, _, _, Dispatch, _, Bound0)|_],
+        findall(G, ( member(ch(_, _, _, _, Gs, _), Chans), member(G, Gs) ), Groups)
+    ;   BMode = none, plan_units(IR, Opts, plan(Dispatch, Groups, Bound0), PlanStats) ),
     % harmonic and piecewise-linear modes: the attempt rate follows the day
     % (envelope/3, pl_envelope/3); Bound is then its daily mean, used for
     % reporting and for the u scale's units
@@ -77,12 +91,17 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  envelope(Groups, Bound0, Env), nb_setval(rd_envelope, Env), Env = env(Bound, _, _)
     ;   PMode = pl(_, _)
     ->  pl_envelope(Groups, Ms, Bound), nb_setval(rd_pl_env, Ms)
+    ;   BMode \== none
+    ->  basis_mean_rate(Chans, Bound)
     ;   Bound = Bound0 ),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
     % time-dependent rates: distinct expressions get indices 1.. (0 = constant)
     findall(E, ( member(G, Groups), member(u(_,_,_,Rows,_,_), G), member(_-Os, Rows),
                  member(o(x(_, E),_,_,_), Os) ), Es0),
-    list_to_set(Es0, TExprs), nb_setval(rd_texprs, TExprs),
+    list_to_set(Es0, TExprs0), nb_setval(rd_texprs, TExprs0),
+    % basis mode: the kernel evaluates the thinned channels' c * phi; the
+    % model's rates are reported
+    ( BMode \== none -> TExprs = CEs ; TExprs = TExprs0 ),
     tables_base(TB),
     layout_groups(Groups, TB, Placed, End0),
     ( memberchk(dirs(DirSpec), Opts) -> true ; DirSpec = none ),
@@ -100,7 +119,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(B, ( between(0, 127, J), C is 1 + J/128, R is 1/C, L is log(C),
                  member(V, [R, L]), f64_bytes(V, Bs), member(B, Bs) ), MathBytes),
     SegOff is MathOff + 128*16, nb_setval(rd_seg_off, SegOff),
-    ( PMode = pl(_, _) -> pl_seg_table(SegBytes) ; SegBytes = [] ),
+    (   PMode = pl(_, _) -> pl_seg_table(SegBytes)
+    ;   BMode \== none -> basis_layout(Chans, SegOff, Placed, SegBytes, BChans), nb_setval(rd_basis_chans, BChans)
+    ;   SegBytes = [] ),
     length(SegBytes, NSegBytes),
     ZigOff is (SegOff + NSegBytes + 7) // 8 * 8, nb_setval(rd_zig_off, ZigOff),
     zig_table_bytes(ZigBytes), length(ZigBytes, NZig), End is ZigOff + NZig,
@@ -116,8 +137,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   WName = vn, K = 4, Offs = [d(1,0),d(0,1),d(-1,0),d(0,-1)], Bnd = periodic ),
     ( Bnd = sheared(ShearN) -> nb_setval(rd_world_shear, ShearN) ; ShearN = 0, nb_setval(rd_world_shear, none) ),
     dirs_bytes(Offs, DirBytes), dirs_base(DB),
-    dispatch_code(attempt, Dispatch, Placed, [i32_const(0)], AttemptBody0),
-    dispatch_code(enumerate, Dispatch, Placed, [local_get(6)], EnumBody),
+    (   BMode \== none
+    ->  basis_attempt_body(BChans, AttemptBody0), basis_enum_body(BChans, EnumBody)
+    ;   dispatch_code(attempt, Dispatch, Placed, [i32_const(0)], AttemptBody0),
+        dispatch_code(enumerate, Dispatch, Placed, [local_get(6)], EnumBody) ),
     nb_setval(rd_dir_tagw, CTTagW), nb_setval(rd_world_degree, K),
     dir_pick_body(DirPlaced, DirPick0),
     ( DirSpec == none -> DirMode = none ; DirMode = directional ),
@@ -139,12 +162,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     next_instrs(NextBody),
     Funcs = [ fn(0, [i64], NextBody),
               fn(1, [i32,i32,i32,f64,i32], AttemptBody),
-              fn(2, [i32,i32,i32,i32,i32,i32], EnumBody),
+              fn(2, [i32,i32,i32,i32,i32,i32,i32,f64], EnumBody),
               fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64], RunBody),
               % configure(w, h, topology); also lays out the clock event tree
               % after the grid (see tree_layout_instrs)
               fn(4, [i32,i32,i32,i32], ConfigureBody),
-              fn(5, [], [ local_get(0), global_set(0), i32_const(0), global_set(33) ]),
+              fn(5, [], [ local_get(0), global_set(0), i32_const(0), global_set(33) | SeedBasis ]),
               fn(6, [], [ i32_const(GridOff) ]),
               fn(7, [], [ f64_const(Bound) ]),
               fn(6, [], [ i32_const(W) ]),
@@ -168,7 +191,16 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                     f64_const(1.0), global_get(18), f64_div, global_set(20),
                     f64_const(0.0), call(25) ],
         SetNowBody = [local_get(0), call(25)]
+    ;   BMode \== none
+    ->  HarmCfg = [ local_get(0), local_get(1), i32_mul, f64_convert_i32_u, f64_const(K), f64_mul, global_set(18),
+                    f64_const(1.0), global_get(18), f64_div, global_set(20),
+                    f64_const(0.0), global_set(9), f64_const(0.0), call(30) ],
+        SetNowBody = [local_get(0), global_set(9), local_get(0), call(30)]
     ;   HarmCfg = [], SetNowBody = [local_get(0), global_set(9)] ),
+    (   BMode \== none
+    ->  chan_advance_body(BChans, ChanAdv0), chan_init_body(BChans, ChanInit), basis_seed(BChans, SeedBasis)
+    ;   ChanAdv0 = [], ChanInit = [], SeedBasis = [] ),
+    ( Profile == true -> instrument(ChanAdv0, ChanAdv) ; ChanAdv = ChanAdv0 ),
     pl_set_body(PlSetBody),
     append([ [ local_get(0), global_set(1), local_get(1), global_set(2),
                i32_const(0), global_set(4), i32_const(K), global_set(3),
@@ -183,7 +215,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     eval_body(EvalBody),
     append([ClockFns, MathFns, [ fn(14, [], EvalBody), fn(15, [], SetNowBody), fn(15, [i32, f64, i64, f64, f64], PlSetBody),
                                         fn(14, [f64], ZigSlow), fn(7, [i64, i32, f64], Exp1Body),
-                                        fn(13, [f64, f64, i32], EpochBatch) ]], MoreFns),
+                                        fn(13, [f64, f64, i32], EpochBatch),
+                                        % basis mode: chan_advance(k), chan_init(t)
+                                        fn(12, [i64, i32, f64, f64, f64, i32], ChanAdv),
+                                        fn(15, [i32, f64, f64], ChanInit) ]], MoreFns),
     zig_slow_body(ZigSlow), exp1_body(Exp1Body),
     Globals = [ global(i64, true, i64_const(0x853C49E6748FEA9B)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
@@ -214,7 +249,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 global(f64, true, f64_const(0.0)), global(f64, true, f64_const(0.0)),
                 % 32: gap between attempts in the current batch, 33: attempts
                 % left in it (epoch_batch_body)
-                global(f64, true, f64_const(1.0)), global(i32, true, i32_const(0)) ],
+                global(f64, true, f64_const(1.0)), global(i32, true, i32_const(0)),
+                % 34: the current channel (basis mode)
+                global(i32, true, i32_const(0)) ],
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -251,6 +288,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   TExprs == [] -> TMode = null
     ;   nb_getval(rd_harmonic, harmonic(HW1)) -> nb_getval(rd_envelope, env(EA, EB, EC)),
         TMode = _{ kind: "harmonic", omega: HW1, attempt_rate: [EA, EB, EC], constant_bound: Bound0 }
+    ;   BMode \== none -> basis_meta(BChans, Bound, TMode)
     ;   PMode = pl(PP, PXs) -> nb_getval(rd_pl_env, PMs),
         TMode = _{ kind: "piecewise", period: PP, knots: PXs, attempt_rate: PMs, constant_bound: Bound0 }
     ;   TMode = _{ kind: "thinning" } ),
@@ -730,6 +768,10 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     ->  pl_advance(Advance), TStart = [], TEnd = [],
         append(Advance, StepPlain2, StepPlain),
         subst_scale(StepPlain1, Scale, StepPlain2)
+    ;   nb_current(rd_basis_chans, BChans), BChans \== []
+    ->  % basis mode: the earliest channel proposes, then draws its next time
+        basis_pick(BChans, Pick), subst_scale(StepPlain1, Scale, StepPlain2),
+        append([Pick, StepPlain2, [local_get(14), call(29)]], StepPlain), TStart = [], TEnd = []
     ;   nb_getval(rd_epochs, Ep), Ep \== mean
     ->  % Exp(1) gaps of mean dt; the kernel keeps the time for constant
         % rates too
@@ -1102,6 +1144,276 @@ harmonic_set_instrs(TimeCode, Is) :-
              TimeCode, [f64_const(W), f64_mul, call(22), global_set(17)] ], Is).
 
 %% ---------------------------------------------------------------------------
+%% Basis mode. Every time-dependent rate is c0 + sum_k c_k phi_k(t) with
+%% constant c >= 0 and bounded phi_k >= 0 (texpr_basis/2 finds the phi_k as
+%% maximal non-linear subterms). The generator is then L_0 + sum_k phi_k(t)
+%% L_k with constant-rate generators L_k, so the process superposes
+%% independent channels: channel k proposes on its own clock at rate
+%% G M_k phi_k(t) (G = cells * deg, M_k the uniformization bound of L_k) and
+%% fires an outcome with its constant rate c_k / M_k. Each channel is compiled
+%% as a constant-rate model of its own (tables, dispatch) and the kernel runs
+%% the channel whose next proposal is earliest. A channel's clock is inverted
+%% exactly when phi_k is periodic and piecewise linear (as in
+%% piecewise-linear mode, per channel) or exponential, exp(a t + b) with
+%% a < 0 (the integral inverts with one logarithm, and the channel stops
+%% once its remaining integral is used up); any other phi_k is thinned against
+%% its maximum S_k: the channel's outcomes have rates c_k phi_k(t) bounded by
+%% c_k S_k, proposed at the constant rate G M_k (M_k now bounds c_k S_k) and,
+%% once selected, fired with probability phi_k(t) / S_k (timed_pieces), so
+%% phi_k is evaluated only when an outcome is selected.
+%% Channel 0 holds the constant parts. Applies when the harmonic and
+%% piecewise-linear modes do not (or with --basis), without clocks, with at
+%% most 8 basis terms; anything else falls back to thinning.
+basis_mode(CEs, basis(ETs, Ps, Fams)) :-
+    maplist([E, E-Ts]>>texpr_basis(E, Ts), CEs, ETs),
+    forall(( member(_-Ts, ETs), member(C-_, Ts) ), C > 0),
+    findall(P, ( member(_-Ts, ETs), member(_-P, Ts), P \== one ), Ps0), list_to_set(Ps0, Ps),
+    length(Ps, NP), NP >= 1, NP =< 8,
+    maplist(basis_family, Ps, Fams).
+
+basis_family(P, F) :-
+    texpr_bounds(P, Lo, Hi), Lo \== ninf, Lo >= 0, Hi \== inf, Hi > 0,
+    (   texpr_pl(P, Per, Ks), Ks = [_, _|_]
+    ->  F = pl(Per, Ks)
+    ;   P = exp(X), rd_texpr:angle(X, A, B), A < 0
+    ->  F = expo(A, B)
+    ;   F = thin(Hi) ).
+
+% The channel IRs: channel one keeps the constant parts, channel phi the
+% coefficients of phi. Channels with no outcomes are dropped.
+basis_plan(IR, Opts, basis(ETs, Ps, Fams), Chans, PlanStats) :-
+    IR = ir(CT, W, Cases, _, St),
+    pairs_keys_values(PFs, Ps, Fams),
+    findall(c(Phi, Fam, Cases1),
+            ( member(Phi-Fam, [one-const|PFs]),
+              maplist(channel_case(ETs, Phi-Fam), Cases, Cases1),
+              once(( member(case(_,_,_,_,_,Rows,_,_), Cases1), member(_-[_|_], Rows) )) ), Cs),
+    findall(ch(Phi, Fam, D, Gs, M, S),
+            ( member(c(Phi, Fam, Cases1), Cs),
+              rd_analyze:uniformization_bound(Cases1, B1),
+              plan_units(ir(CT, W, Cases1, B1, St), Opts, plan(D, Gs, M), S), M > 0 ), Chans0),
+    findall(ch(K, Phi, Fam, D, Gs, M), ( nth0(K, Chans0, ch(Phi, Fam, D, Gs, M, _)) ), Chans),
+    findall(S, member(ch(_,_,_,_,_,S), Chans0), [S0|Ss]),
+    PlanStats = S0.put(channels, [S0|Ss]).
+
+channel_case(ETs, Phi-Fam, case(Id,I,L,T,K,Rows,Cp,Inf), case(Id,I,L,T,K,Rows1,Cp,Inf)) :-
+    maplist({ETs, Phi, Fam}/[Key-Os, Key-Os1]>>(
+                findall(o(V1,C,D), ( member(o(R,C,D), Os), channel_rate(R, ETs, Phi, V), V > 0,
+                                     ( Fam = thin(S) -> U is V * S, V1 = x(U, V * Phi) ; V1 = V ) ), Os1) ),
+            Rows, Rows1).
+
+channel_rate(R, _, Phi, V) :- number(R), !, ( Phi == one -> V = R ; V = 0 ).
+channel_rate(x(_, E), ETs, Phi, V) :- memberchk(E-Ts, ETs), ( member(C-P, Ts), P == Phi -> V = C ; V = 0 ).
+
+% Channel state, 64 bytes per channel after the segment tables: 0 the next
+% proposal time, 8 Lambda (integral of the channel's attempt rate per bond,
+% M_k phi_k, since the segment's start), 16 period count, 24 32 * segment,
+% 32 batch gap, 40 batch attempts left, 48 u scale M_k 2^-53. Piecewise-linear channels have a segment
+% table (32 bytes per segment: start since the first knot, alpha, beta,
+% integral), in units of M_k phi_k.
+basis_layout(Chans, SegOff, Placed, Bytes, BChans) :-
+    foldl(basis_seg, Chans, Tabs, SegOff-[], End-TabBytesR),
+    reverse(TabBytesR, TBs), append(TBs, TabBytes),
+    StateOff is (End + 7) // 8 * 8,
+    length(Chans, NC), Pad is StateOff - End, length(PadB, Pad), maplist(=(0), PadB),
+    findall(Bs, ( member(ch(_, _, Fam, _, _, M), Chans),
+                  Sc is M * 2.0 ** -53,
+                  length(Z0, 48), maplist(=(0), Z0), f64_bytes(Sc, ScB), length(Z1, 8), maplist(=(0), Z1),
+                  append([Z0, ScB, Z1], Bs) ), StBs),
+    append(StBs, StBytes), NCB is 64 * NC, length(StBytes, NCB),
+    append([TabBytes, PadB, StBytes], Bytes),
+    foldl({StateOff}/[ch(K, Phi, Fam, D, Gs, M), Tab, b(K, Phi, Fam1, D, Pl, M, Base), N0, N1]>>(
+              Base is StateOff + 64*K, length(Gs, NG), length(Pl, NG), N1 is N0 + NG,
+              ( Fam = pl(P, Ks) -> Tab = tab(TO, NS, X0, Starts), Fam1 = pl(P, Ks, TO, NS, X0, Starts) ; Fam1 = Fam ) ),
+          Chans, Tabs, BChans0, 0, _),
+    split_placed(BChans0, Placed, BChans).
+
+basis_seg(ch(_, _, Fam, _, _, M), Tab, Off-Acc, Off1-Acc1) :-
+    (   Fam = pl(P, Ks)
+    ->  findall(X, member(X-_, Ks), Xs), findall(V1, ( member(_-V, Ks), V1 is M * max(V, 0) ), Ms),
+        Xs = [X0|_], append(Xs, [X0 + P], XsW), Ms = [MF|_], append(Ms, [MF], MsW),
+        seg_rows(XsW, MsW, X0, Rows), length(Rows, NS),
+        findall(O, member([O|_], Rows), Starts),
+        append(Rows, Vals), maplist(f64_bytes, Vals, Bss), append(Bss, Bytes),
+        Tab = tab(Off, NS, X0, Starts), length(Bytes, NB), Off1 is Off + NB, Acc1 = [Bytes|Acc]
+    ;   Tab = none, Off1 = Off, Acc1 = Acc ).
+
+% the placed groups, in order, back to their channels
+split_placed([], [], []).
+split_placed([b(K, Phi, Fam, D, Pl, M, Base)|Bs], Placed, [b(K, Phi, Fam, D, Pl, M, Base)|Bs1]) :-
+    append(Pl, Rest, Placed), split_placed(Bs, Rest, Bs1).
+
+% attempt: dispatch on the current channel (global 34)
+basis_attempt_body(BChans, Body) :-
+    findall(B, ( member(b(_, _, _, D, Pl, _, _), BChans),
+                 dispatch_code(attempt, D, Pl, [i32_const(0)], B0), append(B0, [return], B) ), Bodies),
+    length(Bodies, N), N1 is N - 1, numlist(0, N1, Ls),
+    switch([global_get(34), br_table(Ls, N)], Bodies, Sw), append(Sw, [i32_const(0)], Body).
+
+% enumerate: every channel's outcomes, each rate scaled by phi_k(now)
+% (locals: 9 the channel's first entry, 10 phi)
+basis_enum_body(BChans, Body) :-
+    findall(B, ( member(b(_, Phi, Fam, D, Pl, _, _), BChans),
+                 dispatch_open(enumerate, D, Pl, B0),
+                 (   ( Fam = const ; Fam = thin(_) ) -> Scale = []
+                 ;   texpr_wasm(Phi, 10, PhiCode),
+                     append([ [global_get(9), local_set(10)], PhiCode, [local_set(10)],
+                              [ block([ loop([ local_get(9), local_get(6), i32_ge_u, br_if(1),
+                                               local_get(2), local_get(9), i32_const(24), i32_mul, i32_add, local_tee(7),
+                                               local_get(7), f64_load(0), local_get(10), f64_mul, f64_store(0),
+                                               local_get(9), i32_const(1), i32_add, local_set(9), br(0) ]) ]) ] ], Scale) ),
+                 append([ [local_get(6), local_set(9)], B0, Scale ], B) ), Bs),
+    append(Bs, Body0), append(Body0, [local_get(6)], Body).
+
+% dispatch without returning: the selected group's code, then fall through
+dispatch_open(Mode, none, [G], Body) :- !, group_code(Mode, G, Body).
+dispatch_open(Mode, D, Placed, Body) :-
+    ( D = a(TagW, Labels) -> Sel = [local_get(0), i64_const(TM), i64_and, i32_wrap_i64]
+    ; D = ab(TagW, Labels),
+      Sel = [local_get(0), i64_const(TM), i64_and, i32_wrap_i64, i32_const(TagW), i32_shl,
+             local_get(1), i64_const(TM), i64_and, i32_wrap_i64, i32_or] ),
+    TM is (1 << TagW) - 1,
+    length(Placed, NG),
+    maplist([G, C]>>group_code(Mode, G, C), Placed, Codes),
+    append(Sel, [br_table(Labels, NG)], Selector),
+    switch(Selector, Codes, Body).
+
+% Run step: the channel with the earliest next proposal (local 14) and its
+% time (global 9); global 34 = channel, global 19 = its u scale.
+basis_pick(BChans, Is) :-
+    BChans = [b(_, _, _, _, _, _, B0)|Rest],
+    findall(I, ( member(b(K, _, _, _, _, _, B), Rest),
+                 member(I, [ i32_const(0), i64_load(B), local_set(7),
+                             i32_const(K), local_get(14), local_get(7), local_get(6), i64_lt_u, select, local_set(14),
+                             local_get(7), local_get(6), local_get(7), local_get(6), i64_lt_u, select, local_set(6) ]) ), Min),
+    B48 is B0 + 48,
+    append([ [ i32_const(0), i64_load(B0), local_set(6), i32_const(0), local_set(14) ], Min,
+             [ local_get(6), f64_reinterpret_i64, local_tee(15), global_set(9),
+               local_get(14), global_set(34),
+               local_get(14), i32_const(64), i32_mul, f64_load(B48) ] ], Pick0),
+    append(Pick0, [global_set(19)], Is).
+
+% Function 29, chan_advance(k): the channel's next proposal time.
+% Locals: 0 k, 1 i64, 2 i32, 3 4 5 f64, 6 i32 (32 * segment).
+chan_advance_body(BChans, Body) :-
+    nb_getval(rd_epochs, Ep),
+    epoch_gap(inline(l(1, 2, 3, 4)), Gap),
+    findall(Br, ( member(b(_, _, Fam, _, _, M, B), BChans), chan_branch(Ep, Gap, Fam, M, B, Br) ), Bodies),
+    length(Bodies, N), N1 is N - 1, numlist(0, N1, Ls),
+    switch([local_get(0), br_table(Ls, N)], Bodies, Body).
+
+chan_branch(Ep, Gap, Fam, M, B, Br) :-
+    B8 is B+8, B16 is B+16, B24 is B+24, B32 is B+32, B40 is B+40,
+    (   Ep = batch(_)
+    ->  In = [ i32_const(0), f64_load(B32), global_set(32), i32_const(0), i32_load(B40), global_set(33) ],
+        Out = [ i32_const(0), global_get(32), f64_store(B32), i32_const(0), global_get(33), i32_store(B40) ]
+    ;   In = [], Out = [] ),
+    (   Fam = pl(P, _, TO, NS, X0, _)
+    ->  TO8 is TO+8, TO16 is TO+16, seg_loop(B, TO, NS, Loop),
+        append([ In, [ i32_const(0), i32_const(0), f64_load(B8) ], Gap,
+                 [ global_get(20), f64_mul, f64_add, f64_store(B8) ], Out,
+                 [ i32_const(0), i32_load(B24), local_set(6), block([loop(Loop)]),
+                   i32_const(0), local_get(6), i32_store(B24),
+                   % tau = 2 Lambda / (alpha + sqrt(alpha^2 + 2 beta Lambda))
+                   i32_const(0), f64_load(B8), local_tee(3), local_get(3), f64_add,
+                   local_get(6), f64_load(TO8), local_tee(4),
+                   local_get(4), local_get(4), f64_mul, local_get(6), f64_load(TO16), local_get(3), f64_mul,
+                   f64_const(2.0), f64_mul, f64_add, f64_const(0.0), f64_max, f64_sqrt, f64_add,
+                   f64_const(1.0e-300), f64_max, f64_div, local_set(5),
+                   i32_const(0),
+                   i32_const(0), f64_load(B16), f64_const(P), f64_mul, f64_const(X0), f64_add,
+                   local_get(6), f64_load(TO), f64_add, local_get(5), f64_add, f64_store(B) ] ], Br)
+    ;   Fam = expo(A, Bx)
+    ->  % y = exp(a T) at 8: y' = y + a gap / (G M e^b); T' = ln(y') / a, or never
+        K1 is A / (M * exp(Bx)), IA is 1 / A,
+        append([ In, [ i32_const(0), f64_load(B8) ], Gap,
+                 [ f64_const(K1), f64_mul, global_get(20), f64_mul, f64_add, local_set(3) ], Out,
+                 [ i32_const(0), local_get(3), f64_store(B8),
+                   local_get(3), f64_const(0.0), f64_gt,
+                   if([ local_get(3), call(11), f64_const(IA), f64_mul, local_set(4) ],
+                      [ f64_const(1.0e300), local_set(4) ]),
+                   i32_const(0), local_get(4), f64_store(B) ] ], Br)
+    ;   Inv is 1 / M,
+        append([ In, [ i32_const(0), i32_const(0), f64_load(B) ], Gap,
+                 [ f64_const(Inv), f64_mul, global_get(20), f64_mul, f64_add, f64_store(B) ], Out ], Br) ).
+
+% carry Lambda across segments (and periods) while it exceeds the segment's integral
+seg_loop(B, TO, NS, Loop) :-
+    B8 is B+8, B16 is B+16, TO24 is TO+24, NS32 is 32*NS,
+    Loop = [ i32_const(0), f64_load(B8), local_get(6), f64_load(TO24), f64_lt, br_if(1),
+             i32_const(0), i32_const(0), f64_load(B8), local_get(6), f64_load(TO24), f64_sub, f64_store(B8),
+             local_get(6), i32_const(32), i32_add, local_tee(6), i32_const(NS32), i32_eq,
+             if([ i32_const(0), local_set(6),
+                  i32_const(0), i32_const(0), f64_load(B16), f64_const(1.0), f64_add, f64_store(B16) ]),
+             br(0) ].
+
+% Function 30, chan_init(t): every channel's clock from time t.
+% Locals: 0 t, 1 i32, 2 3 f64.
+chan_init_body(BChans, Body) :-
+    findall(Is, ( member(b(K, _, Fam, _, _, _, B), BChans), chan_init1(K, Fam, B, Is) ), Iss),
+    append(Iss, Body).
+
+chan_init1(K, Fam, B, Is) :-
+    B8 is B+8, B16 is B+16, B24 is B+24,
+    (   Fam = pl(P, _, TO, _, X0, [_|Starts])
+    ->  IP is 1 / P, TO8 is TO+8, TO16 is TO+16,
+        findall(I, ( member(S, Starts), member(I, [local_get(2), f64_const(S), f64_ge, i32_add]) ), Cmp),
+        append([ [ local_get(0), f64_const(X0), f64_sub, local_tee(2), f64_const(IP), f64_mul, f64_floor, local_set(3),
+                   i32_const(0), local_get(3), f64_store(B16),
+                   local_get(2), local_get(3), f64_const(P), f64_mul, f64_sub, local_set(2),
+                   i32_const(0) ], Cmp,
+                 [ i32_const(5), i32_shl, local_set(1),
+                   i32_const(0), local_get(1), i32_store(B24),
+                   local_get(2), local_get(1), f64_load(TO), f64_sub, local_set(2),
+                   i32_const(0),
+                   local_get(2), local_get(1), f64_load(TO8), local_get(1), f64_load(TO16), local_get(2), f64_mul,
+                   f64_const(0.5), f64_mul, f64_add, f64_mul, f64_store(B8),
+                   i32_const(K), call(29) ] ], Is)
+    ;   Fam = expo(A, _)
+    ->  Is = [ i32_const(0), local_get(0), f64_const(A), f64_mul, call(20), f64_store(B8), i32_const(K), call(29) ]
+    ;   Is = [ i32_const(0), local_get(0), f64_store(B), i32_const(K), call(29) ] ).
+
+% seed(): every channel's batch starts afresh
+basis_seed(BChans, Is) :-
+    findall(I, ( member(b(_, _, _, _, _, _, B), BChans), B40 is B+40, member(I, [i32_const(0), i32_const(0), i32_store(B40)]) ), Is).
+
+% mean proposal rate per bond (reporting)
+basis_mean_rate(Chans, R) :-
+    foldl([ch(_, _, Fam, _, _, M), A0, A1]>>(
+              (   Fam = pl(P, Ks) -> pl_mean(P, Ks, Mn), A1 is A0 + M * Mn
+              ;   Fam = expo(_, Bx) -> A1 is A0 + M * exp(Bx)
+              ;   A1 is A0 + M ) ), Chans, 0.0, R).
+pl_mean(P, Ks, Mn) :-
+    findall(X, member(X-_, Ks), Xs), findall(V, member(_-V, Ks), Vs),
+    Xs = [X0|_], append(Xs, [X0 + P], XsW), Vs = [V0|_], append(Vs, [V0], VsW),
+    seg_integrals(XsW, VsW, Is), sum_list(Is, I), Mn is I / P.
+
+basis_meta(BChans, R, _{ kind: "basis", channels: Cs, mean_attempt_rate: R }) :-
+    findall(C, ( member(b(_, Phi, Fam, _, _, M, _), BChans),
+                 format(string(PS), '~w', [Phi]),
+                 (   Fam = thin(S) -> C = _{ phi: PS, family: "thinned", bound: M, phi_max: S }
+                 ;   Fam = pl(P, Ks, _, _, _, _) -> findall([X, V], member(X-V, Ks), KJ),
+                     C = _{ phi: PS, family: "piecewise", bound: M, period: P, knots: KJ }
+                 ;   Fam = expo(A, Bx) -> C = _{ phi: PS, family: "exponential", bound: M, a: A, b: Bx }
+                 ;   C = _{ phi: PS, family: "constant", bound: M } ) ), Cs).
+
+% Certificate extra: chan_advance's code (every branch, conservatively),
+% its segment loop run once per segment (a gap crossing at most one period),
+% and the math functions the thinned channels call.
+basis_cost(StepPlain, C) :-
+    (   nb_current(rd_basis_chans, BChans), BChans \== []
+    ->  chan_advance_body(BChans, CA), instr_count(CA, C1),
+        aggregate_all(sum(X), ( member(b(_, _, pl(_, _, TO, NS, _, _), _, _, _, B), BChans),
+                                seg_loop(B, TO, NS, L), instr_count(L, NL), X is (NL + 1) * (NS - 1) ), C2),
+        math_funcs(MFs), MFs = [fn(_,_,Ex), fn(_,_,Sn), fn(_,_,Cs)],
+        instr_count(Ex, CE), instr_count(Sn, CS), instr_count(Cs, CC), CM is max(CE, max(CS, CC)),
+        aggregate_all(count, ( sub_term(I, StepPlain), nonvar(I), memberchk(I, [call(20), call(21), call(22)]) ), NCalls),
+        ln_body(Ln), instr_count(Ln, CL),
+        aggregate_all(count, ( sub_term(I, CA), I == call(11) ), NLn),
+        C is C1 + C2 + NCalls * CM + NLn * CL
+    ;   C = 0 ).
+
+%% ---------------------------------------------------------------------------
 %% Resource certificate, computed on the emitted instructions.
 %
 % Worst case for one attempt(): every case passes its tests and scans its
@@ -1114,8 +1426,8 @@ certificate(Dispatch, Placed, StepPlain, DirCost, Cert) :-
                             W is DCost + Scan + MaxFire + 2 ), Worst0),
     ( var(Worst0) -> Worst = 2 ; Worst = Worst0 ),
     instr_count(StepPlain, S0), next_instrs(NB), length(NB, LNB),
-    epoch_worst(EW),
-    Step is S0 + 2*LNB + 5 + DirCost + EW,  % RNG calls, loop exit and back edge, direction choice, epoch gaps
+    epoch_worst(EW), basis_cost(StepPlain, BC),
+    Step is S0 + 2*LNB + 5 + DirCost + EW + BC,  % RNG calls, loop exit and back edge, direction choice, epoch gaps
     Total is Worst + Step,
     aggregate_all(max(M), (member(G, Placed), member(pu(_,_,_,_,_,M), G)), MaxRow0),
     ( var(MaxRow0) -> MaxRow = 0 ; MaxRow = MaxRow0 ),

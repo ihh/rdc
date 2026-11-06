@@ -59,7 +59,7 @@ function envelope(tm, bound) {
 }
 
 // 2. per-pair rates at several times
-for (const d of ['out/seasonal', 'out/timed_mix', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
+for (const d of ['out/seasonal', 'out/timed_mix', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt', 'out/timed_mix_basis', 'out/daily_rps_basis']) {
   const sim = await load(d), vec = JSON.parse(fs.readFileSync(`${d}/vectors.json`));
   sim.configure(8, 8); let n = 0;
   for (const { t, pairs } of vec.at) {
@@ -211,7 +211,8 @@ for (const d of ['out/seasonal_exact', 'out/daily_decay_exact', 'out/daily_rps_e
 // 10^4 periods in chunks of every size, the rate the kernel reports still
 // matches the rate at the kernel's time
 for (const [d, rate, P] of [['out/seasonal', t => 0.3 * (1 + Math.sin(t)), 2 * Math.PI],
-                            ['out/daily_decay', t => 0.05 + 0.4 * Math.max(0, 1 - 2 * Math.acos(Math.cos(2 * Math.PI * t / 4)) / Math.PI), 4]]) {
+                            ['out/daily_decay', t => 0.05 + 0.4 * Math.max(0, 1 - 2 * Math.acos(Math.cos(2 * Math.PI * t / 4)) / Math.PI), 4],
+                            ['out/daily_decay_basis', t => 0.05 + 0.4 * Math.max(0, 1 - 2 * Math.acos(Math.cos(2 * Math.PI * t / 4)) / Math.PI), 4]]) {
   const sim = await load(d); sim.configure(64, 64); sim.seed(9);
   const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
   const B = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'b'));
@@ -245,8 +246,8 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
 
 // 7. daily_alt: the share of a cells follows
 // p' = -k night(t) p + k day(t) (1 - p), k = deg; RK4 against the lattice
-{
-  const sim = await load('out/daily_alt'), N = 160; sim.configure(N, N); sim.seed(31);
+for (const d of ['out/daily_alt', 'out/daily_alt_basis']) {
+  const sim = await load(d), N = 160; sim.configure(N, N); sim.seed(31);
   const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a')), k = sim.deg, w = 2 * Math.PI / 3;
   sim.grid().fill(A);
   const fold = t => Math.acos(Math.cos(w * t)) / Math.PI;
@@ -260,7 +261,7 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
     for (let i = 0; i < 2000; i++) { const s = tp + i * h, k1 = f(s, p), k2 = f(s + h / 2, p + h * k1 / 2), k3 = f(s + h / 2, p + h * k2 / 2), k4 = f(s + h, p + h * k3); p += h * (k1 + 2 * k2 + 2 * k3 + k4) / 6; }
     tp = t;
     const sd = Math.sqrt(p * (1 - p) / (N * N));
-    console.log(`daily_alt t=${t.toFixed(3)}: share of a ${frac.toFixed(4)} vs ${p.toFixed(4)} (sd ${sd.toFixed(4)})`);
+    console.log(`${d} (${sim.meta.time_mode.kind}) t=${t.toFixed(3)}: share of a ${frac.toFixed(4)} vs ${p.toFixed(4)} (sd ${sd.toFixed(4)})`);
     assert.ok(Math.abs(frac - p) < 5 * sd + 2e-4, `t=${t}`);
   }
 }
@@ -288,4 +289,34 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
   }
   assert.ok(Math.abs(res.exact - 1) < 0.2 && Math.abs(res.batch - 1) < 0.2, JSON.stringify(res));
   assert.ok(res.mean < 0.5, JSON.stringify(res));
+}
+
+// 9. basis mode. The mixed decay rate (a constant, an exponential, triangular
+// pulses of periods 4 and 30, |sin|) splits into five channels: the
+// surviving share must be exp(-k int r) with every kind of epochs. The
+// automatic choice takes basis mode only where it proposes at most half as
+// often as thinning.
+{
+  const r = t => 0.005 + 0.03 * Math.exp(-t / 3) + 0.02 * Math.max(0, 1 - 2 * Math.acos(Math.cos(2 * Math.PI * t / 4)) / Math.PI)
+    + 0.015 * Math.max(0, 2 * Math.acos(Math.cos(2 * Math.PI * t / 30)) / Math.PI - 1) + 0.01 * Math.abs(Math.sin(t));
+  const I = t => { const n = 100000, h = t / n; let s = r(0) + r(t); for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * r(i * h); return s * h / 3; };
+  for (const d of ['out/basis_decay', 'out/basis_decay_exact', 'out/basis_decay_mean']) {
+    const sim = await load(d), N = 256; sim.configure(N, N); sim.seed(3); sim.setTime(0);
+    assert.equal(sim.meta.time_mode.kind, 'basis');
+    assert.deepEqual(sim.meta.time_mode.channels.map(c => c.family), ['constant', 'exponential', 'piecewise', 'piecewise', 'thinned']);
+    const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
+    sim.grid().fill(A);
+    let worst = 0;
+    for (const T of [1, 3, 7, 12, 20, 28, 36, 45]) {
+      while (sim.time() < T) sim.run(1000);
+      const t = sim.time(), frac = sim.grid().filter(x => x === A).length / (N * N), want = Math.exp(-sim.deg * I(t));
+      const z = (frac - want) / Math.sqrt(want * (1 - want) / (N * N));
+      worst = Math.max(worst, Math.abs(z));
+    }
+    console.log(`${d} (basis, ${sim.meta.epochs} epochs): surviving share matches exp(-k int r) at 8 times to ${worst.toFixed(1)} sd`);
+    assert.ok(worst < 5, `${d}: ${worst}`);
+  }
+  assert.equal((await load('out/basis_pulses')).meta.time_mode.kind, 'basis');
+  assert.equal((await load('out/basis_pulses_thin')).meta.time_mode.kind, 'thinning');
+  assert.equal((await load('out/timed_mix')).meta.time_mode.kind, 'thinning');
 }

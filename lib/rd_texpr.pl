@@ -4,6 +4,7 @@
                       texpr_wasm/3,       % +Expr, +TLocal, -Instrs
                       texpr_harmonic/5,   % +Expr, -Omega, -A, -B, -C
                       texpr_pl/3,         % +Expr, -Period, -Knots
+                      texpr_basis/2,      % +Expr, -Terms (Coef-Phi, Phi = one or a basis term)
                       knot_union/3        % +Period, +KnotLists, -Xs
                     ]).
 
@@ -139,6 +140,43 @@ pl_drop(Ks, P, Tol, Ks1) :-
     abs(V0 + (V1 - V0) * (X - A) / (B - A) - V) =< Tol, !,
     nth0(I, Ks, _, Ks1).
 pl_drop(Ks, _, _, Ks).
+
+%% Linear decomposition over basis functions: E = sum of Coef * Phi, where
+%% Phi is the atom one or a maximal subterm containing '$t' that is not a
+%% sum, difference, negation, or a product or quotient with a time-free
+%% factor (e.g. max(0, 1 - 2 * acos(cos(...)) / pi), exp(- $t), sin(W $t)).
+%% Basis terms are compared syntactically after constant folding, so equal
+%% functions written differently count as different terms: that costs speed,
+%% never correctness. Equal terms are merged and zero coefficients dropped.
+%% The decomposition is checked numerically at a few times.
+texpr_basis(E, Terms) :-
+    bas(E, Ts0), merge_terms(Ts0, Terms),
+    forall(member(T, [0.0, 0.37, 1.9, 7.3, 41.0]),
+           ( texpr_eval(E, T, V),
+             foldl({T}/[C-P, A0, A1]>>( P == one -> A1 is A0 + C ; texpr_eval(P, T, F), A1 is A0 + C*F ), Terms, 0.0, V1),
+             abs(V - V1) =< 1e-9 * max(1.0, abs(V)) )).
+
+bas(E, [C-one]) :- \+ has_t(E), !, texpr_eval(E, 0, C).
+bas(A+B, Ts) :- !, bas(A, T1), bas(B, T2), append(T1, T2, Ts).
+bas(A-B, Ts) :- !, bas(A, T1), bas(B, T2), bscale(T2, -1, T3), append(T1, T3, Ts).
+bas(-A, Ts) :- !, bas(A, T1), bscale(T1, -1, Ts).
+bas(A*B, Ts) :- \+ has_t(B), !, bas(A, T1), texpr_eval(B, 0, K), bscale(T1, K, Ts).
+bas(A*B, Ts) :- \+ has_t(A), !, bas(B, T1), texpr_eval(A, 0, K), bscale(T1, K, Ts).
+bas(A/B, Ts) :- \+ has_t(B), !, texpr_eval(B, 0, K), K =\= 0, bas(A, T1), K1 is 1/K, bscale(T1, K1, Ts).
+bas(E, [1.0-E1]) :- fold_consts(E, E1).
+
+bscale(Ts, K, Ts1) :- maplist({K}/[C-P, C1-P]>>(C1 is C*K), Ts, Ts1).
+
+% time-free subterms become floats (so 2*pi and 6.283185307179586 agree)
+fold_consts(E, V) :- \+ has_t(E), !, texpr_eval(E, 0, V).
+fold_consts(E, E1) :- compound(E), !, E =.. [F|As], maplist(fold_consts, As, Bs), E1 =.. [F|Bs].
+fold_consts(E, E).
+
+merge_terms(Ts0, Ts) :-
+    findall(P, member(_-P, Ts0), Ps0), list_to_set(Ps0, Ps),
+    findall(C-P, ( member(P, Ps),
+                   foldl({P}/[C0-P0, A0, A1]>>( P0 == P -> A1 is A0 + C0 ; A1 = A0 ), Ts0, 0.0, C),
+                   C =\= 0 ), Ts).
 
 %% Harmonic rates: E = A + B sin(W t) + C cos(W t) with one angular frequency
 %% W > 0. Recognized through sums, differences, negation, multiplication and
