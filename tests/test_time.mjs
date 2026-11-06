@@ -5,6 +5,30 @@ import assert from 'node:assert/strict';
 import { instantiate } from '../runtime/rd_runtime.mjs';
 const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.parse(fs.readFileSync(`${d}/model.json`)));
 
+// The attempt rate per bond m(t) and its integral from 0, for the harmonic
+// (a + b sin + c cos) and piecewise-linear (knot values) time modes
+function envelope(tm) {
+  if (tm.kind === 'harmonic') {
+    const { omega: w, attempt_rate: [a, b, c] } = tm;
+    return { m: t => a + b * Math.sin(w * t) + c * Math.cos(w * t),
+             I: t => a * t + b * (1 - Math.cos(w * t)) / w + c * Math.sin(w * t) / w,
+             mean: a };
+  }
+  const { period: P, knots: X, attempt_rate: M } = tm, K = X.length;
+  const xs = [...X, X[0] + P], ms = [...M, M[0]];
+  const seg = []; let acc = 0;
+  for (let j = 0; j < K; j++) { seg.push(acc); acc += (ms[j] + ms[j + 1]) / 2 * (xs[j + 1] - xs[j]); }
+  const per = acc;
+  // position relative to the first knot: whole periods n, segment j, tau
+  const where = t => { const r0 = t - X[0], n = Math.floor(r0 / P), r = r0 - n * P;
+    let j = K - 1; while (j > 0 && r < xs[j] - X[0]) j--; return { n, j, tau: r - (xs[j] - X[0]) }; };
+  const m = t => { const { j, tau } = where(t); return ms[j] + (ms[j + 1] - ms[j]) / (xs[j + 1] - xs[j]) * tau; };
+  // integral from the first knot of period 0 (an additive constant does not matter)
+  const I = t => { const { n, j, tau } = where(t), b = (ms[j + 1] - ms[j]) / (xs[j + 1] - xs[j]);
+    return n * per + seg[j] + ms[j] * tau + b * tau * tau / 2; };
+  return { m, I, mean: per / P };
+}
+
 // 1. math
 {
   const sim = await load('out/seasonal'); const worst = { exp: 0, sin: 0, cos: 0 };
@@ -41,15 +65,19 @@ for (const d of ['out/seasonal', 'out/timed_mix', 'out/daily_decay', 'out/daily_
 }
 
 // 3. decay against closed forms on each kernel path: harmonic (rates stored
-// as (A, B, C) vectors), thinning (--no-harmonic, and timed_mix-style
-// expressions), and per-cell clocks (--clocked)
+// as (A, B, C) vectors), piecewise linear (value and slope per segment),
+// thinning (--no-harmonic, and timed_mix-style expressions), and per-cell
+// clocks (--clocked)
 const seasonal = t => 0.3 * (t + 1 - Math.cos(t));
-const daily = t => { const w = 2 * Math.PI / 4; return 0.25 * t + 0.2 * Math.sin(w * t) / w; };
+// 0.05 + 0.4 night(t), day 4: night is 1 - t at t in [0, 1], 0 on [1, 3], t - 3 on [3, 4]
+const nightInt = t => { const n = Math.floor(t / 4), r = t - 4 * n;
+  const part = r <= 1 ? r - r * r / 2 : r <= 3 ? 0.5 : 0.5 + (r - 3) * (r - 3) / 2; return n * 1 + part; };
+const daily = t => 0.05 * t + 0.4 * nightInt(t);
 const decays = [
   ['out/seasonal', seasonal, 'harmonic'],
   ['out/seasonal_thin', seasonal, 'thinning'],
   ['out/seasonal_clocked', seasonal, 'thinning'],
-  ['out/daily_decay', daily, 'harmonic'],
+  ['out/daily_decay', daily, 'piecewise'],
 ];
 for (const [d, H, mode] of decays) {
   const sim = await load(d);
@@ -67,8 +95,9 @@ for (const [d, H, mode] of decays) {
 }
 
 // 4. clocks. Thinning mode: n attempts advance time by n / (cells deg M)
-// exactly. Harmonic mode: attempts are a Poisson process of rate
-// cells deg m(t), so the count up to t is Poisson with mean cells deg int m.
+// exactly. Harmonic and piecewise-linear modes: attempts are a Poisson
+// process of rate cells deg m(t), so the count up to t is Poisson with mean
+// cells deg int m.
 {
   const sim = await load('out/timed_mix'); sim.configure(64, 64); sim.seed(3);
   assert.equal(sim.meta.time_mode.kind, 'thinning');
@@ -78,10 +107,9 @@ for (const [d, H, mode] of decays) {
   assert.ok(Math.abs(sim.time() - want) < 1e-12 * want, `${sim.time()} vs ${want}`);
   console.log(`thinning clock: ${sim.time().toFixed(6)} after ${sim.attempts} attempts (expected ${want.toFixed(6)})`);
 }
-for (const d of ['out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
+for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
   const sim = await load(d), N = 32; sim.configure(N, N); sim.seed(17);
-  const { omega: w, attempt_rate: [a, b, c] } = sim.meta.time_mode, G = N * N * sim.deg;
-  const I = t => G * (a * t + b * (1 - Math.cos(w * t)) / w + c * Math.sin(w * t) / w);
+  const env = envelope(sim.meta.time_mode), G = N * N * sim.deg, I = t => G * env.I(t);
   let z2 = 0, k = 0;
   for (let i = 0; i < 400; i++) {
     const t0 = sim.time(), n = 2000 + 37 * (i % 11);
@@ -90,24 +118,28 @@ for (const d of ['out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
     const used = I(sim.time()) - I(t0); z2 += ((used - n) / Math.sqrt(n)) ** 2; k++;
   }
   const chi = z2 / k;
-  console.log(`${sim.meta.source} attempt clock: mean squared z ${chi.toFixed(3)} over ${k} runs (1 expected), t = ${sim.time().toFixed(2)}`);
+  console.log(`${sim.meta.source} (${sim.meta.time_mode.kind}) attempt clock: mean squared z ${chi.toFixed(3)} over ${k} runs (1 expected), t = ${sim.time().toFixed(2)}`);
   assert.ok(Math.abs(chi - 1) < 0.25, `${d}: ${chi}`);
 }
 
 // 4b. exactness of one attempt's time: replay the kernel's RNG (splitmix64;
 // the attempt's first draw is its Exp(1) variate E) and check that the
 // integrated attempt rate over the step equals E. 3x3 and 8x8 grids make
-// steps long relative to the day, which exercises substeps and Newton steps.
+// steps long relative to the day: harmonic steps then take substeps and
+// Newton steps, piecewise-linear steps cross segments.
 {
   const M64 = (1n << 64n) - 1n;
   const mix = st => { let z = st; z = ((z ^ (z >> 30n)) * 0xBF58476D1CE4E5B9n) & M64; z = ((z ^ (z >> 27n)) * 0x94D049BB133111EBn) & M64; return z ^ (z >> 31n); };
-  for (const [d, N] of [['out/daily_decay', 3], ['out/daily_rps', 3], ['out/daily_decay', 8], ['out/daily_alt', 3]]) {
+  for (const [d, N] of [['out/seasonal', 3], ['out/seasonal', 8], ['out/daily_decay', 3], ['out/daily_rps', 3], ['out/daily_decay', 8], ['out/daily_alt', 3]]) {
     const sim = await load(d); sim.configure(N, N);
-    const { omega: w, attempt_rate: [a, b, c] } = sim.meta.time_mode, G = N * N * sim.deg;
-    // int_{t0}^{t0+D} m without cancellation (t0 is kept small, so that the
-    // f64 time itself carries little absolute rounding)
-    const step = (t0, D) => { const h = w * D / 2, mid = w * (t0 + D / 2);
-      return G * (a * D + (2 * Math.sin(h) / w) * (b * Math.sin(mid) + c * Math.cos(mid))); };
+    const tm = sim.meta.time_mode, G = N * N * sim.deg, env = envelope(tm);
+    // int_{t0}^{t0+D} m. Harmonic: without cancellation. Piecewise linear:
+    // from the integral (t0 is kept small, so that the f64 time itself
+    // carries little absolute rounding)
+    const step = tm.kind === 'harmonic'
+      ? (t0, D) => { const { omega: w, attempt_rate: [a, b, c] } = tm, h = w * D / 2, mid = w * (t0 + D / 2);
+          return G * (a * D + (2 * Math.sin(h) / w) * (b * Math.sin(mid) + c * Math.cos(mid))); }
+      : (t0, D) => G * (env.I(t0 + D) - env.I(t0));
     let worst = 0;
     for (let k = 1; k <= 3000; k++) {
       const seed = BigInt(k) * 7919n;
@@ -117,53 +149,57 @@ for (const d of ['out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
       const t0 = sim.time(); sim.run(1);
       worst = Math.max(worst, Math.abs(step(t0, sim.time() - t0) - E));
     }
-    console.log(`${sim.meta.source} ${N}x${N}: integrated attempt rate over one step matches E to ${worst.toExponential(1)} (absolute; E has mean 1; 3000 steps)`);
+    console.log(`${sim.meta.source} ${N}x${N} (${tm.kind}): integrated attempt rate over one step matches E to ${worst.toExponential(1)} (absolute; E has mean 1; 3000 steps)`);
     assert.ok(worst < 1e-12, `${d}: ${worst}`);   // f64 time rounding (4e-16) x attempt rate
   }
 }
 
-// 5. harmonic mode keeps sin and cos of the time by rotation; after 10^4 days
-// in chunks of every size, the rate the kernel reports still matches
-{
-  const sim = await load('out/daily_decay'); sim.configure(64, 64); sim.seed(9);
+// 5. long runs: harmonic mode keeps sin and cos of the time by rotation, and
+// piecewise-linear mode keeps the segment and the time within it; after
+// 10^4 periods in chunks of every size, the rate the kernel reports still
+// matches the rate at the kernel's time
+for (const [d, rate, P] of [['out/seasonal', t => 0.3 * (1 + Math.sin(t)), 2 * Math.PI],
+                            ['out/daily_decay', t => 0.05 + 0.4 * Math.max(0, 1 - 2 * Math.acos(Math.cos(2 * Math.PI * t / 4)) / Math.PI), 4]]) {
+  const sim = await load(d); sim.configure(64, 64); sim.seed(9);
   const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
   const B = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'b'));
-  const perDay = 4 * 64 * 64 * sim.deg * sim.M;
-  let k = 1; while (sim.time() < 4e4) { sim.run(Math.min(k, 1 << 22)); k = k * 3 + 7; }
-  const t = sim.time(), want = 0.25 + 0.2 * Math.cos(2 * Math.PI * t / 4);
-  // enumerate reports the rate at the kernel's (s, c); set_now resets them exactly
+  let k = 1; while (sim.time() < 1e4 * P) { sim.run(Math.min(k, 1 << 22)); k = k * 3 + 7; }
+  const t = sim.time(), want = rate(t);
+  // enumerate reports the rate at the kernel's clock state; set_now resets it exactly
   const got = sim.outcomes(A, B).filter(([c]) => c === B).reduce((a, o) => a + o[2], 0);
-  console.log(`harmonic clock after ${(t / 4).toFixed(0)} days (${(sim.attempts / perDay).toFixed(0)} days of attempts): rate ${got.toFixed(12)} vs ${want.toFixed(12)}`);
+  console.log(`${sim.meta.source} (${sim.meta.time_mode.kind}) clock after ${(t / P).toFixed(0)} periods: rate ${got.toFixed(12)} vs ${want.toFixed(12)}`);
   assert.ok(Math.abs(got - want) < 1e-9, `${got} vs ${want}`);
 }
 
 // 6. the attempt-rate envelope m(t) covers every pair's total rate at all
-// times, and is the daily mean below the constant bound
-for (const d of ['out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
+// times, and its mean is at most the constant bound
+for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
   const sim = await load(d); sim.configure(8, 8);
-  const { omega: w, attempt_rate: [a, b, c], constant_bound } = sim.meta.time_mode;
+  const tm = sim.meta.time_mode, env = envelope(tm);
   const S = sim.meta.cell_type.alts.map((_, i) => BigInt(i));
   let worst = -Infinity;
   for (let i = 0; i < 500; i++) {
     const t = i * 0.0731; sim.setTime(t);
-    const m = a + b * Math.sin(w * t) + c * Math.cos(w * t);
+    const m = env.m(t);
     for (const A of S) for (const B of S) {
       const tot = sim.outcomes(A, B).filter(([x, y]) => x !== A || y !== B).reduce((s, o) => s + o[2], 0);
       worst = Math.max(worst, tot - m);
     }
   }
-  console.log(`${sim.meta.source}: envelope ${a.toFixed(4)} + ${b.toFixed(4)} sin + ${c.toFixed(4)} cos, mean ${a.toFixed(4)} vs constant ${constant_bound.toFixed(4)}; largest excess of a total over it ${worst.toExponential(1)}`);
-  assert.ok(worst <= 1e-12 && a <= constant_bound);
-  if (d === 'out/daily_alt') assert.ok(b === 0 && c === 0, 'daily_alt: constant envelope');
+  console.log(`${sim.meta.source} (${tm.kind}): envelope mean ${env.mean.toFixed(4)} vs constant bound ${tm.constant_bound.toFixed(4)}; largest excess of a total over it ${worst.toExponential(1)}`);
+  assert.ok(worst <= 1e-12 && env.mean <= tm.constant_bound * (1 + 1e-9));
+  assert.ok(Math.abs(env.mean - sim.M) <= 1e-12 * sim.M, `${d}: bound() is the envelope mean`);
 }
 
-// 7. daily_alt (constant-envelope clock): the share of a cells follows
+// 7. daily_alt: the share of a cells follows
 // p' = -k night(t) p + k day(t) (1 - p), k = deg; RK4 against the lattice
 {
   const sim = await load('out/daily_alt'), N = 160; sim.configure(N, N); sim.seed(31);
   const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a')), k = sim.deg, w = 2 * Math.PI / 3;
   sim.grid().fill(A);
-  const f = (t, p) => -k * (1 + Math.cos(w * t)) / 2 * p + k * (1 - Math.cos(w * t)) / 2 * (1 - p);
+  const fold = t => Math.acos(Math.cos(w * t)) / Math.PI;
+  const night = t => Math.max(0, 1 - 2 * fold(t)), day = t => Math.max(0, 2 * fold(t) - 1);
+  const f = (t, p) => -k * night(t) * p + k * day(t) * (1 - p);
   let tp = 0, p = 1;
   for (const tt of [0.4, 1.1, 1.9, 3.2, 4.4]) {
     while (sim.time() < tt) sim.run(256);

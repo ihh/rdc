@@ -56,11 +56,15 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases), member(_-COs, CRows),
                  member(o(x(_, E),_,_), COs) ), CEs0),
     list_to_set(CEs0, CEs), harmonic_mode(CEs, Opts, HMode), nb_setval(rd_harmonic, HMode),
+    ( HMode == none -> pl_mode(CEs, Opts, PMode) ; PMode = none ), nb_setval(rd_pl, PMode),
     plan_units(IR, Opts, plan(Dispatch, Groups, Bound0), PlanStats),
-    % harmonic mode: the attempt rate follows the day (see envelope/3); Bound
-    % is then its daily mean, used for reporting and for the u scale's units
+    % harmonic and piecewise-linear modes: the attempt rate follows the day
+    % (envelope/3, pl_envelope/3); Bound is then its daily mean, used for
+    % reporting and for the u scale's units
     (   HMode = harmonic(_)
     ->  envelope(Groups, Bound0, Env), nb_setval(rd_envelope, Env), Env = env(Bound, _, _)
+    ;   PMode = pl(_, _)
+    ->  pl_envelope(Groups, Ms, Bound), nb_setval(rd_pl_env, Ms)
     ;   Bound = Bound0 ),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
     % time-dependent rates: distinct expressions get indices 1.. (0 = constant)
@@ -83,7 +87,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     MathOff is (ClockEnd + 7) // 8 * 8, nb_setval(rd_ln_table, MathOff),
     findall(B, ( between(0, 127, J), C is 1 + J/128, R is 1/C, L is log(C),
                  member(V, [R, L]), f64_bytes(V, Bs), member(B, Bs) ), MathBytes),
-    End is MathOff + 128*16,
+    SegOff is MathOff + 128*16, nb_setval(rd_seg_off, SegOff),
+    ( PMode = pl(_, _) -> pl_seg_table(SegBytes) ; SegBytes = [] ),
+    length(SegBytes, NSegBytes), End is SegOff + NSegBytes,
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -141,7 +147,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                  f64_const(1.0), global_get(18), f64_div, global_set(20) ],
         harmonic_set_instrs([global_get(9)], NowSC), append(GCfg, NowSC, HarmCfg),
         append([local_get(0), global_set(9)], NowSC, SetNowBody)
+    ;   PMode = pl(_, _)
+    ->  HarmCfg = [ local_get(0), local_get(1), i32_mul, f64_convert_i32_u, f64_const(K), f64_mul, global_set(18),
+                    f64_const(1.0), global_get(18), f64_div, global_set(20),
+                    f64_const(0.0), call(25) ],
+        SetNowBody = [local_get(0), call(25)]
     ;   HarmCfg = [], SetNowBody = [local_get(0), global_set(9)] ),
+    pl_set_body(PlSetBody),
     append([ [ local_get(0), global_set(1), local_get(1), global_set(2),
                i32_const(0), global_set(4), i32_const(K), global_set(3),
                local_get(0), local_get(1), i32_mul, global_set(10) ],
@@ -153,7 +165,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
              ShearCfg ], ConfigureBody),
     math_funcs(MathFns),
     eval_body(EvalBody),
-    append([ClockFns, MathFns, [ fn(14, [], EvalBody), fn(15, [], SetNowBody) ]], MoreFns),
+    append([ClockFns, MathFns, [ fn(14, [], EvalBody), fn(15, [], SetNowBody), fn(15, [i32, f64, i64, f64, f64], PlSetBody) ]], MoreFns),
     Globals = [ global(i64, true, i64_const(0x853C49E6748FEA9B)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(4)), global(i32, true, i32_const(0)),
@@ -167,8 +179,20 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 % 16, 17: sin, cos of W now; 18: cells * deg; 19: m(t) 2^-53 (harmonic mode)
                 global(f64, true, f64_const(0.0)), global(f64, true, f64_const(1.0)),
                 global(f64, true, f64_const(1.0)), global(f64, true, f64_const(0.0)),
-                % 20: 1 / (cells * deg) (harmonic mode)
-                global(f64, true, f64_const(0.0)) ],
+                % 20: 1 / (cells * deg) (harmonic and piecewise-linear modes)
+                global(f64, true, f64_const(0.0)),
+                % piecewise-linear mode (16 is then tau, the time since the
+                % segment's start): 21 16 * segment index, 22 Lambda (int m
+                % since the segment's start), 23 period count, 24 alpha,
+                % 25 beta (m = alpha + beta tau), 26 int m over the segment,
+                % 27 the segment's start time
+                global(i32, true, i32_const(0)),
+                global(f64, true, f64_const(0.0)), global(f64, true, f64_const(0.0)),
+                global(f64, true, f64_const(0.0)), global(f64, true, f64_const(0.0)),
+                global(f64, true, f64_const(1.0)), global(f64, true, f64_const(0.0)),
+                % 28..31: the next attempt's 16 * segment, tau, u scale, time
+                global(i32, true, i32_const(0)), global(f64, true, f64_const(0.0)),
+                global(f64, true, f64_const(0.0)), global(f64, true, f64_const(0.0)) ],
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -180,7 +204,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     Data0 = [ data(DB, DirBytes), data(TB, TableBytes) ],
     ( DirBytes0 == [] -> Data1 = Data0 ; append(Data0, [data(DirOff, DirBytes0)], Data1) ),
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
-    append(Data2, [data(MathOff, MathBytes)], Data),
+    append(Data2, [data(MathOff, MathBytes)], Data3),
+    ( SegBytes == [] -> Data = Data3 ; append(Data3, [data(SegOff, SegBytes)], Data) ),
     wasm_module_bytes(module(Types, Funcs, mem(Pages), Globals, Exports, Data), Bytes),
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
     (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost),
@@ -202,6 +227,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   TExprs == [] -> TMode = null
     ;   nb_getval(rd_harmonic, harmonic(HW1)) -> nb_getval(rd_envelope, env(EA, EB, EC)),
         TMode = _{ kind: "harmonic", omega: HW1, attempt_rate: [EA, EB, EC], constant_bound: Bound0 }
+    ;   PMode = pl(PP, PXs) -> nb_getval(rd_pl_env, PMs),
+        TMode = _{ kind: "piecewise", period: PP, knots: PXs, attempt_rate: PMs, constant_bound: Bound0 }
     ;   TMode = _{ kind: "thinning" } ),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
@@ -233,6 +260,7 @@ layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     RB is (Off1 + 3) // 4 * 4,
     TB is (RB + 4*(Size+1) + 7) // 8 * 8,
     ( harmonic_unit(U) -> TotW = 24, Stride = 48
+    ; pl_unit(U) -> nb_getval(rd_pl, pl(_, Xs)), length(Xs, NK), TotW is 16*NK, Stride is 32 + 16*NK
     ; TotW = 8, ( Progs = [_], \+ unit_timed(U) -> Stride = 24 ; Stride = 32 ) ),
     OB is TB + TotW*Size,
     aggregate_all(sum(L), (member(_-Os, Rows), length(Os, L)), NOut),
@@ -265,6 +293,41 @@ harmonic_mode(TExprs, Opts, Mode) :-
 
 harmonic_unit(U) :- nb_current(rd_harmonic, harmonic(_)), unit_timed(U).
 
+% Piecewise-linear mode: every time-dependent rate is periodic with one
+% period P and linear between knots (texpr_pl/3); the knots of all rates
+% together cut the period into segments. Timed units store, per outcome and
+% per row total, the value at each segment's start and the slope within it;
+% the kernel keeps the segment (global 21) and the time since its start
+% (global 16), and scores a rate as v + s tau.
+pl_mode(TExprs, Opts, Mode) :-
+    (   TExprs \== [], \+ memberchk(harmonic(false), Opts),
+        ( memberchk(clocks(CS), Opts) -> CS == none ; true ),
+        maplist([E, P-Ks]>>texpr_pl(E, P, Ks), TExprs, [P0-K0|PKs]),
+        forall(member(P1-_, PKs), abs(P1 - P0) =< 1e-12 * P0),
+        findall(Ks, member(_-Ks, [P0-K0|PKs]), Kss),
+        knot_union(P0, Kss, Xs), length(Xs, NK), NK =< 32
+    ->  Mode = pl(P0, Xs)
+    ;   Mode = none ).
+
+pl_unit(U) :- nb_current(rd_pl, pl(_, _)), unit_timed(U).
+vector_unit(U) :- ( harmonic_unit(U) -> true ; pl_unit(U) ).
+
+% a rate's values at the knots Xs, then (value, slope) per segment
+rate_knots(R, Vs) :-
+    nb_getval(rd_pl, pl(_, Xs)),
+    (   number(R) -> V is float(R), maplist(=(V), Xs, Vs)
+    ;   R = x(_, E), maplist([X, V]>>texpr_eval(E, X, V), Xs, Vs0),
+        % values within rounding of zero are zero (a pulse is off outside its window)
+        max_list(Vs0, Pk), Tol is 1e-12 * Pk,
+        maplist({Tol}/[V0, V]>>( V0 =< Tol -> V = 0.0 ; V = V0 ), Vs0, Vs) ).
+seg_pairs(Vs, Pairs) :-
+    nb_getval(rd_pl, pl(P, Xs)),
+    Xs = [X0|_], Vs = [V0|_], append(Xs, [X0 + P], XsW), append(Vs, [V0], VsW),
+    seg_pairs1(XsW, VsW, Pairs).
+seg_pairs1([_], [_], []) :- !.
+seg_pairs1([X0, X1|Xs], [V0, V1|Vs], [V0, S|Ps]) :-
+    S is (V1 - V0) / (X1 - X0), seg_pairs1([X1|Xs], [V1|Vs], Ps).
+
 rate_vec(R, A, 0.0, 0.0) :- number(R), !, A is float(R).
 rate_vec(x(_, E), A, B, C) :- texpr_harmonic(E, _, A0, B0, C0), A is float(A0), B is float(B0), C is float(C0).
 
@@ -274,19 +337,22 @@ outcome_slot(P, R, Slot) :-
     (   R = x(_, E) -> nb_getval(rd_texprs, Es), nth1(EI, Es, E0), E0 == E, ! ; EI = 0 ),
     Slot is P \/ (EI << 32).
 
-unit_data(pu(u(_,Comps,Size,Rows,_,_), RB, TB, OB, Stride, _), Bytes) :-
+unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
+    U0 = u(_,Comps,Size,Rows,_,_),
     maps_bytes(Comps, RB, MapBytes, MapEnd),
     PadM is RB - MapEnd, length(PadMB, PadM), maplist(=(0), PadMB),
     row_index(0, Size, Rows, OB, Stride, Index),
     maplist(u32_bytes, Index, IB0), append(IB0, IB),
     Pad is TB - (RB + 4*(Size+1)), length(PadBytes, Pad), maplist(=(0), PadBytes),
-    (   Stride =:= 48
-    ->  row_totals_vec(0, Size, Rows, Totals)
+    (   harmonic_unit(U0) -> row_totals_vec(0, Size, Rows, Totals)
+    ;   pl_unit(U0) -> row_totals_pl(0, Size, Rows, Totals)
     ;   row_totals(0, Size, Rows, Totals) ),
     maplist(f64_bytes, Totals, TB0), append(TB0, TotBytes),
     findall(Bs, ( member(_-Os, Rows), member(o(R,Cb,Db,P), Os),
-                  (   Stride =:= 48 -> rate_vec(R, RU, RB1, RC1), f64_bytes(RB1, B1s), f64_bytes(RC1, C1s),
+                  (   harmonic_unit(U0) -> rate_vec(R, RU, RB1, RC1), f64_bytes(RB1, B1s), f64_bytes(RC1, C1s),
                                        append(B1s, C1s, Tail)
+                  ;   pl_unit(U0) -> rd_analyze:rate_ub(R, RU), rate_knots(R, Vs), seg_pairs(Vs, SPs),
+                                     maplist(f64_bytes, SPs, SPBs), append(SPBs, Tail)
                   ;   rd_analyze:rate_ub(R, RU), Tail = [] ),
                   f64_bytes(RU, RBs), u64_bytes(Cb, CBs), u64_bytes(Db, DBs),
                   ( Stride >= 32 -> outcome_slot(P, R, Slot), u64_bytes(Slot, PBs) ; PBs = [] ),
@@ -324,6 +390,17 @@ row_totals_vec(K, Size, Rows, [A, B, C|Ts]) :-
               Os, 0.0-0.0-0.0, A-B-C)
     ;   A = 0.0, B = 0.0, C = 0.0, Rows1 = Rows ),
     K1 is K+1, row_totals_vec(K1, Size, Rows1, Ts).
+
+% Piecewise-linear units: (value, slope) per segment per row, summed in scan order.
+row_totals_pl(K, Size, _, []) :- K >= Size, !.
+row_totals_pl(K, Size, Rows, Ts) :-
+    nb_getval(rd_pl, pl(_, Xs)), length(Xs, NK), NK2 is 2*NK,
+    (   Rows = [K-Os|Rows1]
+    ->  length(Z, NK2), maplist(=(0.0), Z),
+        foldl([o(R,_,_,_), S0, S1]>>( rate_knots(R, Vs), seg_pairs(Vs, SP), maplist([A,B,C]>>(C is A+B), S0, SP, S1) ),
+              Os, Z, T)
+    ;   length(T, NK2), maplist(=(0.0), T), Rows1 = Rows ),
+    K1 is K+1, row_totals_pl(K1, Size, Rows1, Ts1), append(T, Ts1, Ts).
 
 row_index(K, Size, Rows, Addr, Stride, [Addr|Rest]) :-
     K =< Size,
@@ -381,7 +458,7 @@ unit_code(Mode, PU, [block(Body)]) :-
 
 unit_pieces(Mode, pu(U, RB, TB, OB, Stride, MR), Pieces) :-
     unit_pieces1(Mode, pu(U, RB, TB, OB, Stride, MR), Pieces0),
-    (   Stride =:= 48 -> Pieces = Pieces0
+    (   vector_unit(U) -> Pieces = Pieces0
     ;   unit_timed(U) -> timed_pieces(Mode, Pieces0, Pieces) ; Pieces = Pieces0 ).
 
 % Time-dependent outcomes: the stored rate is the bound U. attempt: after
@@ -402,8 +479,8 @@ timed_pieces(enumerate, pieces(P, LP, Fire, Post), pieces(P, LP1, Fire, Post)) :
     append(Pre, OldTail, LP), append(Old, Rest, OldTail), !,
     append([Pre, New, Rest], LP1).
 
-unit_pieces1(Mode, pu(u(t(MA,VA,MB,VB),Comps,Size,_,Progs,_), RB, TB, _, Stride, _),
-            pieces(Prefix, LoopPre, Fire, LoopPost)) :-
+unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, LoopPost)) :-
+    U = u(t(MA,VA,MB,VB),Comps,Size,_,Progs,_),
     test_instrs(0, MA, VA, TA), test_instrs(1, MB, VB, TBi),
     key_instrs(Comps, KI0),
     % Memory safety for arbitrary (even illegal) state codes.
@@ -414,7 +491,14 @@ unit_pieces1(Mode, pu(u(t(MA,VA,MB,VB),Comps,Size,_,Progs,_), RB, TB, _, Stride,
     Row = [ local_get(3), i32_const(2), i32_shl, local_tee(4), i32_load(RB4), local_set(5),
             local_get(4), i32_load(RB), local_set(4) ],
     % Row-total skip: if u >= the row's total, nothing in this row fires.
-    (   Stride =:= 48
+    ( Mode == attempt -> Tmp = 7 ; Tmp = 8 ),
+    (   pl_unit(U)
+    ->  TotW is Stride - 32, TB8 is TB + 8,
+        Total = [ local_get(3), i32_const(TotW), i32_mul, global_get(21), i32_add, local_tee(7), f64_load(TB),
+                  local_get(7), f64_load(TB8), global_get(16), f64_mul, f64_add ],
+        Rate = [ local_get(4), global_get(21), i32_add, local_tee(Tmp), f64_load(32),
+                 local_get(Tmp), f64_load(40), global_get(16), f64_mul, f64_add ]
+    ;   harmonic_unit(U)
     ->  TB8 is TB + 8, TB16 is TB + 16,
         Total = [ local_get(3), i32_const(24), i32_mul, local_tee(7), f64_load(TB),
                   local_get(7), f64_load(TB8), global_get(16), f64_mul, f64_add,
@@ -615,6 +699,10 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
         append(Advance, StepPlain2, StepPlain),
         subst_scale(StepPlain1, Scale, StepPlain2),
         TEnd = []
+    ;   nb_current(rd_pl, pl(_, _))
+    ->  pl_advance(Advance), TStart = [], TEnd = [],
+        append(Advance, StepPlain2, StepPlain),
+        subst_scale(StepPlain1, Scale, StepPlain2)
     ;   nb_current(rd_texprs, TEs), TEs \== []
     ->  StepPlain = [ global_get(9), global_get(15), f64_add, global_set(9) | StepPlain1 ],
         TStart = [ global_get(9), local_set(16) ], TEnd = TEnd0
@@ -750,6 +838,134 @@ harmonic_advance(Is) :-
              [
                local_get(17), local_get(26), f64_sub, local_tee(17), f64_const(0.0), f64_gt, br_if(0) ] ], Body),
     append([ [local_get(23)], NewtonCore, [f64_div, f64_sub, local_set(23)], SinCos ], NewtonIf).
+
+% Piecewise-linear mode. The attempt rate per bond m(t) is linear within
+% each segment, m = alpha + beta tau (tau = time since the segment's start),
+% so its integral from the segment's start is Lambda(tau) = alpha tau +
+% beta tau^2 / 2. Attempts are the points where G Lambda, continued across
+% segments, passes successive sums of Exp(1) variates: Lambda += E / G,
+% then Lambda is carried into the next segment while it exceeds the
+% segment's integral, and tau solves the quadratic,
+%   tau = 2 Lambda / (alpha + sqrt(alpha^2 + 2 beta Lambda)),
+% the form without cancellation.
+% Attempt times do not depend on the lattice, so the clock runs one attempt
+% ahead: globals 28..31 hold the next attempt's segment, tau, u scale and
+% time. An attempt first makes them current (16, 21, 19, 9), then draws the
+% following attempt's time (pl_next), which the processor can overlap with
+% the current attempt's selection, whose branches would otherwise wait for
+% the log and square root.
+% Segment table (32 bytes per segment, at rd_seg_off): start within the
+% period measured from the first knot, alpha, beta, the integral.
+pl_advance(Is) :-
+    pl_next(l(9, 13, 17, 18), Next),
+    append([ global_get(29), global_set(16), global_get(28), global_set(21),
+             global_get(30), global_set(19), global_get(31), global_set(9) ], Next, Is).
+
+% pl_next(l(I64, I32, F1, F2), Is): scratch locals of the enclosing function
+pl_next(l(I64, I32, F1, F2), Is) :-
+    nb_getval(rd_pl, pl(P, [X0|_])), length_knots(NK), nb_getval(rd_seg_off, SO),
+    NK16 is 16*NK, SO8 is SO+8, SO16 is SO+16, SO24 is SO+24,
+    exp_draw_inline(l(I64, I32, F1, F2), ExpDraw),
+    append([ [global_get(22)], ExpDraw, [global_get(20), f64_mul, f64_add, global_set(22)] ], Draw),
+    append(Draw, Rest, Is),
+    Rest = [
+           block([ loop([ global_get(22), global_get(26), f64_lt, br_if(1),
+                          global_get(22), global_get(26), f64_sub, global_set(22),
+                          global_get(28), i32_const(16), i32_add, global_set(28),
+                          global_get(28), i32_const(NK16), i32_eq,
+                          if([ i32_const(0), global_set(28), global_get(23), f64_const(1.0), f64_add, global_set(23) ]),
+                          global_get(28), i32_const(1), i32_shl, local_tee(I32), f64_load(SO8), global_set(24),
+                          local_get(I32), f64_load(SO16), global_set(25),
+                          local_get(I32), f64_load(SO24), global_set(26),
+                          global_get(23), f64_const(P), f64_mul, f64_const(X0), f64_add,
+                          local_get(I32), f64_load(SO), f64_add, global_set(27),
+                          br(0) ]) ]),
+           global_get(22), global_get(22), f64_add,
+           global_get(24), global_get(24), global_get(24), f64_mul,
+           global_get(25), global_get(22), f64_mul, f64_const(2.0), f64_mul, f64_add,
+           f64_const(0.0), f64_max, f64_sqrt, f64_add, f64_div, global_set(29),
+           global_get(27), global_get(29), f64_add, global_set(31),
+           global_get(24), global_get(25), global_get(29), f64_mul, f64_add,
+           f64_const(1.1102230246251565e-16), f64_mul, global_set(30) ].
+
+% E = -ln U, U = (r + 1/2) 2^-53 for a fresh 53-bit r, with ln_body inlined
+% on the given scratch locals
+exp_draw_inline(l(I64, I32, F1, F2), Is) :-
+    ln_body([local_get(0)|Ln]),
+    maplist(reloc_local([1-I64, 2-F1, 4-F2, 5-I32]), Ln, Ln1),
+    append([ [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(0.5), f64_add,
+               f64_const(1.1102230246251565e-16), f64_mul ], Ln1, [f64_neg] ], Is).
+reloc_local(Map, I, I1) :-
+    (   I =.. [Op, N], memberchk(Op, [local_get, local_set, local_tee]), memberchk(N-M, Map)
+    ->  I1 =.. [Op, M]
+    ;   I1 = I ).
+
+length_knots(NK) :- nb_getval(rd_pl, pl(_, Xs)), length(Xs, NK).
+
+% set the clock to time t (param 0): the period count, segment, tau, Lambda,
+% then draw the next attempt's time (locals: 1 i32, 2 f64 = time since the
+% period's first knot, 3 i64, 4 and 5 f64)
+pl_set_body(Body) :-
+    (   nb_current(rd_pl, pl(P, Xs))
+    ->  Xs = [X0|Rest], nb_getval(rd_seg_off, SO), SO8 is SO+8, SO16 is SO+16, SO24 is SO+24,
+        IP is 1/P,
+        findall(I, ( member(X, Rest), O is X - X0,
+                     member(I, [local_get(2), f64_const(O), f64_ge, i32_add]) ), Cmp),
+        append([ [ local_get(0), global_set(9),
+                   local_get(0), f64_const(X0), f64_sub, local_tee(2), f64_const(IP), f64_mul, f64_floor, global_set(23),
+                   local_get(2), global_get(23), f64_const(P), f64_mul, f64_sub, local_set(2),
+                   i32_const(0) ], Cmp,
+                 [ i32_const(4), i32_shl, local_tee(1), global_set(21), local_get(1), global_set(28),
+                   global_get(21), i32_const(1), i32_shl, local_tee(1), f64_load(SO8), global_set(24),
+                   local_get(1), f64_load(SO16), global_set(25),
+                   local_get(1), f64_load(SO24), global_set(26),
+                   local_get(2), local_get(1), f64_load(SO), f64_sub, global_set(16),
+                   global_get(23), f64_const(P), f64_mul, f64_const(X0), f64_add, local_get(1), f64_load(SO), f64_add, global_set(27),
+                   % Lambda = tau (alpha + beta tau / 2)
+                   global_get(16), global_get(24), global_get(25), global_get(16), f64_mul, f64_const(0.5), f64_mul, f64_add, f64_mul,
+                   global_set(22),
+                   global_get(24), global_get(25), global_get(16), f64_mul, f64_add,
+                   f64_const(1.1102230246251565e-16), f64_mul, global_set(19) ], Next ], Body),
+        % and the next attempt (consumes one random number)
+        pl_next(l(3, 1, 4, 5), Next)
+    ;   Body = [] ).
+
+% The envelope in piecewise-linear mode: at each knot, the largest total
+% hazard any proposal can have there (per group, the sum over its units of
+% the largest row total at that knot), raised to at least 1% of the peak so
+% the attempt rate never vanishes. Every proposal's total is linear between
+% knots, as is the envelope, so dominating at the knots means dominating at
+% all times. Ms are the knot values; Mean is the envelope's mean over the period.
+pl_envelope(Groups, Ms, Mean) :-
+    nb_getval(rd_pl, pl(P, Xs)), length(Xs, NK), length(Z, NK), maplist(=(0.0), Z),
+    findall(Tot, ( member(G, Groups), foldl(unit_knot_max, G, Z, Tot) ), Tots),
+    foldl([T, A0, A1]>>maplist([X,Y,W]>>(W is max(X,Y)), A0, T, A1), Tots, Z, Ms0),
+    max_list(Ms0, Peak0), ( Peak0 > 0 -> Peak = Peak0 ; Peak = 1.0 ),
+    maplist({Peak}/[M0, M]>>(M is max(M0, 0.01 * Peak) * (1 + 1e-12)), Ms0, Ms),
+    Xs = [X0|_], append(Xs, [X0 + P], XsW), Ms = [MF|_], append(Ms, [MF], MsW),
+    seg_integrals(XsW, MsW, Ints), sum_list(Ints, I), Mean is I / P.
+
+unit_knot_max(u(_,_,_,Rows,_,_), A0, A1) :-
+    length(A0, NK), length(Z, NK), maplist(=(0.0), Z),
+    foldl([_-Os, M0, M1]>>( row_knot_vals(Os, Vs), maplist([X,Y,W]>>(W is max(X,Y)), M0, Vs, M1) ), Rows, Z, Mx),
+    maplist([X,Y,W]>>(W is X+Y), A0, Mx, A1).
+
+row_knot_vals(Os, Vs) :-
+    nb_getval(rd_pl, pl(_, Xs)), length(Xs, NK), length(Z, NK), maplist(=(0.0), Z),
+    foldl([o(R,_,_,_), S0, S1]>>( rate_knots(R, V1), maplist([A,B,C]>>(C is A+B), S0, V1, S1) ), Os, Z, Vs).
+
+seg_integrals([_], [_], []) :- !.
+seg_integrals([X0, X1|Xs], [M0, M1|Ms], [I|Is]) :- I is (M0 + M1) / 2 * (X1 - X0), seg_integrals([X1|Xs], [M1|Ms], Is).
+
+pl_seg_table(Bytes) :-
+    nb_getval(rd_pl, pl(P, Xs)), nb_getval(rd_pl_env, Ms),
+    Xs = [X0|_], append(Xs, [X0 + P], XsW), Ms = [M0|_], append(Ms, [M0], MsW),
+    seg_rows(XsW, MsW, X0, Rows), append(Rows, Vals),
+    maplist(f64_bytes, Vals, Bss), append(Bss, Bytes).
+seg_rows([_], [_], _, []) :- !.
+seg_rows([Xa, Xb|Xs], [Ma, Mb|Ms], X0, [[O, A, B, I]|Rs]) :-
+    O is float(Xa - X0), A is float(Ma), Len is Xb - Xa, B is (Mb - Ma) / Len, I is (Ma + Mb) / 2 * Len,
+    seg_rows([Xb|Xs], [Mb|Ms], X0, Rs).
 
 % The attempt-rate envelope m(t) = a + b sin(W t) + c cos(W t) must dominate
 % the total hazard of every proposal (a, b, d) at every t. The candidate

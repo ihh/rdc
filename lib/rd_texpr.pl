@@ -2,7 +2,9 @@
                       texpr_bounds/3,     % +Expr, -Lo, -Hi  over t in [0, inf)
                       texpr_eval/3,       % +Expr, +T, -Value
                       texpr_wasm/3,       % +Expr, +TLocal, -Instrs
-                      texpr_harmonic/5    % +Expr, -Omega, -A, -B, -C
+                      texpr_harmonic/5,   % +Expr, -Omega, -A, -B, -C
+                      texpr_pl/3,         % +Expr, -Period, -Knots
+                      knot_union/3        % +Period, +KnotLists, -Xs
                     ]).
 
 /** <module> Time-dependent rate expressions.
@@ -13,6 +15,7 @@ over T, written here with T replaced by the atom '$t':
 
     E ::= number | '$t' | pi | E+E | E-E | E*E | E/E | -E | E**N (integer N >= 0)
         | min(E,E) | max(E,E) | abs(E) | sqrt(E) | sin(E) | cos(E) | exp(E)
+        | acos(cos(E))   (E folded into [0, pi]: piecewise linear in E)
 
 texpr_bounds/3 is interval arithmetic over t in [0, inf): a rate is accepted
 only if its lower bound is >= 0 and its upper bound is finite. The upper bound
@@ -23,6 +26,7 @@ r(t)/lambda.
 
 :- use_module(rd_load).
 :- use_module(library(lists)).
+:- use_module(library(aggregate)).
 
 texpr_check(E, Where) :- ( ok(E) -> true ; rd_error(unsupported_time_expression, Where-E) ).
 
@@ -30,6 +34,7 @@ ok(X) :- number(X), !.
 ok('$t') :- !.
 ok(pi) :- !.
 ok(-A) :- !, ok(A).
+ok(acos(cos(A))) :- !, ok(A).
 ok(A**N) :- !, integer(N), N >= 0, ok(A).
 ok(A^N) :- !, integer(N), N >= 0, ok(A).
 ok(E) :- E =.. [F, A, B], memberchk(F, [+, -, *, /, min, max]), !, ok(A), ok(B).
@@ -41,7 +46,99 @@ texpr_bounds(E, Lo, Hi) :-
     ->  R is sqrt(B*B + C*C), Lo0 is A - R, Hi is float(A + R),
         % exact bounds; rounding below zero by 1e-12 of the peak counts as zero
         ( Lo0 < 0, Lo0 >= -1e-12 * Hi -> Lo = 0.0 ; Lo = Lo0 )
+    ;   texpr_pl(E, _, Ks)
+    ->  aggregate_all(min(V), member(_-V, Ks), Lo0), aggregate_all(max(V), member(_-V, Ks), Hi0),
+        Hi is float(Hi0), ( Lo0 < 0, Lo0 >= -1e-12 * Hi -> Lo = 0.0 ; Lo is float(Lo0) )
     ;   iv(E, Lo, Hi) ).
+
+%% Piecewise-linear periodic rates: E is built from constants, acos(cos(W t +
+%% phase)) (period 2 pi / W, corners where W t + phase is a multiple of pi),
+%% sums, differences, negation, scaling by time-free factors, min, max and
+%% abs, with one period P. Knots is the sorted list X-V of corners in [0, P)
+%% with their values; E is linear between consecutive knots (cyclically).
+%% Corners where E is straight are dropped. Fails for anything else.
+texpr_pl(E, P, Ks) :- pl(E, per(P, Ks0)), pl_simplify(Ks0, P, Ks).
+
+pl(E, const(V)) :- \+ has_t(E), !, texpr_eval(E, 0, V).
+pl(acos(cos(X)), per(P, Ks)) :- !, angle(X, W0, Ph0),
+    ( W0 > 0 -> W = W0, Ph = Ph0 ; W is -W0, Ph is -Ph0 ),
+    P is 2*pi/W, Y0 is -Ph/W, Y1 is (pi - Ph)/W, fmod_p(Y0, P, T0), fmod_p(Y1, P, T1),
+    Pi is pi, msort([T0-0.0, T1-Pi], Ks).
+pl(A+B, F) :- !, pl(A, FA), pl(B, FB), pl_zip([X,Y,Z]>>(Z is X+Y), FA, FB, F).
+pl(A-B, F) :- !, pl(A, FA), pl(B, FB), pl_zip([X,Y,Z]>>(Z is X-Y), FA, FB, F).
+pl(-A, F) :- !, pl(A*(-1), F).
+pl(A*B, F) :- \+ has_t(B), !, texpr_eval(B, 0, K), pl(A, FA), pl_map([X,Y]>>(Y is X*K), FA, F).
+pl(A*B, F) :- \+ has_t(A), !, pl(B*A, F).
+pl(A/B, F) :- \+ has_t(B), !, texpr_eval(B, 0, K), K =\= 0, pl(A, FA), pl_map([X,Y]>>(Y is X/K), FA, F).
+pl(max(A,B), F) :- !, pl(A, FA), pl(B, FB), pl_cross(FA, FB, FA1, FB1), pl_zip([X,Y,Z]>>(Z is max(X,Y)), FA1, FB1, F).
+pl(min(A,B), F) :- !, pl(A, FA), pl(B, FB), pl_cross(FA, FB, FA1, FB1), pl_zip([X,Y,Z]>>(Z is min(X,Y)), FA1, FB1, F).
+pl(abs(A), F) :- pl(max(A, -A), F).
+
+fmod_p(X, P, Y) :- Y0 is X - P * floor(X / P) + 0.0, ( Y0 >= P -> Y = 0.0 ; Y = Y0 ).
+
+pl_map(G, const(V), const(W)) :- call(G, V, W).
+pl_map(G, per(P, Ks), per(P, Ks1)) :- maplist({G}/[X-V, X-W]>>call(G, V, W), Ks, Ks1).
+
+% Both operands on the union of their knots (tolerance 1e-9 P)
+pl_zip(G, const(A), const(B), const(C)) :- !, call(G, A, B, C).
+pl_zip(G, const(A), per(P, Ks), F) :- !, pl_zip(G, per(P, [0.0-A]), per(P, Ks), F).
+pl_zip(G, per(P, Ks), const(B), F) :- !, pl_zip(G, per(P, Ks), per(P, [0.0-B]), F).
+pl_zip(G, per(P, K1), per(Q, K2), per(P, Ks)) :-
+    abs(P - Q) =< 1e-12 * P,
+    union_x(P, K1, K2, Xs),
+    findall(X-V, ( member(X, Xs), pl_at(P, K1, X, V1), pl_at(P, K2, X, V2), call(G, V1, V2, V) ), Ks).
+
+knot_union(P, Kss, Xs) :-
+    foldl([Ks, Xs0, Xs1]>>( findall(X-0, member(X, Xs0), K0), union_x(P, K0, Ks, Xs1) ), Kss, [], Xs).
+
+union_x(P, K1, K2, Xs) :-
+    findall(X, ( member(X-_, K1) ; member(X-_, K2) ), Xs0), msort(Xs0, Xs1),
+    Tol is 1e-9 * P, dedup_x(Xs1, Tol, Xs2),
+    % a knot within Tol below P is the knot at 0
+    ( Xs2 = [_|_], last(Xs2, L), P - L =< Tol, Xs2 = [F|_], F =< Tol -> append(Xs, [_], Xs2) ; Xs = Xs2 ).
+dedup_x([], _, []).
+dedup_x([X], _, [X]) :- !.
+dedup_x([X, Y|T], Tol, R) :- ( Y - X =< Tol -> dedup_x([X|T], Tol, R) ; R = [X|R1], dedup_x([Y|T], Tol, R1) ).
+
+% value at X by linear interpolation between cyclically consecutive knots
+pl_at(_, [_-V], _, V) :- !.
+pl_at(P, Ks, X, V) :-
+    (   append(_, [X0-V0, X1-V1|_], Ks), X0 =< X, X =< X1
+    ->  ( X1 =:= X0 -> V = V0 ; V is V0 + (V1 - V0) * (X - X0) / (X1 - X0) )
+    ;   last(Ks, XL-VL), Ks = [XF-VF|_],
+        ( X >= XL -> D = X - XL ; D = X + P - XL ), Len is XF + P - XL,
+        V is VL + (VF - VL) * D / Len ).
+
+% Add the points where FA - FB changes sign between knots, so max and min
+% stay linear between knots. The result is FA on the new knots, and FB.
+pl_cross(const(A), const(B), const(A), const(B)) :- !.
+pl_cross(FA, FB, per(P, KA), FB) :-
+    pl_zip([X,Y,Z]>>(Z is X-Y), FA, FB, per(P, D)),
+    D = [XF-DF|_], XW is XF + P,
+    append(D, [XW-DF], DC),
+    findall(X, ( member(X-_, D)
+               ; append(_, [X0-D0, X1-D1|_], DC), D0*D1 < 0,
+                 X2 is X0 + (X1 - X0) * D0 / (D0 - D1), ( X2 >= P -> X is X2 - P ; X = X2 ) ), Xs0),
+    msort(Xs0, Xs1), Tol is 1e-9 * P, dedup_x(Xs1, Tol, Xs),
+    pl_full(FA, P, per(_, K0)),
+    findall(X-V, ( member(X, Xs), pl_at(P, K0, X, V) ), KA).
+pl_full(const(V), P, per(P, [0.0-V])) :- !.
+pl_full(F, _, F).
+
+pl_simplify(Ks0, P, Ks) :-
+    aggregate_all(max(A), ( member(_-V, Ks0), A is abs(V) ), Mx),
+    Tol is 1e-12 * max(Mx, 1e-300),
+    pl_drop(Ks0, P, Tol, Ks1),
+    ( Ks1 == Ks0 -> Ks = Ks1 ; pl_simplify(Ks1, P, Ks) ).
+pl_drop(Ks, _, _, Ks) :- Ks = [_], !.
+pl_drop(Ks, P, Tol, Ks1) :-
+    length(Ks, N), nth0(I, Ks, X-V),
+    I0 is (I + N - 1) mod N, I1 is (I + 1) mod N,
+    nth0(I0, Ks, X0-V0), nth0(I1, Ks, X1-V1),
+    ( X0 < X -> A = X0 ; A is X0 - P ), ( X1 > X -> B = X1 ; B is X1 + P ),
+    abs(V0 + (V1 - V0) * (X - A) / (B - A) - V) =< Tol, !,
+    nth0(I, Ks, _, Ks1).
+pl_drop(Ks, _, _, Ks).
 
 %% Harmonic rates: E = A + B sin(W t) + C cos(W t) with one angular frequency
 %% W > 0. Recognized through sums, differences, negation, multiplication and
@@ -102,6 +199,7 @@ iv(abs(A), L, H) :- !, iv(A, L0, H0),
     ;   L = 0.0, neg(L0, NL), max_l([NL, H0], H) ).
 iv(sqrt(A), L, H) :- !, iv(A, L0, H0), ( ge0(L0) -> true ; rd_error(sqrt_of_possibly_negative, A) ),
     sq(L0, L), sq(H0, H).
+iv(acos(cos(_)), 0.0, P) :- !, P is pi.
 iv(sin(_), -1.0, 1.0) :- !.
 iv(cos(_), -1.0, 1.0) :- !.
 iv(exp(A), L, H) :- !, iv(A, L0, H0), ex(L0, L), ex(H0, H).
@@ -140,6 +238,9 @@ texpr_wasm(X, _, [f64_const(V)]) :- number(X), !, V is float(X).
 texpr_wasm('$t', TL, [local_get(TL)]) :- !.
 texpr_wasm(pi, _, [f64_const(P)]) :- !, P is pi.
 texpr_wasm(-A, TL, Is) :- !, texpr_wasm(A, TL, IA), append(IA, [f64_neg], Is).
+% acos(cos(y)) = |y - 2 pi nearest(y / 2 pi)|
+texpr_wasm(acos(cos(A)), TL, Is) :- !, texpr_wasm(A, TL, IA), P is 2*pi, IP is 1/(2*pi),
+    append([IA, IA, [f64_const(IP), f64_mul, f64_nearest, f64_const(P), f64_mul, f64_sub, f64_abs]], Is).
 texpr_wasm(A**N, TL, Is) :- !, pow_code(A, N, TL, Is).
 texpr_wasm(A^N, TL, Is) :- !, pow_code(A, N, TL, Is).
 texpr_wasm(E, TL, Is) :- E =.. [F, A, B], bin(F, Op), !,

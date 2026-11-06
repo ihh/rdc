@@ -7,6 +7,7 @@
 :- use_module('../lib/rd_check').
 :- use_module('../lib/rd_codegen').
 :- use_module('../lib/rd_dir').
+:- use_module('../lib/rd_texpr').
 :- use_module(library(plunit)).
 
 compile(File, M, IR, Log) :-
@@ -119,6 +120,21 @@ test(time_rates_match_reference_at_several_times) :-
              forall(member(T, [0.0, 0.7, 2.5, 9.1]),
                     ( nb_setval(rd_time, T), check_ir_exhaustive(M, IR, report(_, Bad)), assertion(Bad == []) )) )),
     nb_setval(rd_time, 0.0).
+
+test(piecewise_linear_recognized) :-
+    % the daily.pl night pulse, day 10: 1 at midnight, 0 from 2.5 to 7.5
+    F = acos(cos(2*pi*'$t'/10))/pi,
+    texpr_pl(max(0, 1 - 2*F), P, Ks), assertion(abs(P - 10) < 1e-12),
+    pairs_keys_values(Ks, Xs, Vs), assertion(maplist([X,Y]>>(abs(X-Y) < 1e-9), Xs, [0, 2.5, 7.5])),
+    assertion(maplist([X,Y]>>(abs(X-Y) < 1e-12), Vs, [1, 0, 0])),
+    % the four pulses sum to the constant 1
+    G = acos(cos(2*pi*('$t'/10 - 6/24)))/pi,
+    texpr_pl(max(0, 1-2*F) + max(0, 2*F-1) + max(0, 1-2*G) + max(0, 2*G-1), _, [_-One]),
+    assertion(abs(One - 1) < 1e-12),
+    % a crossing between knots becomes a knot
+    texpr_pl(max(0.3, 1 - 2*F), _, Ks2), length(Ks2, 3),
+    % products of time-dependent factors and sin/cos are not piecewise linear
+    assertion(\+ texpr_pl(F*F, _, _)), assertion(\+ texpr_pl(1 + sin('$t'), _, _)).
 
 test(time_rate_bound_is_static_rate) :-
     compile('models/test/seasonal.pl', _, ir(_,_,_,Bound,_), _), assertion(abs(Bound - 0.6) < 1e-12).
