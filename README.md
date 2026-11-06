@@ -238,8 +238,8 @@ Gamma variates are `mean * g(q)` with q ~ Exp(1) (see below). g is tabulated at 
 q = 2^e (1 + j/128), e = -40..5 (5,889 entries, computed at compile time by
 Newton's method on the regularized incomplete gamma function), so a variate's
 table position comes from q's exponent and top mantissa bits, with no second
-logarithm. Exp(1) variates, used by the clocks and by both exact time
-modes, come from a 256-layer ziggurat (Marsaglia and Tsang 2000) tried once.
+logarithm. Exp(1) variates, used by the clocks and by `--exact-epochs`
+builds, come from a 256-layer ziggurat (Marsaglia and Tsang 2000) tried once.
 About 98% of draws take one random number (8 bits pick the layer, 53 give
 the position), two table loads and a compare. Points in a layer's wedge get
 the curve test, and the base layer's tail returns r − ln U. A point the
@@ -285,7 +285,7 @@ models stay on the uniformization kernel, in one of three modes.
   linear between the same knots, so m covers them all. Within a segment
   m = α + βτ, its integral is quadratic, and each attempt time is
   τ = 2Λ / (α + sqrt(α² + 2βΛ)) for the integrated rate Λ reached by the
-  Exp(1) draws. Attempt times do not depend on the lattice, so the clock
+  gaps (see "Attempt epochs" below). Attempt times do not depend on the lattice, so the clock
   runs one attempt ahead and the processor overlaps the next draw with the
   current selection.
 
@@ -301,16 +301,44 @@ models stay on the uniformization kernel, in one of three modes.
   possible proposal at every time; it is fitted at compile time to the
   smallest daily mean (a weighted one-centre problem; `envelope/3` in
   `lib/rd_codegen.pl`), so few attempts are wasted at the quiet time of day.
-  Each attempt time inverts the integrated rate against an Exp(1) draw, as
+  Each attempt time inverts the integrated rate against the gap, as
   Chen and Schmeiser (1992) do for trigonometric rates: series reversion of
   the closed-form integral, in substeps when a step is long, with a Newton
   step that brings the error to rounding. A constant m needs no inversion.
 * **Thinning**, for anything else (or with `--no-harmonic`, which turns off
   both exact modes). The stored rate
   is the outcome's bound U, an attempt that selects the outcome fires it with
-  probability r(t)/U, and attempts are evenly spaced, 1/(cells · deg · M)
-  apart, so time labels differ from Poisson epochs by about
-  sqrt(t / (cells · deg · M)).
+  probability r(t)/U, and attempts arrive at the constant rate
+  cells · deg · M.
+
+**Attempt epochs.** In every mode the board's attempts form a point process
+of rate G·m(t), G = cells · deg (m = M for constant rates and thinning). By
+default consecutive attempts are one unit of integrated rate G∫m apart, the
+mean gap; `--exact-epochs` draws each gap as Exp(1) from the ziggurat, which
+makes the attempts a Poisson process. With constant rates the state is the
+same function of the attempt sequence either way, and mean steps give the
+exact process conditioned on the number of attempts made by each time. So:
+
+* averages of board-wide quantities change by about ½ h''(t) t / (G M)
+  (h the exact average), of order 1/cells;
+* the law of anything that depends on m cells (counting every cell whose
+  attempts can affect it by time t) changes by at most about m / cells in
+  total variation, the distance between a binomial and a Poisson count;
+* board-wide totals lose the variance that the Poisson attempt count adds,
+  h'(t)² t / (G M). This is of the same order as their own variance. For
+  pure decay to surviving fraction ρ it is the fraction ρ ln(1/ρ) / (1 − ρ)
+  of the exact variance: all of it at the start, half at ρ = 0.3. On a 32²
+  board (1,500 seeds) the variance of the surviving count is 1.6 at t = 0.05,
+  35 at t = 0.3 and 93 at t = 1 with mean steps, against 57, 212 and 213
+  with exact epochs (independent cells give 57, 216 and 215).
+
+Use `--exact-epochs` for studies of board-wide fluctuations (run-to-run
+variance of totals, small boards). With time-dependent rates, mean steps
+also make the epochs deterministic quantiles of the attempt-rate integral.
+Harmonic mode recomputes sin and cos from the time every 4096 attempts,
+since equal steps would round the rotation the same way each time. The
+kernel keeps the time for `--exact-epochs` builds of constant-rate models;
+otherwise time is attempts / (G M).
 
 `--clocked` puts a model on per-cell clocks instead (default `clock(_, 1)`),
 with thinning at each attempt epoch; a cell's next attempt date is drawn when
@@ -320,10 +348,11 @@ piecewise-linear forms when exact epochs matter. It can also win when most cells
 state with no outgoing hazard is never scheduled.
 
 `tests/test_time.mjs` replays the kernel's random numbers to check that the
-integrated attempt rate over a step equals the drawn Exp(1) (replaying the
-ziggurat's fast path, wedge test, tail and fallback; to 4e-13 in
-harmonic mode and 3e-14 in piecewise-linear mode, on 3×3 and 8×8 grids
-where steps are long), that attempt counts are Poisson, that m(t) covers
+integrated attempt rate over a step equals the drawn Exp(1) in
+`--exact-epochs` builds (replaying the ziggurat's fast path, wedge test,
+tail and fallback; to 4e-13 in harmonic mode and 3e-14 in piecewise-linear
+mode, on 3×3 and 8×8 grids where steps are long) and equals 1 with mean
+steps, that attempt counts are Poisson with exact epochs in all four modes, that m(t) covers
 every pair's total rate, that the clock state survives 10⁴ periods, and that
 decay and a two-state daily cycle (`models/test/daily_alt.pl`) follow their
 closed form and ODE.
@@ -331,20 +360,20 @@ closed form and ODE.
 On `models/test/daily_rps.pl` at 256² (every cell active), and on the same
 model with each rate replaced by its daily mean:
 
-| Kernel | Mean attempt rate per bond | Attempts/s | Time units/s |
-|---|---:|---:|---:|
-| constant rates (daily means) | 0.5 | 58 M | 443 |
-| piecewise linear (exact epochs) | 0.5 (0.1 to 1.1 over the day) | 33 M | 253 |
-| thinning, even epochs (`--no-harmonic`) | 1.7 | 48 M | 107 |
-| per-cell clocks (`--clocked`) | 1.7 | 8.7 M | 20 |
+| Kernel | Mean attempt rate per bond | Attempts/s (mean steps) | Time units/s | Attempts/s (`--exact-epochs`) | Time units/s |
+|---|---:|---:|---:|---:|---:|
+| constant rates (daily means) | 0.5 | 58 M | 443 | 48 M | 364 |
+| piecewise linear | 0.5 (0.1 to 1.1 over the day) | 41 M | 313 | 33 M | 253 |
+| thinning (`--no-harmonic`) | 1.7 | 47 M | 106 | 39 M | 88 |
+| per-cell clocks (`--clocked`) | 1.7 | 8.7 M | 20 | | |
 
 The harmonic kernel runs a version of the model written with sine and cosine
-(`0.6 − 0.5 cos ωt`, `0.3 + 0.3 cos ωt`) at 25 M attempts/s and 104 time
-units/s. Drawing Exp(1) as −ln U cost about 14 ns per attempt; the ziggurat
-raised the piecewise-linear kernel from 22.5 M to 33 M attempts/s, the
-harmonic kernel from 19 M to 25 M and the clocks from 5.3 M to 5.7 M
-events/s (before the tree change above). With no Exp(1) draw at all the piecewise-linear kernel would run
-at 41 M attempts/s.
+(`0.6 − 0.5 cos ωt`, `0.3 + 0.3 cos ωt`) at 26 M attempts/s and 110 time
+units/s with mean steps, 24 M and 102 with exact epochs; its inversion, not
+the draw, dominates. Drawing Exp(1) as −ln U cost about 14 ns per attempt; the
+ziggurat raised the exact piecewise-linear kernel from 22.5 M to 33 M
+attempts/s, the exact harmonic kernel from 19 M to 25 M and the clocks from
+5.3 M to 5.7 M events/s (before the tree change above).
 
 The compiler bounds each time-dependent rate over t in [0, inf) by interval
 arithmetic and rejects rates that are unbounded (`exp(T)`) or may be negative

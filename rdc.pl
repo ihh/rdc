@@ -23,7 +23,7 @@ and a diagnostic naming the clause and the failed obligation.
 main(Argv) :-
     argv_options(Argv, Pos, Opts),
     ( Pos = [Model, Out] -> true
-    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--profile] [--world=NAME|FILE] [--trace] [--clocked] [--no-harmonic]~n", []),
+    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--profile] [--world=NAME|FILE] [--trace] [--clocked] [--no-harmonic] [--exact-epochs]~n", []),
       halt(2) ),
     catch(compile(Model, Out, Opts), rd(Kind, Detail),
           ( format(user_error, "REJECTED: ~w~n  ~W~n", [Kind, Detail, [quoted(true), max_depth(12)]]), halt(1) )).
@@ -42,7 +42,8 @@ compile(Model, Out, Opts) :-
                ; memberchk(merge(false), Opts), O = merge(false)
                ; memberchk(max_merge(MM), Opts), O = max_merge(MM)
                ; memberchk(classes(false), Opts), O = classes(false)
-               ; memberchk(harmonic(false), Opts), O = harmonic(false) ), COpts0),
+               ; memberchk(harmonic(false), Opts), O = harmonic(false)
+               ; memberchk(exact_epochs(true), Opts), O = exact_epochs(true) ), COpts0),
     % time/1 alone keeps the uniformization kernel (thinning at each attempt's
     % time); --clocked forces per-cell clocks (default clock(_, 1)) instead
     ( memberchk(clocked(true), Opts) -> ForceClk = true ; ForceClk = false ),

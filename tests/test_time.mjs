@@ -6,8 +6,10 @@ import { instantiate } from '../runtime/rd_runtime.mjs';
 const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.parse(fs.readFileSync(`${d}/model.json`)));
 
 // The attempt rate per bond m(t) and its integral from 0, for the harmonic
-// (a + b sin + c cos) and piecewise-linear (knot values) time modes
-function envelope(tm) {
+// (a + b sin + c cos) and piecewise-linear (knot values) time modes, and the
+// constant M of thinning and of constant rates
+function envelope(tm, bound) {
+  if (!tm || tm.kind === 'thinning') return { m: () => bound, I: t => bound * t, mean: bound };
   if (tm.kind === 'harmonic') {
     const { omega: w, attempt_rate: [a, b, c] } = tm;
     return { m: t => a + b * Math.sin(w * t) + c * Math.cos(w * t),
@@ -91,6 +93,9 @@ const decays = [
   ['out/seasonal_thin', seasonal, 'thinning'],
   ['out/seasonal_clocked', seasonal, 'thinning'],
   ['out/daily_decay', daily, 'piecewise'],
+  ['out/seasonal_exact', seasonal, 'harmonic'],
+  ['out/seasonal_thin_exact', seasonal, 'thinning'],
+  ['out/daily_decay_exact', daily, 'piecewise'],
 ];
 for (const [d, H, mode] of decays) {
   const sim = await load(d);
@@ -107,10 +112,11 @@ for (const [d, H, mode] of decays) {
   }
 }
 
-// 4. clocks. Thinning mode: n attempts advance time by n / (cells deg M)
-// exactly. Harmonic and piecewise-linear modes: attempts are a Poisson
-// process of rate cells deg m(t), so the count up to t is Poisson with mean
-// cells deg int m.
+// 4. clocks. By default attempts are spaced by the mean gap: in thinning
+// mode n attempts advance time by n / (cells deg M) exactly, and in every
+// mode n attempts use up exactly n of the integrated attempt rate
+// cells deg int m. With --exact-epochs attempts are a Poisson process of
+// rate cells deg m(t), so the integrated rate n attempts use up is Gamma(n, 1).
 {
   const sim = await load('out/timed_mix'); sim.configure(64, 64); sim.seed(3);
   assert.equal(sim.meta.time_mode.kind, 'thinning');
@@ -122,7 +128,18 @@ for (const [d, H, mode] of decays) {
 }
 for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
   const sim = await load(d), N = 32; sim.configure(N, N); sim.seed(17);
-  const env = envelope(sim.meta.time_mode), G = N * N * sim.deg, I = t => G * env.I(t);
+  assert.equal(sim.meta.epochs, 'mean');
+  const env = envelope(sim.meta.time_mode, sim.M), G = N * N * sim.deg, I = t => G * env.I(t);
+  let worst = 0, t0 = sim.time(), n = 0;
+  for (let i = 0; i < 100; i++) { const k = 1 + 37 * (i % 11); sim.run(k); n += k;
+    worst = Math.max(worst, Math.abs(I(sim.time()) - I(t0) - n) / n); }
+  console.log(`${sim.meta.source} (${sim.meta.time_mode.kind}, mean steps): ${n} attempts used up ${n} of the integrated rate to ${worst.toExponential(1)} (relative)`);
+  assert.ok(worst < 1e-9, `${d}: ${worst}`);
+}
+for (const d of ['out/seasonal_exact', 'out/daily_decay_exact', 'out/daily_rps_exact', 'out/daily_alt_exact', 'out/seasonal_thin_exact', 'out/decay_exact']) {
+  const sim = await load(d), N = 32; sim.configure(N, N); sim.seed(17);
+  assert.equal(sim.meta.epochs, 'exact');
+  const env = envelope(sim.meta.time_mode, sim.M), G = N * N * sim.deg, I = t => G * env.I(t);
   let z2 = 0, k = 0;
   for (let i = 0; i < 400; i++) {
     const t0 = sim.time(), n = 2000 + 37 * (i % 11);
@@ -131,13 +148,13 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
     const used = I(sim.time()) - I(t0); z2 += ((used - n) / Math.sqrt(n)) ** 2; k++;
   }
   const chi = z2 / k;
-  console.log(`${sim.meta.source} (${sim.meta.time_mode.kind}) attempt clock: mean squared z ${chi.toFixed(3)} over ${k} runs (1 expected), t = ${sim.time().toFixed(2)}`);
+  console.log(`${sim.meta.source} (${(sim.meta.time_mode || { kind: 'constant' }).kind}, exact epochs) attempt clock: mean squared z ${chi.toFixed(3)} over ${k} runs (1 expected), t = ${sim.time().toFixed(2)}`);
   assert.ok(Math.abs(chi - 1) < 0.25, `${d}: ${chi}`);
 }
 
 // 4b. exactness of one attempt's time: replay the kernel's RNG (splitmix64;
 // the attempt's first draws make its Exp(1) variate E, by the ziggurat) and check that the
-// integrated attempt rate over the step equals E. 3x3 and 8x8 grids make
+// integrated attempt rate over the step equals E (or 1, with mean steps). 3x3 and 8x8 grids make
 // steps long relative to the day: harmonic steps then take substeps and
 // Newton steps, piecewise-linear steps cross segments.
 {
@@ -154,9 +171,11 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
     if (y < sim.x.exp(-x)) return [x, 'wedge'];
     return [-sim.x.ln(U()), 'fallback'];
   };
-  for (const [d, N] of [['out/seasonal', 3], ['out/seasonal', 8], ['out/daily_decay', 3], ['out/daily_rps', 3], ['out/daily_decay', 8], ['out/daily_alt', 3]]) {
+  for (const [d, N] of [['out/seasonal_exact', 3], ['out/seasonal_exact', 8], ['out/daily_decay_exact', 3], ['out/daily_rps_exact', 3], ['out/daily_decay_exact', 8], ['out/daily_alt_exact', 3],
+                        ['out/seasonal', 3], ['out/daily_decay', 3]]) {
     const sim = await load(d); sim.configure(N, N);
-    const tm = sim.meta.time_mode, G = N * N * sim.deg, env = envelope(tm);
+    const exact = sim.meta.epochs === 'exact';
+    const tm = sim.meta.time_mode, G = N * N * sim.deg, env = envelope(tm, sim.M);
     // int_{t0}^{t0+D} m. Harmonic: without cancellation. Piecewise linear:
     // from the integral (t0 is kept small, so that the f64 time itself
     // carries little absolute rounding)
@@ -169,12 +188,12 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
       const seed = BigInt(k) * 7919n;
       sim.seed(seed); sim.setTime((k % 97) * 0.0371);
       let st = seed; const next = () => { st = (st + 0x9E3779B97F4A7C15n) & M64; return mix(st); };
-      const [E, path] = zig(sim, next); paths[path] = (paths[path] || 0) + 1;
+      const [E, path] = exact ? zig(sim, next) : [1, 'mean']; paths[path] = (paths[path] || 0) + 1;
       const t0 = sim.time(); sim.run(1);
       worst = Math.max(worst, Math.abs(step(t0, sim.time() - t0) - E));
     }
-    console.log(`${sim.meta.source} ${N}x${N} (${tm.kind}): integrated attempt rate over one step matches E to ${worst.toExponential(1)} (absolute; E has mean 1; 3000 steps; sampler paths ${JSON.stringify(paths)})`);
-    assert.ok(paths.wedge > 0, 'replay covers the wedge test');
+    console.log(`${sim.meta.source} ${N}x${N} (${tm.kind}, ${sim.meta.epochs} epochs): integrated attempt rate over one step matches E to ${worst.toExponential(1)} (absolute; E has mean 1; 3000 steps; sampler paths ${JSON.stringify(paths)})`);
+    if (exact) assert.ok(paths.wedge > 0, 'replay covers the wedge test');
     assert.ok(worst < 1e-12, `${d}: ${worst}`);   // f64 time rounding (4e-16) x attempt rate
   }
 }

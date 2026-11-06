@@ -55,6 +55,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % of each row's summed (A, B, C) vector
     findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases), member(_-COs, CRows),
                  member(o(x(_, E),_,_), COs) ), CEs0),
+    % Board-level attempts are spaced by the mean gap (1 in integrated attempt
+    % rate) unless --exact-epochs asks for Exp(1) gaps; see epoch_gap/2
+    ( memberchk(exact_epochs(true), Opts) -> Epochs = exact ; Epochs = mean ),
+    nb_setval(rd_epochs, Epochs),
     list_to_set(CEs0, CEs), harmonic_mode(CEs, Opts, HMode), nb_setval(rd_harmonic, HMode),
     ( HMode == none -> pl_mode(CEs, Opts, PMode) ; PMode = none ), nb_setval(rd_pl, PMode),
     plan_units(IR, Opts, plan(Dispatch, Groups, Bound0), PlanStats),
@@ -244,7 +248,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
+              time_mode: TMode, epochs: Epochs, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds,
               certificate: Cert, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -702,13 +706,21 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     ->  harmonic_set_instrs([global_get(9)], SetSC),
         TStart = SetSC,
         harmonic_advance(Advance),
-        append(Advance, StepPlain2, StepPlain),
+        % every 4096 attempts, sin and cos are recomputed from the time: equal
+        % (mean) steps would otherwise round the rotation the same way each time
+        append([ [ local_get(1), i32_const(4095), i32_and, i32_eqz, if(SetSC) ], Advance, StepPlain2 ], StepPlain),
         subst_scale(StepPlain1, Scale, StepPlain2),
         TEnd = []
     ;   nb_current(rd_pl, pl(_, _))
     ->  pl_advance(Advance), TStart = [], TEnd = [],
         append(Advance, StepPlain2, StepPlain),
         subst_scale(StepPlain1, Scale, StepPlain2)
+    ;   nb_getval(rd_epochs, exact)
+    ->  % Exp(1) gaps of mean dt; the kernel keeps the time for constant
+        % rates too
+        epoch_gap(inline(l(9, 13, 17, 18)), Gap),
+        append([ [global_get(9)], Gap, [global_get(15), f64_mul, f64_add, global_set(9)], StepPlain1 ], StepPlain),
+        TStart = [], TEnd = []
     ;   nb_current(rd_texprs, TEs), TEs \== []
     ->  StepPlain = [ global_get(9), global_get(15), f64_add, global_set(9) | StepPlain1 ],
         TStart = [ global_get(9), local_set(16) ], TEnd = TEnd0
@@ -804,7 +816,8 @@ harmonic_advance(Is) :-
                local_get(24), f64_const(1.0), local_get(25), f64_const(0.16666666666666666), f64_mul, f64_sub, f64_mul, local_set(27),
                local_get(25), f64_const(0.5), f64_mul, f64_const(1.0), local_get(25), f64_const(0.08333333333333333), f64_mul, f64_sub, f64_mul, local_set(28) ],
              Rotate ], FastBody),
-    append([ [ call(27), local_set(17),
+    epoch_gap(call, Gap1),
+    append([ Gap1, [ local_set(17),
                f64_const(A), f64_const(B), global_get(16), f64_mul, f64_add,
                f64_const(C), global_get(17), f64_mul, f64_add, local_set(18),
                f64_const(WB), global_get(17), f64_mul, f64_const(WC), global_get(16), f64_mul, f64_sub, local_set(19) ],
@@ -814,7 +827,7 @@ harmonic_advance(Is) :-
     % needs no inversion and does not depend on (s, c), so successive
     % attempts' arithmetic overlaps.
     IA is 1 / A,
-    append([ [ call(27), global_get(20), f64_mul, f64_const(IA), f64_mul, local_set(23),
+    append([ Gap1, [ global_get(20), f64_mul, f64_const(IA), f64_mul, local_set(23),
                f64_const(W), local_get(23), f64_mul, local_tee(24), local_get(24), f64_mul, local_set(25),
                local_get(25), f64_const(0.0001), f64_lt,
                if([ local_get(24), f64_const(1.0), local_get(25), f64_const(0.16666666666666666), f64_mul, f64_sub, f64_mul, local_set(27),
@@ -871,7 +884,7 @@ pl_advance(Is) :-
 pl_next(l(I64, I32, F1, F2), Is) :-
     nb_getval(rd_pl, pl(P, [X0|_])), length_knots(NK), nb_getval(rd_seg_off, SO),
     NK16 is 16*NK, SO8 is SO+8, SO16 is SO+16, SO24 is SO+24,
-    exp_draw_inline(l(I64, I32, F1, F2), ExpDraw),
+    epoch_gap(inline(l(I64, I32, F1, F2)), ExpDraw),
     append([ [global_get(22)], ExpDraw, [global_get(20), f64_mul, f64_add, global_set(22)] ], Draw),
     append(Draw, Rest, Is),
     Rest = [
@@ -896,6 +909,16 @@ pl_next(l(I64, I32, F1, F2), Is) :-
 
 % E ~ Exp(1) by the ziggurat (zig_fast), on the given scratch locals
 exp_draw_inline(l(I64, I32, F1, _), Is) :- zig_fast(I64, I32, F1, Is).
+
+% The gap between board-level attempts, in units of integrated attempt rate.
+% Mean steps (the default) use its mean, 1: the run is then the exact process
+% conditioned on the number of attempts made by each time, which changes
+% averages by O(1/cells) and the law of any m cells by at most about m/cells,
+% but removes the Poisson spread of the attempt count from board-wide totals.
+% --exact-epochs draws Exp(1), for studies of those fluctuations.
+epoch_gap(_, [f64_const(1.0)]) :- nb_getval(rd_epochs, mean), !.
+epoch_gap(inline(Ls), Is) :- !, exp_draw_inline(Ls, Is).
+epoch_gap(call, [call(27)]).
 reloc_local(Map, I, I1) :-
     (   I =.. [Op, N], memberchk(Op, [local_get, local_set, local_tee]), memberchk(N-M, Map)
     ->  I1 =.. [Op, M]

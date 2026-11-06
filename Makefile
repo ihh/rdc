@@ -42,10 +42,18 @@ out/daily_alt/model.wasm: models/test/daily_alt.pl models/lib/daily.pl lib/*.pl 
 	$(SWIPL) rdc.pl -- $< out/daily_alt --vectors=all --check
 out/seasonal_thin/model.wasm: models/test/seasonal.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/seasonal_thin --no-harmonic
+# the same time models with Exp(1) gaps between attempts
+out/%_exact/model.wasm: models/test/%.pl models/lib/daily.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/$*_exact --exact-epochs
+out/seasonal_thin_exact/model.wasm: models/test/seasonal.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/seasonal_thin_exact --no-harmonic --exact-epochs
+out/decay_exact/model.wasm: models/decay.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/decay_exact --exact-epochs
 out/ticker/model.wasm: models/test/ticker.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/ticker --vectors=40
 DIRTESTS = $(TOPOS:%=out/walker-%/model.wasm) $(TOPOS:%=out/pointer-%/model.wasm) $(TOPOS:%=out/runtumble-%/model.wasm)
-CLOCKTESTS = out/seasonal/model.wasm out/seasonal_clocked/model.wasm out/daily_decay/model.wasm out/daily_rps/model.wasm out/daily_alt/model.wasm out/seasonal_thin/model.wasm out/timed_mix/model.wasm out/clocks_mixed/model.wasm $(TOPOS:%=out/decay_clock-%/model.wasm) out/ticker/model.wasm
+EXACTTESTS = $(foreach m,seasonal seasonal_thin daily_decay daily_rps daily_alt decay,out/$(m)_exact/model.wasm)
+CLOCKTESTS = $(EXACTTESTS) out/seasonal/model.wasm out/seasonal_clocked/model.wasm out/daily_decay/model.wasm out/daily_rps/model.wasm out/daily_alt/model.wasm out/seasonal_thin/model.wasm out/timed_mix/model.wasm out/clocks_mixed/model.wasm $(TOPOS:%=out/decay_clock-%/model.wasm) out/ticker/model.wasm
 WORLDTESTS = $(TOPOS:%=out/decay-%/model.wasm) $(TOPOS:%=out/counter-%/model.wasm)
 
 out/%-prof/model.wasm: models/%.pl lib/*.pl rdc.pl

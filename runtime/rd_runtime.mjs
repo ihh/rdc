@@ -12,7 +12,9 @@ export class Simulation {
     this.x = x; this.meta = meta; this.M = x.bound();
     this.attempts = 0; this.events = 0;
     this.clocked = !!meta.clocks;          // per-cell gamma clocks (event-driven kernel)
-    this.timed = (meta.time_rates || []).length > 0;  // the kernel keeps the global time
+    // the kernel keeps the global time: time-dependent rates, or Exp(1) gaps
+    // between attempts (--exact-epochs)
+    this.timed = (meta.time_rates || []).length > 0 || meta.epochs === 'exact';
   }
   configure(w, h, topology) {
     if (w < 3 || h < 3) throw RangeError('grid must be at least 3x3');
@@ -59,8 +61,8 @@ export class Simulation {
     const e = this.x.run(n); this.attempts += n; this.events += e; return e;
   }
   // Physical time: event time for clocked models, the kernel's clock for
-  // time-dependent ones (advanced 1/(oriented bonds * M) per attempt), else
-  // attempts / (oriented bonds * M)
+  // time-dependent ones and --exact-epochs builds, else attempts / (oriented
+  // bonds * M), the mean gap per attempt
   time() {
     if (this.clocked || this.timed) return this.x.now();
     return this.M > 0 ? this.attempts / (this.w * this.h * this.deg * this.M) : 0;
