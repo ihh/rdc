@@ -108,7 +108,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     Funcs = [ fn(0, [i64], NextBody),
               fn(1, [i32,i32,i32,f64,i32], AttemptBody),
               fn(2, [i32,i32,i32,i32,i32,i32], EnumBody),
-              fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64], RunBody),
+              fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64], RunBody),
               % configure(w, h, topology); also lays out the clock event tree
               % after the grid (see tree_layout_instrs)
               fn(4, [i32,i32,i32,i32], ConfigureBody),
@@ -124,11 +124,15 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                      local_get(0), global_get(11), i32_sub, local_get(0), i32_rem_u, global_set(12) ]
     ;   ShearCfg = [] ),
     ( ClockPlaced == none -> TreeCfg = [] ; tree_layout_instrs(GridOff, TreeCfg) ),
+    ( Bound > 0 -> DtNum is 1.0 / (K * Bound) ; DtNum = 0.0 ),
     append([ [ local_get(0), global_set(1), local_get(1), global_set(2),
                i32_const(0), global_set(4), i32_const(K), global_set(3),
                local_get(0), local_get(1), i32_mul, global_set(10) ],
              TreeCfg, [ f64_const(0.0), global_set(9),
-                        f64_const(1.0), local_get(0), f64_convert_i32_u, f64_div, global_set(14) ],
+                        f64_const(1.0), local_get(0), f64_convert_i32_u, f64_div, global_set(14),
+                        % dt per uniformized attempt: 1 / (cells * deg * M) (0 if M = 0)
+                        f64_const(DtNum), local_get(0), local_get(1), i32_mul, f64_convert_i32_u, f64_div,
+                        global_set(15) ],
              ShearCfg ], ConfigureBody),
     math_funcs(MathFns),
     eval_body(EvalBody),
@@ -141,7 +145,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 global(i32, true, i32_const(0)), global(f64, true, f64_const(0.0)),
                 global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
-                global(i32, true, i32_const(0)), global(f64, true, f64_const(0.0)) ],
+                global(i32, true, i32_const(0)), global(f64, true, f64_const(0.0)),
+                global(f64, true, f64_const(0.0)) ],
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -489,11 +494,11 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
                  call(0), local_set(9),
                  block([ local_get(6), local_get(9), i64_const(0xFFFFFFFF), i64_and, i32_wrap_i64,
                          call(10), local_tee(3), i32_const(-1), i32_eq, br_if(0) | Rest ]) ],
-               [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
+               [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain1),
       append([ Neighbour,
                [ local_get(4), i32_const(3), i32_shl, i64_load(GridOff), local_set(7) ],
                Fire ], Rest)
-    ; StepPlain = StepPlain0 ),
+    ; StepPlain1 = StepPlain0 ),
     StepPlain0 = [
              call(0), local_tee(9), i64_const(0xFFFFFFFF), i64_and,
              global_get(1), i64_extend_i32_u, i64_mul, i64_const(32), i64_shr_u, i32_wrap_i64,
@@ -525,6 +530,15 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
                   local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
                   local_get(8), i32_const(1), i32_add, local_set(8) ]),
              local_get(1), i32_const(1), i32_add, local_set(1) ],
+    % Time-dependent rates: global 9 (now) advances by global 15 = 1/(cells
+    % deg M) before each attempt, so the thinning step evaluates r(t) at the
+    % attempt's own time; run() starts from now (local 16) and ends exactly at
+    % now + n * dt.
+    (   nb_current(rd_texprs, TEs), TEs \== []
+    ->  StepPlain = [ global_get(9), global_get(15), f64_add, global_set(9) | StepPlain1 ],
+        TStart = [ global_get(9), local_set(16) ],
+        TEnd = [ local_get(16), local_get(0), f64_convert_i32_u, global_get(15), f64_mul, f64_add, global_set(9) ]
+    ;   StepPlain = StepPlain1, TStart = [], TEnd = [] ),
     (   Profile == true
     ->  % reset, count the step, then record the attempt's total in the histogram
         instrument(StepPlain, StepI),
@@ -538,9 +552,8 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
                    if([ i32_const(0), global_get(5), i32_store(MaxOff) ]) ],
         append([ [i32_const(0), global_set(5)], Exit, StepI, Record, [br(0)] ], Step)
     ;   append([ Exit, StepPlain, [br(0)] ], Step) ),
-    Body = [ global_get(1), global_get(2), i32_mul, local_set(5),
-             block([ loop(Step) ]),
-             local_get(8) ].
+    append([ TStart, [ global_get(1), global_get(2), i32_mul, local_set(5),
+                       block([ loop(Step) ]) ], TEnd, [ local_get(8) ] ], Body).
 
 %% ---------------------------------------------------------------------------
 %% Resource certificate, computed on the emitted instructions.

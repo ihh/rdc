@@ -164,6 +164,17 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     % time(T) may appear only in reaction bodies
     forall(( member(t(H2,B2,L2,_), Terms01), \+ functor(H2, r, 5), body_call(B2, pos, time/1, _) ),
            rd_error(time_outside_reaction, line(L2, H2))),
+    % time_via(F/A) facts (e.g. from a basis header): T from time(T) may then
+    % be passed only to those predicates, never used directly
+    findall(FA, member(t(time_via(FA), true, _, _), Terms01), Vias),
+    (   Vias == [] -> true
+    ;   forall(( member(t(H3,B3,L3,_), Terms01), functor(H3, r, 5),
+                 conj_goals(B3, Gs), member(time(TV), Gs), var(TV) ),
+               ( ( sub_term(X, H3), X == TV
+                 ; member(G, Gs), \+ G = time(_), sub_term(X, G), X == TV,
+                   \+ ( functor(G, F3, A3), memberchk(F3/A3, Vias) ) )
+               -> rd_error(time_used_outside_basis, line(L3, H3, via(Vias)))
+               ;  true )) ),
     desugar_species(Terms01, Terms02),
     desugar_faces(Terms02, Terms0),
     % directional: dir/3 defined, or a world predicate called anywhere
@@ -337,3 +348,8 @@ run_bounded(model(_,_,_,Opts,_), Goal, What) :-
 
 option_default(Opt, Opts, Default) :-
     ( memberchk(Opt, Opts) -> true ; arg(1, Opt, Default) ).
+
+% Top-level goals of a clause body (conjunctions flattened).
+conj_goals(B, [B]) :- var(B), !.
+conj_goals((A, B), Gs) :- !, conj_goals(A, G1), conj_goals(B, G2), append(G1, G2, Gs).
+conj_goals(G, [G]).
