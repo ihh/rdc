@@ -56,7 +56,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases), member(_-COs, CRows),
                  member(o(x(_, E),_,_), COs) ), CEs0),
     list_to_set(CEs0, CEs), harmonic_mode(CEs, Opts, HMode), nb_setval(rd_harmonic, HMode),
-    plan_units(IR, Opts, plan(Dispatch, Groups, Bound), PlanStats),
+    plan_units(IR, Opts, plan(Dispatch, Groups, Bound0), PlanStats),
+    % harmonic mode: the attempt rate follows the day (see envelope/3); Bound
+    % is then its daily mean, used for reporting and for the u scale's units
+    (   HMode = harmonic(_)
+    ->  envelope(Groups, Bound0, Env), nb_setval(rd_envelope, Env), Env = env(Bound, _, _)
+    ;   Bound = Bound0 ),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
     % time-dependent rates: distinct expressions get indices 1.. (0 = constant)
     findall(E, ( member(G, Groups), member(u(_,_,_,Rows,_,_), G), member(_-Os, Rows),
@@ -113,7 +118,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     Funcs = [ fn(0, [i64], NextBody),
               fn(1, [i32,i32,i32,f64,i32], AttemptBody),
               fn(2, [i32,i32,i32,i32,i32,i32], EnumBody),
-              fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64], RunBody),
+              fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64], RunBody),
               % configure(w, h, topology); also lays out the clock event tree
               % after the grid (see tree_layout_instrs)
               fn(4, [i32,i32,i32,i32], ConfigureBody),
@@ -131,10 +136,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( ClockPlaced == none -> TreeCfg = [] ; tree_layout_instrs(GridOff, TreeCfg) ),
     ( Bound > 0 -> DtNum is 1.0 / (K * Bound) ; DtNum = 0.0 ),
     (   nb_getval(rd_harmonic, harmonic(_))
-    ->  nb_getval(rd_harmonic, harmonic(HW)),
-        DtSC = [ global_get(15), f64_const(HW), f64_mul, call(22), global_set(18),
-                 global_get(15), f64_const(HW), f64_mul, call(21), global_set(19) ],
-        harmonic_set_instrs([global_get(9)], NowSC), append(DtSC, NowSC, HarmCfg),
+    ->  % global 18 = cells * deg (attempt rate per unit of m(t))
+        GCfg = [ local_get(0), local_get(1), i32_mul, f64_convert_i32_u, f64_const(K), f64_mul, global_set(18),
+                 f64_const(1.0), global_get(18), f64_div, global_set(20) ],
+        harmonic_set_instrs([global_get(9)], NowSC), append(GCfg, NowSC, HarmCfg),
         append([local_get(0), global_set(9)], NowSC, SetNowBody)
     ;   HarmCfg = [], SetNowBody = [local_get(0), global_set(9)] ),
     append([ [ local_get(0), global_set(1), local_get(1), global_set(2),
@@ -159,9 +164,11 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(0)), global(f64, true, f64_const(0.0)),
                 global(f64, true, f64_const(0.0)),
-                % 16, 17: sin, cos of W now; 18, 19: cos, sin of W dt (harmonic mode)
+                % 16, 17: sin, cos of W now; 18: cells * deg; 19: m(t) 2^-53 (harmonic mode)
                 global(f64, true, f64_const(0.0)), global(f64, true, f64_const(1.0)),
-                global(f64, true, f64_const(1.0)), global(f64, true, f64_const(0.0)) ],
+                global(f64, true, f64_const(1.0)), global(f64, true, f64_const(0.0)),
+                % 20: 1 / (cells * deg) (harmonic mode)
+                global(f64, true, f64_const(0.0)) ],
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -193,7 +200,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(J, ( member(E, TExprs), format(string(J), '~w', [E]) ), TExprsJ),
     clock_meta(ClockPlaced, ClockMeta),
     (   TExprs == [] -> TMode = null
-    ;   nb_getval(rd_harmonic, harmonic(HW1)) -> TMode = _{ kind: "harmonic", omega: HW1 }
+    ;   nb_getval(rd_harmonic, harmonic(HW1)) -> nb_getval(rd_envelope, env(EA, EB, EC)),
+        TMode = _{ kind: "harmonic", omega: HW1, attempt_rate: [EA, EB, EC], constant_bound: Bound0 }
     ;   TMode = _{ kind: "thinning" } ),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
@@ -594,19 +602,19 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     % deg M) before each attempt, so the thinning step evaluates r(t) at the
     % attempt's own time; run() starts from now (local 16) and ends exactly at
     % now + n * dt.
-    % Harmonic mode instead rotates (s, c) = (sin W t, cos W t) by W dt per
-    % attempt (globals 18, 19 = cos W dt, sin W dt), after setting them exactly
-    % from now at the start of each run(); the error over a run of n attempts
-    % is about n * 1e-16. now itself is only needed at the end.
+    % Harmonic mode: attempts form a Poisson process of rate G m(t), G = cells
+    % * deg (global 18), m(t) = a + b sin(W t) + c cos(W t) >= every row's
+    % total hazard (envelope/3). Each attempt's time comes from inverting
+    % int G m = E, E ~ Exp(1) (harmonic_advance); u is scaled by m(t) (global
+    % 19 = m(t) 2^-53).
     TEnd0 = [ local_get(16), local_get(0), f64_convert_i32_u, global_get(15), f64_mul, f64_add, global_set(9) ],
     (   nb_current(rd_harmonic, harmonic(_))
     ->  harmonic_set_instrs([global_get(9)], SetSC),
-        append([global_get(9), local_set(16)], SetSC, TStart),
-        Rotate = [ global_get(16), global_get(18), f64_mul, global_get(17), global_get(19), f64_mul, f64_add, local_set(17),
-                   global_get(17), global_get(18), f64_mul, global_get(16), global_get(19), f64_mul, f64_sub, global_set(17),
-                   local_get(17), global_set(16) ],
-        append(Rotate, StepPlain1, StepPlain),
-        append(TEnd0, SetSC, TEnd)
+        TStart = SetSC,
+        harmonic_advance(Advance),
+        append(Advance, StepPlain2, StepPlain),
+        subst_scale(StepPlain1, Scale, StepPlain2),
+        TEnd = []
     ;   nb_current(rd_texprs, TEs), TEs \== []
     ->  StepPlain = [ global_get(9), global_get(15), f64_add, global_set(9) | StepPlain1 ],
         TStart = [ global_get(9), local_set(16) ], TEnd = TEnd0
@@ -626,6 +634,172 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     ;   append([ Exit, StepPlain, [br(0)] ], Step) ),
     append([ TStart, [ global_get(1), global_get(2), i32_mul, local_set(5),
                        block([ loop(Step) ]) ], TEnd, [ local_get(8) ] ], Body).
+
+subst_scale([], _, []).
+subst_scale([f64_const(X)|T], S, [global_get(19)|T1]) :- X == S, !, subst_scale(T, S, T1).
+subst_scale([block(B)|T], S, [block(B1)|T1]) :- !, subst_scale(B, S, B1), subst_scale(T, S, T1).
+subst_scale([H|T], S, [H|T1]) :- subst_scale(T, S, T1).
+
+% The next attempt time, by inversion of the integrated rate (as Chen and
+% Schmeiser 1992 do for trigonometric rates). With m, m' at the current time,
+% p = m'/m, q = m''/m = -W^2 (m - a)/m and m''' = -W^2 m', the time step that
+% consumes e units of integrated rate is, by series reversion,
+%   D = d (1 + d (-p/2 + d (p^2/2 - q/6 + d p (-5p^2/8 + 5q/12 + W^2/24)))),
+% d = e / (G m), with relative error O(((|p| + W) d)^4). Substeps keep
+% |p| d <= 1e-3 and W d <= 0.01 (integrated rates add, so E is consumed
+% exactly in pieces). When (|p| + W) d > 1e-4, one Newton step on the closed-form integral
+%   int_0^D m = a D + b (c0 (1 - cos x) + s0 sin x)/W + c (c0 sin x - s0 (1 - cos x))/W,
+% x = W D, squares the error to below rounding. sin x and 1 - cos x come from
+% their series to x^9 and x^8 (no cancellation), and rotate (s, c).
+% Run locals 17.. (f64): 17 E, 18 m, 19 m', 20 p, 21 q, 22 d, 23 D, 24 x,
+% 25 x^2, 26 e, 27 sin x, 28 1 - cos x, 29 tmp.
+harmonic_advance(Is) :-
+    nb_getval(rd_harmonic, harmonic(W)), nb_getval(rd_envelope, env(A, B, C)),
+    WB is W*B, WC is W*C, NW2 is -W*W, W2_24 is W*W/24, IW is 1/W,
+    Amp is abs(B) + abs(C),
+    ( Amp > 0 -> K2 is 1e-3 / (W * Amp) ; K2 = 1.0e300 ),
+    K3 is 0.01 / W,
+    SinCos = [ f64_const(W), local_get(23), f64_mul, local_tee(24), local_get(24), f64_mul, local_set(25),
+               local_get(24), f64_const(1.0),
+                 local_get(25), f64_const(0.16666666666666666), f64_mul,
+                 f64_const(1.0), local_get(25), f64_const(0.05), f64_mul,
+                 f64_const(1.0), local_get(25), f64_const(0.023809523809523808), f64_mul, f64_sub,
+                 f64_mul, f64_sub, f64_mul, f64_sub, f64_mul, local_set(27),
+               local_get(25), f64_const(0.5), f64_mul,
+                 f64_const(1.0), local_get(25), f64_const(0.08333333333333333), f64_mul,
+                 f64_const(1.0), local_get(25), f64_const(0.03333333333333333), f64_mul, f64_sub,
+                 f64_mul, f64_sub, f64_mul, local_set(28) ],
+    % Newton: D -= (int_0^D m - e/G) / m(t + D); then sin x, 1 - cos x again.
+    % NewtonCore pushes the residual, then m(t + D).
+    NewtonCore = [ local_get(23), f64_const(A), f64_mul,
+                   f64_const(B), global_get(17), local_get(28), f64_mul, global_get(16), local_get(27), f64_mul, f64_add, f64_mul,
+                   f64_const(C), global_get(17), local_get(27), f64_mul, global_get(16), local_get(28), f64_mul, f64_sub, f64_mul,
+                   f64_add, f64_const(IW), f64_mul, f64_add,
+                   local_get(26), global_get(18), f64_div, f64_sub,
+                   f64_const(A),
+                   f64_const(B), global_get(16), f64_const(1.0), local_get(28), f64_sub, f64_mul, global_get(17), local_get(27), f64_mul, f64_add, f64_mul, f64_add,
+                   f64_const(C), global_get(17), f64_const(1.0), local_get(28), f64_sub, f64_mul, global_get(16), local_get(27), f64_mul, f64_sub, f64_mul, f64_add ],
+    Series = [ local_get(22), f64_const(1.0), local_get(22),
+                 local_get(20), f64_const(-0.5), f64_mul,
+                 local_get(22),
+                   local_get(20), local_get(20), f64_mul, f64_const(0.5), f64_mul,
+                   local_get(21), f64_const(0.16666666666666666), f64_mul, f64_sub,
+                   local_get(22),
+                     local_get(20),
+                     local_get(20), local_get(20), f64_mul, f64_const(-0.625), f64_mul,
+                     local_get(21), f64_const(0.4166666666666667), f64_mul, f64_add,
+                     f64_const(W2_24), f64_add, f64_mul,
+                   f64_mul, f64_add,
+                 f64_mul, f64_add,
+               f64_mul, f64_add, f64_mul, local_set(23) ],
+    Rotate = [ local_get(23), global_get(9), f64_add, global_set(9),
+               % rotate (s, c) by x: s' = s cos x + c sin x, c' = c cos x - s sin x
+               global_get(16), global_get(16), local_get(28), f64_mul, f64_sub, global_get(17), local_get(27), f64_mul, f64_add, local_set(29),
+               global_get(17), global_get(17), local_get(28), f64_mul, f64_sub, global_get(16), local_get(27), f64_mul, f64_sub, global_set(17),
+               local_get(29), global_set(16) ],
+    % Fast path, taken when (|p| + W) d < 1e-4 with d = E / (G m) (all but a
+    % few attempts on large grids): no substeps or Newton step, one division,
+    % and sin x, 1 - cos x to x^3 and x^4 (truncation below 1e-18 relative).
+    Fast = [ f64_const(1.0), local_get(18), f64_div, local_tee(30),
+             local_get(19), f64_mul, local_set(20),
+             local_get(18), f64_const(A), f64_sub, f64_const(NW2), f64_mul, local_get(30), f64_mul, local_set(21),
+             local_get(17), global_get(20), f64_mul, local_get(30), f64_mul, local_set(22),
+             local_get(20), f64_abs, f64_const(W), f64_add, local_get(22), f64_mul, f64_const(1.0e-4), f64_lt ],
+    append([ Series,
+             [ f64_const(W), local_get(23), f64_mul, local_tee(24), local_get(24), f64_mul, local_set(25),
+               local_get(24), f64_const(1.0), local_get(25), f64_const(0.16666666666666666), f64_mul, f64_sub, f64_mul, local_set(27),
+               local_get(25), f64_const(0.5), f64_mul, f64_const(1.0), local_get(25), f64_const(0.08333333333333333), f64_mul, f64_sub, f64_mul, local_set(28) ],
+             Rotate ], FastBody),
+    append([ [ i32_const(0), call(13), local_set(17),
+               f64_const(A), f64_const(B), global_get(16), f64_mul, f64_add,
+               f64_const(C), global_get(17), f64_mul, f64_add, local_set(18),
+               f64_const(WB), global_get(17), f64_mul, f64_const(WC), global_get(16), f64_mul, f64_sub, local_set(19) ],
+             Fast, [ if(FastBody, [loop(Body)]) ] ],
+           Pre),
+    % Constant envelope: the attempt clock is homogeneous; D = E / (G a)
+    % needs no inversion and does not depend on (s, c), so successive
+    % attempts' arithmetic overlaps.
+    IA is 1 / A,
+    append([ [ i32_const(0), call(13), global_get(20), f64_mul, f64_const(IA), f64_mul, local_set(23),
+               f64_const(W), local_get(23), f64_mul, local_tee(24), local_get(24), f64_mul, local_set(25),
+               local_get(25), f64_const(0.0001), f64_lt,
+               if([ local_get(24), f64_const(1.0), local_get(25), f64_const(0.16666666666666666), f64_mul, f64_sub, f64_mul, local_set(27),
+                    local_get(25), f64_const(0.5), f64_mul, f64_const(1.0), local_get(25), f64_const(0.08333333333333333), f64_mul, f64_sub, f64_mul, local_set(28) ],
+                  [ local_get(24), call(21), local_set(27), f64_const(1.0), local_get(24), call(22), f64_sub, local_set(28) ]) ],
+             Rotate ], ConstPre),
+    ( B =:= 0, C =:= 0 -> Pre1 = ConstPre ; Pre1 = Pre ),
+    append([ Pre1,
+             [ f64_const(A), f64_const(B), global_get(16), f64_mul, f64_add,
+               f64_const(C), global_get(17), f64_mul, f64_add,
+               f64_const(1.1102230246251565e-16), f64_mul, global_set(19) ] ], Is),
+    append([ [ f64_const(A), f64_const(B), global_get(16), f64_mul, f64_add,
+               f64_const(C), global_get(17), f64_mul, f64_add, local_set(18),
+               f64_const(WB), global_get(17), f64_mul, f64_const(WC), global_get(16), f64_mul, f64_sub, local_set(19),
+               % e = min(E, G m min(K2 m, K3)); d = e / (G m)
+               local_get(17), global_get(18), local_get(18), f64_mul, local_tee(29),
+               local_get(18), f64_const(K2), f64_mul, f64_const(K3), f64_min, f64_mul, f64_min, local_tee(26),
+               local_get(29), f64_div, local_set(22),
+               local_get(19), local_get(18), f64_div, local_set(20),
+               local_get(18), f64_const(A), f64_sub, f64_const(NW2), f64_mul, local_get(18), f64_div, local_set(21) ],
+             Series,
+
+             SinCos,
+             [ local_get(20), f64_abs, f64_const(W), f64_add, local_get(22), f64_mul, f64_const(1.0e-4), f64_gt,
+               if(NewtonIf) ],
+             Rotate,
+             [
+               local_get(17), local_get(26), f64_sub, local_tee(17), f64_const(0.0), f64_gt, br_if(0) ] ], Body),
+    append([ [local_get(23)], NewtonCore, [f64_div, f64_sub, local_set(23)], SinCos ], NewtonIf).
+
+% The attempt-rate envelope m(t) = a + b sin(W t) + c cos(W t) must dominate
+% the total hazard of every proposal (a, b, d) at every t. The candidate
+% totals are, per dispatch group, the sums over its units of one row vector
+% each (Minkowski sums, deduplicated; a set over 512 vectors is replaced by
+% its own envelope). (a, b, c) dominates a vector (A, B, C) iff
+% a >= A + |(b, c) - (B, C)|, so the smallest mean a is a weighted one-centre
+% problem in (b, c), convex, solved by nested ternary search; a is then
+% evaluated exactly at the (b, c) found, so the result is a valid bound
+% whatever the search's precision. A floor keeps m >= 1% of its peak, so
+% the attempt rate never vanishes. The constant envelope (Bound0, 0, 0) is
+% used if its mean is smaller.
+envelope(Groups, Bound0, env(A, B, C)) :-
+    findall(V, ( member(G, Groups), group_vectors(G, Vs), member(V, Vs) ), Vs0),
+    sort([v(0.0,0.0,0.0)|Vs0], Vs1),
+    one_centre(Vs1, A0, B0, C0),
+    R is sqrt(B0*B0 + C0*C0),
+    ( A0 - R < 0.01 * (A0 + R) -> A1 is R * 1.01 / 0.99 ; A1 = A0 ),
+    (   Bound0 =< A1 -> A is float(Bound0), B = 0.0, C = 0.0
+    ;   A is A1 * (1 + 1e-12), B = B0, C = C0 ).
+
+group_vectors(Units, Vs) :-
+    foldl([u(_,_,_,Rows,_,_), S0, S]>>(
+              findall(v(X,Y,Z), ( member(_-Os, Rows), row_vec(Os, X, Y, Z) ), RV0),
+              sort([v(0.0,0.0,0.0)|RV0], RV),
+              findall(v(X,Y,Z), ( member(v(X1,Y1,Z1), S0), member(v(X2,Y2,Z2), RV),
+                                  X is X1+X2, Y is Y1+Y2, Z is Z1+Z2 ), S1),
+              sort(S1, S2), length(S2, N),
+              ( N > 512 -> one_centre(S2, EA, EB, EC), S = [v(EA, EB, EC)] ; S = S2 ) ),
+          Units, [v(0.0,0.0,0.0)], Vs).
+
+row_vec(Os, X, Y, Z) :-
+    foldl([o(R,_,_,_), X0-Y0-Z0, X1-Y1-Z1]>>( rate_vec(R, P, Q, T), X1 is X0+P, Y1 is Y0+Q, Z1 is Z0+T ),
+          Os, 0.0-0.0-0.0, X-Y-Z).
+
+one_centre(Vs, A, B, C) :-
+    aggregate_all(min(Y), member(v(_,Y,_), Vs), BL), aggregate_all(max(Y), member(v(_,Y,_), Vs), BH),
+    aggregate_all(min(Z), member(v(_,_,Z), Vs), CL), aggregate_all(max(Z), member(v(_,_,Z), Vs), CH),
+    ternary(40, BL, BH, [Y, F]>>( ternary(40, CL, CH, [Z, G]>>env_at(Vs, Y, Z, G), Z0), env_at(Vs, Y, Z0, F) ), B),
+    ternary(40, CL, CH, [Z, G]>>env_at(Vs, B, Z, G), C),
+    env_at(Vs, B, C, A).
+
+env_at(Vs, Y, Z, F) :- aggregate_all(max(F1), ( member(v(X,Y1,Z1), Vs), F1 is X + sqrt((Y-Y1)**2 + (Z-Z1)**2) ), F0), F is float(F0).
+
+ternary(0, L, H, _, X) :- !, X is (L + H) / 2.
+ternary(N, L, H, F, X) :-
+    M1 is L + (H - L) / 3, M2 is H - (H - L) / 3,
+    call(F, M1, F1), call(F, M2, F2),
+    N1 is N - 1,
+    ( F1 =< F2 -> ternary(N1, L, M2, F, X) ; ternary(N1, M1, H, F, X) ).
 
 % globals 16, 17 = sin(W x), cos(W x) for x pushed by TimeCode
 harmonic_set_instrs(TimeCode, Is) :-

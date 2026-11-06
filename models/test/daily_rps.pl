@@ -3,8 +3,8 @@
 include('../lib/daily.pl').
 cell(r). cell(p). cell(s).
 day_length(10).
-daily(invade, 0.6, 0, -0.5).
-daily(swap, 0.3, 0, 0.3).
+daily(invade, [always-0.1, day-1.0]).        % 0.6 - 0.5 cos H
+daily(swap, [night-0.6]).                    % 0.3 + 0.3 cos H
 rate(none, 0).
 beats(r, s). beats(s, p). beats(p, r).
 r(X, Y, X, X, R) :- beats(X, Y), time(T), daily_rate(invade, T, R).

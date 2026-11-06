@@ -250,40 +250,55 @@ r(a, X, b, X, 0.3 * (1 + sin(T))) :- time(T).
 
 Rates are arithmetic terms over T built from numbers, `pi`, `+ - * /`,
 integer powers, `min`, `max`, `abs`, `sqrt`, `sin`, `cos` and `exp`. Such
-models stay on the uniformization kernel, which keeps the global time,
-advancing it by 1/(cells · deg · M) per attempt. There are two modes.
+models stay on the uniformization kernel, in one of two modes.
 
-* **Harmonic.** If every time-dependent rate has the form
+* **Harmonic** (exact). If every time-dependent rate is
   A + B sin(ωt) + C cos(ωt) with one ω (recognized through sums, constant
   factors and phases; `rd_texpr:texpr_harmonic/5`), each rate is stored as the
-  vector (A, B, C) and each row total as the vector sum. The kernel keeps
-  s = sin(ωt) and c = cos(ωt) in two globals, set exactly at the start of each
-  `run()` and rotated by ωdt per attempt (18 instructions; the error over a
-  run of n attempts is about n · 1e-16). A rule's rate is A + Bs + Cc, so the
-  row skip and the outcome scan work as for constant rates, with no rejection
-  step and no sin or cos per firing. The rate is checked to be nonnegative
-  exactly (A ≥ sqrt(B² + C²)), and M is the largest peak of a row's summed
-  vector, A + sqrt(B² + C²), which is below the sum of the rules' peaks when
-  they peak at different times of day.
+  vector (A, B, C) and each row total as the vector sum, and the kernel keeps
+  s = sin(ωt), c = cos(ωt) in two globals. A rule's rate is A + Bs + Cc, so
+  the row skip and the outcome scan work as for constant rates, with no
+  rejection step. Nonnegativity is checked exactly (A ≥ sqrt(B² + C²)).
+  Attempts arrive at rate cells · deg · m(t), where
+  m(t) = a + b sin(ωt) + c cos(ωt) dominates the total hazard of every
+  possible proposal at every time; it is fitted at compile time to the
+  smallest daily mean (a weighted one-centre problem; `envelope/3` in
+  `lib/rd_codegen.pl`), so few attempts are wasted at the quiet time of day.
+  Each attempt time inverts the integrated rate against an Exp(1) draw, as
+  Chen and Schmeiser (1992) do for trigonometric rates: series reversion of
+  the closed-form integral, in substeps when a step is long, with a Newton
+  step that brings the error to rounding. A constant m needs no inversion.
 * **Thinning**, for anything else (or with `--no-harmonic`). The stored rate
-  is the outcome's bound U, and an attempt that selects the outcome fires it
-  with probability r(t)/U, evaluated at the attempt's own time.
+  is the outcome's bound U, an attempt that selects the outcome fires it with
+  probability r(t)/U, and attempts are evenly spaced, 1/(cells · deg · M)
+  apart, so time labels differ from Poisson epochs by about
+  sqrt(t / (cells · deg · M)).
 
 `--clocked` puts a model on per-cell clocks instead (default `clock(_, 1)`),
 with thinning at each attempt epoch; a cell's next attempt date is drawn when
-the cell is written (or after its own attempt) and is never revised. The
-clocked kernel can still win when most cells are idle, since a state with no
-outgoing hazard is never scheduled.
+the cell is written (or after its own attempt) and is never revised. It is
+exact, and it is the fallback for time dependence outside the harmonic form
+when exact epochs matter. It can also win when most cells are idle, since a
+state with no outgoing hazard is never scheduled.
+
+`tests/test_time.mjs` replays the kernel's random numbers to check that the
+integrated attempt rate over a step equals the drawn Exp(1) (to 2e-13 on
+3×3 and 8×8 grids, where steps are long), that attempt counts are Poisson,
+that m(t) covers every pair's total rate, and that decay and a two-state
+daily cycle (`models/test/daily_alt.pl`) follow their closed form and ODE.
 
 On `models/test/daily_rps.pl` at 256² (every cell active), and on the same
 model with its rates replaced by constants:
 
-| Kernel | M | Attempts/s | Time units/s |
+| Kernel | Mean attempt rate per bond | Attempts/s | Time units/s |
 |---|---:|---:|---:|
-| constant rates | 0.9 | 49 M | 208 |
-| harmonic | 1.1 | 48 M | 166 |
-| thinning (`--no-harmonic`) | 1.7 | 32 M | 72 |
-| per-cell clocks (`--clocked`) | 1.7 | 4.6 M | 10 |
+| constant rates | 0.9 | 57 M | 243 |
+| harmonic (exact epochs) | 0.9 (0.9 − 0.2 cos ωt) | 19 M | 80 |
+| thinning, even epochs (`--no-harmonic`) | 1.7 | 38 M | 86 |
+| per-cell clocks (`--clocked`) | 1.7 | 5.1 M | 12 |
+
+In harmonic mode the Exp(1) draw (about 14 ns) and the dependence of each
+step on the previous one's sin and cos dominate the cost per attempt.
 
 The compiler bounds each time-dependent rate over t in [0, inf) by interval
 arithmetic and rejects rates that are unbounded (`exp(T)`) or may be negative
@@ -302,22 +317,26 @@ form `exp(-0.3 k (t + 1 - cos t))`.
 
 World models reach time through a header rather than through `time/1`
 directly. A model includes `models/lib/daily.pl`, defines `day_length/1`, and
-gives each time-dependent rate three numbers, its mean and its sine and cosine
-amplitudes over the day:
+gives each time-dependent rate nonnegative weights on a constant and four
+raised cosines, which peak at midnight, 6:00, noon and 18:00:
 
 ```prolog
 include('../lib/daily.pl').
 day_length(20).
-daily(wolf_move, 0.25, 0, 0.2).     % 0.25 + 0.2 cos(2 pi t / 20): peaks at midnight
+daily(wolf_move, [always-0.05, night-0.4]).    % 0.25 + 0.2 cos(2 pi t / 20)
 r(c(G, wolf), c(H, none), c(G, none), c(H, wolf), R) :- time(T), daily_rate(wolf_move, T, R).
 ```
 
-The header declares `time_via(daily_rate/3)`, and the loader then rejects any
-reaction that uses T other than by passing it to `daily_rate/3`. Every rate
-in such a model is therefore a vector on the basis 1, sin, cos at one
-frequency, which is the harmonic mode above. Rules that act only in a window
-of the day (a pulse or wavelet) would be further basis functions, with longer
-vectors; one daily frequency is all the header offers for now.
+Each basis function lies in [0, 1], so each weighted term is itself a rate,
+and a rule is a superposition of Poisson channels sharing one separable time
+dependence. Every such rate is in the harmonic form above. The header
+declares `time_via(daily_rate/3)`, and the loader then rejects any reaction
+that uses T other than by passing it to `daily_rate/3`. The weights reach
+the rates with A ≥ |B| + |C|, not every nonnegative A + B sin + C cos
+(A ≥ sqrt(B² + C²)): a full-depth swing peaking at 3:00 needs a model to
+write the sine and cosine itself, and is still compiled in harmonic mode.
+Rates with a second frequency, or any other shape, fall back to thinning or
+`--clocked`.
 
 `lib/rd_ref.pl` implements this semantics directly by grounding. It is the
 oracle every other layer is tested against, and is never used by the compiler.

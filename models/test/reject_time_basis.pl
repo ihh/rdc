@@ -2,6 +2,6 @@
 include('../lib/daily.pl').
 cell(a). cell(b).
 day_length(4).
-daily(decay, 0.2, 0, 0.2).
+daily(decay, [night-0.4]).
 rate(none, 0).
 r(a, X, b, X, R) :- time(T), R = 0.1 * (1 + cos(T)).
