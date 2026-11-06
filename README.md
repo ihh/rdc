@@ -223,11 +223,21 @@ is exact: trajectories are identical to the binary heap's. A calendar queue
 would be O(1) amortized but has an O(N) worst case, which the per-attempt
 certificate cannot accommodate.
 
-Gamma variates are `mean * g(q)` with `q = -ln U`. g is tabulated at the points
+Gamma variates are `mean * g(q)` with q ~ Exp(1) (see below). g is tabulated at the points
 q = 2^e (1 + j/128), e = -40..5 (5,889 entries, computed at compile time by
 Newton's method on the regularized incomplete gamma function), so a variate's
 table position comes from q's exponent and top mantissa bits, with no second
-logarithm. WebAssembly has no `ln`; the kernel's is division-free (table of
+logarithm. Exp(1) variates, used by the clocks and by both exact time
+modes, come from a 256-layer ziggurat (Marsaglia and Tsang 2000) tried once.
+About 98% of draws take one random number (8 bits pick the layer, 53 give
+the position), two table loads and a compare. Points in a layer's wedge get
+the curve test, and the base layer's tail returns r − ln U. A point the
+curve test rejects returns −ln U instead of a second try. Accepted points
+are uniform under the curve, so the output is exactly Exp(1) (up to the
+2^-53 grid of U), and a draw needs at most three random numbers, one `exp`
+and one `ln`. The top layer's ceiling is set slightly above 1, so that its
+area equals the others' exactly rather than to 6e-14. WebAssembly has no
+`ln`; the kernel's is division-free (table of
 1/c and ln c for the top 7 mantissa bits, then a degree-8 series), error
 below 5e-16. Cell coordinates come from the index by multiplying by a
 precomputed 1/W instead of dividing. Sampling and scheduling costs are fixed,
@@ -299,7 +309,8 @@ piecewise-linear forms when exact epochs matter. It can also win when most cells
 state with no outgoing hazard is never scheduled.
 
 `tests/test_time.mjs` replays the kernel's random numbers to check that the
-integrated attempt rate over a step equals the drawn Exp(1) (to 4e-13 in
+integrated attempt rate over a step equals the drawn Exp(1) (replaying the
+ziggurat's fast path, wedge test, tail and fallback; to 4e-13 in
 harmonic mode and 3e-14 in piecewise-linear mode, on 3×3 and 8×8 grids
 where steps are long), that attempt counts are Poisson, that m(t) covers
 every pair's total rate, that the clock state survives 10⁴ periods, and that
@@ -312,16 +323,17 @@ model with each rate replaced by its daily mean:
 | Kernel | Mean attempt rate per bond | Attempts/s | Time units/s |
 |---|---:|---:|---:|
 | constant rates (daily means) | 0.5 | 58 M | 443 |
-| piecewise linear (exact epochs) | 0.5 (0.1 to 1.1 over the day) | 22.5 M | 172 |
+| piecewise linear (exact epochs) | 0.5 (0.1 to 1.1 over the day) | 33 M | 253 |
 | thinning, even epochs (`--no-harmonic`) | 1.7 | 48 M | 107 |
-| per-cell clocks (`--clocked`) | 1.7 | 5.3 M | 12 |
+| per-cell clocks (`--clocked`) | 1.7 | 5.7 M | 13 |
 
 The harmonic kernel runs a version of the model written with sine and cosine
-(`0.6 − 0.5 cos ωt`, `0.3 + 0.3 cos ωt`) at 19 M attempts/s and 80 time
-units/s. In both exact modes the Exp(1) draw, a logarithm, costs about
-14 ns, half of the attempt: with it replaced by a constant the
-piecewise-linear kernel runs at 41 M attempts/s. The square root and the
-segment walk cost little.
+(`0.6 − 0.5 cos ωt`, `0.3 + 0.3 cos ωt`) at 25 M attempts/s and 104 time
+units/s. Drawing Exp(1) as −ln U cost about 14 ns per attempt; the ziggurat
+raised the piecewise-linear kernel from 22.5 M to 33 M attempts/s, the
+harmonic kernel from 19 M to 25 M and the clocks from 5.3 M to 5.7 M
+events/s. With no Exp(1) draw at all the piecewise-linear kernel would run
+at 41 M attempts/s.
 
 The compiler bounds each time-dependent rate over t in [0, inf) by interval
 arithmetic and rejects rates that are unbounded (`exp(T)`) or may be negative

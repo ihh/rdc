@@ -89,7 +89,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                  member(V, [R, L]), f64_bytes(V, Bs), member(B, Bs) ), MathBytes),
     SegOff is MathOff + 128*16, nb_setval(rd_seg_off, SegOff),
     ( PMode = pl(_, _) -> pl_seg_table(SegBytes) ; SegBytes = [] ),
-    length(SegBytes, NSegBytes), End is SegOff + NSegBytes,
+    length(SegBytes, NSegBytes),
+    ZigOff is (SegOff + NSegBytes + 7) // 8 * 8, nb_setval(rd_zig_off, ZigOff),
+    zig_table_bytes(ZigBytes), length(ZigBytes, NZig), End is ZigOff + NZig,
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -165,7 +167,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
              ShearCfg ], ConfigureBody),
     math_funcs(MathFns),
     eval_body(EvalBody),
-    append([ClockFns, MathFns, [ fn(14, [], EvalBody), fn(15, [], SetNowBody), fn(15, [i32, f64, i64, f64, f64], PlSetBody) ]], MoreFns),
+    append([ClockFns, MathFns, [ fn(14, [], EvalBody), fn(15, [], SetNowBody), fn(15, [i32, f64, i64, f64, f64], PlSetBody),
+                                        fn(14, [f64], ZigSlow), fn(7, [i64, i32, f64], Exp1Body) ]], MoreFns),
+    zig_slow_body(ZigSlow), exp1_body(Exp1Body),
     Globals = [ global(i64, true, i64_const(0x853C49E6748FEA9B)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
                 global(i32, true, i32_const(4)), global(i32, true, i32_const(0)),
@@ -200,12 +204,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 export(ln, func, 11), export(clock_class, func, 12), export(clock_sample, func, 13),
                 export(clock_init, func, 16), export(touch, func, 17), export(now, func, 18),
                 export(clock_params_ptr, func, 19), export(exp, func, 20), export(sin, func, 21),
-                export(cos, func, 22), export(eval_rate, func, 23), export(set_now, func, 24) ],
+                export(cos, func, 22), export(eval_rate, func, 23), export(set_now, func, 24),
+                export(exp1, func, 27) ],
     Data0 = [ data(DB, DirBytes), data(TB, TableBytes) ],
     ( DirBytes0 == [] -> Data1 = Data0 ; append(Data0, [data(DirOff, DirBytes0)], Data1) ),
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
     append(Data2, [data(MathOff, MathBytes)], Data3),
-    ( SegBytes == [] -> Data = Data3 ; append(Data3, [data(SegOff, SegBytes)], Data) ),
+    ( SegBytes == [] -> Data4 = Data3 ; append(Data3, [data(SegOff, SegBytes)], Data4) ),
+    append(Data4, [data(ZigOff, ZigBytes)], Data),
     wasm_module_bytes(module(Types, Funcs, mem(Pages), Globals, Exports, Data), Bytes),
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
     (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost),
@@ -238,7 +244,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode,
+              time_mode: TMode, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds,
               certificate: Cert, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -798,7 +804,7 @@ harmonic_advance(Is) :-
                local_get(24), f64_const(1.0), local_get(25), f64_const(0.16666666666666666), f64_mul, f64_sub, f64_mul, local_set(27),
                local_get(25), f64_const(0.5), f64_mul, f64_const(1.0), local_get(25), f64_const(0.08333333333333333), f64_mul, f64_sub, f64_mul, local_set(28) ],
              Rotate ], FastBody),
-    append([ [ i32_const(0), call(13), local_set(17),
+    append([ [ call(27), local_set(17),
                f64_const(A), f64_const(B), global_get(16), f64_mul, f64_add,
                f64_const(C), global_get(17), f64_mul, f64_add, local_set(18),
                f64_const(WB), global_get(17), f64_mul, f64_const(WC), global_get(16), f64_mul, f64_sub, local_set(19) ],
@@ -808,7 +814,7 @@ harmonic_advance(Is) :-
     % needs no inversion and does not depend on (s, c), so successive
     % attempts' arithmetic overlaps.
     IA is 1 / A,
-    append([ [ i32_const(0), call(13), global_get(20), f64_mul, f64_const(IA), f64_mul, local_set(23),
+    append([ [ call(27), global_get(20), f64_mul, f64_const(IA), f64_mul, local_set(23),
                f64_const(W), local_get(23), f64_mul, local_tee(24), local_get(24), f64_mul, local_set(25),
                local_get(25), f64_const(0.0001), f64_lt,
                if([ local_get(24), f64_const(1.0), local_get(25), f64_const(0.16666666666666666), f64_mul, f64_sub, f64_mul, local_set(27),
@@ -888,13 +894,8 @@ pl_next(l(I64, I32, F1, F2), Is) :-
            global_get(24), global_get(25), global_get(29), f64_mul, f64_add,
            f64_const(1.1102230246251565e-16), f64_mul, global_set(30) ].
 
-% E = -ln U, U = (r + 1/2) 2^-53 for a fresh 53-bit r, with ln_body inlined
-% on the given scratch locals
-exp_draw_inline(l(I64, I32, F1, F2), Is) :-
-    ln_body([local_get(0)|Ln]),
-    maplist(reloc_local([1-I64, 2-F1, 4-F2, 5-I32]), Ln, Ln1),
-    append([ [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(0.5), f64_add,
-               f64_const(1.1102230246251565e-16), f64_mul ], Ln1, [f64_neg] ], Is).
+% E ~ Exp(1) by the ziggurat (zig_fast), on the given scratch locals
+exp_draw_inline(l(I64, I32, F1, _), Is) :- zig_fast(I64, I32, F1, Is).
 reloc_local(Map, I, I1) :-
     (   I =.. [Op, N], memberchk(Op, [local_get, local_set, local_tee]), memberchk(N-M, Map)
     ->  I1 =.. [Op, M]
@@ -1256,8 +1257,7 @@ clock_funcs(CP, GridOff, TagW, Fns) :-
     ln_body(Ln),
     (   CP == none
     ->  Class = [i32_const(0)],
-        Sample = [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(0.5), f64_add,
-                   f64_const(1.1102230246251565e-16), f64_mul, call(11), f64_neg ],
+        Sample = [ call(27) ],
         Down = [i32_const(0)], Fix = [], Init = [], Touch = [], ClsBase = 0
     ;   CP = cp(ClsBase, AltsP, _, _, _),
         class_body(AltsP, TagW, Class),
@@ -1315,15 +1315,14 @@ class_alt(Comps, Base, Size, Code) :-
     append(KI, [ local_tee(1), i32_const(Size), i32_ge_u, if([i32_const(0), return]),
                  local_get(1), i32_const(1), i32_shl, i32_load16_u(Base), return ], Code).
 
-% sample(cls): mean * g(q), q = -ln U ~ Exp(1), U in (0,1). g is tabulated at
+% sample(cls): mean * g(q), q ~ Exp(1) (ziggurat, function 27). g is tabulated at
 % q = 2^e (1 + j/128) (rd_clock:gamma_g_table): the table position is read
 % from q's exponent and top 7 mantissa bits, the fraction from the rest.
 % locals 0 cls, 1 r, 2 q, 3 rec, 4 gb, 5 bits, 6 idx, 7 a
 sample_body(ClsBase, Is) :-
     rd_clock:g_grid_e(E0, _), Q0 is 2.0**E0, NE is -E0,
     Is = [
-        call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(0.5), f64_add,
-        f64_const(1.1102230246251565e-16), f64_mul, call(11), f64_neg, local_set(2),
+        call(27), local_set(2),
         local_get(0), i32_const(5), i32_shl, i32_const(ClsBase), i32_add, local_set(3),
         local_get(3), i32_load(16), local_tee(4), i32_eqz,
         if([ local_get(3), f64_load(8), local_get(2), f64_mul, return ]),
@@ -1337,6 +1336,68 @@ sample_body(ClsBase, Is) :-
         local_get(5), i64_const(0x1FFFFFFFFFFF), i64_and, f64_convert_i64_u,
         f64_const(2.842170943040401e-14), f64_mul, f64_mul, f64_add,
         local_get(3), f64_load(8), f64_mul ].
+
+%% ---------------------------------------------------------------------------
+%% Exp(1) variates: a 256-layer ziggurat (Marsaglia and Tsang 2000) for
+%% f(x) = e^-x, tried once. Layers of equal area V: layer 0 is [0, x0) x
+%% [0, f(r)] (x0 = V / f(r); beyond r it stands for the tail), layer i >= 1 is
+%% [0, x_i) x [f(x_i), f(x_{i+1})], x_1 = r, x_{i+1} = -ln(f(x_i) + V / x_i),
+%% x_256 = 0 (r from Marsaglia and Tsang). The top layer's ceiling is
+%% f(x_255) + V / x_255 rather than 1, so its area is V exactly (with the
+%% published r it closes only to 6e-14); points above 1 fail the curve test.
+%% A draw picks layer i (8 low bits) and x = U x_i (53 high bits of the same
+%% random number); x < x_{i+1} (inside the curve) is returned at once. Else:
+%% layer 0 returns r - ln U' (the tail, by memorylessness); layer i >= 1 draws
+%% y uniform in the layer's height and returns x if y < f(x). A rejected point
+%% returns -ln U'' instead of retrying: accepted points are uniform under the
+%% curve, so both branches give Exp(1) and so does their mixture, and the
+%% worst case is three random numbers, one exp and one ln.
+%% Table (rd_zig_off): per layer 16 bytes (x_i 2^-53, x_{i+1}), then
+%% f(x_i) for i = 0..256 (f(x_0) = 0, unused).
+
+zig_r_v(R, V) :- R = 7.69711747013104972, V is R*exp(-R) + exp(-R).
+zig_xs(R, V, Xs) :- zig_xs(1, R, V, Xs).
+zig_xs(255, X, _, [X]) :- !.
+zig_xs(I, X, V, [X|T]) :-
+    X2 is -log(exp(-X) + V/X), I1 is I+1, zig_xs(I1, X2, V, T).
+
+zig_layers(R, V, Xs) :-   % x_0 .. x_256
+    zig_xs(R, V, X1s), X0 is V / exp(-R), append([[X0], X1s, [0.0]], Xs).
+
+zig_table_bytes(Bytes) :-
+    zig_r_v(R, V), zig_layers(R, V, Xs),
+    findall([W, K], ( between(0, 255, I), nth0(I, Xs, Xi), I1 is I+1, nth0(I1, Xs, K0),
+                      W is Xi * 2.0** -53, K is float(K0) ), WKs0),
+    append(WKs0, WKs),
+    nth0(255, Xs, X255),
+    findall(F, ( between(0, 256, I), nth0(I, Xs, Xi),
+                 ( I =:= 0 -> F = 0.0 ; I =:= 256 -> F is exp(-X255) + V / X255 ; F is exp(-Xi) ) ), Fs),
+    append(WKs, Fs, Vals), maplist(f64_bytes, Vals, Bss), append(Bss, Bytes).
+
+% fast path: E left in local F1 (I64, I32 scratch)
+zig_fast(I64, I32, F1, Is) :-
+    nb_getval(rd_zig_off, ZO), ZO8 is ZO + 8,
+    Is = [ call(0), local_tee(I64), i32_wrap_i64, i32_const(255), i32_and, i32_const(4), i32_shl, local_set(I32),
+           local_get(I64), i64_const(11), i64_shr_u, f64_convert_i64_u, local_get(I32), f64_load(ZO), f64_mul,
+           local_tee(F1), local_get(I32), f64_load(ZO8), f64_ge,
+           if([ local_get(I32), local_get(F1), call(26), local_set(F1) ]),
+           local_get(F1) ].
+
+% slow path (function 26): params 0 = 16 * layer, 1 = x; local 2
+zig_slow_body(Is) :-
+    zig_r_v(R, _), nb_getval(rd_zig_off, ZO), FO is ZO + 256*16, FO8 is FO + 8,
+    U = [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(0.5), f64_add,
+          f64_const(1.1102230246251565e-16), f64_mul ],
+    append([ [ local_get(0), i32_eqz ], [ if(TailIs) ],
+             [ local_get(0), i32_const(1), i32_shr_u, local_tee(0), f64_load(FO), local_tee(2) ],
+             U,
+             [ local_get(0), f64_load(FO8), local_get(2), f64_sub, f64_mul, f64_add,
+               local_get(1), f64_neg, call(20), f64_lt, if([ local_get(1), return ]) ],
+             U, [ call(11), f64_neg ] ], Is),
+    append([ [f64_const(R)], U, [call(11), f64_sub, return] ], TailIs).
+
+% exp1() (function 27): one Exp(1) variate; locals 0 i64, 1 i32, 2 f64
+exp1_body(Is) :- zig_fast(0, 1, 2, Is).
 
 %% Event tree: a fixed-size 4-ary tournament tree over the cells' next times.
 %% Leaves are the times array (cell i at times + 8i), padded with +inf to

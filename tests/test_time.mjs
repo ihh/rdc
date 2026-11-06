@@ -43,6 +43,19 @@ function envelope(tm) {
   assert.ok(worst.exp < 1e-14 && worst.sin < 1e-14 && worst.cos < 1e-14);
 }
 
+// 1b. Exp(1) sampler (ziggurat, one try, inversion fallback): moments, KS
+// distance, the tail beyond r
+{
+  const sim = await load('out/daily_decay'); sim.seed(5);
+  const n = 2_000_000, xs = new Float64Array(n); let s1 = 0, s2 = 0, s3 = 0;
+  for (let i = 0; i < n; i++) { const x = sim.x.exp1(); xs[i] = x; s1 += x; s2 += x * x; s3 += x * x * x; }
+  xs.sort(); let D = 0;
+  for (let i = 0; i < n; i++) { const F = 1 - Math.exp(-xs[i]); D = Math.max(D, Math.abs(F - i / n), Math.abs(F - (i + 1) / n)); }
+  const m1 = s1 / n, m2 = s2 / n, m3 = s3 / n, crit = 1.95 / Math.sqrt(n);
+  console.log(`exp1: mean ${m1.toFixed(4)}, E x^2 ${m2.toFixed(4)} (2), E x^3 ${m3.toFixed(3)} (6), KS distance ${D.toExponential(2)} (0.1% critical ${crit.toExponential(2)})`);
+  assert.ok(Math.abs(m1 - 1) < 5 / Math.sqrt(n) && Math.abs(m2 - 2) < 5 * Math.sqrt(20 / n) && D < crit);
+}
+
 // 2. per-pair rates at several times
 for (const d of ['out/seasonal', 'out/timed_mix', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
   const sim = await load(d), vec = JSON.parse(fs.readFileSync(`${d}/vectors.json`));
@@ -123,13 +136,24 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
 }
 
 // 4b. exactness of one attempt's time: replay the kernel's RNG (splitmix64;
-// the attempt's first draw is its Exp(1) variate E) and check that the
+// the attempt's first draws make its Exp(1) variate E, by the ziggurat) and check that the
 // integrated attempt rate over the step equals E. 3x3 and 8x8 grids make
 // steps long relative to the day: harmonic steps then take substeps and
 // Newton steps, piecewise-linear steps cross segments.
 {
   const M64 = (1n << 64n) - 1n;
   const mix = st => { let z = st; z = ((z ^ (z >> 30n)) * 0xBF58476D1CE4E5B9n) & M64; z = ((z ^ (z >> 27n)) * 0x94D049BB133111EBn) & M64; return z ^ (z >> 31n); };
+  // the kernel's ziggurat, replayed from its tables (see zig_table_bytes)
+  const zig = (sim, next) => {
+    const f = new Float64Array(sim.x.memory.buffer, sim.meta.exp_sampler.table_offset, 256 * 2 + 257);
+    const U = () => (Number(next() >> 11n) + 0.5) * 2 ** -53;
+    const r = next(), i = Number(r & 255n), x = Number(r >> 11n) * f[2 * i];
+    if (x < f[2 * i + 1]) return [x, 'fast'];
+    if (i === 0) return [f[1] - sim.x.ln(U()), 'tail'];
+    const F0 = f[512 + i], F1 = f[512 + i + 1], y = F0 + U() * (F1 - F0);
+    if (y < sim.x.exp(-x)) return [x, 'wedge'];
+    return [-sim.x.ln(U()), 'fallback'];
+  };
   for (const [d, N] of [['out/seasonal', 3], ['out/seasonal', 8], ['out/daily_decay', 3], ['out/daily_rps', 3], ['out/daily_decay', 8], ['out/daily_alt', 3]]) {
     const sim = await load(d); sim.configure(N, N);
     const tm = sim.meta.time_mode, G = N * N * sim.deg, env = envelope(tm);
@@ -140,16 +164,17 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
       ? (t0, D) => { const { omega: w, attempt_rate: [a, b, c] } = tm, h = w * D / 2, mid = w * (t0 + D / 2);
           return G * (a * D + (2 * Math.sin(h) / w) * (b * Math.sin(mid) + c * Math.cos(mid))); }
       : (t0, D) => G * (env.I(t0 + D) - env.I(t0));
-    let worst = 0;
+    let worst = 0; const paths = {};
     for (let k = 1; k <= 3000; k++) {
       const seed = BigInt(k) * 7919n;
       sim.seed(seed); sim.setTime((k % 97) * 0.0371);
-      const r = mix((seed + 0x9E3779B97F4A7C15n) & M64);
-      const E = -Math.log((Number(r >> 11n) + 0.5) * 2 ** -53);
+      let st = seed; const next = () => { st = (st + 0x9E3779B97F4A7C15n) & M64; return mix(st); };
+      const [E, path] = zig(sim, next); paths[path] = (paths[path] || 0) + 1;
       const t0 = sim.time(); sim.run(1);
       worst = Math.max(worst, Math.abs(step(t0, sim.time() - t0) - E));
     }
-    console.log(`${sim.meta.source} ${N}x${N} (${tm.kind}): integrated attempt rate over one step matches E to ${worst.toExponential(1)} (absolute; E has mean 1; 3000 steps)`);
+    console.log(`${sim.meta.source} ${N}x${N} (${tm.kind}): integrated attempt rate over one step matches E to ${worst.toExponential(1)} (absolute; E has mean 1; 3000 steps; sampler paths ${JSON.stringify(paths)})`);
+    assert.ok(paths.wedge > 0, 'replay covers the wedge test');
     assert.ok(worst < 1e-12, `${d}: ${worst}`);   // f64 time rounding (4e-16) x attempt rate
   }
 }
