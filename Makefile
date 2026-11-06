@@ -6,6 +6,8 @@ SWIPL  = swipl
 
 all: $(MODELS:%=out/%/model.wasm)
 
+out/geology_alone/model.wasm: models/world/geology_alone.pl models/world/geology.pl models/world/parameters.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/geology_alone
 out/%/model.wasm: models/%.pl lib/*.pl rdc.pl worlds/*.pl
 	mkdir -p out
 	$(SWIPL) rdc.pl -- $< out/$* --check --vectors=$(if $(filter cavern_large counter,$*),3000,all)
@@ -72,7 +74,7 @@ models/cavern_tiny.pl models/cavern_large.pl: models/cavern_rules.inc
 
 PROF = rps cavern_tiny cavern_large
 
-test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS)
+test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS) out/geology_alone/model.wasm
 	$(SWIPL) -g run_tests -t halt tests/test_compiler.pl
 	node tests/test_wasm.mjs out/rps
 	node tests/test_wasm.mjs out/cavern_tiny
@@ -86,6 +88,7 @@ test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS
 	node tests/test_geometry.mjs
 	node tests/test_clock.mjs
 	node tests/test_time.mjs
+	node tests/test_geology.mjs
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)
 	cd v0 && $(SWIPL) -q -g run_tests -t halt -s tests/test_compiler.pl && node tests/test_runtime.mjs
 

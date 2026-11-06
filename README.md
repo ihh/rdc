@@ -792,7 +792,11 @@ replaces individual rates with `override/2` facts.
 * Geology is a noisy biased voter model on solid (rock, fertile) and open
   ground: solid next to cave opens, cave next to solid fills in, and rare
   spontaneous flips seed defects, so the caves settle into blobs. Rates never
-  read occupants, plants or scent.
+  read occupants, plants or scent. Its means and pair covariance are exact
+  (spec, appendix D), and `tests/test_geology.mjs` checks them on
+  `models/world/geology_alone.pl`: cave 0.445 against 0.444, fertile 0.135
+  against 0.1355, cave/solid neighbour pairs 0.232 against 0.232, and the
+  correlation at distances 1 to 16 to within 0.002.
 * Portals (using `time/1`) bring immigrants until t = 100, then close.
 * Plants seed next to fertile rock, spread at most three steps, and regrow
   stock. Food is the only energy source: everyone grazes; farmers also
