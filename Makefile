@@ -31,7 +31,7 @@ out/decay_clock/model.wasm: models/test/decay_clock.pl lib/*.pl rdc.pl
 out/seasonal/model.wasm: models/test/seasonal.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/seasonal --vectors=all
 out/timed_mix/model.wasm: models/test/timed_mix.pl lib/*.pl rdc.pl
-	$(SWIPL) rdc.pl -- $< out/timed_mix --vectors=all
+	$(SWIPL) rdc.pl -- $< out/timed_mix --vectors=all --epoch-batch=0
 out/seasonal_clocked/model.wasm: models/test/seasonal.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/seasonal_clocked --clocked
 out/daily_decay/model.wasm: models/test/daily_decay.pl models/lib/daily.pl lib/*.pl rdc.pl
@@ -49,10 +49,15 @@ out/seasonal_thin_exact/model.wasm: models/test/seasonal.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/seasonal_thin_exact --no-harmonic --exact-epochs
 out/decay_exact/model.wasm: models/decay.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/decay_exact --exact-epochs
+# and with mean steps
+out/%_mean/model.wasm: models/test/%.pl models/lib/daily.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/$*_mean --epoch-batch=0
+out/decay_mean/model.wasm: models/decay.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/decay_mean --epoch-batch=0
 out/ticker/model.wasm: models/test/ticker.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/ticker --vectors=40
 DIRTESTS = $(TOPOS:%=out/walker-%/model.wasm) $(TOPOS:%=out/pointer-%/model.wasm) $(TOPOS:%=out/runtumble-%/model.wasm)
-EXACTTESTS = $(foreach m,seasonal seasonal_thin daily_decay daily_rps daily_alt decay,out/$(m)_exact/model.wasm)
+EXACTTESTS = $(foreach m,seasonal seasonal_thin daily_decay daily_rps daily_alt decay,out/$(m)_exact/model.wasm) $(foreach m,seasonal daily_decay decay,out/$(m)_mean/model.wasm) out/decay/model.wasm
 CLOCKTESTS = $(EXACTTESTS) out/seasonal/model.wasm out/seasonal_clocked/model.wasm out/daily_decay/model.wasm out/daily_rps/model.wasm out/daily_alt/model.wasm out/seasonal_thin/model.wasm out/timed_mix/model.wasm out/clocks_mixed/model.wasm $(TOPOS:%=out/decay_clock-%/model.wasm) out/ticker/model.wasm
 WORLDTESTS = $(TOPOS:%=out/decay-%/model.wasm) $(TOPOS:%=out/counter-%/model.wasm)
 

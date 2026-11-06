@@ -37,7 +37,12 @@ compile; unfolding brings that to 909 entries in 0.6 s before merging.
 Merging and class compression then trade memory against instructions (see
 "The storage/work curve" below). Each attempt's worst case is the rule part
 (159, 249 and 351 instructions) plus a fixed 183 for bond choice, two RNG
-draws and the update.
+draws and the update. These figures are for mean steps (`--epoch-batch=0`).
+The default, batches of 64 attempts with Gamma-distributed lengths (see
+"Attempt epochs" below), keeps board-wide fluctuations of the time; it adds
+986 to each worst case (one batch refill, charged to every attempt) and
+costs `cavern_large` about 9% of its throughput (34 M against 37 M
+attempts/s in one interleaved measurement).
 
 Throughput was measured with Node 24 on an Intel Xeon W-3223 (3.5 GHz), one
 thread, 256 × 256 von Neumann grid, random legal initial states: 41 M
@@ -238,8 +243,8 @@ Gamma variates are `mean * g(q)` with q ~ Exp(1) (see below). g is tabulated at 
 q = 2^e (1 + j/128), e = -40..5 (5,889 entries, computed at compile time by
 Newton's method on the regularized incomplete gamma function), so a variate's
 table position comes from q's exponent and top mantissa bits, with no second
-logarithm. Exp(1) variates, used by the clocks and by `--exact-epochs`
-builds, come from a 256-layer ziggurat (Marsaglia and Tsang 2000) tried once.
+logarithm. Exp(1) variates, used by the clocks and with exact epochs, come
+from a 256-layer ziggurat (Marsaglia and Tsang 2000) tried once.
 About 98% of draws take one random number (8 bits pick the layer, 53 give
 the position), two table loads and a compare. Points in a layer's wedge get
 the curve test, and the base layer's tail returns r − ln U. A point the
@@ -312,33 +317,53 @@ models stay on the uniformization kernel, in one of three modes.
   cells · deg · M.
 
 **Attempt epochs.** In every mode the board's attempts form a point process
-of rate G·m(t), G = cells · deg (m = M for constant rates and thinning). By
-default consecutive attempts are one unit of integrated rate G∫m apart, the
-mean gap; `--exact-epochs` draws each gap as Exp(1) from the ziggurat, which
-makes the attempts a Poisson process. With constant rates the state is the
-same function of the attempt sequence either way, and mean steps give the
-exact process conditioned on the number of attempts made by each time. So:
+of rate G·m(t), G = cells · deg (m = M for constant rates and thinning). The
+gaps between attempts are measured in integrated rate G∫m and converted to
+time by the mode's inversion, so what follows holds for constant rates,
+thinning, and the harmonic and piecewise-linear daily rates alike.
+`--epoch-batch=B` sets the gaps:
 
-* averages of board-wide quantities change by about ½ h''(t) t / (G M)
-  (h the exact average), of order 1/cells;
-* the law of anything that depends on m cells (counting every cell whose
-  attempts can affect it by time t) changes by at most about m / cells in
-  total variation, the distance between a binomial and a Poisson count;
-* board-wide totals lose the variance that the Poisson attempt count adds,
-  h'(t)² t / (G M). This is of the same order as their own variance. For
-  pure decay to surviving fraction ρ it is the fraction ρ ln(1/ρ) / (1 − ρ)
-  of the exact variance: all of it at the start, half at ρ = 0.3. On a 32²
-  board (1,500 seeds) the variance of the surviving count is 1.6 at t = 0.05,
-  35 at t = 0.3 and 93 at t = 1 with mean steps, against 57, 212 and 213
-  with exact epochs (independent cells give 57, 216 and 215).
+* **B = 1** (`--exact-epochs`): each gap is Exp(1) from the ziggurat, and the
+  attempts are a Poisson process, exactly.
+* **B = 0**, mean steps: each gap is 1. With constant rates the state is the
+  same function of the attempt sequence either way, so this is the exact
+  process conditioned on the number of attempts made by each time. Averages
+  of board-wide quantities change by about ½ h''(t) t / (G M) (h the exact
+  average), of order 1/cells, and the law of anything that depends on m
+  cells (counting every cell whose attempts can affect it by time t) by at
+  most about m / cells in total variation, the distance between a binomial
+  and a Poisson count. Board-wide totals lose the variance the Poisson
+  attempt count adds, h'(t)² t / (G M), which is of the order of their own:
+  for pure decay to surviving fraction ρ it is the share ρ ln(1/ρ) / (1 − ρ)
+  of the exact variance, nearly all of it at the start and half at ρ = 0.3.
+* **B ≥ 2**, batches (the default, B = 64): every B attempts the kernel draws
+  the batch's length L ~ Gamma(B, 1) and spaces its attempts L/B apart. The
+  B-th, 2B-th, ... attempts then fall exactly at Poisson epochs, so board
+  totals keep the attempt count's variance on every scale above a batch;
+  inside a batch the count is conditioned as with mean steps, and the
+  variance lost shrinks by the factor B / (4 G M t) or so. Gamma(B, 1) comes
+  from a cubed normal (Box–Muller) with an acceptance test (Marsaglia and
+  Tsang 2000), tried twice: at B = 64 a try is rejected with probability
+  4.3e-4, and after two rejections (2e-7) the proposal is used. A refill
+  costs about 300 instructions, five per attempt at B = 64, and the
+  certificate charges one refill of two tries to every attempt.
 
-Use `--exact-epochs` for studies of board-wide fluctuations (run-to-run
-variance of totals, small boards). With time-dependent rates, mean steps
-also make the epochs deterministic quantiles of the attempt-rate integral.
-Harmonic mode recomputes sin and cos from the time every 4096 attempts,
-since equal steps would round the rotation the same way each time. The
-kernel keeps the time for `--exact-epochs` builds of constant-rate models;
-otherwise time is attempts / (G M).
+The variance of the surviving count in pure decay on a 32² board (1,500
+seeds; independent cells give 57, 216 and 215):
+
+| t | mean steps | batches of 64 | batches of 1024 | exact |
+|---:|---:|---:|---:|---:|
+| 0.05 | 1.6 | 48 | 5.1 | 57 |
+| 0.3 | 35 | 207 | 97 | 212 |
+| 1 | 93 | 215 | 195 | 213 |
+
+A batch of 1024 is a whole sweep of this board (0.8 time units), which is
+why it loses variance early. With time-dependent rates, batches and mean
+steps place epochs at deterministic quantiles of the attempt-rate integral
+within a batch. Harmonic mode recomputes sin and cos from the time every
+4096 attempts, since equal steps would round the rotation the same way each
+time. The kernel keeps the time except with constant rates and mean steps,
+where time is attempts / (G M).
 
 `--clocked` puts a model on per-cell clocks instead (default `clock(_, 1)`),
 with thinning at each attempt epoch; a cell's next attempt date is drawn when
@@ -352,7 +377,9 @@ integrated attempt rate over a step equals the drawn Exp(1) in
 `--exact-epochs` builds (replaying the ziggurat's fast path, wedge test,
 tail and fallback; to 4e-13 in harmonic mode and 3e-14 in piecewise-linear
 mode, on 3×3 and 8×8 grids where steps are long) and equals 1 with mean
-steps, that attempt counts are Poisson with exact epochs in all four modes, that m(t) covers
+steps, that attempt counts are Poisson with exact epochs in all four modes
+(and over whole batches by default), that batches keep the board-wide
+variance of decay and mean steps do not, that m(t) covers
 every pair's total rate, that the clock state survives 10⁴ periods, and that
 decay and a two-state daily cycle (`models/test/daily_alt.pl`) follow their
 closed form and ODE.
@@ -360,17 +387,22 @@ closed form and ODE.
 On `models/test/daily_rps.pl` at 256² (every cell active), and on the same
 model with each rate replaced by its daily mean:
 
-| Kernel | Mean attempt rate per bond | Attempts/s (mean steps) | Time units/s | Attempts/s (`--exact-epochs`) | Time units/s |
-|---|---:|---:|---:|---:|---:|
-| constant rates (daily means) | 0.5 | 58 M | 443 | 48 M | 364 |
-| piecewise linear | 0.5 (0.1 to 1.1 over the day) | 41 M | 313 | 33 M | 253 |
-| thinning (`--no-harmonic`) | 1.7 | 47 M | 106 | 39 M | 88 |
-| per-cell clocks (`--clocked`) | 1.7 | 8.7 M | 20 | | |
+Attempts/s with each choice of epochs (the machine's speed varied by about
+10% between runs; each column was measured interleaved with the others):
 
-The harmonic kernel runs a version of the model written with sine and cosine
-(`0.6 − 0.5 cos ωt`, `0.3 + 0.3 cos ωt`) at 26 M attempts/s and 110 time
-units/s with mean steps, 24 M and 102 with exact epochs; its inversion, not
-the draw, dominates. Drawing Exp(1) as −ln U cost about 14 ns per attempt; the
+| Kernel | Mean attempt rate per bond | Mean steps | Batches of 64 (default) | Exact epochs |
+|---|---:|---:|---:|---:|
+| constant rates (daily means) | 0.5 | 55 M | 48 M | 45 M |
+| piecewise linear | 0.5 (0.1 to 1.1 over the day) | 39 M | 37 M | 31 M |
+| thinning (`--no-harmonic`) | 1.7 | 47 M | 41 M | 39 M |
+| per-cell clocks (`--clocked`) | 1.7 | 8.7 M events/s | | |
+
+Time units/s are attempts/s divided by cells · deg · (mean attempt rate):
+about 420, 370 and 340 for the constant column, 300, 280 and 240 for
+piecewise linear, 106, 92 and 88 for thinning, and 20 for the clocks. The
+harmonic kernel runs a version of the model written with sine and cosine
+(`0.6 − 0.5 cos ωt`, `0.3 + 0.3 cos ωt`) at 23 to 26 M attempts/s with any
+epochs; its inversion, not the draw, dominates. Drawing Exp(1) as −ln U cost about 14 ns per attempt; the
 ziggurat raised the exact piecewise-linear kernel from 22.5 M to 33 M
 attempts/s, the exact harmonic kernel from 19 M to 25 M and the clocks from
 5.3 M to 5.7 M events/s (before the tree change above).

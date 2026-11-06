@@ -112,11 +112,12 @@ for (const [d, H, mode] of decays) {
   }
 }
 
-// 4. clocks. By default attempts are spaced by the mean gap: in thinning
-// mode n attempts advance time by n / (cells deg M) exactly, and in every
-// mode n attempts use up exactly n of the integrated attempt rate
-// cells deg int m. With --exact-epochs attempts are a Poisson process of
-// rate cells deg m(t), so the integrated rate n attempts use up is Gamma(n, 1).
+// 4. clocks. With mean steps (--epoch-batch=0) in thinning mode n attempts
+// advance time by n / (cells deg M) exactly, and in every mode n attempts
+// use up exactly n of the integrated attempt rate cells deg int m. With
+// --exact-epochs attempts are a Poisson process of rate cells deg m(t), so
+// the integrated rate n attempts use up is Gamma(n, 1); by default (batches
+// of B) that holds for n a multiple of B, counted from seed().
 {
   const sim = await load('out/timed_mix'); sim.configure(64, 64); sim.seed(3);
   assert.equal(sim.meta.time_mode.kind, 'thinning');
@@ -126,7 +127,7 @@ for (const [d, H, mode] of decays) {
   assert.ok(Math.abs(sim.time() - want) < 1e-12 * want, `${sim.time()} vs ${want}`);
   console.log(`thinning clock: ${sim.time().toFixed(6)} after ${sim.attempts} attempts (expected ${want.toFixed(6)})`);
 }
-for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
+for (const d of ['out/seasonal_mean', 'out/daily_decay_mean']) {
   const sim = await load(d), N = 32; sim.configure(N, N); sim.seed(17);
   assert.equal(sim.meta.epochs, 'mean');
   const env = envelope(sim.meta.time_mode, sim.M), G = N * N * sim.deg, I = t => G * env.I(t);
@@ -136,19 +137,21 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
   console.log(`${sim.meta.source} (${sim.meta.time_mode.kind}, mean steps): ${n} attempts used up ${n} of the integrated rate to ${worst.toExponential(1)} (relative)`);
   assert.ok(worst < 1e-9, `${d}: ${worst}`);
 }
-for (const d of ['out/seasonal_exact', 'out/daily_decay_exact', 'out/daily_rps_exact', 'out/daily_alt_exact', 'out/seasonal_thin_exact', 'out/decay_exact']) {
+for (const d of ['out/seasonal_exact', 'out/daily_decay_exact', 'out/daily_rps_exact', 'out/daily_alt_exact', 'out/seasonal_thin_exact', 'out/decay_exact',
+                 'out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt', 'out/seasonal_thin', 'out/decay']) {
   const sim = await load(d), N = 32; sim.configure(N, N); sim.seed(17);
-  assert.equal(sim.meta.epochs, 'exact');
+  const B = sim.meta.epoch_batch;
+  assert.equal(sim.meta.epochs, d.endsWith('_exact') ? 'exact' : 'batch');
   const env = envelope(sim.meta.time_mode, sim.M), G = N * N * sim.deg, I = t => G * env.I(t);
   let z2 = 0, k = 0;
   for (let i = 0; i < 400; i++) {
-    const t0 = sim.time(), n = 2000 + 37 * (i % 11);
+    const t0 = sim.time(), n = B > 1 ? B * (30 + i % 11) : 2000 + 37 * (i % 11);
     sim.run(n);
     // n attempts used up int G m over (t0, t] = Gamma(n, 1): mean n, sd sqrt(n)
     const used = I(sim.time()) - I(t0); z2 += ((used - n) / Math.sqrt(n)) ** 2; k++;
   }
   const chi = z2 / k;
-  console.log(`${sim.meta.source} (${(sim.meta.time_mode || { kind: 'constant' }).kind}, exact epochs) attempt clock: mean squared z ${chi.toFixed(3)} over ${k} runs (1 expected), t = ${sim.time().toFixed(2)}`);
+  console.log(`${sim.meta.source} (${(sim.meta.time_mode || { kind: 'constant' }).kind}, ${B > 1 ? `batches of ${B}` : 'exact epochs'}) attempt clock: mean squared z ${chi.toFixed(3)} over ${k} runs (1 expected), t = ${sim.time().toFixed(2)}`);
   assert.ok(Math.abs(chi - 1) < 0.25, `${d}: ${chi}`);
 }
 
@@ -172,7 +175,7 @@ for (const d of ['out/seasonal_exact', 'out/daily_decay_exact', 'out/daily_rps_e
     return [-sim.x.ln(U()), 'fallback'];
   };
   for (const [d, N] of [['out/seasonal_exact', 3], ['out/seasonal_exact', 8], ['out/daily_decay_exact', 3], ['out/daily_rps_exact', 3], ['out/daily_decay_exact', 8], ['out/daily_alt_exact', 3],
-                        ['out/seasonal', 3], ['out/daily_decay', 3]]) {
+                        ['out/seasonal_mean', 3], ['out/daily_decay_mean', 3]]) {
     const sim = await load(d); sim.configure(N, N);
     const exact = sim.meta.epochs === 'exact';
     const tm = sim.meta.time_mode, G = N * N * sim.deg, env = envelope(tm, sim.M);
@@ -255,4 +258,29 @@ for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_
     console.log(`daily_alt t=${t.toFixed(3)}: share of a ${frac.toFixed(4)} vs ${p.toFixed(4)} (sd ${sd.toFixed(4)})`);
     assert.ok(Math.abs(frac - p) < 5 * sd + 2e-4, `t=${t}`);
   }
+}
+
+// 8. board-wide fluctuations: the run-to-run variance of the number of
+// surviving cells in pure decay on a 32^2 board. Independent cells (the exact
+// process) give N p (1 - p). Batches of B keep it (to within the sampling
+// error of the variance, about 4.5% here); mean steps condition on the
+// attempt count and lose most of it early on.
+{
+  const N = 32, T = 0.3, runs = 1000, res = {};
+  for (const d of ['out/decay', 'out/decay_exact', 'out/decay_mean']) {
+    const sim = await load(d); sim.configure(N, N);
+    const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
+    const xs = [];
+    for (let s = 1; s <= runs; s++) {
+      sim.seed(s); sim.setTime(0); sim.attempts = 0; sim.grid().fill(A);
+      while (sim.time() < T) sim.run(1);
+      xs.push(sim.grid().filter(x => x === A).length);
+    }
+    const m = xs.reduce((a, b) => a + b) / runs, v = xs.reduce((a, x) => a + (x - m) ** 2, 0) / (runs - 1);
+    const p = m / (N * N), ref = N * N * p * (1 - p);
+    res[sim.meta.epochs] = v / ref;
+    console.log(`decay ${N}x${N} (${sim.meta.epochs}${sim.meta.epochs === 'batch' ? ' of ' + sim.meta.epoch_batch : ''}) t=${T}: surviving ${m.toFixed(1)}, variance ${v.toFixed(1)} (independent cells ${ref.toFixed(1)})`);
+  }
+  assert.ok(Math.abs(res.exact - 1) < 0.2 && Math.abs(res.batch - 1) < 0.2, JSON.stringify(res));
+  assert.ok(res.mean < 0.5, JSON.stringify(res));
 }

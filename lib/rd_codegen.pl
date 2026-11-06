@@ -55,9 +55,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % of each row's summed (A, B, C) vector
     findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases), member(_-COs, CRows),
                  member(o(x(_, E),_,_), COs) ), CEs0),
-    % Board-level attempts are spaced by the mean gap (1 in integrated attempt
-    % rate) unless --exact-epochs asks for Exp(1) gaps; see epoch_gap/2
-    ( memberchk(exact_epochs(true), Opts) -> Epochs = exact ; Epochs = mean ),
+    % Gaps between board-level attempts (see epoch_gap/2): batches of B
+    % attempts with Gamma(B) durations; B = 1 is Exp(1) gaps, B = 0 the mean
+    ( memberchk(exact_epochs(true), Opts) -> EpB = 1
+    ; memberchk(epoch_batch(EpB0), Opts) -> EpB = EpB0
+    ; EpB = 64 ),
+    must_be(nonneg, EpB),
+    ( EpB =:= 0 -> Epochs = mean ; EpB =:= 1 -> Epochs = exact ; Epochs = batch(EpB) ),
     nb_setval(rd_epochs, Epochs),
     list_to_set(CEs0, CEs), harmonic_mode(CEs, Opts, HMode), nb_setval(rd_harmonic, HMode),
     ( HMode == none -> pl_mode(CEs, Opts, PMode) ; PMode = none ), nb_setval(rd_pl, PMode),
@@ -121,6 +125,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                            maplist([fn(T,L,B), fn(T,L,B1)]>>instrument(B, B1), ClockFns0, ClockFns)
     ;   DirPick = DirPick0, ClockFns = ClockFns0 ),
     (   Profile == true -> instrument(AttemptBody0, AttemptBody) ; AttemptBody = AttemptBody0 ),
+    epoch_batch_body(EpochBatch0),
+    (   Profile == true -> instrument(EpochBatch0, EpochBatch) ; EpochBatch = EpochBatch0 ),
     Types = [ func([], [i64]), func([i64,i64,f64],[i32]), func([i64,i64,i32],[i32]),
               func([i32],[i32]), func([i32,i32,i32],[]), func([i64],[]),
               func([],[i32]), func([],[f64]), func([i64,i32],[i32]),
@@ -134,7 +140,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               % configure(w, h, topology); also lays out the clock event tree
               % after the grid (see tree_layout_instrs)
               fn(4, [i32,i32,i32,i32], ConfigureBody),
-              fn(5, [], [ local_get(0), global_set(0) ]),
+              fn(5, [], [ local_get(0), global_set(0), i32_const(0), global_set(33) ]),
               fn(6, [], [ i32_const(GridOff) ]),
               fn(7, [], [ f64_const(Bound) ]),
               fn(6, [], [ i32_const(W) ]),
@@ -172,7 +178,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     math_funcs(MathFns),
     eval_body(EvalBody),
     append([ClockFns, MathFns, [ fn(14, [], EvalBody), fn(15, [], SetNowBody), fn(15, [i32, f64, i64, f64, f64], PlSetBody),
-                                        fn(14, [f64], ZigSlow), fn(7, [i64, i32, f64], Exp1Body) ]], MoreFns),
+                                        fn(14, [f64], ZigSlow), fn(7, [i64, i32, f64], Exp1Body),
+                                        fn(13, [f64, f64, i32], EpochBatch) ]], MoreFns),
     zig_slow_body(ZigSlow), exp1_body(Exp1Body),
     Globals = [ global(i64, true, i64_const(0x853C49E6748FEA9B)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
@@ -200,7 +207,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 global(f64, true, f64_const(1.0)), global(f64, true, f64_const(0.0)),
                 % 28..31: the next attempt's 16 * segment, tau, u scale, time
                 global(i32, true, i32_const(0)), global(f64, true, f64_const(0.0)),
-                global(f64, true, f64_const(0.0)), global(f64, true, f64_const(0.0)) ],
+                global(f64, true, f64_const(0.0)), global(f64, true, f64_const(0.0)),
+                % 32: gap between attempts in the current batch, 33: attempts
+                % left in it (epoch_batch_body)
+                global(f64, true, f64_const(1.0)), global(i32, true, i32_const(0)) ],
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -209,7 +219,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 export(clock_init, func, 16), export(touch, func, 17), export(now, func, 18),
                 export(clock_params_ptr, func, 19), export(exp, func, 20), export(sin, func, 21),
                 export(cos, func, 22), export(eval_rate, func, 23), export(set_now, func, 24),
-                export(exp1, func, 27) ],
+                export(exp1, func, 27), export(epoch_batch, func, 28) ],
     Data0 = [ data(DB, DirBytes), data(TB, TableBytes) ],
     ( DirBytes0 == [] -> Data1 = Data0 ; append(Data0, [data(DirOff, DirBytes0)], Data1) ),
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
@@ -242,13 +252,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   TMode = _{ kind: "thinning" } ),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
+    ( nb_getval(rd_epochs, batch(_)) -> EpochsJ = batch ; nb_getval(rd_epochs, EpochsJ) ),
     Meta = _{ format: "rd-wasm-v3", world: _{name: WNameS, degree: K, neighbours: OffsJ, shear: ShearN},
               state_bits: W, states: NStates, bound: Bound,
               grid_offset: GridOff, initial_pages: Pages, cases: NCases,
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode, epochs: Epochs, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
+              time_mode: TMode, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds,
               certificate: Cert, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -708,14 +719,14 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
         harmonic_advance(Advance),
         % every 4096 attempts, sin and cos are recomputed from the time: equal
         % (mean) steps would otherwise round the rotation the same way each time
-        append([ [ local_get(1), i32_const(4095), i32_and, i32_eqz, if(SetSC) ], Advance, StepPlain2 ], StepPlain),
         subst_scale(StepPlain1, Scale, StepPlain2),
+        append([ [ local_get(1), i32_const(4095), i32_and, i32_eqz, if(SetSC) ], Advance, StepPlain2 ], StepPlain),
         TEnd = []
     ;   nb_current(rd_pl, pl(_, _))
     ->  pl_advance(Advance), TStart = [], TEnd = [],
         append(Advance, StepPlain2, StepPlain),
         subst_scale(StepPlain1, Scale, StepPlain2)
-    ;   nb_getval(rd_epochs, exact)
+    ;   nb_getval(rd_epochs, Ep), Ep \== mean
     ->  % Exp(1) gaps of mean dt; the kernel keeps the time for constant
         % rates too
         epoch_gap(inline(l(9, 13, 17, 18)), Gap),
@@ -916,9 +927,48 @@ exp_draw_inline(l(I64, I32, F1, _), Is) :- zig_fast(I64, I32, F1, Is).
 % averages by O(1/cells) and the law of any m cells by at most about m/cells,
 % but removes the Poisson spread of the attempt count from board-wide totals.
 % --exact-epochs draws Exp(1), for studies of those fluctuations.
-epoch_gap(_, [f64_const(1.0)]) :- nb_getval(rd_epochs, mean), !.
+epoch_gap(_, Is) :- nb_getval(rd_epochs, E), E \== exact, !, epoch_gap_mode(E, Is).
 epoch_gap(inline(Ls), Is) :- !, exp_draw_inline(Ls, Is).
 epoch_gap(call, [call(27)]).
+
+epoch_gap_mode(mean, [f64_const(1.0)]).
+epoch_gap_mode(batch(_), [ global_get(33), i32_eqz, if([call(28)]),
+                           global_get(33), i32_const(1), i32_sub, global_set(33), global_get(32) ]).
+
+% Batches (between the two): every B attempts, function 28 draws the batch's
+% length G ~ Gamma(B, 1) in integrated attempt rate and spaces its B attempts
+% evenly, G/B apart (global 32; global 33 counts the attempts left). The
+% B-th, 2B-th, ... attempts then fall exactly at Poisson epochs, so board
+% totals keep the attempt count's variance on every scale above one batch;
+% within a batch the attempt count is conditioned, as with mean steps.
+% Gamma(B, 1) by squeezing a cubed normal (Marsaglia and Tsang 2000):
+% d = B - 1/3, c = 1/sqrt(9d), v = (1 + cx)^3 with x normal (Box-Muller),
+% accepted if ln U < x^2/2 + d - dv + d ln v. Two tries keep the worst case
+% bounded; a try is rejected with probability 4.3e-4 at B = 64 (2e-5 at
+% 1024), and after two rejections (2e-7) the last proposal dv is used.
+% B = 64 by default: a refill costs about 150 instructions, two per attempt.
+% locals 0 x, 1 v, 2 tries (i32)
+epoch_batch_body(Is) :-
+    nb_getval(rd_epochs, Ep),
+    ( Ep = batch(B) -> true ; B = 2 ),
+    D is B - 1/3, C is 1 / sqrt(9*D), TwoPi is 2*pi, IB is 1 / B,
+    U = [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(0.5), f64_add,
+          f64_const(1.1102230246251565e-16), f64_mul ],
+    append([ [ f64_const(-2.0) ], U, [ call(11), f64_mul, f64_sqrt, f64_const(TwoPi) ], U,
+             [ f64_mul, call(22), f64_mul, local_tee(0),
+               f64_const(C), f64_mul, f64_const(1.0), f64_add, local_tee(1), local_get(1), f64_mul,
+               local_get(1), f64_mul, local_set(1),
+               local_get(2), i32_const(1), i32_add, local_set(2),
+               local_get(1), f64_const(0.0), f64_gt, if(Test),
+               local_get(2), i32_const(2), i32_lt_u, br_if(0) ] ], Try),
+    append([ U, [ call(11),
+                  local_get(0), local_get(0), f64_mul, f64_const(0.5), f64_mul,
+                  f64_const(D), f64_add, f64_const(D), local_get(1), f64_mul, f64_sub,
+                  f64_const(D), local_get(1), call(11), f64_mul, f64_add,
+                  f64_lt, br_if(2) ] ], Test),
+    Is = [ block([loop(Try)]),
+           f64_const(D), local_get(1), f64_const(0.0), f64_max, f64_mul, f64_const(IB), f64_mul, global_set(32),
+           i32_const(B), global_set(33) ].
 reloc_local(Map, I, I1) :-
     (   I =.. [Op, N], memberchk(Op, [local_get, local_set, local_tee]), memberchk(N-M, Map)
     ->  I1 =.. [Op, M]
@@ -1060,17 +1110,31 @@ certificate(Dispatch, Placed, StepPlain, DirCost, Cert) :-
                             W is DCost + Scan + MaxFire + 2 ), Worst0),
     ( var(Worst0) -> Worst = 2 ; Worst = Worst0 ),
     instr_count(StepPlain, S0), next_instrs(NB), length(NB, LNB),
-    Step is S0 + 2*LNB + 5 + DirCost,  % RNG calls, loop exit and back edge, direction choice, clocks
+    epoch_worst(EW),
+    Step is S0 + 2*LNB + 5 + DirCost + EW,  % RNG calls, loop exit and back edge, direction choice, epoch gaps
     Total is Worst + Step,
     aggregate_all(max(M), (member(G, Placed), member(pu(_,_,_,_,_,M), G)), MaxRow0),
     ( var(MaxRow0) -> MaxRow = 0 ; MaxRow = MaxRow0 ),
     Cert = _{ unit: "wasm instructions executed (static count)",
               attempt_worst_case: Worst,
-              per_attempt_overhead: Step,
+              per_attempt_overhead: Step, epoch_gap_extra: EW,
               total_worst_case_per_attempt: Total,
               max_outcomes_per_row: MaxRow,
               runtime_recursion: 0, heap_allocation_per_attempt: 0,
               scratch_bytes: 16 }.
+
+% Worst case of the epoch gap beyond its inline code: the ziggurat's slow
+% path (two uniforms, an exp and a log) for exact epochs, or a batch refill
+% (two tries of three uniforms, three logs and a cosine) for batches.
+epoch_worst(C) :-
+    nb_getval(rd_epochs, E),
+    next_instrs(NB), length(NB, LNB), ln_body(Ln), instr_count(Ln, CL),
+    math_funcs([fn(_,_,Exp), _, fn(_,_,Cos)]), instr_count(Exp, CE), instr_count(Cos, CC),
+    (   E == mean -> C = 0
+    ;   E == exact -> zig_slow_body(Z), instr_count(Z, CZ), C is CZ + 2*LNB + CE + CL
+    ;   epoch_batch_body(Is), Is = [block([loop(Try)])|Post],
+        instr_count(Try, CT), instr_count(Post, CP),
+        C is 2*(CT + 3*LNB + 3*CL + CC) + CP + 2 ).
 
 % Non-firing units stop at the row-total skip (prefix only); at most one unit
 % scans a row, and it either fires or exits after MaxRow iterations.
