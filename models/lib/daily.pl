@@ -25,9 +25,10 @@
 %    recognizes this form, stores each rule's value and slope per quarter
 %    day, and draws exact attempt times (see spec/rdc-spec.tex,
 %    piecewise-linear mode).
-% 4. Each pulse is written as periodic(T, D, Knots): its value at the knots
-%    of a day of length D, linear in between and repeating every day, so
-%    the compiler reads it as a piecewise-linear function directly.
+% 4. Each pulse is written as periodic(T, D, Knots): its values at knots
+%    placed at fractions of a day of length D, linear in between and
+%    repeating every day, so the compiler reads it as a piecewise-linear
+%    function directly.
 
 daily_rate(K, R) :- daily(K, Ws), weighted(Ws, R).
 daily_rate(K, R) :- rate(K, R), \+ has_daily(K).
@@ -39,11 +40,8 @@ weighted([B-W|Ws], W * F + R) :- pulse(B, F), weighted(Ws, R).
 pulse(always, 1).
 pulse(B, F) :- B \== always, basis(B, F).
 
-% t = 0 is midnight. Q is a quarter of the day (6:00), H half (noon) and Q3
-% three quarters (18:00).
-time_basis(night, T, periodic(T, D, [0-1, Q-0, Q3-0])) :- hours(D, Q, _, Q3).    % peaks at midnight
-time_basis(day, T, periodic(T, D, [Q-0, H-1, Q3-0])) :- hours(D, Q, H, Q3).      % peaks at noon
-time_basis(morning, T, periodic(T, D, [0-0, Q-1, H-0])) :- hours(D, Q, H, _).    % peaks at 6:00
-time_basis(evening, T, periodic(T, D, [0-0, H-0, Q3-1])) :- hours(D, _, H, Q3).  % peaks at 18:00
-
-hours(D, Q, H, Q3) :- day_length(D), Q is D / 4, H is D / 2, Q3 is 3 * D / 4.
+% t = 0 is midnight; knots are fractions of the day (0.25 is 6:00).
+time_basis(night, T, periodic(T, D, [0-1, 0.25-0, 0.75-0])) :- day_length(D).    % peaks at midnight
+time_basis(day, T, periodic(T, D, [0.25-0, 0.5-1, 0.75-0])) :- day_length(D).    % peaks at noon
+time_basis(morning, T, periodic(T, D, [0-0, 0.25-1, 0.5-0])) :- day_length(D).   % peaks at 6:00
+time_basis(evening, T, periodic(T, D, [0-0, 0.5-0, 0.75-1])) :- day_length(D).   % peaks at 18:00

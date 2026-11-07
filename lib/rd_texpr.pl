@@ -23,9 +23,10 @@ over T, written here with T replaced by the atom '$t':
         | min(E,E) | max(E,E) | abs(E) | sqrt(E) | sin(E) | cos(E) | exp(E)
         | acos(cos(E))   (E folded into [0, pi]: piecewise linear in E)
         | periodic('$t', P, [X0-V0, X1-V1, ...])
-                         (period P > 0, knots 0 =< X0 < X1 < ... < P with
-                          numeric values; linear between knots, and from the
-                          last knot to the first plus P)
+                         (period P > 0; knots at fractions of the period,
+                          0 =< X0 < X1 < ... < 1, with numeric values;
+                          linear between knots, and from the last knot to
+                          the first one period later)
 
 texpr_bounds/3 is interval arithmetic over t in [0, inf): a rate is accepted
 only if its lower bound is >= 0 and its upper bound is finite. The upper bound
@@ -71,11 +72,12 @@ texpr_bounds(E, Lo, Hi) :-
 texpr_pl(E, P, Ks) :- pl(E, per(P, Ks0)), pl_simplify(Ks0, P, Ks).
 
 % periodic(t, P, Knots): P a positive number, knots X-V with numeric X, V,
-% 0 =< X < P, strictly increasing in X; as floats
+% X a fraction of the period, 0 =< X < 1, strictly increasing; returned as
+% times (X P) and floats
 periodic_knots(P, Ks, P1-Ks1) :-
-    number(P), P > 0, is_list(Ks), Ks = [_|_],
-    maplist([X-V, X1-V1]>>( number(X), number(V), X >= 0, X < P, X1 is float(X), V1 is float(V) ), Ks, Ks1),
-    increasing(Ks1), P1 is float(P).
+    number(P), P > 0, is_list(Ks), Ks = [_|_], P1 is float(P),
+    maplist({P1}/[X-V, X1-V1]>>( number(X), number(V), X >= 0, X < 1, X1 is X * P1, V1 is float(V) ), Ks, Ks1),
+    increasing(Ks1).
 increasing([_]) :- !.
 increasing([X0-_, X1-V1|T]) :- X0 < X1, increasing([X1-V1|T]).
 

@@ -277,14 +277,15 @@ r(a, X, b, X, 0.3 * (1 + sin(T))) :- time(T).
 Rates are arithmetic terms over T built from numbers, `pi`, `+ - * /`,
 integer powers, `min`, `max`, `abs`, `sqrt`, `sin`, `cos`, `exp`, and
 `acos(cos(X))`, which is X folded into [0, pi] (a triangle wave in X), and
-`periodic(T, P, [X0-V0, X1-V1, ...])`, the values Vi at knots
-0 =< X0 < X1 < ... < P, linear between them and repeating with period P.
+`periodic(T, P, [X0-V0, X1-V1, ...])`, the values Vi at knots placed at
+fractions of the period, 0 =< X0 < X1 < ... < 1, linear between them and
+repeating with period P.
 
 **Declared basis functions.** A model can name its time functions and keep
 time out of the rules altogether:
 
 ```prolog
-time_basis(night, T, periodic(T, 4, [0-1, 1-0, 3-0])).    % a model predicate: the body may compute E
+time_basis(night, T, periodic(T, 4, [0-1, 0.25-0, 0.75-0])).  % a model predicate: the body may compute E
 time_basis(season, T, 1 + sin(2 * pi * T / 365)).
 r(a, X, b, X, R) :- basis(night, N), basis(season, S), R = 0.05 + 0.4 * N + 0.1 * S.
 ```
@@ -465,9 +466,9 @@ r(c(G, wolf), c(H, none), c(G, none), c(H, wolf), R) :- daily_rate(wolf_move, R)
 ```
 
 The header declares the pulses with `time_basis/3` as `periodic` knots, for
-example `time_basis(night, T, periodic(T, D, [0-1, Q-0, Q3-0]))`, where Q
-is a quarter of the day (6:00) and Q3 three quarters (18:00): 1 at
-midnight, falling to 0 by 6:00, 0 until 18:00, rising back to 1, and `daily_rate/2` reaches them through
+example `time_basis(night, T, periodic(T, D, [0-1, 0.25-0, 0.75-0]))` on a
+day of length D: 1 at midnight, falling to 0 by 6:00 (a quarter of the
+day), 0 until 18:00, rising back to 1, and `daily_rate/2` reaches them through
 `basis/2`. Each pulse lies in [0, 1], so each weighted term is itself a
 rate, and a rule is a superposition of Poisson channels sharing one
 separable time dependence. The four pulses add up to 1, so the weights reach
