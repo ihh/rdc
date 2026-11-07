@@ -1,0 +1,8 @@
+# included by rates.txt
+!START_TRANSITION_RULES
+(1/4) A -> B          # a fraction
+{3} A + A -> C + D    # braces, identical reactants
+A + B -> C + D (2)    # rate at the end
+X + Y ->(.5) Y + X    # rate after the arrow, Python-style number
+% a comment line
+!END_TRANSITION_RULES

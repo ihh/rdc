@@ -56,7 +56,7 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     opt(Opts, merge, true, DoMerge),
     dispatch_mode(TagW, NA, Mode),
     group_keys(Mode, TagW, NA, Keys),            % [ta-tb] (any = -1)
-    maplist(group_units(TagW, Units0), Keys, GroupUnits0),
+    group_all(Mode, TagW, Units0, Keys, GroupUnits0),
     % identical groups share code
     maplist([Us, Os-Us]>>maplist([U,O]>>arg(6,U,O), Us, Os), GroupUnits0, Keyed),
     findall(Os, member(Os-_, Keyed), AllOs), list_to_set(AllOs, UniqOs),
@@ -90,6 +90,25 @@ dispatch_mode(_, _, none).
 group_keys(none, _, _, [any-any]).
 group_keys(a, _, NA, Keys) :- N1 is NA-1, findall(I-any, between(0, N1, I), Keys).
 group_keys(ab, _, NA, Keys) :- N1 is NA-1, findall(I-J, (between(0, N1, I), between(0, N1, J)), Keys).
+
+% The units of every dispatch key. With dispatch on A's tag, a unit whose A
+% test covers the whole tag belongs to one key only, so units are bucketed
+% by that tag first; the rest are tested against every key.
+group_all(a, TagW, Units, Keys, Groups) :- !,
+    TM is (1 << TagW) - 1,
+    partition({TM}/[u(t(MA,_,_,_),_,_,_,_,_)]>>(MA /\ TM =:= TM), Units, Fixed, Other),
+    findall(TA-U, ( member(U, Fixed), U = u(t(_,VA,_,_),_,_,_,_,_), TA is VA /\ TM ), Tagged),
+    maplist({TagW, Tagged, Other}/[TA-any, G]>>(
+                findall(U, member(TA-U, Tagged), Us1),
+                group_units(TagW, Other, TA-any, G2),
+                group_units(TagW, Us1, TA-any, G1),
+                merge_by_origin(G1, G2, G) ),
+            Keys, Groups).
+group_all(_, TagW, Units, Keys, Groups) :- maplist(group_units(TagW, Units), Keys, Groups).
+
+% the two lists in the original unit order (by origin, as the cases are numbered)
+merge_by_origin(G1, G2, G) :-
+    append(G1, G2, G0), map_list_to_pairs([U, O]>>arg(6, U, O), G0, P), keysort(P, PS), pairs_values(PS, G).
 
 % Units compatible with a dispatch key, with the dispatched tag bits removed
 % from their tests (the br_table already established them).
@@ -155,21 +174,34 @@ row_peak(Os, T) :-
 % Candidates are ordered by raw (uncompressed) growth; a merge is accepted if
 % the merged table, after equivalence-class compression, fits MaxMerge.
 % Raw merged tables up to EnumLimit entries are enumerated to find out.
-merge_group(MaxMerge, Units, Out) :-
+% A pair that fails the cap is remembered (by the units' origins), since it
+% fails again in every later round of the same group.
+merge_group(MaxMerge, Units, Out) :- merge_group(MaxMerge, Units, [], Out).
+
+merge_group(MaxMerge, Units, Failed, Out) :-
     EnumLimit is min(65536, max(4096, MaxMerge * 16)),
     findall(c(Growth, I, J),
             ( nth0(I, Units, U1), nth0(J, Units, U2), I < J,
+              \+ failed_pair(U1, U2, Failed),
               merged_comps(U1, U2, _, Raw), Raw =< EnumLimit,
               arg(3, U1, S1), arg(3, U2, S2), Growth is Raw - S1 - S2 ),
             Cands0),
     msort(Cands0, Cands),
-    (   member(c(_, I, J), Cands),
-        nth0(I, Units, U1), nth0(J, Units, U2),
-        merge_units(U1, U2, U0), compress(U0, U),
-        arg(3, U, Size), Size =< MaxMerge
+    first_merge(Cands, Units, MaxMerge, Failed, Result),
+    (   Result = merged(I, J, U, Failed1)
     ->  nth0(J, Units, _, Rest0), nth0(I, Rest0, _, Rest1), nth0(I, Units1, U, Rest1),
-        merge_group(MaxMerge, Units1, Out)
+        merge_group(MaxMerge, Units1, Failed1, Out)
     ;   Out = Units ).
+
+first_merge([], _, _, _, none).
+first_merge([c(_, I, J)|Cs], Units, MaxMerge, Failed, Result) :-
+    nth0(I, Units, U1), nth0(J, Units, U2),
+    merge_units(U1, U2, U0), compress(U0, U), arg(3, U, Size),
+    (   Size =< MaxMerge -> Result = merged(I, J, U, Failed)
+    ;   arg(6, U1, O1), arg(6, U2, O2),
+        first_merge(Cs, Units, MaxMerge, [O1-O2|Failed], Result) ).
+
+failed_pair(U1, U2, Failed) :- arg(6, U1, O1), arg(6, U2, O2), memberchk(O1-O2, Failed).
 
 % Bit ranges a unit reads: key components, and runs of 1-bits in its masks.
 unit_ranges(u(t(MA,_,MB,_), Comps, _, _, _, _), Rs) :-

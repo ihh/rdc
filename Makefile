@@ -89,7 +89,33 @@ models/cavern_tiny.pl models/cavern_large.pl: models/cavern_rules.inc
 
 PROF = rps cavern_tiny cavern_large
 
-test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS) out/geology_alone/model.wasm
+# surface CRN manifests (models/scrn) imported by tools/scrn_import.pl
+SCRN = rates pair hex_wrap hex_edge
+out/scrn/%.pl: models/scrn/%.txt tools/scrn_import.pl
+	@mkdir -p out/scrn
+	$(SWIPL) tools/scrn_import.pl -- $< out/scrn/$*
+out/scrn/rates.pl: models/scrn/rates_rules.txt
+out/scrn/%/model.wasm: out/scrn/%.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/scrn/$*
+scrn: $(SCRN:%=out/scrn/%/model.wasm)
+	node tests/test_scrn.mjs
+.PRECIOUS: out/scrn/%.pl
+# the surface CRN simulator's own examples (GPL-3, not included): import
+# every manifest of a checkout of github.com/sclamons/surface_crns, compile
+# those with at most 400 species, and check the Rule 110 example's output.
+#   make scrn-examples SCRN_EXAMPLES=path/to/surface_crns/examples
+scrn-examples:
+	@test -d "$(SCRN_EXAMPLES)" || { echo "set SCRN_EXAMPLES to the examples folder of a surface_crns checkout"; exit 2; }
+	@mkdir -p out/scrn-examples
+	@find "$(SCRN_EXAMPLES)" -name '*manifest*.txt' | while read f; do b=$$(basename "$$f" .txt); \
+	  $(SWIPL) tools/scrn_import.pl -- "$$f" out/scrn-examples/$$b > /dev/null 2> out/scrn-examples/$$b.err \
+	    || { echo "not imported: $$b: $$(cat out/scrn-examples/$$b.err)"; continue; }; \
+	  n=$$(grep -c '^cell' out/scrn-examples/$$b.pl); \
+	  if [ $$n -gt 400 ]; then echo "skipped: $$b ($$n species)"; continue; fi; \
+	  $(SWIPL) rdc.pl -- out/scrn-examples/$$b.pl out/scrn-examples/$$b | grep compiled; done
+	node tests/scrn_rule110.mjs out/scrn-examples
+
+test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS) out/geology_alone/model.wasm $(SCRN:%=out/scrn/%/model.wasm)
 	$(SWIPL) -g run_tests -t halt tests/test_compiler.pl
 	node tests/test_wasm.mjs out/rps
 	node tests/test_wasm.mjs out/cavern_tiny
@@ -104,6 +130,7 @@ test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS
 	node tests/test_clock.mjs
 	node tests/test_time.mjs
 	node tests/test_geology.mjs
+	node tests/test_scrn.mjs
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)
 	cd v0 && $(SWIPL) -q -g run_tests -t halt -s tests/test_compiler.pl && node tests/test_runtime.mjs
 
@@ -158,4 +185,4 @@ foodweb:
 	  swipl rdc.pl -- models/foodweb/$$w.pl out/$$w && \
 	  node tests/foodweb_run.mjs out/$$w out/$${w}_mfres.json 128 1500 2 || exit 1; done
 
-.PHONY: all test bench perf clean viewer fuzz spectrum foodweb
+.PHONY: all test bench perf clean viewer fuzz spectrum foodweb scrn scrn-examples

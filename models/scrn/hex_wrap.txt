@@ -1,0 +1,14 @@
+# Hex adjacency with wrap: every Y is a neighbour of an X, no Z is.
+# X at (0, 0) (even row, at the corner) and (3, 1) (odd row).
+geometry = hex
+wrap = True
+!START_TRANSITION_RULES
+(1) X + Y -> X + W
+(1) X + Z -> X + V
+!END_TRANSITION_RULES
+!START_INIT_STATE
+X Y Z Y Y Y
+Y Z Y X Y Y
+Z Z Z Y Y Z
+Y Z Z Z Z Y
+!END_INIT_STATE

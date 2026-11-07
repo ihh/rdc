@@ -162,3 +162,13 @@ export function readProfile(sim) {
 export function resetProfile(sim) {
   const m = sim.meta; new Uint8Array(sim.x.memory.buffer, sim.x.prof_ptr(), 4 * m.profile_bins + 16).fill(0);
 }
+
+// Set the grid from state names, for models whose states are atoms (as
+// tools/scrn_import.pl writes them, with the names in its .grid.json).
+export function setGridByNames(sim, names) {
+  const ct = sim.meta.cell_type, code = new Map();
+  for (let i = 0; i < ct.alts.length; i++) code.set(decode(ct, BigInt(i)), BigInt(i));
+  const g = sim.grid();
+  if (names.length !== g.length) throw new Error(`grid has ${g.length} cells, names ${names.length}`);
+  names.forEach((n, i) => { const c = code.get(n); if (c === undefined) throw new Error(`unknown state ${n}`); g[i] = c; });
+}

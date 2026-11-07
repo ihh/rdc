@@ -724,6 +724,72 @@ comparison), now fixed. Its design problems:
 5. **No helpers.** Only ground facts and comparison guards: no recursion,
    negation or helper rules.
 
+## Surface CRNs: importing simulator manifests
+
+`tools/scrn_import.pl` reads a manifest of the surface CRN simulator
+(Clamons, Qian and Winfree 2020; the web version at
+dna.caltech.edu/Surface_CRN_Simulator, the package at
+github.com/sclamons/surface_crns) and writes an rdc model and its initial
+state:
+
+    swipl tools/scrn_import.pl -- MANIFEST OUT    # OUT.pl and OUT.grid.json
+    swipl rdc.pl -- OUT.pl OUTDIR
+
+and `setGridByNames(sim, grid.grid)` (runtime) loads the initial state. It
+reads the whole manifest format: transition rules with the rate in `(..)`
+or `{..}` anywhere in the line (fractions and Python-style numbers such as
+`.03` included), the initial state (whitespace- or comma-separated), the
+colormap (with classes), `!INCLUDE`, comments, and the settings `geometry`
+(square or hex) and `wrap`. Totalistic rules are not supported.
+
+The simulator fires a unimolecular rule (r) A -> B at rate r per site, and a
+bimolecular rule (r) A + B -> C + D at rate r per unordered adjacent pair
+holding A and B (each orientation at rate r when A = B). rdc rates are per
+oriented bond, so a bimolecular rule is written once, on bonds from A to B,
+and a unimolecular rule as r/k on each of a site's k bonds. The square grid
+is the `vn` world. The hex grid (offset rows) is the axial `hex` world:
+offset cell (x, y) is axial (x - floor(y/2) mod W, y), and with wrap the
+sheared torus is the simulator's. Without wrap the grid is padded on the
+right and at the bottom with an inert state `edge` that no rule reads, which
+on the torus separates opposite sides exactly.
+
+`make scrn` imports `models/scrn/*.txt` and runs `tests/test_scrn.mjs`:
+every rate syntax and the per-bond rates; one A next to one B reacting by
+t = 1 in 0.6305 of 4,000 runs (exact 1 - 1/e = 0.6321, sd 0.0076); and hex
+adjacency with and without wrap, where every true neighbour of a marker is
+reached and no other site is.
+
+Writing the hex test found a bug in the kernel: the uniformized kernel for
+non-directional models computed neighbours on an unsheared torus, so hex
+worlds without `dir/3` wrapped vertically without the half-height shift
+(still a hex torus, but not the rectangle the world declares). It now uses
+the same neighbour code as the directional and clocked kernels.
+
+## Compile-time scaling
+
+`python3 tools/bench_compile.py run [--limit S] [--jobs N] [--quick]` compiles
+random flat models (S atom species, R random constant-rate rules, with and
+without merging), the bundled models and any imported surface CRN examples
+(`make scrn-examples`), recording compile time, the certified worst case
+and table size in `bench/compile.json`; `plot` draws `spec/fig-compile.pdf`
+(Fig. 1 of the spec). On a Xeon W-3223 (four compiles at a time, 600 s
+limit):
+
+| S | R | compile (merging) | tau_max | compile (no merging) | tau_max |
+|---:|---:|---:|---:|---:|---:|
+| 64 | 1,024 | 6.6 s | 381 | 1.8 s | 1,034 |
+| 256 | 4,096 | 52.6 s | 449 | 8.3 s | 1,077 |
+| 1,024 | 4,096 | 88.7 s | 347 | 17.2 s | 587 |
+| 1,024 | 16,384 | out of stack | | out of stack | |
+| 4,096 | 4,096 | over 600 s | | 56.9 s | 147,021 |
+
+Dispatch on a state's tag stops at 1,024 values, so beyond that every
+attempt runs every unit's tests. Structured models compile quickly at far
+larger state counts (cavern rules, 263,680 states: 4.3 s; cavern world,
+2.6 M states: 17 s). Building the benchmark exposed two quadratic analyses,
+now indexed with byte-identical output: the uniformization bound (64
+species, 256 rules: 120 s to 1 s) and grouping units by dispatch key.
+
 ## Food webs and mean field
 
 The world will be assembled from parts that sit near equilibria we can

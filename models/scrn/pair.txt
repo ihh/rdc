@@ -1,0 +1,7 @@
+# One A next to one B, no wrap: the pair reacts at rate 1.
+!START_TRANSITION_RULES
+(1) A + B -> C + D
+!END_TRANSITION_RULES
+!START_INIT_STATE
+A,B
+!END_INIT_STATE

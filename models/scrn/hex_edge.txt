@@ -1,0 +1,14 @@
+# Hex adjacency without wrap, odd height (two padding rows): every Y is a
+# neighbour of an X, no Z is (Zs sit where a wrapped grid would touch an X).
+geometry = hex
+!START_TRANSITION_RULES
+(1) X + Y -> X + W
+(1) X + Z -> X + V
+!END_TRANSITION_RULES
+!START_INIT_STATE
+X Y Z Z Z Z Z
+Y Z Z Z Z Z Z
+Z Z Z Z Z Z Y
+Z Z Z Z Z Y X
+Z Z Z Z Z Z Y
+!END_INIT_STATE

@@ -35,6 +35,7 @@ case is re-tabulated. Budgets are enforced before any enumeration.
 :- use_module(library(apply)).
 :- use_module(library(pairs)).
 :- use_module(library(aggregate)).
+:- use_module(library(assoc)).
 :- use_module(rd_texpr).
 
 %% Rates of outcomes are numbers, or x(Upper, Expr) for time-dependent rates
@@ -365,20 +366,49 @@ consistent_copies([First|Rest], PassRecs, Copies, Bad) :-
 %% summed per pair, but only within groups that are pairwise compatible on
 %% their mask tests: for any (A,B) the cases whose tests pass are pairwise
 %% compatible, so  max_c sum_{c' compatible with c}  is a valid bound.
+%% Per pair, c and c' range only over the cases with a positive value there
+%% (the cases L_p): if the passing cases P meet L_p, any c in their
+%% intersection bounds the total, and otherwise the total is 0. Entries are
+%% indexed by what they name: both sides c(A,B), one side a(A) or b(B) (the
+%% other is any), or neither; L_p for p = (A,B) is the union of c(A,B),
+%% a(A), b(B) and the all entries. Only pairs whose L_p can differ are
+%% visited: those with a c entry, those with an a or b entry paired with a
+%% value no entry names (none), the cross pairs of a and b entries, and
+%% (none, none). This costs about sum_p |L_p|^2 instead of cases^2 x pairs
+%% (268 million steps for 256 random rules on 64 states).
 
 uniformization_bound([], 0.0) :- !.
 uniformization_bound(Cases, Bound) :-
     Cases = [case(_,_,_,_,_,_,_,_)|_],
     maplist(case_top_profile, Cases, Profiles),
-    pairs_keys_values(CP, Cases, Profiles),
-    findall(IA-IB, ( member(_-Pr, CP), member(p(IA,IB,_), Pr) ), Pairs0),
-    concrete_pairs(Pairs0, Pairs),
+    Cs =.. [cs|Cases],
+    findall(K-(I-V), ( nth1(I, Profiles, Pr), member(p(A,B,V), Pr), V > 0, entry_key(A, B, K) ), Es0),
+    msort(Es0, Es), group_pairs_by_key(Es, ByKey), list_to_assoc(ByKey, Idx),
+    findall(A-B, member(c(A,B)-_, ByKey), P1),
+    findall(A-none, member(a(A)-_, ByKey), P2),
+    findall(none-B, member(b(B)-_, ByKey), P3),
+    findall(A-B, ( member(a(A)-_, ByKey), member(b(B)-_, ByKey) ), P4),
+    append([P1, P2, P3, P4, [none-none]], Pairs),
     aggregate_all(max(S),
-        ( member(C-_, CP), member(IA-IB, Pairs),
-          aggregate_all(sum(X), ( member(C2-Pr2, CP), compatible(C, C2),
-                                  profile_value(Pr2, IA, IB, X) ), S) ),
+        ( member(A-B, Pairs),
+          findall(IV, ( member(K, [c(A,B), a(A), b(B), all]), get_assoc(K, Idx, IVs0), member(IV, IVs0) ), L0),
+          msort(L0, L1), max_per_case(L1, L),
+          member(I-_, L), arg(I, Cs, C),
+          aggregate_all(sum(X), ( member(I2-X, L), arg(I2, Cs, C2), compatible(C, C2) ), S) ),
         Bound0),
-    Bound is float(Bound0).
+    ( var(Bound0) -> Bound = 0.0 ; Bound is float(Bound0) ).
+
+entry_key(A, B, K) :-
+    (   A \== any, B \== any -> K = c(A,B)
+    ;   A \== any -> K = a(A)
+    ;   B \== any -> K = b(B)
+    ;   K = all ).
+
+% several entries of one case at a pair: its largest (as profile_value/4)
+max_per_case([], []).
+max_per_case([I-V|T], Out) :-
+    (   T = [I2-V2|T2], I2 == I -> V3 is max(V, V2), max_per_case([I-V3|T2], Out)
+    ;   Out = [I-V|Out1], max_per_case(T, Out1) ).
 
 concrete_pairs(Ps0, Ps) :-
     findall(A, (member(A-_, Ps0), A \== any), As0), sort(As0, As1),

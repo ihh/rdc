@@ -724,7 +724,10 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
              call(0), local_tee(9), i64_const(0xFFFFFFFF), i64_and,
              global_get(3), i64_extend_i32_u, i64_mul, i64_const(32), i64_shr_u, i32_wrap_i64,
              local_set(3),
-             local_get(11), global_get(1), i32_mul, local_get(10), i32_add, local_set(2),
+             local_get(11), global_get(1), i32_mul, local_get(10), i32_add, local_set(2) | Nb ],
+    % the neighbour j (local 4); a sheared world (hex) shifts x when y wraps
+    (   nb_getval(rd_world_shear, none)
+    ->  NbIs = [
              global_get(4), i32_const(6), i32_shl, local_get(3), i32_const(3), i32_shl, i32_add,
              local_set(12),
              % ny = y + dy + H lies in [H-1, 2H]: subtract H while >= H (twice); nx likewise
@@ -735,7 +738,9 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
              local_get(10), local_get(12), i32_load(DB), i32_add, global_get(1), i32_add,
              local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
              local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
-             i32_add, local_set(4),
+             i32_add, local_set(4) ]
+    ;   NbIs = Neighbour ),
+    append(NbIs, [
              local_get(2), i32_const(3), i32_shl, i64_load(GridOff), local_set(6),
              local_get(4), i32_const(3), i32_shl, i64_load(GridOff), local_set(7),
              local_get(6), local_get(7),
@@ -744,7 +749,7 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
              if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
                   local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
                   local_get(8), i32_const(1), i32_add, local_set(8) ]),
-             local_get(1), i32_const(1), i32_add, local_set(1) ],
+             local_get(1), i32_const(1), i32_add, local_set(1) ], Nb),
     % Time-dependent rates: global 9 (now) advances by global 15 = 1/(cells
     % deg M) before each attempt, so the thinning step evaluates r(t) at the
     % attempt's own time; run() starts from now (local 16) and ends exactly at

@@ -1,0 +1,12 @@
+# Rate syntax and semantics: tests/test_scrn.mjs checks the imported rates.
+wrap = True
+!INCLUDE rates_rules.txt
+!START_COLORMAP
+{letters} A, B: (200, 30, 30)
+C: (0, 0, 255)
+!END_COLORMAP
+!START_INIT_STATE
+A A B C
+D X Y A
+B B B B
+!END_INIT_STATE
