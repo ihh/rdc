@@ -775,6 +775,8 @@ and table size in `bench/compile.json`; `plot` draws `spec/fig-compile.pdf`
 (Fig. 1 of the spec). On a Xeon W-3223 (four compiles at a time, 600 s
 limit):
 
+![Compile time and certified worst case against species](spec/fig-compile.png)
+
 | S | R | compile (merging) | tau_max | compile (no merging) | tau_max |
 |---:|---:|---:|---:|---:|---:|
 | 64 | 1,024 | 6.6 s | 381 | 1.8 s | 1,034 |
