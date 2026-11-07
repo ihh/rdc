@@ -3,6 +3,7 @@
                       texpr_eval/3,       % +Expr, +T, -Value
                       texpr_wasm/3,       % +Expr, +TLocal, -Instrs
                       texpr_harmonic/5,   % +Expr, -Omega, -A, -B, -C
+                      texpr_desugar/2,    % +Expr, -Expr (sinusoidal/3 expanded)
                       texpr_freqs/2,      % +Expr, -Omegas (A + sum of sinusoids)
                       texpr_trig/4,       % +Expr, +Omega0, +K, -[A, B1, C1, .., BK, CK]
                       texpr_pl/3,         % +Expr, -Period, -Knots
@@ -27,6 +28,10 @@ over T, written here with T replaced by the atom '$t':
                           0 =< X0 < X1 < ... < 1, with numeric values;
                           linear between knots, and from the last knot to
                           the first one period later)
+        | sinusoidal('$t', P, Phase)
+                         ((1 + cos(2 pi (t / P - Phase))) / 2: in [0, 1],
+                          period P > 0, peak at the fraction Phase of the
+                          period; expanded to cos by texpr_desugar/2)
 
 texpr_bounds/3 is interval arithmetic over t in [0, inf): a rate is accepted
 only if its lower bound is >= 0 and its upper bound is finite. The upper bound
@@ -47,6 +52,7 @@ ok(pi) :- !.
 ok(-A) :- !, ok(A).
 ok(acos(cos(A))) :- !, ok(A).
 ok(periodic(X, P, Ks)) :- !, X == '$t', periodic_knots(P, Ks, _).
+ok(sinusoidal(X, P, Ph)) :- !, X == '$t', number(P), P > 0, number(Ph).
 ok(A**N) :- !, integer(N), N >= 0, ok(A).
 ok(A^N) :- !, integer(N), N >= 0, ok(A).
 ok(E) :- E =.. [F, A, B], memberchk(F, [+, -, *, /, min, max]), !, ok(A), ok(B).
@@ -171,6 +177,16 @@ pl_drop(Ks, P, Tol, Ks1) :-
     abs(V0 + (V1 - V0) * (X - A) / (B - A) - V) =< Tol, !,
     nth0(I, Ks, _, Ks1).
 pl_drop(Ks, _, _, Ks).
+
+%% sinusoidal(t, P, Phase) = 0.5 + 0.5 cos(2 pi (t / P - Phase)), so that
+%% every analysis sees a plain cosine (harmonic mode recognizes it).
+texpr_desugar(X, X) :- var(X), !.
+texpr_desugar(sinusoidal(X, P, Ph), 0.5 + 0.5 * cos(W * X - Ph1)) :- !,
+    ( X == '$t', number(P), P > 0, number(Ph) -> true ; rd_error(unsupported_time_expression, sinusoidal(X, P, Ph)) ),
+    W is 2 * pi / P, Ph1 is 2 * pi * Ph.
+texpr_desugar(X, X) :- atomic(X), !.
+texpr_desugar(periodic(X, P, Ks), periodic(X, P, Ks)) :- !.
+texpr_desugar(T, T1) :- T =.. [F|As], maplist(texpr_desugar, As, Bs), T1 =.. [F|Bs].
 
 %% Declared basis functions (time_basis/3): a rate holds '$basis'(Name)
 %% symbols, which must occur linearly: in sums, differences and negation,
@@ -332,7 +348,7 @@ min_l(L, M) :- ( memberchk(ninf, L) -> M = ninf ; exclude(==(inf), L, L1), ( L1 
 max_l(L, M) :- ( memberchk(inf, L) -> M = inf ; exclude(==(ninf), L, L1), ( L1 == [] -> M = ninf ; max_list(L1, M) ) ).
 
 %% Evaluation at time T (reference semantics and the Prolog IR interpreter).
-texpr_eval(E, T, V) :- subst(E, T, E1), V0 is E1, V is float(V0).
+texpr_eval(E0, T, V) :- texpr_desugar(E0, E), subst(E, T, E1), V0 is E1, V is float(V0).
 
 subst('$t', T, T) :- !.
 subst(periodic(A, P, Ks), T, V) :- !, subst(A, T, A1), X is A1, periodic_knots(P, Ks, P1-Ks1), periodic_value(X, P1, Ks1, V).

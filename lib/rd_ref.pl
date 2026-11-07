@@ -55,7 +55,7 @@ check_outcome(Model, I, Line, A, B, o(C,D,R), o(C,D,V)) :-
     ; ground(R), has_basis(R) ->
         model_time_bases(Model, Defs), expand_basis(R, Defs, R1),
         ( nb_current(rd_time, Now) -> true ; Now = 0.0 ), texpr_eval(R1, Now, V0)
-    ; ground(R), catch(V0 is R, _, fail) -> true
+    ; ground(R), catch(texpr_eval(R, 0.0, V0), _, fail) -> true
     ; rd_error(rate_not_numeric, clause(I,Line,A,B,R)) ),
     V is float(V0),
     ( V >= 0, V =:= V, V < inf -> true ; rd_error(rate_not_finite_nonnegative, clause(I,Line,A,B,V)) ),

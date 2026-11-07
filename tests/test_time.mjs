@@ -59,7 +59,7 @@ function envelope(tm, bound) {
 }
 
 // 2. per-pair rates at several times
-for (const d of ['out/seasonal', 'out/harmonics', 'out/timed_mix', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt', 'out/timed_mix_basis', 'out/daily_rps_basis']) {
+for (const d of ['out/seasonal', 'out/harmonics', 'out/sinusoidal', 'out/timed_mix', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt', 'out/timed_mix_basis', 'out/daily_rps_basis']) {
   const sim = await load(d), vec = JSON.parse(fs.readFileSync(`${d}/vectors.json`));
   sim.configure(8, 8); let n = 0;
   for (const { t, pairs } of vec.at) {
@@ -91,8 +91,11 @@ const daily = t => 0.05 * t + 0.4 * nightInt(t);
 // harmonics.pl: 0.05 + 0.03 (1 + sin t) + 0.02 (1 + cos 2t) + 0.01 (1 - sin(3t + 0.5))
 const harmonics = t => 0.05 * t + 0.03 * (t + 1 - Math.cos(t)) + 0.02 * (t + Math.sin(2 * t) / 2)
   + 0.01 * (t + (Math.cos(3 * t + 0.5) - Math.cos(0.5)) / 3);
+// sinusoidal.pl: 0.05 + 0.2 (1 + cos(2 pi (t/10 - 0.25))) / 2
+const sinusoidal = t => 0.15 * t + 0.1 * (10 / (2 * Math.PI)) * (Math.sin(2 * Math.PI * (t / 10 - 0.25)) - Math.sin(-Math.PI / 2));
 const decays = [
   ['out/harmonics', harmonics, 'harmonic'],
+  ['out/sinusoidal', sinusoidal, 'harmonic'],
   ['out/seasonal', seasonal, 'harmonic'],
   ['out/seasonal_thin', seasonal, 'thinning'],
   ['out/seasonal_clocked', seasonal, 'thinning'],

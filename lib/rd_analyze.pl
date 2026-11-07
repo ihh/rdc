@@ -298,6 +298,10 @@ process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs), Os-(
         findall(K, (nth0(K, PVs, V), member_eq(V, OVs2)), Ks),
         Cb = 0, Db = 0, CS2 = CS, append(Ks, Dm, Dm2) ).
 
+% sinusoidal/3 is expanded to a cosine first
+rate_value(PR0, Where, PA, PB, Rate) :-
+    ground(PR0), sub_term(X, PR0), compound(X), X = sinusoidal(_, _, _), !,
+    texpr_desugar(PR0, PR), rate_value(PR, Where, PA, PB, Rate).
 % declared basis functions: linear use checked, definitions substituted
 rate_value(PR0, I-Line-Desc, PA, PB, Rate) :-
     ground(PR0), has_basis(PR0), !,

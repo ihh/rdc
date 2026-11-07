@@ -279,14 +279,17 @@ integer powers, `min`, `max`, `abs`, `sqrt`, `sin`, `cos`, `exp`, and
 `acos(cos(X))`, which is X folded into [0, pi] (a triangle wave in X), and
 `periodic(T, P, [X0-V0, X1-V1, ...])`, the values Vi at knots placed at
 fractions of the period, 0 =< X0 < X1 < ... < 1, linear between them and
-repeating with period P.
+repeating with period P. `sinusoidal(T, P, Phase)` is its smooth counterpart,
+(1 + cos(2π(T/P - Phase))) / 2: in [0, 1], period P, peaking at the
+fraction Phase of the period; the compiler expands it to a cosine, so
+harmonic mode applies.
 
 **Declared basis functions.** A model can name its time functions and keep
 time out of the rules altogether:
 
 ```prolog
 time_basis(night, T, periodic(T, 4, [0-1, 0.25-0, 0.75-0])).  % a model predicate: the body may compute E
-time_basis(season, T, 1 + sin(2 * pi * T / 365)).
+time_basis(season, T, sinusoidal(T, 365, 0.5)).               % peaks at midsummer, day 182.5
 r(a, X, b, X, R) :- basis(night, N), basis(season, S), R = 0.05 + 0.4 * N + 0.1 * S.
 ```
 
