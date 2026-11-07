@@ -7,4 +7,4 @@ cell(a). cell(b).
 day_length(4).
 daily(decay, [always-0.05, night-0.4]).
 rate(none, 0).
-r(a, X, b, X, R) :- time(T), daily_rate(decay, T, R).
+r(a, X, b, X, R) :- daily_rate(decay, R).

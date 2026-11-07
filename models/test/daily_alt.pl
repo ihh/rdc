@@ -8,5 +8,5 @@ day_length(3).
 daily(dusk, [night-1.0]).
 daily(dawn, [day-1.0]).
 rate(none, 0).
-r(a, X, b, X, R) :- time(T), daily_rate(dusk, T, R).
-r(b, X, a, X, R) :- time(T), daily_rate(dawn, T, R).
+r(a, X, b, X, R) :- daily_rate(dusk, R).
+r(b, X, a, X, R) :- daily_rate(dawn, R).

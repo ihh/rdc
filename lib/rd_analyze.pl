@@ -66,6 +66,7 @@ analyze_clauses(Model, Opts, RCs, ir(CT, W, Cases, Bound, stats(NCases, TotalEnt
     ct_width(CT, W),
     opt(Opts, max_width, 64, MaxW),
     ( W =< MaxW -> true ; rd_error(state_encoding_too_wide, bits(W, MaxW)) ),
+    model_time_bases(Model, TBs), nb_setval(rd_time_bases, TBs),
     findall(Case, ( member(RC, RCs), traced_clause(Model, Opts, CT, RC, Case) ), Cases0),
     number_cases(Cases0, 0, Cases),
     length(Cases, NCases),
@@ -297,6 +298,13 @@ process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs), Os-(
         findall(K, (nth0(K, PVs, V), member_eq(V, OVs2)), Ks),
         Cb = 0, Db = 0, CS2 = CS, append(Ks, Dm, Dm2) ).
 
+% declared basis functions: linear use checked, definitions substituted
+rate_value(PR0, I-Line-Desc, PA, PB, Rate) :-
+    ground(PR0), has_basis(PR0), !,
+    (   basis_linear(PR0) -> true
+    ;   rd_error(basis_not_linear, clause(I, Line, Desc, inputs(PA,PB), PR0)) ),
+    nb_getval(rd_time_bases, Defs), expand_basis(PR0, Defs, PR),
+    rate_value(PR, I-Line-Desc, PA, PB, Rate).
 rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
     ground(PR), sub_term(X, PR), X == '$t', !,
     texpr_check(PR, clause(I, Line, Desc)),

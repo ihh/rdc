@@ -276,8 +276,28 @@ r(a, X, b, X, 0.3 * (1 + sin(T))) :- time(T).
 
 Rates are arithmetic terms over T built from numbers, `pi`, `+ - * /`,
 integer powers, `min`, `max`, `abs`, `sqrt`, `sin`, `cos`, `exp`, and
-`acos(cos(X))`, which is X folded into [0, pi] (a triangle wave in X). Such
-models stay on the uniformization kernel, in one of three modes.
+`acos(cos(X))`, which is X folded into [0, pi] (a triangle wave in X), and
+`periodic(T, P, [X0-V0, X1-V1, ...])`, the values Vi at knots
+0 =< X0 < X1 < ... < P, linear between them and repeating with period P.
+
+**Declared basis functions.** A model can name its time functions and keep
+time out of the rules altogether:
+
+```prolog
+time_basis(night, T, periodic(T, 4, [0-1, 1-0, 3-0])).    % a model predicate: the body may compute E
+time_basis(season, T, 1 + sin(2 * pi * T / 365)).
+r(a, X, b, X, R) :- basis(night, N), basis(season, S), R = 0.05 + 0.4 * N + 0.1 * S.
+```
+
+`basis(Name, Y)` (generated from the declarations; a model may not define
+it) binds Y to an opaque symbol for the function's value at the reaction's
+time. A rate may use these symbols only linearly: in sums, differences and
+negation, multiplied or divided by factors free of basis symbols and of
+time. Anything else (`N * N`, `max(0, N - 1)`, `N * T`) is rejected
+(`basis_not_linear`). The compiler then substitutes the definitions, so each
+rate is a constant plus time-free multiples of declared functions, and its
+time dependence is known exactly instead of inferred. Such models stay on
+the uniformization kernel, in one of these modes.
 
 * **Piecewise linear** (exact). If every time-dependent rate is periodic
   with one period and linear between knots (built from `acos(cos(W t + c))`,
@@ -295,9 +315,18 @@ models stay on the uniformization kernel, in one of three modes.
   current selection.
 
 * **Harmonic** (exact). If every time-dependent rate is
-  A + B sin(ωt) + C cos(ωt) with one ω (recognized through sums, constant
-  factors and phases; `rd_texpr:texpr_harmonic/5`), each rate is stored as the
-  vector (A, B, C) and each row total as the vector sum, and the kernel keeps
+  A + sum over m of (B_m sin(mωt) + C_m cos(mωt)), harmonics m = 1..K of one
+  ω with K =< 8 (recognized through sums, constant factors and phases;
+  `rd_texpr:texpr_trig/4`; the base is the largest ω_min/j, j =< 8, of which
+  every frequency is a multiple), each rate is stored as the vector
+  (A, B_1, C_1, ..., B_K, C_K) and each row total as the vector sum. The
+  kernel computes sin(mωt), cos(mωt) for m >= 2 from sin(ωt), cos(ωt) by
+  angle addition (four multiplications per harmonic per step). The envelope
+  stays at one frequency: a total's harmonics above the first are bounded by
+  their amplitudes |(B_m, C_m)| and added to its constant.
+  `models/test/harmonics.pl` (m = 1, 2, 3, declared with `time_basis/3`)
+  matches its closed-form decay and the reference rates. For K = 1 the
+  kernel keeps
   s = sin(ωt), c = cos(ωt) in two globals. A rule's rate is A + Bs + Cc, so
   the row skip and the outcome scan work as for constant rates, with no
   rejection step. Nonnegativity is checked exactly (A ≥ sqrt(B² + C²)).
@@ -422,29 +451,29 @@ form `exp(-0.3 k (t + 1 - cos t))`.
 
 #### Daily rates: `models/lib/daily.pl`
 
-World models reach time through a header rather than through `time/1`
-directly. A model includes `models/lib/daily.pl`, defines `day_length/1`, and
-gives each time-dependent rate nonnegative weights on a constant and four
-triangular pulses, which peak at midnight, 6:00, noon and 18:00 and fall to
-zero at the neighbouring peaks:
+World models reach time through a header. A model includes
+`models/lib/daily.pl`, defines `day_length/1`, and gives each time-dependent
+rate nonnegative weights on a constant and four triangular pulses, which
+peak at midnight, 6:00, noon and 18:00 and fall to zero at the neighbouring
+peaks:
 
 ```prolog
 include('../lib/daily.pl').
 day_length(20).
 daily(wolf_move, [always-0.05, night-0.4]).    % 0.45 at midnight, 0.05 from 6:00 to 18:00
-r(c(G, wolf), c(H, none), c(G, none), c(H, wolf), R) :- time(T), daily_rate(wolf_move, T, R).
+r(c(G, wolf), c(H, none), c(G, none), c(H, wolf), R) :- daily_rate(wolf_move, R).
 ```
 
-Each pulse lies in [0, 1], so each weighted term is itself a rate, and a
-rule is a superposition of Poisson channels sharing one separable time
-dependence. The four pulses add up to 1, so the weights reach exactly the
-nonnegative rates that are straight lines between those four hours. Rates
-are continuous, with a change of slope at each of the four hours. The
-header writes the pulses with `acos(cos(...))`, and every such rate is in
-the piecewise-linear form above. It declares `time_via(daily_rate/3)`, and
-the loader then rejects any reaction that uses T other than by passing it
-to `daily_rate/3`. Smooth daily rates (`sin`, `cos`) compile in harmonic
-mode; other shapes fall back to thinning or `--clocked`.
+The header declares the pulses with `time_basis/3` as `periodic` knots, for
+example `time_basis(night, T, periodic(T, D, [0-1, Q-0, Q3-0]))` with Q and
+Q3 the hours 6:00 and 18:00, and `daily_rate/2` reaches them through
+`basis/2`. Each pulse lies in [0, 1], so each weighted term is itself a
+rate, and a rule is a superposition of Poisson channels sharing one
+separable time dependence. The four pulses add up to 1, so the weights reach
+exactly the nonnegative rates that are straight lines between those four
+hours, and every such rate is in the piecewise-linear form above. Smooth
+daily rates (`sin`, `cos` at multiples of one frequency) compile in harmonic
+mode; other shapes fall back to basis mode, thinning or `--clocked`.
 
 `lib/rd_ref.pl` implements this semantics directly by grounding. It is the
 oracle every other layer is tested against, and is never used by the compiler.
@@ -471,10 +500,11 @@ next time:
 
 It is chosen automatically when its mean proposal rate is at most half the
 thinning bound (a basis proposal costs about twice a thinned one); `--basis`
-forces it and `--no-basis` turns it off. Detection is syntactic: equal
-functions written differently become separate channels; products of time
-functions and negative coefficients are not decomposed, and such models fall
-back to thinning against a constant bound.
+forces it and `--no-basis` turns it off. With `time_basis/3` declarations
+the decomposition is exact by construction. Without them, detection is
+syntactic: equal functions written differently become separate channels;
+products of time functions and negative coefficients are not decomposed,
+and such models fall back to thinning against a constant bound.
 
 | model (256², mean of 5 runs) | mode | attempts/s | time units/s |
 |---|---|---:|---:|

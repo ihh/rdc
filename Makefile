@@ -34,6 +34,8 @@ out/seasonal/model.wasm: models/test/seasonal.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/seasonal --vectors=all
 out/timed_mix/model.wasm: models/test/timed_mix.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/timed_mix --vectors=all --epoch-batch=0
+out/harmonics/model.wasm: models/test/harmonics.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/harmonics --vectors=all --check
 out/seasonal_clocked/model.wasm: models/test/seasonal.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/seasonal_clocked --clocked
 out/daily_decay/model.wasm: models/test/daily_decay.pl models/lib/daily.pl lib/*.pl rdc.pl
@@ -78,7 +80,7 @@ out/ticker/model.wasm: models/test/ticker.pl lib/*.pl rdc.pl
 DIRTESTS = $(TOPOS:%=out/walker-%/model.wasm) $(TOPOS:%=out/pointer-%/model.wasm) $(TOPOS:%=out/runtumble-%/model.wasm)
 EXACTTESTS = $(foreach m,seasonal seasonal_thin daily_decay daily_rps daily_alt decay,out/$(m)_exact/model.wasm) $(foreach m,seasonal daily_decay decay,out/$(m)_mean/model.wasm) out/decay/model.wasm out/decay_batch/model.wasm
 BASISTESTS = $(foreach m,basis_decay basis_decay_exact basis_decay_mean basis_pulses basis_pulses_thin timed_mix_basis daily_rps_basis daily_decay_basis daily_alt_basis,out/$(m)/model.wasm)
-CLOCKTESTS = $(EXACTTESTS) $(BASISTESTS) out/seasonal/model.wasm out/seasonal_clocked/model.wasm out/daily_decay/model.wasm out/daily_rps/model.wasm out/daily_alt/model.wasm out/seasonal_thin/model.wasm out/timed_mix/model.wasm out/clocks_mixed/model.wasm $(TOPOS:%=out/decay_clock-%/model.wasm) out/ticker/model.wasm
+CLOCKTESTS = $(EXACTTESTS) $(BASISTESTS) out/harmonics/model.wasm out/seasonal/model.wasm out/seasonal_clocked/model.wasm out/daily_decay/model.wasm out/daily_rps/model.wasm out/daily_alt/model.wasm out/seasonal_thin/model.wasm out/timed_mix/model.wasm out/clocks_mixed/model.wasm $(TOPOS:%=out/decay_clock-%/model.wasm) out/ticker/model.wasm
 WORLDTESTS = $(TOPOS:%=out/decay-%/model.wasm) $(TOPOS:%=out/counter-%/model.wasm)
 
 out/%-prof/model.wasm: models/%.pl lib/*.pl rdc.pl

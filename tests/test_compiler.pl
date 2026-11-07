@@ -147,7 +147,8 @@ test(unbound_output)      :- rejects('models/test/reject_unbound_output.pl', unb
 test(illegal_output)      :- rejects('models/test/reject_illegal_output.pl', illegal_output_state).
 test(nonfunctional_rate)  :- rejects('models/test/reject_nonfunctional_rate.pl', nonfunctional_rate).
 test(redefines_builtin)   :- rejects('models/test/reject_builtin.pl', redefines_builtin).
-test(time_outside_basis)  :- rejects('models/test/reject_time_basis.pl', time_used_outside_basis).
+test(basis_nonlinear)     :- rejects('models/test/reject_basis_nonlinear.pl', basis_not_linear).
+test(basis_defined)       :- rejects('models/test/reject_basis_defined.pl', reserved_predicate).
 test(negative_rate)       :- rejects('models/test/reject_negative_rate.pl', rate_not_finite_nonnegative).
 test(infinite_cells)      :- rejects('models/test/reject_infinite_cells.pl', compile_budget_exceeded).
 test(directive)           :- rejects('models/test/reject_directive.pl', directive_not_allowed).

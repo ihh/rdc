@@ -3,8 +3,13 @@
                       texpr_eval/3,       % +Expr, +T, -Value
                       texpr_wasm/3,       % +Expr, +TLocal, -Instrs
                       texpr_harmonic/5,   % +Expr, -Omega, -A, -B, -C
+                      texpr_freqs/2,      % +Expr, -Omegas (A + sum of sinusoids)
+                      texpr_trig/4,       % +Expr, +Omega0, +K, -[A, B1, C1, .., BK, CK]
                       texpr_pl/3,         % +Expr, -Period, -Knots
                       texpr_basis/2,      % +Expr, -Terms (Coef-Phi, Phi = one or a basis term)
+                      has_basis/1,        % +Rate: contains a declared basis symbol '$basis'(Name)
+                      basis_linear/1,     % +Rate: basis symbols occur only linearly
+                      expand_basis/3,     % +Rate, +Defs, -Expr
                       knot_union/3        % +Period, +KnotLists, -Xs
                     ]).
 
@@ -17,6 +22,10 @@ over T, written here with T replaced by the atom '$t':
     E ::= number | '$t' | pi | E+E | E-E | E*E | E/E | -E | E**N (integer N >= 0)
         | min(E,E) | max(E,E) | abs(E) | sqrt(E) | sin(E) | cos(E) | exp(E)
         | acos(cos(E))   (E folded into [0, pi]: piecewise linear in E)
+        | periodic('$t', P, [X0-V0, X1-V1, ...])
+                         (period P > 0, knots 0 =< X0 < X1 < ... < P with
+                          numeric values; linear between knots, and from the
+                          last knot to the first plus P)
 
 texpr_bounds/3 is interval arithmetic over t in [0, inf): a rate is accepted
 only if its lower bound is >= 0 and its upper bound is finite. The upper bound
@@ -36,6 +45,7 @@ ok('$t') :- !.
 ok(pi) :- !.
 ok(-A) :- !, ok(A).
 ok(acos(cos(A))) :- !, ok(A).
+ok(periodic(X, P, Ks)) :- !, X == '$t', periodic_knots(P, Ks, _).
 ok(A**N) :- !, integer(N), N >= 0, ok(A).
 ok(A^N) :- !, integer(N), N >= 0, ok(A).
 ok(E) :- E =.. [F, A, B], memberchk(F, [+, -, *, /, min, max]), !, ok(A), ok(B).
@@ -60,7 +70,26 @@ texpr_bounds(E, Lo, Hi) :-
 %% Corners where E is straight are dropped. Fails for anything else.
 texpr_pl(E, P, Ks) :- pl(E, per(P, Ks0)), pl_simplify(Ks0, P, Ks).
 
+% periodic(t, P, Knots): P a positive number, knots X-V with numeric X, V,
+% 0 =< X < P, strictly increasing in X; as floats
+periodic_knots(P, Ks, P1-Ks1) :-
+    number(P), P > 0, is_list(Ks), Ks = [_|_],
+    maplist([X-V, X1-V1]>>( number(X), number(V), X >= 0, X < P, X1 is float(X), V1 is float(V) ), Ks, Ks1),
+    increasing(Ks1), P1 is float(P).
+increasing([_]) :- !.
+increasing([X0-_, X1-V1|T]) :- X0 < X1, increasing([X1-V1|T]).
+
+% value at time T
+periodic_value(T, P, Ks, V) :-
+    X is T - P * floor(T / P),
+    last(Ks, XL-VL), Ks = [XF-VF|_],
+    (   X < XF -> pl_lerp(XL - P, VL, XF, VF, X, V)
+    ;   append(_, [Xa-Va|Rest], Ks), Xa =< X, ( Rest = [Xb-Vb|_] -> X < Xb ; Xb is XF + P, Vb = VF )
+    ->  pl_lerp(Xa, Va, Xb, Vb, X, V) ).
+pl_lerp(Xa0, Va, Xb, Vb, X, V) :- Xa is Xa0, ( Xb =:= Xa -> V = Va ; V is Va + (Vb - Va) * (X - Xa) / (Xb - Xa) ).
+
 pl(E, const(V)) :- \+ has_t(E), !, texpr_eval(E, 0, V).
+pl(periodic(X, P0, Ks0), per(P, Ks)) :- !, X == '$t', periodic_knots(P0, Ks0, P-Ks).
 pl(acos(cos(X)), per(P, Ks)) :- !, angle(X, W0, Ph0),
     ( W0 > 0 -> W = W0, Ph = Ph0 ; W is -W0, Ph is -Ph0 ),
     P is 2*pi/W, Y0 is -Ph/W, Y1 is (pi - Ph)/W, fmod_p(Y0, P, T0), fmod_p(Y1, P, T1),
@@ -141,6 +170,28 @@ pl_drop(Ks, P, Tol, Ks1) :-
     nth0(I, Ks, _, Ks1).
 pl_drop(Ks, _, _, Ks).
 
+%% Declared basis functions (time_basis/3): a rate holds '$basis'(Name)
+%% symbols, which must occur linearly: in sums, differences and negation,
+%% and multiplied or divided only by factors free of basis symbols and of
+%% the time. expand_basis/3 substitutes their definitions.
+has_basis(E) :- sub_term(X, E), nonvar(X), X = '$basis'(_), !.
+
+basis_linear(E) :- \+ has_basis(E), !.
+basis_linear('$basis'(_)) :- !.
+basis_linear(A+B) :- !, basis_linear(A), basis_linear(B).
+basis_linear(A-B) :- !, basis_linear(A), basis_linear(B).
+basis_linear(-A) :- !, basis_linear(A).
+basis_linear(A*B) :- !,
+    (   \+ has_basis(A), \+ has_t(A) -> basis_linear(B)
+    ;   \+ has_basis(B), \+ has_t(B), basis_linear(A) ).
+basis_linear(A/B) :- \+ has_basis(B), \+ has_t(B), basis_linear(A).
+
+expand_basis(X, _, X) :- var(X), !.
+expand_basis('$basis'(N), Defs, E) :- !,
+    ( memberchk(N-E, Defs) -> true ; rd_error(unknown_time_basis, N) ).
+expand_basis(X, _, X) :- atomic(X), !.
+expand_basis(T, Defs, T1) :- T =.. [F|As], maplist({Defs}/[A, B]>>expand_basis(A, Defs, B), As, Bs), T1 =.. [F|Bs].
+
 %% Linear decomposition over basis functions: E = sum of Coef * Phi, where
 %% Phi is the atom one or a maximal subterm containing '$t' that is not a
 %% sum, difference, negation, or a product or quotient with a time-free
@@ -168,6 +219,7 @@ bas(E, [1.0-E1]) :- fold_consts(E, E1).
 bscale(Ts, K, Ts1) :- maplist({K}/[C-P, C1-P]>>(C1 is C*K), Ts, Ts1).
 
 % time-free subterms become floats (so 2*pi and 6.283185307179586 agree)
+fold_consts(periodic(X, P, Ks), periodic(X, P, Ks)) :- !.
 fold_consts(E, V) :- \+ has_t(E), !, texpr_eval(E, 0, V).
 fold_consts(E, E1) :- compound(E), !, E =.. [F|As], maplist(fold_consts, As, Bs), E1 =.. [F|Bs].
 fold_consts(E, E).
@@ -188,6 +240,19 @@ texpr_harmonic(E, W, A, B, C) :-
     (   Ws = [] -> fail
     ;   Ws = [W1|Rest], forall(member(W2, Rest), abs(W2 - W1) =< 1e-12 * W1), W = W1 ),
     sum_kind(Ts, one, A), sum_kind(Ts, s, B), sum_kind(Ts, c, C).
+
+%% Several frequencies: E = A + sum_m (B_m sin(m W0 t) + C_m cos(m W0 t)).
+texpr_freqs(E, Ws) :- lin(E, Ts), findall(W, member(k(s,W,_), Ts) ; member(k(c,W,_), Ts), Ws0), sort(Ws0, Ws).
+
+texpr_trig(E, W0, K, [A|BCs]) :-
+    lin(E, Ts), sum_kind(Ts, one, A0), A is float(A0),
+    forall(( member(k(Kd,W,_), Ts), Kd \== one ),
+           ( M is round(W / W0), M >= 1, M =< K, abs(W - M*W0) =< 1e-9 * W )),
+    findall([B, C], ( between(1, K, M),
+                      harm_sum(Ts, s, W0, M, B), harm_sum(Ts, c, W0, M, C) ), BCss),
+    append(BCss, BCs).
+harm_sum(Ts, Kd, W0, M, S) :-
+    foldl({Kd, W0, M}/[k(K1,W,X), S0, S1]>>( K1 == Kd, round(W / W0) =:= M -> S1 is S0 + X ; S1 = S0 ), Ts, 0.0, S).
 
 sum_kind(Ts, K, S) :- foldl([k(K1,_,X),S0,S1]>>( K1 == K -> S1 is S0 + X ; S1 = S0 ), Ts, 0.0, S).
 
@@ -238,6 +303,7 @@ iv(abs(A), L, H) :- !, iv(A, L0, H0),
 iv(sqrt(A), L, H) :- !, iv(A, L0, H0), ( ge0(L0) -> true ; rd_error(sqrt_of_possibly_negative, A) ),
     sq(L0, L), sq(H0, H).
 iv(acos(cos(_)), 0.0, P) :- !, P is pi.
+iv(periodic(_, _, Ks), L, H) :- !, findall(V, member(_-V, Ks), Vs), min_list(Vs, L0), max_list(Vs, H0), L is float(L0), H is float(H0).
 iv(sin(_), -1.0, 1.0) :- !.
 iv(cos(_), -1.0, 1.0) :- !.
 iv(exp(A), L, H) :- !, iv(A, L0, H0), ex(L0, L), ex(H0, H).
@@ -267,6 +333,7 @@ max_l(L, M) :- ( memberchk(inf, L) -> M = inf ; exclude(==(ninf), L, L1), ( L1 =
 texpr_eval(E, T, V) :- subst(E, T, E1), V0 is E1, V is float(V0).
 
 subst('$t', T, T) :- !.
+subst(periodic(A, P, Ks), T, V) :- !, subst(A, T, A1), X is A1, periodic_knots(P, Ks, P1-Ks1), periodic_value(X, P1, Ks1, V).
 subst(X, _, X) :- atomic(X), !.
 subst(E, T, E1) :- E =.. [F|As], maplist([A,B]>>subst(A, T, B), As, Bs), E1 =.. [F|Bs].
 
@@ -279,12 +346,28 @@ texpr_wasm(-A, TL, Is) :- !, texpr_wasm(A, TL, IA), append(IA, [f64_neg], Is).
 % acos(cos(y)) = |y - 2 pi nearest(y / 2 pi)|
 texpr_wasm(acos(cos(A)), TL, Is) :- !, texpr_wasm(A, TL, IA), P is 2*pi, IP is 1/(2*pi),
     append([IA, IA, [f64_const(IP), f64_mul, f64_nearest, f64_const(P), f64_mul, f64_sub, f64_abs]], Is).
+% periodic: x = t mod P, then the segment containing x, by selects (no branches)
+texpr_wasm(periodic(A, P0, Ks0), TL, Is) :- !,
+    periodic_knots(P0, Ks0, P-Ks), texpr_wasm(A, TL, IA), IP is 1 / P,
+    append([IA, IA, [f64_const(IP), f64_mul, f64_floor, f64_const(P), f64_mul, f64_sub]], XC),
+    last(Ks, XL-VL), Ks = [XF-VF|_],
+    seg_code(XC, XL - P, VL, XF, VF, Wrap),
+    append(Ks, [XW-VF], KsW), XW is XF + P,
+    length(Ks, NK), NK1 is NK - 1, numlist(0, NK1, Idx),
+    foldl({XC}/[I, C0, C1]>>( nth0(I, KsW, Xa-Va), I1 is I + 1, nth0(I1, KsW, Xb-Vb),
+                              seg_code(XC, Xa, Va, Xb, Vb, Seg),
+                              append([Seg, C0, XC, [f64_const(Xa), f64_ge, select]], C1) ),
+          Idx, Wrap, Is).
 texpr_wasm(A**N, TL, Is) :- !, pow_code(A, N, TL, Is).
 texpr_wasm(A^N, TL, Is) :- !, pow_code(A, N, TL, Is).
 texpr_wasm(E, TL, Is) :- E =.. [F, A, B], bin(F, Op), !,
     texpr_wasm(A, TL, IA), texpr_wasm(B, TL, IB), append([IA, IB, [Op]], Is).
 texpr_wasm(E, TL, Is) :- E =.. [F, A], un(F, Code), !,
     texpr_wasm(A, TL, IA), append(IA, Code, Is).
+
+seg_code(XC, Xa0, Va, Xb, Vb, Is) :-
+    Xa is float(Xa0), ( Xb =:= Xa -> S = 0.0 ; S is (Vb - Va) / (Xb - Xa) ), V0 is float(Va),
+    append([[f64_const(V0)], XC, [f64_const(Xa), f64_sub, f64_const(S), f64_mul, f64_add]], Is).
 
 bin(+, f64_add). bin(-, f64_sub). bin(*, f64_mul). bin(/, f64_div). bin(min, f64_min). bin(max, f64_max).
 un(abs, [f64_abs]). un(sqrt, [f64_sqrt]). un(exp, [call(20)]). un(sin, [call(21)]). un(cos, [call(22)]).

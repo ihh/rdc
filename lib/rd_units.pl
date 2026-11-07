@@ -158,12 +158,8 @@ unit_max_row(u(_,_,_,Rows,_,_), M) :-
 % between knots, so its peak is its largest knot value. Otherwise the sum of
 % the outcomes' bounds.
 row_peak(Os, T) :-
-    (   nb_current(rd_harmonic, harmonic(_)),
-        foldl([o(R,_,_,_), A0-B0-C0, A1-B1-C1]>>(
-                  (   number(R) -> X = R, Y = 0, Z = 0
-                  ;   R = x(_, E), rd_texpr:texpr_harmonic(E, _, X, Y, Z) ),
-                  A1 is A0+X, B1 is B0+Y, C1 is C0+Z ), Os, 0-0-0, A-B-C)
-    ->  T is A + sqrt(B*B + C*C)
+    (   nb_current(rd_harmonic, harmonic(_))
+    ->  rd_codegen:harmonic_row_peak(Os, T)
     ;   nb_current(rd_pl, pl(_, _))
     ->  rd_codegen:row_knot_vals(Os, Vs), max_list(Vs, T)
     ;   foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ).

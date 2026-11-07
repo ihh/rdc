@@ -21,6 +21,7 @@ specification for small models. The factored compiler never calls it.
 */
 
 :- use_module(rd_load).
+:- use_module(rd_texpr).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(pairs)).
@@ -51,6 +52,9 @@ check_outcome(Model, I, Line, A, B, o(C,D,R), o(C,D,V)) :-
     model_module(Model, M),
     ( ground(C-D) -> true ; rd_error(unbound_output, clause(I,Line,A,B,C,D)) ),
     ( number(R) -> V0 = R
+    ; ground(R), has_basis(R) ->
+        model_time_bases(Model, Defs), expand_basis(R, Defs, R1),
+        ( nb_current(rd_time, Now) -> true ; Now = 0.0 ), texpr_eval(R1, Now, V0)
     ; ground(R), catch(V0 is R, _, fail) -> true
     ; rd_error(rate_not_numeric, clause(I,Line,A,B,R)) ),
     V is float(V0),

@@ -59,7 +59,7 @@ function envelope(tm, bound) {
 }
 
 // 2. per-pair rates at several times
-for (const d of ['out/seasonal', 'out/timed_mix', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt', 'out/timed_mix_basis', 'out/daily_rps_basis']) {
+for (const d of ['out/seasonal', 'out/harmonics', 'out/timed_mix', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt', 'out/timed_mix_basis', 'out/daily_rps_basis']) {
   const sim = await load(d), vec = JSON.parse(fs.readFileSync(`${d}/vectors.json`));
   sim.configure(8, 8); let n = 0;
   for (const { t, pairs } of vec.at) {
@@ -88,7 +88,11 @@ const seasonal = t => 0.3 * (t + 1 - Math.cos(t));
 const nightInt = t => { const n = Math.floor(t / 4), r = t - 4 * n;
   const part = r <= 1 ? r - r * r / 2 : r <= 3 ? 0.5 : 0.5 + (r - 3) * (r - 3) / 2; return n * 1 + part; };
 const daily = t => 0.05 * t + 0.4 * nightInt(t);
+// harmonics.pl: 0.05 + 0.03 (1 + sin t) + 0.02 (1 + cos 2t) + 0.01 (1 - sin(3t + 0.5))
+const harmonics = t => 0.05 * t + 0.03 * (t + 1 - Math.cos(t)) + 0.02 * (t + Math.sin(2 * t) / 2)
+  + 0.01 * (t + (Math.cos(3 * t + 0.5) - Math.cos(0.5)) / 3);
 const decays = [
+  ['out/harmonics', harmonics, 'harmonic'],
   ['out/seasonal', seasonal, 'harmonic'],
   ['out/seasonal_thin', seasonal, 'thinning'],
   ['out/seasonal_clocked', seasonal, 'thinning'],
@@ -211,6 +215,7 @@ for (const d of ['out/seasonal_exact', 'out/daily_decay_exact', 'out/daily_rps_e
 // 10^4 periods in chunks of every size, the rate the kernel reports still
 // matches the rate at the kernel's time
 for (const [d, rate, P] of [['out/seasonal', t => 0.3 * (1 + Math.sin(t)), 2 * Math.PI],
+                            ['out/harmonics', t => 0.05 + 0.03 * (1 + Math.sin(t)) + 0.02 * (1 + Math.cos(2 * t)) + 0.01 * (1 - Math.sin(3 * t + 0.5)), 2 * Math.PI],
                             ['out/daily_decay', t => 0.05 + 0.4 * Math.max(0, 1 - 2 * Math.acos(Math.cos(2 * Math.PI * t / 4)) / Math.PI), 4],
                             ['out/daily_decay_basis', t => 0.05 + 0.4 * Math.max(0, 1 - 2 * Math.acos(Math.cos(2 * Math.PI * t / 4)) / Math.PI), 4]]) {
   const sim = await load(d); sim.configure(64, 64); sim.seed(9);
@@ -226,7 +231,7 @@ for (const [d, rate, P] of [['out/seasonal', t => 0.3 * (1 + Math.sin(t)), 2 * M
 
 // 6. the attempt-rate envelope m(t) covers every pair's total rate at all
 // times, and its mean is at most the constant bound
-for (const d of ['out/seasonal', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
+for (const d of ['out/seasonal', 'out/harmonics', 'out/daily_decay', 'out/daily_rps', 'out/daily_alt']) {
   const sim = await load(d); sim.configure(8, 8);
   const tm = sim.meta.time_mode, env = envelope(tm);
   const S = sim.meta.cell_type.alts.map((_, i) => BigInt(i));

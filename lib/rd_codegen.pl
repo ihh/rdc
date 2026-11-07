@@ -119,7 +119,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(B, ( between(0, 127, J), C is 1 + J/128, R is 1/C, L is log(C),
                  member(V, [R, L]), f64_bytes(V, Bs), member(B, Bs) ), MathBytes),
     SegOff is MathOff + 128*16, nb_setval(rd_seg_off, SegOff),
+    nb_setval(rd_harm_off, SegOff),
     (   PMode = pl(_, _) -> pl_seg_table(SegBytes)
+    ;   HMode = harmonic(_), nb_getval(rd_harmonics, HK), HK >= 2
+    ->  NHB is 16*(HK - 1), length(SegBytes, NHB), maplist(=(0), SegBytes)
     ;   BMode \== none -> basis_layout(Chans, SegOff, Placed, SegBytes, BChans), nb_setval(rd_basis_chans, BChans)
     ;   SegBytes = [] ),
     length(SegBytes, NSegBytes),
@@ -287,7 +290,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     clock_meta(ClockPlaced, ClockMeta),
     (   TExprs == [] -> TMode = null
     ;   nb_getval(rd_harmonic, harmonic(HW1)) -> nb_getval(rd_envelope, env(EA, EB, EC)),
-        TMode = _{ kind: "harmonic", omega: HW1, attempt_rate: [EA, EB, EC], constant_bound: Bound0 }
+        nb_getval(rd_harmonics, HKm),
+        TMode = _{ kind: "harmonic", omega: HW1, harmonics: HKm, attempt_rate: [EA, EB, EC], constant_bound: Bound0 }
     ;   BMode \== none -> basis_meta(BChans, Bound, TMode)
     ;   PMode = pl(PP, PXs) -> nb_getval(rd_pl_env, PMs),
         TMode = _{ kind: "piecewise", period: PP, knots: PXs, attempt_rate: PMs, constant_bound: Bound0 }
@@ -322,7 +326,7 @@ layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     U1 = u(T, Comps1, Size, Rows, Progs, Origins),
     RB is (Off1 + 3) // 4 * 4,
     TB is (RB + 4*(Size+1) + 7) // 8 * 8,
-    ( harmonic_unit(U) -> TotW = 24, Stride = 48
+    ( harmonic_unit(U) -> nb_getval(rd_harmonics, HK), TotW is 8*(2*HK + 1), Stride is 32 + 16*HK
     ; pl_unit(U) -> nb_getval(rd_pl, pl(_, Xs)), length(Xs, NK), TotW is 16*NK, Stride is 32 + 16*NK
     ; TotW = 8, ( Progs = [_], \+ unit_timed(U) -> Stride = 24 ; Stride = 32 ) ),
     OB is TB + TotW*Size,
@@ -346,13 +350,16 @@ unit_timed(u(_,_,_,Rows,_,_)) :- member(_-Os, Rows), member(o(x(_,_),_,_,_), Os)
 % outcome's rate as the vector (A, B, C) and each row total as a vector sum;
 % the kernel keeps s = sin(W t), c = cos(W t) in globals 16, 17 and scores a
 % rate as A + B s + C c, so selection needs no thinning and no sin or cos.
+% Frequencies may be integer multiples m = 1..K (K =< 8) of a base W0 (the
+% largest that fits, W0 = Wmin / j for j = 1..8); global rd_harmonics = K.
 harmonic_mode(TExprs, Opts, Mode) :-
     (   TExprs \== [], \+ memberchk(harmonic(false), Opts),
         ( memberchk(clocks(CS), Opts) -> CS == none ; true ),
-        maplist([E, W]>>texpr_harmonic(E, W, _, _, _), TExprs, [W0|Ws]),
-        forall(member(W1, Ws), abs(W1 - W0) =< 1e-12 * W0)
-    ->  Mode = harmonic(W0)
-    ;   Mode = none ).
+        maplist([E, Ws]>>texpr_freqs(E, Ws), TExprs, Wss), append(Wss, Ws0), sort(Ws0, Ws), Ws = [Wmin|_],
+        between(1, 8, J), W0 is Wmin / J,
+        maplist({W0}/[W, M]>>( M is round(W / W0), M >= 1, M =< 8, abs(W - M*W0) =< 1e-9 * W ), Ws, Ms)
+    ->  Mode = harmonic(W0), max_list(Ms, K), nb_setval(rd_harmonics, K)
+    ;   Mode = none, nb_setval(rd_harmonics, 1) ).
 
 harmonic_unit(U) :- nb_current(rd_harmonic, harmonic(_)), unit_timed(U).
 
@@ -391,8 +398,22 @@ seg_pairs1([_], [_], []) :- !.
 seg_pairs1([X0, X1|Xs], [V0, V1|Vs], [V0, S|Ps]) :-
     S is (V1 - V0) / (X1 - X0), seg_pairs1([X1|Xs], [V1|Vs], Ps).
 
-rate_vec(R, A, 0.0, 0.0) :- number(R), !, A is float(R).
-rate_vec(x(_, E), A, B, C) :- texpr_harmonic(E, _, A0, B0, C0), A is float(A0), B is float(B0), C is float(C0).
+% harmonic mode: [A, B1, C1, .., BK, CK], the rate A + sum_m (B_m sin + C_m cos)(m W t)
+rate_vec(R, [A|Z]) :- number(R), !, A is float(R),
+    nb_getval(rd_harmonics, K), N is 2*K, length(Z, N), maplist(=(0.0), Z).
+rate_vec(x(_, E), V) :- nb_getval(rd_harmonic, harmonic(W0)), nb_getval(rd_harmonics, K), texpr_trig(E, W0, K, V).
+
+vec_add(V1, V2, V) :- maplist([X, Y, Z]>>(Z is X + Y), V1, V2, V).
+outcomes_vec(Os, V) :-
+    nb_getval(rd_harmonics, K), N is 2*K + 1, length(Z, N), maplist(=(0.0), Z),
+    foldl([o(R,_,_,_), V0, V1]>>( rate_vec(R, X), vec_add(V0, X, V1) ), Os, Z, V).
+% amplitudes of the harmonics above the first
+upper_amplitude([_, _, _|BCs], S) :- upper_amp(BCs, 0.0, S).
+upper_amp([], S, S).
+upper_amp([B, C|T], S0, S) :- S1 is S0 + sqrt(B*B + C*C), upper_amp(T, S1, S).
+% a row's peak: A + sum of all amplitudes
+harmonic_row_peak(Os, T) :-
+    outcomes_vec(Os, [A, B, C|Rest]), upper_amp(Rest, 0.0, U), T is A + sqrt(B*B + C*C) + U.
 
 % outcome slot at offset 24 (32-byte strides): low half copy-program index,
 % high half time-expression index (0 = constant rate)
@@ -412,8 +433,7 @@ unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
     ;   row_totals(0, Size, Rows, Totals) ),
     maplist(f64_bytes, Totals, TB0), append(TB0, TotBytes),
     findall(Bs, ( member(_-Os, Rows), member(o(R,Cb,Db,P), Os),
-                  (   harmonic_unit(U0) -> rate_vec(R, RU, RB1, RC1), f64_bytes(RB1, B1s), f64_bytes(RC1, C1s),
-                                       append(B1s, C1s, Tail)
+                  (   harmonic_unit(U0) -> rate_vec(R, [RU|TailV]), maplist(f64_bytes, TailV, TailBs), append(TailBs, Tail)
                   ;   pl_unit(U0) -> rd_analyze:rate_ub(R, RU), rate_knots(R, Vs), seg_pairs(Vs, SPs),
                                      maplist(f64_bytes, SPs, SPBs), append(SPBs, Tail)
                   ;   rd_analyze:rate_ub(R, RU), Tail = [] ),
@@ -445,14 +465,12 @@ row_totals(K, Size, Rows, [T|Ts]) :-
     ( Rows = [K-Os|Rows1] -> foldl([o(R,_,_,_),A0,A1]>>(rd_analyze:rate_ub(R,U), A1 is A0+U), Os, 0.0, T) ; T = 0.0, Rows1 = Rows ),
     K1 is K+1, row_totals(K1, Size, Rows1, Ts).
 
-% Harmonic units: (A, B, C) per row, flattened.
+% Harmonic units: the summed vector per row, flattened.
 row_totals_vec(K, Size, _, []) :- K >= Size, !.
-row_totals_vec(K, Size, Rows, [A, B, C|Ts]) :-
-    (   Rows = [K-Os|Rows1]
-    ->  foldl([o(R,_,_,_), A0-B0-C0, A1-B1-C1]>>( rate_vec(R, X, Y, Z), A1 is A0+X, B1 is B0+Y, C1 is C0+Z ),
-              Os, 0.0-0.0-0.0, A-B-C)
-    ;   A = 0.0, B = 0.0, C = 0.0, Rows1 = Rows ),
-    K1 is K+1, row_totals_vec(K1, Size, Rows1, Ts).
+row_totals_vec(K, Size, Rows, Ts) :-
+    (   Rows = [K-Os|Rows1] -> outcomes_vec(Os, V)
+    ;   outcomes_vec([], V), Rows1 = Rows ),
+    K1 is K+1, row_totals_vec(K1, Size, Rows1, Ts1), append(V, Ts1, Ts).
 
 % Piecewise-linear units: (value, slope) per segment per row, summed in scan order.
 row_totals_pl(K, Size, _, []) :- K >= Size, !.
@@ -562,12 +580,15 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
         Rate = [ local_get(4), global_get(21), i32_add, local_tee(Tmp), f64_load(32),
                  local_get(Tmp), f64_load(40), global_get(16), f64_mul, f64_add ]
     ;   harmonic_unit(U)
-    ->  TB8 is TB + 8, TB16 is TB + 16,
-        Total = [ local_get(3), i32_const(24), i32_mul, local_tee(7), f64_load(TB),
-                  local_get(7), f64_load(TB8), global_get(16), f64_mul, f64_add,
-                  local_get(7), f64_load(TB16), global_get(17), f64_mul, f64_add ],
-        Rate = [ local_get(4), f64_load(0), local_get(4), f64_load(32), global_get(16), f64_mul, f64_add,
-                 local_get(4), f64_load(40), global_get(17), f64_mul, f64_add ]
+    ->  nb_getval(rd_harmonics, HK), TotW is 8*(2*HK + 1),
+        findall(Is, ( between(1, HK, M), harm_sc(M, SM, CM), OB is TB + 16*M - 8, OC is OB + 8,
+                      append([[local_get(7), f64_load(OB)], SM, [f64_mul, f64_add, local_get(7), f64_load(OC)], CM, [f64_mul, f64_add]], Is) ), TIss),
+        append(TIss, TIs),
+        append([local_get(3), i32_const(TotW), i32_mul, local_tee(7), f64_load(TB)], TIs, Total),
+        findall(Is, ( between(1, HK, M), harm_sc(M, SM, CM), OB is 16 + 16*M, OC is OB + 8,
+                      append([[local_get(4), f64_load(OB)], SM, [f64_mul, f64_add, local_get(4), f64_load(OC)], CM, [f64_mul, f64_add]], Is) ), RIss),
+        append(RIss, RIs),
+        append([local_get(4), f64_load(0)], RIs, Rate)
     ;   Total = [ local_get(3), i32_const(3), i32_shl, f64_load(TB) ],
         Rate = [ local_get(4), f64_load(0) ] ),
     append([ [local_get(2)], Total, [ local_tee(6),
@@ -767,7 +788,8 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
         % every 4096 attempts, sin and cos are recomputed from the time: equal
         % (mean) steps would otherwise round the rotation the same way each time
         subst_scale(StepPlain1, Scale, StepPlain2),
-        append([ [ local_get(1), i32_const(4095), i32_and, i32_eqz, if(SetSC) ], Advance, StepPlain2 ], StepPlain),
+        harmonic_update(Up),
+        append([ [ local_get(1), i32_const(4095), i32_and, i32_eqz, if(SetSC) ], Advance, Up, StepPlain2 ], StepPlain),
         TEnd = []
     ;   nb_current(rd_pl, pl(_, _))
     ->  pl_advance(Advance), TStart = [], TEnd = [],
@@ -1122,9 +1144,10 @@ group_vectors(Units, Vs) :-
               ( N > 512 -> one_centre(S2, EA, EB, EC), S = [v(EA, EB, EC)] ; S = S2 ) ),
           Units, [v(0.0,0.0,0.0)], Vs).
 
+% higher harmonics are bounded by their amplitudes and folded into the
+% constant, so the single-frequency envelope dominates them too
 row_vec(Os, X, Y, Z) :-
-    foldl([o(R,_,_,_), X0-Y0-Z0, X1-Y1-Z1]>>( rate_vec(R, P, Q, T), X1 is X0+P, Y1 is Y0+Q, Z1 is Z0+T ),
-          Os, 0.0-0.0-0.0, X-Y-Z).
+    outcomes_vec(Os, V), V = [A, Y, Z|_], upper_amplitude(V, U), X is A + U.
 
 one_centre(Vs, A, B, C) :-
     aggregate_all(min(Y), member(v(_,Y,_), Vs), BL), aggregate_all(max(Y), member(v(_,Y,_), Vs), BH),
@@ -1142,11 +1165,29 @@ ternary(N, L, H, F, X) :-
     N1 is N - 1,
     ( F1 =< F2 -> ternary(N1, L, M2, F, X) ; ternary(N1, M1, H, F, X) ).
 
-% globals 16, 17 = sin(W x), cos(W x) for x pushed by TimeCode
+% globals 16, 17 = sin(W x), cos(W x) for x pushed by TimeCode (and the
+% higher harmonics from them)
 harmonic_set_instrs(TimeCode, Is) :-
     nb_getval(rd_harmonic, harmonic(W)),
+    harmonic_update(Up),
     append([ TimeCode, [f64_const(W), f64_mul, call(21), global_set(16)],
-             TimeCode, [f64_const(W), f64_mul, call(22), global_set(17)] ], Is).
+             TimeCode, [f64_const(W), f64_mul, call(22), global_set(17)], Up ], Is).
+
+% sin(m W t), cos(m W t): globals 16, 17 for m = 1, else 16 bytes per m at
+% rd_harm_off (m = 2..K)
+harm_sc(1, [global_get(16)], [global_get(17)]) :- !.
+harm_sc(M, [i32_const(0), f64_load(OS)], [i32_const(0), f64_load(OC)]) :-
+    nb_getval(rd_harm_off, HO), OS is HO + 16*(M - 2), OC is OS + 8.
+
+% m = 2..K by angle addition: s_m = s_{m-1} c_1 + c_{m-1} s_1,
+% c_m = c_{m-1} c_1 - s_{m-1} s_1 (4 multiplications per harmonic)
+harmonic_update(Is) :-
+    nb_getval(rd_harmonics, K),
+    findall(I, ( between(2, K, M), M1 is M - 1, harm_sc(M1, SP, CP),
+                 nb_getval(rd_harm_off, HO), OS is HO + 16*(M - 2), OC is OS + 8,
+                 append([ [i32_const(0)], SP, [global_get(17), f64_mul], CP, [global_get(16), f64_mul, f64_add, f64_store(OS)],
+                          [i32_const(0)], CP, [global_get(17), f64_mul], SP, [global_get(16), f64_mul, f64_sub, f64_store(OC)] ], Is0),
+                 member(I, Is0) ), Is).
 
 %% ---------------------------------------------------------------------------
 %% Basis mode. Every time-dependent rate is c0 + sum_k c_k phi_k(t) with

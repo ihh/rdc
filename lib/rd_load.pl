@@ -11,6 +11,7 @@
                      load_world/3,          % +NameOrFile, +Options, -World
                      wrap_negation/2,
                      run_bounded/3,         % +Model, :Goal, +What
+                     model_time_bases/2,    % +Model, -[Name-Expr] (Expr over '$t')
                      rd_error/2             % +Kind, +Detail (throws)
                    ]).
 
@@ -164,18 +165,15 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     % time(T) may appear only in reaction bodies
     forall(( member(t(H2,B2,L2,_), Terms01), \+ functor(H2, r, 5), body_call(B2, pos, time/1, _) ),
            rd_error(time_outside_reaction, line(L2, H2))),
-    % time_via(F/A) facts (e.g. from a basis header): T from time(T) may then
-    % be passed only to those predicates, never used directly
-    findall(FA, member(t(time_via(FA), true, _, _), Terms01), Vias),
-    (   Vias == [] -> true
-    ;   forall(( member(t(H3,B3,L3,_), Terms01), functor(H3, r, 5),
-                 conj_goals(B3, Gs), member(time(TV), Gs), var(TV) ),
-               ( ( sub_term(X, H3), X == TV
-                 ; member(G, Gs), \+ G = time(_), sub_term(X, G), X == TV,
-                   \+ ( functor(G, F3, A3), memberchk(F3/A3, Vias) ) )
-               -> rd_error(time_used_outside_basis, line(L3, H3, via(Vias)))
-               ;  true )) ),
-    desugar_species(Terms01, Terms02),
+    % time_basis(Name, T, Expr) declares a named time function; the
+    % generated basis(Name, Y) binds Y to the symbol '$basis'(Name), which
+    % rates may use only linearly (rd_analyze substitutes Expr)
+    forall(( member(t(H4,_,L4,_), Terms01), functor(H4, basis, 2) ),
+           rd_error(reserved_predicate, line(L4, basis/2))),
+    (   member(t(H5,_,_,_), Terms01), functor(H5, time_basis, 3)
+    ->  Terms01b = [t(basis(BN, '$basis'(BN)), time_basis(BN, _, _), 0, [])|Terms01]
+    ;   Terms01b = Terms01 ),
+    desugar_species(Terms01b, Terms02),
     desugar_faces(Terms02, Terms0),
     % directional: dir/3 defined, or a world predicate called anywhere
     (   \+ \+ ( member(t(H1,_,_,_), Terms0), functor(H1, dir, 3)
@@ -330,6 +328,21 @@ desugar_rates([t(r(A,B,C,D,R),Body0,Line,Names)|T], Defined, [rc(r(A,B,C,D,R1),B
         Body1 = (Body, rate(R, R1))
     ; R1 = R, Body1 = Body ),
     desugar_rates(T, Defined, T2).
+
+%!  model_time_bases(+Model, -Defs) is det.
+%   The model's time_basis/3 declarations as Name-Expr, Expr over '$t'
+%   (cached per model module).
+model_time_bases(Model, Defs) :-
+    model_module(Model, M),
+    (   nb_current(rd_time_bases_cache, M-Defs0) -> Defs = Defs0
+    ;   (   current_predicate(M:time_basis/3)
+        ->  run_bounded(Model, findall(N-E, ( M:time_basis(N, T, E), T = '$t' ), Defs1), enumerate(time_basis/3))
+        ;   Defs1 = [] ),
+        forall(member(N-E, Defs1),
+               (   atom(N), ground(E) -> true ; rd_error(bad_time_basis, N-E) )),
+        findall(N, member(N-_, Defs1), Ns), msort(Ns, NsS),
+        ( append(_, [N1, N2|_], NsS), N1 == N2 -> rd_error(duplicate_time_basis, N1) ; true ),
+        nb_setval(rd_time_bases_cache, M-Defs1), Defs = Defs1 ).
 
 %!  run_bounded(+Model, :Goal, +What)
 %   Run Goal once (deterministically, it is normally a findall) under the

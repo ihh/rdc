@@ -5,11 +5,14 @@
 %   daily(Key, [Basis-Weight, ...]).    weights >= 0
 %   rate(Key, R).                       constant rates, for keys with no daily/2 profile
 % and writes a time-dependent rate in a reaction body as
-%   r(A, B, C, D, R) :- ..., time(T), daily_rate(Key, T, R).
+%   r(A, B, C, D, R) :- ..., daily_rate(Key, R).
 %
 % Design decisions:
-% 1. Time reaches a rate only through daily_rate/3. time_via/1 makes the
-%    compiler reject any other use of T.
+% 1. The four pulses are declared as time basis functions (time_basis/3).
+%    A rate reaches them only through basis/2, which stands for the
+%    function's value at the reaction's time; the compiler checks that each
+%    rate is a constant plus time-free multiples of basis values, so the
+%    time dependence is known exactly, not inferred.
 % 2. The basis is 1 and four triangular pulses that peak at midnight, 6:00,
 %    noon and 18:00 and fall to zero at the neighbouring peaks. Each lies in
 %    [0, 1], and the four add up to 1 at every hour. Nonnegative weights give
@@ -22,24 +25,24 @@
 %    recognizes this form, stores each rule's value and slope per quarter
 %    day, and draws exact attempt times (see spec/rdc-spec.tex,
 %    piecewise-linear mode).
-% 4. The pulses are written with acos(cos(X)), which is X folded into
-%    [0, pi]: the angle from midnight, 0 at midnight and pi at noon, linear
-%    in t between the two.
+% 4. Each pulse is written as periodic(T, D, Knots): its value at the knots
+%    of a day of length D, linear in between and repeating every day, so
+%    the compiler reads it as a piecewise-linear function directly.
 
-time_via(daily_rate/3).
-
-daily_rate(K, T, R) :- daily(K, Ws), weighted(Ws, T, R).
-daily_rate(K, _, R) :- rate(K, R), \+ has_daily(K).
+daily_rate(K, R) :- daily(K, Ws), weighted(Ws, R).
+daily_rate(K, R) :- rate(K, R), \+ has_daily(K).
 has_daily(K) :- daily(K, _).
 
-weighted([], _, 0).
-weighted([B-W|Ws], T, W * F + R) :- basis(B, T, F), weighted(Ws, T, R).
+weighted([], 0).
+weighted([B-W|Ws], W * F + R) :- pulse(B, F), weighted(Ws, R).
 
-% t = 0 is midnight. F runs from 0 at the reference hour to 1 twelve hours later.
-basis(always, _, 1).
-basis(night, T, max(0, 1 - 2 * F)) :- folded(T, 0, F).        % peaks at midnight
-basis(day, T, max(0, 2 * F - 1)) :- folded(T, 0, F).          % peaks at noon
-basis(morning, T, max(0, 1 - 2 * F)) :- folded(T, 6, F).      % peaks at 6:00
-basis(evening, T, max(0, 2 * F - 1)) :- folded(T, 6, F).      % peaks at 18:00
+pulse(always, 1).
+pulse(B, F) :- B \== always, basis(B, F).
 
-folded(T, Hour, acos(cos(2 * pi * (T / D - Hour / 24))) / pi) :- day_length(D).
+% t = 0 is midnight; Q, H and Q3 are 6:00, noon and 18:00.
+time_basis(night, T, periodic(T, D, [0-1, Q-0, Q3-0])) :- hours(D, Q, _, Q3).    % peaks at midnight
+time_basis(day, T, periodic(T, D, [Q-0, H-1, Q3-0])) :- hours(D, Q, H, Q3).      % peaks at noon
+time_basis(morning, T, periodic(T, D, [0-0, Q-1, H-0])) :- hours(D, Q, H, _).    % peaks at 6:00
+time_basis(evening, T, periodic(T, D, [0-0, H-0, Q3-1])) :- hours(D, _, H, Q3).  % peaks at 18:00
+
+hours(D, Q, H, Q3) :- day_length(D), Q is D / 4, H is D / 2, Q3 is 3 * D / 4.
