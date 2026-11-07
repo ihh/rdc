@@ -465,9 +465,9 @@ r(c(G, wolf), c(H, none), c(G, none), c(H, wolf), R) :- daily_rate(wolf_move, R)
 ```
 
 The header declares the pulses with `time_basis/3` as `periodic` knots, for
-example `time_basis(night, T, periodic(T, D, [0-1, H6-0, H18-0]))`, where
-H6 and H18 are the times of 6:00 and 18:00 in a day of length D (1 at
-midnight, falling to 0 by 6:00, 0 until 18:00, rising back to 1), and `daily_rate/2` reaches them through
+example `time_basis(night, T, periodic(T, D, [0-1, Q-0, Q3-0]))`, where Q
+is a quarter of the day (6:00) and Q3 three quarters (18:00): 1 at
+midnight, falling to 0 by 6:00, 0 until 18:00, rising back to 1, and `daily_rate/2` reaches them through
 `basis/2`. Each pulse lies in [0, 1], so each weighted term is itself a
 rate, and a rule is a superposition of Poisson channels sharing one
 separable time dependence. The four pulses add up to 1, so the weights reach
