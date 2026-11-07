@@ -39,10 +39,10 @@ weighted([B-W|Ws], W * F + R) :- pulse(B, F), weighted(Ws, R).
 pulse(always, 1).
 pulse(B, F) :- B \== always, basis(B, F).
 
-% t = 0 is midnight; Q, H and Q3 are 6:00, noon and 18:00.
-time_basis(night, T, periodic(T, D, [0-1, Q-0, Q3-0])) :- hours(D, Q, _, Q3).    % peaks at midnight
-time_basis(day, T, periodic(T, D, [Q-0, H-1, Q3-0])) :- hours(D, Q, H, Q3).      % peaks at noon
-time_basis(morning, T, periodic(T, D, [0-0, Q-1, H-0])) :- hours(D, Q, H, _).    % peaks at 6:00
-time_basis(evening, T, periodic(T, D, [0-0, H-0, Q3-1])) :- hours(D, _, H, Q3).  % peaks at 18:00
+% t = 0 is midnight; H6, H12 and H18 are the times of 6:00, noon and 18:00.
+time_basis(night, T, periodic(T, D, [0-1, H6-0, H18-0])) :- hours(D, H6, _, H18).        % peaks at midnight
+time_basis(day, T, periodic(T, D, [H6-0, H12-1, H18-0])) :- hours(D, H6, H12, H18).      % peaks at noon
+time_basis(morning, T, periodic(T, D, [0-0, H6-1, H12-0])) :- hours(D, H6, H12, _).      % peaks at 6:00
+time_basis(evening, T, periodic(T, D, [0-0, H12-0, H18-1])) :- hours(D, _, H12, H18).    % peaks at 18:00
 
-hours(D, Q, H, Q3) :- day_length(D), Q is D / 4, H is D / 2, Q3 is 3 * D / 4.
+hours(D, H6, H12, H18) :- day_length(D), H6 is D / 4, H12 is D / 2, H18 is 3 * D / 4.
