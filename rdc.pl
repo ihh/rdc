@@ -15,6 +15,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_color).
 :- use_module(lib/rd_dir).
 :- use_module(lib/rd_clock).
+:- use_module(lib/rd_mf).
 :- use_module(library(http/json)).
 :- use_module(library(main)).
 
@@ -61,7 +62,9 @@ compile(Model, Out, Opts) :-
     file_base_name(Model, MB),
     compile_colors(M, CT, Colors), compile_init(M, CT, Init),
     ( model_directional(M) -> Dirl = true ; Dirl = false ), _ = WName,
-    Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, directional: Dirl }),
+    mf_class_ir(Dirl, ClockSpec, IR, MF),
+    Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, directional: Dirl,
+                        mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
     ( memberchk(summary(true), Opts) -> print_ir_summary(IR), forall(member(L, LogS), format("  ~s~n", [L])) ; true ),
@@ -70,9 +73,17 @@ compile(Model, Out, Opts) :-
     format("compiled ~w: ~D states in ~w bits, ~w cases -> ~w units in ~w groups (~w dispatch), ~D table bytes, M = ~4g, worst case ~w instrs/attempt~n",
            [MB, Meta.states, Meta.state_bits, Meta.cases, Plan.units, Plan.groups, Plan.dispatch,
             Meta.table_bytes, Meta.bound, Cert.total_worst_case_per_attempt]),
+    format("  ~s~n", [MF.summary]),
     ( memberchk(check(true), Opts) -> self_check(M, IR) ; true ),
     ( memberchk(vectors(V), Opts) -> write_vectors(M, IR, CT, V, Out) ; true ),
     ( memberchk(vectors_from(F), Opts) -> vectors_from(M, IR, CT, F, Out) ; true ).
+
+% What mean field and the pair approximation give for this model (rd_mf):
+% time-dependent outcomes, clock shapes, dir/3.
+mf_class_ir(Dir, ClockSpec, ir(_, _, Cases, _, _), MF) :-
+    ( member(case(_,_,_,_,_,Rows,_,_), Cases), member(_-Os, Rows), member(o(x(_,_),_,_), Os) -> Timed = true ; Timed = false ),
+    ( ClockSpec = clocks(_, Classes, _) -> findall(Sh, member(cl(Sh, _, _), Classes), Shapes) ; Shapes = [] ),
+    mf_class(Dir, Shapes, Timed, MF).
 
 % Reference channels for pairs harvested from simulations (JSON [[a,b],...] of
 % decimal code strings); written to OUTDIR/vectors-harvest.json.

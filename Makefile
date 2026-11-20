@@ -135,6 +135,7 @@ test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS
 	node tests/test_time.mjs
 	node tests/test_geology.mjs
 	node tests/test_scrn.mjs
+	python3 tests/test_meanfield.py
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)
 	cd v0 && $(SWIPL) -q -g run_tests -t halt -s tests/test_compiler.pl && node tests/test_runtime.mjs
 
@@ -189,4 +190,16 @@ foodweb:
 	  swipl rdc.pl -- models/foodweb/$$w.pl out/$$w && \
 	  node tests/foodweb_run.mjs out/$$w out/$${w}_mfres.json 128 1500 2 || exit 1; done
 
-.PHONY: all test bench perf clean viewer fuzz spectrum foodweb scrn scrn-examples
+# Mean field and pair approximation (rdmf.pl, tools/meanfield.py): the tests,
+# then both closures on the bundled models small enough to export quickly,
+# each with its classification (lib/rd_mf.pl).
+MFMODELS = models/rps.pl models/decay.pl models/excitable.pl models/runtumble.pl \
+  models/world/geology_alone.pl models/test/daily_rps.pl models/test/timed_mix.pl
+meanfield:
+	python3 tests/test_meanfield.py
+	@mkdir -p out/mf
+	@for m in $(MFMODELS); do b=$$(basename $$m .pl); \
+	  swipl rdmf.pl -- $$m out/mf/$$b.json > /dev/null && \
+	  python3 tools/meanfield.py out/mf/$$b.json --pair --t=200 --json=out/mf/$${b}_res.json || exit 1; echo; done
+
+.PHONY: all test bench perf clean viewer fuzz spectrum foodweb scrn scrn-examples meanfield

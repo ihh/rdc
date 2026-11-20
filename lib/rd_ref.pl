@@ -46,8 +46,18 @@ ref_clause_outcomes(Model, rc(I,H,Body,Line,_), A, B, Outs) :-
     maplist(check_outcome(Model, I, Line, A, B), Raw, Checked),
     sort(Checked, Outs0),
     functional(Outs0, I, Line, A, B),
-    exclude([o(_,_,Rt)]>>(Rt =:= 0), Outs0, Outs).
+    exclude([o(_,_,Rt)]>>(number(Rt), Rt =:= 0), Outs0, Outs).
 
+check_outcome(Model, I, Line, A, B, o(C,D,R), o(C,D,V)) :-
+    nb_current(rd_time, '$t'), \+ number(R), !,
+    % symbolic time: keep a time-dependent rate as an expression over '$t'
+    model_module(Model, M),
+    ( ground(C-D) -> true ; rd_error(unbound_output, clause(I,Line,A,B,C,D)) ),
+    ( ground(R) -> true ; rd_error(rate_not_numeric, clause(I,Line,A,B,R)) ),
+    ( has_basis(R) -> model_time_bases(Model, Defs), expand_basis(R, Defs, R1) ; R1 = R ),
+    texpr_desugar(R1, V),
+    texpr_check(V, clause(I,Line,A,B)),
+    ( M:cell(C), M:cell(D) -> true ; rd_error(illegal_output_state, clause(I,Line,A,B,C,D)) ).
 check_outcome(Model, I, Line, A, B, o(C,D,R), o(C,D,V)) :-
     model_module(Model, M),
     ( ground(C-D) -> true ; rd_error(unbound_output, clause(I,Line,A,B,C,D)) ),
@@ -69,6 +79,8 @@ functional([_|T], I, Line, A, B) :- functional(T, I, Line, A, B).
 
 %!  ref_channels(+Model, +A, +B, -Channels) is det.
 %   Channels: sorted list of (C-D)-Rate, summed across clauses, identities dropped.
+%   With nb rd_time set to '$t' (symbolic time), a time-dependent rate is an
+%   expression over '$t' (rd_texpr), and sums across clauses are + terms.
 ref_channels(Model, A, B, Channels) :-
     model_rclauses(Model, RCs),
     findall((C-D)-R,
@@ -76,7 +88,10 @@ ref_channels(Model, A, B, Channels) :-
               member(o(C,D,R), Os), \+ (C == A, D == B) ),
             Ps),
     keysort(Ps, Sorted), group_pairs_by_key(Sorted, Groups),
-    maplist([K-Rs, K-S]>>sum_list(Rs, S), Groups, Channels).
+    maplist([K-Rs, K-S]>>sum_rates(Rs, S), Groups, Channels).
+
+sum_rates(Rs, S) :- maplist(number, Rs), !, sum_list(Rs, S).
+sum_rates([R|Rs], S) :- foldl([X, A0, A0 + X]>>true, Rs, R, S).
 
 ref_generator(Model, Entries) :-
     ref_cells(Model, Cells),

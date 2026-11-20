@@ -12,6 +12,12 @@ oriented bond, and each cell has k of them), the mean-field equations are
 The fractions sum to one, so the analysis uses reduced coordinates: every
 state except a reference state (default: 'empty' if present, else the last).
 
+Rates are constants, or (channels with "expr") Python expressions over t
+written by rdmf.pl from the model's time-dependent rates. With time-dependent
+rates the equations are non-autonomous: fixed points and stability are not
+defined and are skipped; trajectories (both closures) are integrated with
+the rates at each t. The model's classification (rd_mf) is printed first.
+
 Reported:
   * every fixed point on the simplex, including those on faces where some
     states are absent, found by Newton's method from many starts on every
@@ -33,18 +39,47 @@ Mean field is the well-mixed limit. On a lattice, correlations between neighbour
 (clumping) can move or destroy these equilibria; compare with
 tests/foodweb_run.mjs, which runs the lattice and a shuffled control.
 """
-import itertools, json, sys
+import itertools, json, math, sys
 import numpy as np
 from scipy.integrate import solve_ivp
 from scipy.optimize import fsolve
+
+def per(t, P, knots):
+    """periodic/3: piecewise linear with period P through (time, value) knots,
+    wrapping from the last knot to the first one period later."""
+    x = t - P * math.floor(t / P)
+    xs = [kx for kx, _ in knots] + [knots[0][0] + P]
+    vs = [kv for _, kv in knots] + [knots[0][1]]
+    if x < xs[0]: x += P
+    for i in range(len(xs) - 1):
+        if x <= xs[i + 1]:
+            return vs[i] + (vs[i + 1] - vs[i]) * (x - xs[i]) / (xs[i + 1] - xs[i])
+    return vs[-1]
+
+def rate_function(T, k):
+    """Rates per cell (per oriented bond times k) as a function of t. Constant
+    channels carry "rate"; time-dependent ones carry "expr", Python source over
+    t written by rdmf.pl from the model's own rate expression."""
+    r0 = np.array([t.get('rate', 0.0) for t in T]) * k
+    timed = [(i, t['expr']) for i, t in enumerate(T) if 'expr' in t]
+    if not timed:
+        return r0, None
+    env = {n: getattr(math, n) for n in ('sin', 'cos', 'exp', 'sqrt', 'acos', 'pi')}
+    env.update(abs=abs, min=min, max=max, per=per, __builtins__={})
+    idx = np.array([i for i, _ in timed])
+    fn = eval('lambda t: (' + ', '.join(e for _, e in timed) + ',)', env)
+    def r(t):
+        out = r0.copy(); out[idx] = np.array(fn(t)) * k; return out
+    return r0, r
 
 def load(path):
     m = json.load(open(path))
     S = len(m['states']); k = m['degree']
     T = m['terms']
-    a = np.array([t['a'] for t in T]); b = np.array([t['b'] for t in T])
-    c = np.array([t['c'] for t in T]); d = np.array([t['d'] for t in T])
-    r = np.array([t['rate'] for t in T]) * k
+    a = np.array([t['a'] for t in T], dtype=int); b = np.array([t['b'] for t in T], dtype=int)
+    c = np.array([t['c'] for t in T], dtype=int); d = np.array([t['d'] for t in T], dtype=int)
+    r, rt = rate_function(T, k)
+    m['rate_t'] = rt
     # delta[i, s]: change in the count of state s when term i fires
     delta = np.zeros((len(T), S))
     for arr, sgn in ((c, 1), (d, 1), (a, -1), (b, -1)):
@@ -73,8 +108,8 @@ def layer_labels(names):
     return labels, st
 
 def make_f(S, a, b, r, delta):
-    def f(p):
-        flux = r * p[a] * p[b]
+    def f(p, rr=r):
+        flux = rr * p[a] * p[b]
         return flux @ delta
     def jac(p):
         J = np.zeros((S, S))
@@ -116,41 +151,49 @@ def main():
             for l in ls: v[l] += p[s_]
         return v
 
-    # fixed points: Newton on every invariant face. A face is a set of absent
-    # layer values (no fox anywhere, say); it counts only if no channel can
-    # recreate an absent value from states that are present.
-    term_out = list(zip(a, b, np.array([t['c'] for t in m['terms']]), np.array([t['d'] for t in m['terms']])))
-    faces, seen = [], set()
-    for q in range(L + 1):
-        for absent in itertools.combinations(range(L), q):
-            Z = frozenset(s_ for s_ in range(S) if any(l in absent for l in st_lab[s_]))
-            if Z in seen or len(Z) == S or ref in Z: continue
-            seen.add(Z)
-            if any(A not in Z and B not in Z and (C in Z or D in Z) for A, B, C, D in term_out): continue
-            faces.append(sorted(idx.index(s_) for s_ in range(S) if s_ not in Z and s_ != ref))
-    found = []
-    for face in faces:
-        for _ in range(16 if face else 1):
-            x0 = np.zeros(n)
-            if face:
-                w = rng.dirichlet(np.ones(len(face) + 1)); x0[face] = w[:-1]
-            def gf(y):
-                x = np.zeros(n); x[face] = y; return g(x)[face]
-            if face:
-                y, info, ok, _ = fsolve(gf, x0[face], full_output=True, xtol=1e-12)
-                if ok != 1: continue
-                x = np.zeros(n); x[face] = y
-            else:
-                x = x0
-            p = full(x)
-            if p.min() < -1e-9 or np.abs(g(x)).max() > 1e-9: continue
-            p = np.clip(p, 0, 1)
-            if not any(np.abs(p - q).max() < 1e-6 for q, _ in found):
-                found.append((p, np.linalg.eigvals(gj(x))))
-    found.sort(key=lambda t: (-int((marg(t[0]) > 1e-9).sum()), t[1].real.max()))
+    rt = m['rate_t']
+    faces, found = [], []
+    if rt is None:
+        # fixed points: Newton on every invariant face. A face is a set of absent
+        # layer values (no fox anywhere, say); it counts only if no channel can
+        # recreate an absent value from states that are present.
+        term_out = list(zip(a, b, np.array([t['c'] for t in m['terms']]), np.array([t['d'] for t in m['terms']])))
+        faces, seen = [], set()
+        for q in range(L + 1):
+            for absent in itertools.combinations(range(L), q):
+                Z = frozenset(s_ for s_ in range(S) if any(l in absent for l in st_lab[s_]))
+                if Z in seen or len(Z) == S or ref in Z: continue
+                seen.add(Z)
+                if any(A not in Z and B not in Z and (C in Z or D in Z) for A, B, C, D in term_out): continue
+                faces.append(sorted(idx.index(s_) for s_ in range(S) if s_ not in Z and s_ != ref))
+        found = []
+        for face in faces:
+            for _ in range(16 if face else 1):
+                x0 = np.zeros(n)
+                if face:
+                    w = rng.dirichlet(np.ones(len(face) + 1)); x0[face] = w[:-1]
+                def gf(y):
+                    x = np.zeros(n); x[face] = y; return g(x)[face]
+                if face:
+                    y, info, ok, _ = fsolve(gf, x0[face], full_output=True, xtol=1e-12)
+                    if ok != 1: continue
+                    x = np.zeros(n); x[face] = y
+                else:
+                    x = x0
+                p = full(x)
+                if p.min() < -1e-9 or np.abs(g(x)).max() > 1e-9: continue
+                p = np.clip(p, 0, 1)
+                if not any(np.abs(p - q).max() < 1e-6 for q, _ in found):
+                    found.append((p, np.linalg.eigvals(gj(x))))
+        found.sort(key=lambda t: (-int((marg(t[0]) > 1e-9).sum()), t[1].real.max()))
 
-    print(f"{m['model']}: {S} states, degree {m['degree']}, {len(faces)} invariant faces searched")
-    print(f"\nfixed points ({len(found)}), as layer totals; stable = every Jacobian eigenvalue has negative real part")
+    cls = m.get('class')
+    print(f"{m['model']}: {S} states, degree {m['degree']}" +
+          (f", {len(faces)} invariant faces searched" if rt is None else ""))
+    if cls:
+        print('  ' + cls['summary'])
+    if rt is None:
+        print(f"\nfixed points ({len(found)}), as layer totals; stable = every Jacobian eigenvalue has negative real part")
     for p, ev in found:
         lead = ev.real.max()
         osc = np.abs(ev.imag[np.argmax(ev.real)])
@@ -165,7 +208,7 @@ def main():
     if p0.sum() == 0: p0[:] = 1
     p0 /= p0.sum()
     Tend = float(opts.get('t', 200))
-    sol = solve_ivp(lambda t, p: f(p), (0, Tend), p0, rtol=1e-8, atol=1e-10, dense_output=True)
+    sol = solve_ivp(lambda t, p: f(p) if rt is None else f(p, rt(t)), (0, Tend), p0, rtol=1e-8, atol=1e-10, dense_output=True)
     ts = np.linspace(Tend / 2, Tend, 400); P = sol.sol(ts)
     mean, amp = P.mean(axis=1), (P.max(axis=1) - P.min(axis=1)) / 2
     mm = marg(mean); ma = marg(P.max(axis=1)) - marg(P.min(axis=1))
@@ -179,10 +222,12 @@ def main():
 
     pair = None
     if 'pair' in sys.argv[1:] or '--pair' in sys.argv:
-        pair = pair_approx(m, S, a, b, r / m['degree'], names, ref, p0, float(opts.get('t', 200)))
+        rate = (lambda t: r / m['degree']) if rt is None else (lambda t: rt(t) / m['degree'])
+        pair = pair_approx(m, S, a, b, rate, names, ref, p0, float(opts.get('t', 200)))
 
     if 'json' in opts:
-        json.dump({'states': names, 'reference': names[ref],
+        json.dump({'states': names, 'reference': names[ref], 'class': cls,
+                   'trajectory_end': P[:, -1].tolist(),
                    'fixed_points': [{'p': p.tolist(), 'lead': float(ev.real.max()),
                                      'stable': bool(ev.real.max() < -1e-9)} for p, ev in found],
                    'trajectory_mean': mean.tolist(), 'trajectory_halfrange': amp.tolist(),
@@ -190,16 +235,16 @@ def main():
                   open(opts['json'], 'w'))
 
 def pair_approx(m, S, a, b, rate, names, ref, p0, Tend):
-    """Integrate the pair approximation from an uncorrelated start; rate is
-    per oriented bond (not multiplied by k)."""
+    """Integrate the pair approximation from an uncorrelated start; rate(t)
+    is per oriented bond (not multiplied by k)."""
     k = m['degree']
     c = np.array([t['c'] for t in m['terms']]); d = np.array([t['d'] for t in m['terms']])
-    def dP(P):
+    def dP(P, t=0.0):
         P = P.reshape(S, S)
         p = P.sum(axis=1)
         q = np.divide(P, p[:, None], out=np.zeros_like(P), where=p[:, None] > 1e-14)   # q[s, x] = P[s,x]/p_s
         out = np.zeros((S, S))
-        flux = rate * P[a, b]
+        flux = rate(t) * P[a, b]
         for i in np.nonzero(flux > 0)[0]:
             A, B, C, D, F = a[i], b[i], c[i], d[i], flux[i]
             # the bond itself, both orientations
@@ -216,7 +261,7 @@ def pair_approx(m, S, a, b, rate, names, ref, p0, Tend):
         # P (a fraction of k N bonds) changes at out / k ... times k events per cell / N
         return out.ravel()
     P0 = np.outer(p0, p0).ravel()
-    sol = solve_ivp(lambda t, P: dP(P), (0, Tend), P0, rtol=1e-7, atol=1e-10, dense_output=True)
+    sol = solve_ivp(lambda t, P: dP(P, t), (0, Tend), P0, rtol=1e-7, atol=1e-10, dense_output=True)
     ts = np.linspace(Tend / 2, Tend, 400); Ps = sol.sol(ts)
     singles = np.array([Ps[:, j].reshape(S, S).sum(axis=1) for j in range(len(ts))]).T
     mean, amp = singles.mean(axis=1), (singles.max(axis=1) - singles.min(axis=1)) / 2
@@ -227,7 +272,7 @@ def pair_approx(m, S, a, b, rate, names, ref, p0, Tend):
     iu = np.triu_indices(S)
     def g(u):
         P = np.zeros((S, S)); P[iu] = u; P = P + P.T - np.diag(np.diag(P))
-        return dP(P.ravel()).reshape(S, S)[iu]
+        return dP(P.ravel(), Tend).reshape(S, S)[iu]
     u0 = Pend[iu]; J = np.zeros((len(u0), len(u0))); h = 1e-7
     for j in range(len(u0)):
         e = np.zeros(len(u0)); e[j] = h; J[:, j] = (g(u0 + e) - g(u0 - e)) / (2 * h)
@@ -239,8 +284,10 @@ def pair_approx(m, S, a, b, rate, names, ref, p0, Tend):
         for l in ls: mm[l] += mean[s_]
     print(f"\npair approximation from init/2, t = {Tend/2:.0f} to {Tend:.0f}: layer means")
     print('  ' + ', '.join(f"{labels[l]} {mm[l]:.3f}" for l in range(len(labels))))
-    print(f"  lead eigenvalue at the end point {lead:+.4f} ({'stable' if lead < -1e-6 else 'not stable'})")
-    return {'mean': mean.tolist(), 'halfrange': amp.tolist(), 'clump': clump, 'lead': lead}
+    if m['rate_t'] is None:
+        print(f"  lead eigenvalue at the end point {lead:+.4f} ({'stable' if lead < -1e-6 else 'not stable'})")
+    return {'mean': mean.tolist(), 'halfrange': amp.tolist(), 'clump': clump, 'lead': lead,
+            'end': pend.tolist(), 'pairs_end': Pend.tolist()}
 
 if __name__ == '__main__':
     main()

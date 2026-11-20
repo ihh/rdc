@@ -847,6 +847,45 @@ of each cell, whose states are drawn from q(x|A) = P[A,x]/p_A.
 permuted every 0.05 time units, which removes neighbour correlations) and
 prints layer totals beside both predictions. `make foodweb` does all of it.
 
+### Which models the closures apply to
+
+Both closures read only the pair generator, so they apply to any model with
+finitely many states. `lib/rd_mf.pl` classifies a model by three properties
+of its source. `rdc.pl` prints the result after the certificate and stores it
+in `model.json` as `mean_field`; `rdmf.pl` prints it and exports it as
+`class`.
+
+| Source | Mean field | Pair approximation |
+|---|---|---|
+| constant rates | autonomous: fixed points, stability, trajectories | the same |
+| `time(T)` or `time_basis/3` in a rate | time-dependent: trajectories only | the same |
+| `dir/3` | unchanged; a state whose weights are all zero never initiates, and its channels are dropped | approximate: one pair law stands for every direction |
+| `clock/2,3` with a shape other than 1 | approximate: long-run reaction frequencies agree, but clock memory is ignored | approximate |
+
+`dir/3` leaves mean field unchanged because the weights only share an
+initiator's hazard `rate * deg` among its bonds. During the export, time is
+symbolic: a time-dependent rate is written as a Python expression over t,
+translated from the model's own rate term after `sinusoidal/3` is expanded
+and declared basis functions are substituted (`periodic/3` becomes a call to
+a piecewise-linear helper). `tools/meanfield.py` integrates both closures
+with the rates at each t and skips fixed points.
+
+`tests/test_meanfield.py` (`make meanfield`, and part of `make test`)
+checks:
+
+* the classification of models with constant rates, time-dependent rates,
+  `dir/3` and clocks, and that `rdc.pl` and `rdmf.pl` agree;
+* geology alone, a noisy voter model whose mean-field equations are exact
+  for the means: the stable fixed point has cave fraction 0.444444 and
+  fertile fraction 0.135501, matching the closed forms to 10^-6. Its
+  correlations are not exact. The pair approximation's cave/solid bond share
+  is 0.333, between mean field's 0.494 and the exact 0.232, so the pair
+  closure recovers about 60% of the correlation;
+* two time-dependent decays, one sinusoidal and one periodic piecewise-linear:
+  both closures match exp(-k ∫ r dt) at three times;
+* `models/test/mute_dir.pl`: a state with all `dir/3` weights zero stays
+  constant while the other decays at the exact rate.
+
 `models/foodweb/` builds webs from tables (`web_rules.pl`): plants that
 spread onto bare cells by soil type, herbivores that graze (eating is
 reproducing, as in lattice Lotka-Volterra), a predation matrix, deaths,
