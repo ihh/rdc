@@ -90,8 +90,8 @@ world(vn).
 cell(f). cell(g). cell(b). cell(a).
 rate(beta, 2.0e-4).  rate(gamma, 2.0e-2). rate(alpha, 3.0e-2).
 rate(lambda, 5.0).
-% fast block, rescaled (see below); p_g = rg/(rg+mu) = 0.9, p_f = 0.1
-rate(mu, 1000.0). rate(rg, 9000.0). rate(rf, 111.1).
+% the paper's rates; p_g = rg/(rg+mu) = 0.9, p_f = 0.1
+rate(mu, 1.0e6). rate(rg, 9.0e6). rate(rf, 1.11e5).
 phiN(0.5).                                   % swept; phi per cell = phiN / N
 k(4). ncells(10000).
 
@@ -108,17 +108,15 @@ init(g, 1).                                  % all-grass start; a second file st
 
 Problems to flag:
 
-* **Stiffness.** The fastest to slowest rate ratio is ρg/β = 4.5×10¹⁰. The
-  kernel uniformizes against one global bound M (the harness converts time
-  with `N*N*sim.deg*sim.M` attempts per unit time), so at the paper's rates a
-  1,000-year run on 100×100 needs about 10⁴ · 4 · 9×10⁶ · 10³ ≈ 3.6×10¹⁴
-  attempts, about 100 days at 40 M attempts/s. The plan rescales the fast
-  block (μ, ρg, ρf) by a common factor, which keeps pg and pf fixed. The paper
-  assumes ρg, ρf, μ ≫ λ and φN ≲ λ, and the macroscopic equation (Eq. 9)
-  depends on the fast block only through pf (Eq. 4). Baseline μ = 10³
-  (ρg = 9×10³, ρf = 111), check μ = 3×10² and μ = 3×10³ at three φN values.
-  The run has to confirm that a grass-wide fire (about 100 cells across at
-  front speed of order ρg cells per year) finishes well inside 1/λ = 0.2 y.
+* **Stiffness.** The fastest to slowest rate ratio is ρg/β = 4.5×10¹⁰.
+  The default kernel uniformizes against one global bound M = 9.25×10⁶, so a
+  1,000-year run on 100×100 would need about 10⁴ · 4 · 9.25×10⁶ · 10³ ≈
+  3.7×10¹⁴ attempts. Compile with `--clocked` instead: every cell then
+  attempts at the bound of its own state's class (7.5×10⁻⁵ per bond for
+  grass, 9.25×10⁶ for burning), scheduled by the event-driven kernel, so
+  the cost follows the events that happen. Measured at the paper's rates
+  (φN = 1, all-grass start, 100×100): 200 simulated years in 4.5 s of wall
+  time (62 M attempts, 4.9 M events). No rescaling is needed.
 * **Feedback control.** The paper finds the saddle branch by making φ depend
   on [F](t) (Eq. 19). rdc rates cannot read global state, so the saddle branch
   is out of reach. Stable branches and the bistable range are bracketed by
@@ -131,8 +129,8 @@ Problems to flag:
   infinite system and, with ρg ≫ μ, a burning fraction that never goes out, so
   it is expected to be strongly biased here for the same reason. This is a
   test of where the closure fails, not of whether it works.
-* **Analyzer stiffness.** `pair_approx` integrates with RK45. With μ = 10³ this
-  is slow but feasible; at the paper's rates it needs a stiff solver (BDF or
+* **Analyzer stiffness.** Both closures integrate with RK45, which at the
+  paper's rates needs steps near 1/ρg; they need a stiff solver (BDF or
   LSODA), which `meanfield.py` does not offer yet.
 
 ### What the paper reports that can be reproduced
@@ -177,12 +175,10 @@ Problems to flag:
 
 ### Compute
 
-At μ = 10³ the bound is about ρg + μ/4 ≈ 9,250 per bond, so 10⁴ · 4 · 9,250 ≈
-3.7×10⁸ attempts per simulated year, about 9 s per year at 40 M/s; a 1,500 y
-run is about 3.9 h. 11 φN × 2 starts × 3 seeds = 66 runs ≈ 255 core-hours.
-At μ = 3×10² it drops to about 77 core-hours (run this first and use μ = 10³
-only at the three check points, about 35 core-hours). This is the most
-expensive model in the plan.
+With `--clocked`, about 4.5 s per 200 simulated years in the all-grass
+regime; forest-dominated runs have more events per year (fires through
+forest, seeding), so budget about a minute per 1,500-year run. 11 φN × 2
+starts × 3 seeds = 66 runs, about 1 core-hour.
 
 ---
 
@@ -735,19 +731,19 @@ rates for the Ising model.
    oscillatory and excitable dynamics.
 4. **NC at r > 1 (paper 3).** About 10 core-hours; needs the diamond world and
    `dir/3`; shows the closure as k grows.
-5. **FGBA (paper 1).** Exact fit but stiff: 80–250 core-hours depending on the
-   rescaling, plus the rescaling check. The closure is expected to fail for a
+5. **FGBA (paper 1).** Exact fit; stiff, but cheap with `--clocked` (about
+   1 core-hour). The closure is expected to fail for a
    reason the paper names (finite-size fire extinction).
 6. **Kinetic Ising (paper 5).** Does not fit; only through the probe encoding
    and a reference simulator; the closure needs an analyzer extension. Last.
 
-Total: roughly 110–280 core-hours, dominated by FGBA.
+Total: roughly 25–30 core-hours, dominated by NC at r > 1 and the contact process.
 
 ### Risks
 
-* **Stiffness and the global bound.** FGBA spans ten orders of magnitude; the
-  rescaling of the fast block changes the model, and its effect must be
-  measured, not assumed.
+* **Stiffness and the global bound.** FGBA spans ten orders of magnitude.
+  It must be compiled with `--clocked`; under the default kernel it is out
+  of reach.
 * **Absorbing states near thresholds.** Contact process, NC and SIRS all have
   an absorbing state; finite lattices go extinct near criticality, and
   averages must be quasi-stationary (over survivors, or with
