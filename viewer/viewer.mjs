@@ -46,6 +46,8 @@ const css = rgb => '#' + rgb.toString(16).padStart(6, '0');
 // ---------------------------------------------------------------- loading
 async function loadCatalog() {
   cat = await (await fetch('models/index.json')).json();
+  // models added by tools/demo.sh (untracked)
+  try { const r = await fetch('models/local/index.json'); if (r.ok) cat = [...await r.json(), ...cat]; } catch (e) {}
   $('model').innerHTML = cat.map((m, i) => `<option value="${i}">${m.title}</option>`).join('');
   const want = new URLSearchParams(location.search).get('model');
   const i = Math.max(0, cat.findIndex(m => m.name === want));
@@ -66,6 +68,12 @@ async function selectModel(i) {
   prepareColors(meta);
   colorCache = new Map();
   palette = meta.init.map(s => ({ code: BigInt(s.code), term: s.term, w: s.weight }));
+  // small state spaces: every state is a brush (weight 0 unless init/2 names it)
+  if (meta.states <= 24) for (let k = 0; k < 2000 && palette.length < meta.states; k++) {
+    const c = randomState(meta.cell_type);
+    if (!palette.some(p => p.code === c)) palette.push({ code: c, term: decode(meta.cell_type, c), w: 0 });
+  }
+  if (!palette.some(p => p.w > 0)) palette.forEach(p => { p.w = 1; });
   if (!palette.length) for (let k = 0; k < 6; k++) { const c = randomState(meta.cell_type); palette.push({ code: c, term: decode(meta.cell_type, c), w: 1 }); }
   brush = palette[0];
   renderSwatches(); renderInfo();
@@ -73,6 +81,8 @@ async function selectModel(i) {
   // a module is compiled for one world (neighbours, directions)
   $('topo').innerHTML = `<option>${meta.world.name} (${meta.world.degree} neighbours)</option>`; $('topo').disabled = true;
   $('c-cert').textContent = meta.certificate.total_worst_case_per_attempt;
+  $('pace').value = entry.pace || 'sweeps'; speedLabel();
+  if (entry.size) $('size').value = entry.size;
   reset();
 }
 
@@ -112,18 +122,33 @@ function reset() {
 function swapTo(target) {
   if (!target || target === sim) return;
   target.grid().set(sim.grid());
-  target.clocksReady = false;           // clocked models resample all clocks
+  target.clocksReady = false; target.tree = null;   // event-driven kernels rebuild from the grid
   target.attempts = sim.attempts; target.events = sim.events;
   sim = target;
   if (sim === prof) resetProfile(prof);
 }
 
 // ---------------------------------------------------------------- loop
-function sweepsTarget() { const v = +$('speed').value; return v >= 100 ? Infinity : Math.round(10 ** (v / 25)); }
+// Speed in sweeps (N^2 attempts) or simulated time units per second. Time
+// suits models whose rates span many orders of magnitude, where an attempt
+// can stand for very different amounts of time under different kernels.
+function sweepsTarget() {
+  const v = +$('speed').value;
+  if (v >= 100) return Infinity;
+  return $('pace').value === 'time' ? +(10 ** (v / 20 - 2)).toPrecision(2) : Math.round(10 ** (v / 25));
+}
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  if (running && sim) {
+  if (spraying) spray(dt);
+  if (running && sim && $('pace').value === 'time') {
+    const rate = sweepsTarget(), a0 = sim.attempts, t0 = performance.now();
+    const goal = rate === Infinity ? Infinity : sim.time() + rate * dt;
+    const step = rate === Infinity ? 0.01 : rate * dt / 8;
+    while (sim.time() < goal && Number.isFinite(sim.time()) && performance.now() - t0 < 14)
+      windowEvents += sim.runUntil(Math.min(goal, sim.time() + (rate === Infinity ? Math.max(step, sim.time() * 1e-3) : step)));
+    windowAttempts += sim.attempts - a0;
+  } else if (running && sim) {
     const target = sweepsTarget();
     let want = target === Infinity ? Infinity : Math.max(1, Math.round(target * N * N * dt));
     const t0 = performance.now(); let done = 0;
@@ -144,9 +169,10 @@ function frame(now) {
     if (sim === prof) { showProfile(readProfile(prof)); resetProfile(prof); }
     windowStart = now; windowAttempts = 0; windowEvents = 0;
   }
-  $('s-time').textContent = sim ? sim.time().toFixed(2) : '0';
+  $('s-time').textContent = !sim ? '0' : Number.isFinite(sim.time()) ? sim.time().toFixed(2) : '∞ (idle)';
   $('s-att').textContent = sim ? fmt(sim.attempts) : '0';
   $('s-M').textContent = sim ? sim.M.toPrecision(4) : '0';
+  $('s-kernel').textContent = !sim ? '-' : sim.switching ? sim.active : sim.clocked ? 'clocked' : 'uniformized';
   requestAnimationFrame(frame);
 }
 const fmt = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'G' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(0) + 'k' : String(n);
@@ -234,16 +260,30 @@ function site(ev) {
   const x = ((dc - Math.floor(y / S)) % N + N) % N;
   return [x, y];
 }
-let painting = false;
+let painting = false, spraying = false, sprayAt = null;
+const put = (x, y) => { const i = ((y + N) % N) * N + (x + N) % N; sim.grid()[i] = brush.code; sim.touch(i); };  // touch: event-driven kernels resample the cell
 function paint(ev) {
   const s = site(ev); if (!s || !brush) return;
-  const [cx, cy] = s, R = +$('radius').value, g = sim.grid();
-  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-    if (dx * dx + dy * dy > R * R + R) continue;
-    const i = ((cy + dy + N) % N) * N + (cx + dx + N) % N;
-    g[i] = brush.code; sim.touch(i);    // clocked models: the painted cell resamples its clock
+  if ($('tool').value === 'spray') { sprayAt = s; return; }
+  const [cx, cy] = s, R = +$('radius').value;
+  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++)
+    if (dx * dx + dy * dy <= R * R + R) put(cx + dx, cy + dy);
+}
+// Spray: cells chosen uniformly in the disc, at the spray rate (cells per
+// second, a Poisson count per frame) while the pointer is held.
+const sprayRate = () => Math.round(10 ** (+$('spray').value / 25));
+function spray(dt) {
+  if (!sprayAt || !brush) return;
+  const R = +$('radius').value + 0.5, mean = sprayRate() * dt;
+  let n = 0;
+  if (mean > 30) n = Math.max(0, Math.round(mean + Math.sqrt(mean) * gauss()));
+  else { const L = Math.exp(-mean); for (let p = Math.random(); p > L; p *= Math.random()) n++; }
+  for (let k = 0; k < n; k++) {
+    const r = R * Math.sqrt(Math.random()), a = 2 * Math.PI * Math.random();
+    put(sprayAt[0] + Math.round(r * Math.cos(a)), sprayAt[1] + Math.round(r * Math.sin(a)));
   }
 }
+const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 canvas.addEventListener('pointerdown', ev => {
   const s = site(ev); if (!s) return;
   if (ev.shiftKey) {
@@ -252,15 +292,16 @@ canvas.addEventListener('pointerdown', ev => {
     if (!p) { p = { code, term: decode(meta.cell_type, code), w: 0 }; palette.push(p); if (palette.length > 40) palette.splice(meta.init.length, 1); }
     brush = p; renderSwatches(); return;
   }
-  painting = true; canvas.setPointerCapture(ev.pointerId); paint(ev);
+  painting = true; spraying = $('tool').value === 'spray'; canvas.setPointerCapture(ev.pointerId); paint(ev);
 });
 canvas.addEventListener('pointermove', ev => {
   const s = site(ev);
   if (s) { const code = sim.grid()[s[1] * N + s[0]]; $('inspect').textContent = `(${s[0]}, ${s[1]})  ${decode(meta.cell_type, code)}`; }
   if (painting) paint(ev);
 });
-canvas.addEventListener('pointerup', () => { painting = false; });
-canvas.addEventListener('pointercancel', () => { painting = false; });
+const stop = () => { painting = false; spraying = false; sprayAt = null; };
+canvas.addEventListener('pointerup', stop);
+canvas.addEventListener('pointercancel', stop);
 
 $('run').onclick = () => { running = !running; $('run').textContent = running ? 'Pause' : 'Run'; };
 $('step').onclick = () => { sim.run(N * N); draw(); };
@@ -269,8 +310,10 @@ $('size').onchange = reset;
 
 $('model').onchange = e => selectModel(+e.target.value);
 $('profile').onchange = e => swapTo(e.target.checked ? prof : fast);
-const speedLabel = () => { const t = sweepsTarget(); $('speedv').textContent = t === Infinity ? 'max' : t; };
-$('speed').oninput = speedLabel; speedLabel();
+function speedLabel() { const t = sweepsTarget(); $('speedv').textContent = t === Infinity ? 'max' : t; }
+$('speed').oninput = speedLabel; $('pace').onchange = speedLabel; speedLabel();
+const toolLabels = () => { $('radiusv').textContent = $('radius').value; $('sprayv').textContent = sprayRate() + '/s'; };
+$('radius').oninput = toolLabels; $('spray').oninput = toolLabels; toolLabels();
 
 loadCatalog().then(() => requestAnimationFrame(frame)).catch(e => {
   $('inspect').innerHTML = `<span class="err">Could not load models: ${esc(e.message)}. Serve this directory over HTTP (e.g. python3 -m http.server).</span>`;

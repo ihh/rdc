@@ -764,11 +764,20 @@ within eight time units as the system organizes. The viewer shows the same measu
 `viewer/index.html` loads compiled modules from `viewer/models/` (built by
 `make viewer`) and runs them on the main thread with a per-frame time budget.
 It colours cells with the model's `color/2`, initializes from `init/2` (or
-uniform legal states, or clumps), paints with a brush (shift-click picks a
-cell's state), decodes the state under the cursor, lists the commonest colours,
-and with "measure" checked swaps in the profiling build and plots the live
-instruction histogram against the certificate. Serve the directory over HTTP
-(`python3 -m http.server`) to use it locally.
+uniform legal states, or clumps), paints with a brush or a spray (cells
+scattered in the disc at a set rate while the pointer is held; shift-click
+picks a cell's state), decodes the state under the cursor, lists the
+commonest colours, shows the kernel in use, and with "measure" checked swaps
+in the profiling build and plots the live instruction histogram against the
+certificate. Models with at most 24 states offer every state as a brush.
+Speed is set in sweeps or in simulated time units per second; the forest-fire
+model (`models/bench/fire.pl`) starts in time units, since its attempts stand
+for very different spans of time under different kernels. Serve the directory
+over HTTP (`python3 -m http.server`) to use it locally.
+
+`tools/demo.sh MODEL.pl [rdc options]` compiles any model into
+`viewer/models/local/` (untracked), lists it first in the model menu, and
+serves the directory (`PORT`, default 8000; `PACE=time` for time units).
 
 ## Verification
 

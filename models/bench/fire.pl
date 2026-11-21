@@ -17,3 +17,4 @@ r(f, a, f, f, 3.0e-2).         % and ash
 r(b, g, b, b, 9.0e6).          % fire spreads into grass
 r(b, f, b, b, 1.11e5).         % and into forest
 init(g, 1).
+color(f, '#1f6b34'). color(g, '#c9d77a'). color(b, '#ff7a1a'). color(a, '#4a4a4a').
