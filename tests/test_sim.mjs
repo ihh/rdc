@@ -10,8 +10,8 @@ for (const topo of ['vn', 'hex', 'moore']) {
   const N = 128; sim.configure(N, N); sim.seed(12345);
   sim.grid().fill(A);
   const target = 0.7;                                  // run to physical time t
-  const k = sim.deg, attempts = Math.round(target * N * N * k * sim.M);
-  sim.run(attempts);
+  const k = sim.deg;
+  sim.runUntil(target);
   const frac = sim.grid().filter(x => x === A).length / (N * N);
   const want = Math.exp(-0.3 * k * sim.time());
   const sd = Math.sqrt(want * (1 - want) / (N * N));

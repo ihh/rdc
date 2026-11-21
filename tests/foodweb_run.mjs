@@ -38,11 +38,11 @@ function run(seed, shuffled) {
   const r = lcg(seed * 7919 + (shuffled ? 1 : 0)), g = sim.grid();
   for (let i = 0; i < g.length; i++) { let x = r() * tot; for (const c of init) { x -= c.weight; if (x < 0) { g[i] = BigInt(c.code); break; } } }
   const series = [], clump = new Float64Array(L); let clumpN = 0;
-  const step = shuffled ? 0.05 : 1, perUnit = N * N * sim.deg * sim.M;
+  const step = shuffled ? 0.05 : 1;
   let next = 0, lastRecord = -1;
   while (sim.time() < TEND) {
     next += step;
-    sim.run(Math.max(1, Math.round((next - sim.time()) * perUnit)));
+    sim.runUntil(next);
     if (shuffled) { const h = sim.grid(); for (let i = h.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = h[i]; h[i] = h[j]; h[j] = t; } }
     const t = sim.time();
     if (Math.floor(t) > lastRecord) {

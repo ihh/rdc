@@ -6,6 +6,8 @@ SWIPL  = swipl
 
 all: $(MODELS:%=out/%/model.wasm)
 
+out/two_speed/model.wasm: models/test/two_speed.pl lib/*.pl rdc.pl
+	$(SWIPL) rdc.pl -- $< out/two_speed
 out/geology_alone/model.wasm: models/world/geology_alone.pl models/world/geology.pl models/world/parameters.pl lib/*.pl rdc.pl
 	$(SWIPL) rdc.pl -- $< out/geology_alone
 out/%/model.wasm: models/%.pl lib/*.pl rdc.pl worlds/*.pl
@@ -119,7 +121,7 @@ scrn-examples:
 	  $(SWIPL) rdc.pl -- out/scrn-examples/$$b.pl out/scrn-examples/$$b | grep compiled; done
 	node tests/scrn_rule110.mjs out/scrn-examples
 
-test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS) out/geology_alone/model.wasm $(SCRN:%=out/scrn/%/model.wasm)
+test: all out/two_speed/model.wasm $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS) out/geology_alone/model.wasm $(SCRN:%=out/scrn/%/model.wasm)
 	$(SWIPL) -g run_tests -t halt tests/test_compiler.pl
 	node tests/test_wasm.mjs out/rps
 	node tests/test_wasm.mjs out/cavern_tiny
@@ -136,6 +138,7 @@ test: all $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS
 	node tests/test_geology.mjs
 	node tests/test_scrn.mjs
 	python3 tests/test_meanfield.py
+	node tests/test_kernels.mjs out/decay out/two_speed out/rps
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)
 	cd v0 && $(SWIPL) -q -g run_tests -t halt -s tests/test_compiler.pl && node tests/test_runtime.mjs
 
@@ -202,4 +205,12 @@ meanfield:
 	  swipl rdmf.pl -- $$m out/mf/$$b.json > /dev/null && \
 	  python3 tools/meanfield.py out/mf/$$b.json --pair --t=200 --json=out/mf/$${b}_res.json || exit 1; echo; done
 
-.PHONY: all test bench perf clean viewer fuzz spectrum foodweb scrn scrn-examples meanfield
+# Kernels: simulated time per second under each kernel and under auto
+KBMODELS = models/rps.pl models/cavern_tiny.pl models/cavern_large.pl models/foodweb/web.pl \
+  models/settle/settle.pl models/runtumble.pl models/world/geology_alone.pl models/bench/fire.pl
+kernel-bench:
+	@mkdir -p out/kb bench
+	@for m in $(KBMODELS); do swipl rdc.pl -- $$m out/kb/$$(basename $$m .pl) > /dev/null || exit 1; done
+	node tools/kernel_bench.mjs $(foreach m,$(KBMODELS),out/kb/$(basename $(notdir $(m)))) --secs=3 --json=bench/kernels.json
+
+.PHONY: all test bench perf clean viewer fuzz spectrum foodweb scrn scrn-examples meanfield kernel-bench

@@ -24,7 +24,7 @@ and a diagnostic naming the clause and the failed obligation.
 main(Argv) :-
     argv_options(Argv, Pos, Opts),
     ( Pos = [Model, Out] -> true
-    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--profile] [--world=NAME|FILE] [--trace] [--clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs]~n", []),
+    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--profile] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs]~n", []),
       halt(2) ),
     catch(compile(Model, Out, Opts), rd(Kind, Detail),
           ( format(user_error, "REJECTED: ~w~n  ~W~n", [Kind, Detail, [quoted(true), max_depth(12)]]), halt(1) )).
@@ -47,12 +47,23 @@ compile(Model, Out, Opts) :-
                ; memberchk(basis(B), Opts), O = basis(B)
                ; memberchk(exact_epochs(true), Opts), O = exact_epochs(true)
                ; memberchk(epoch_batch(EB), Opts), O = epoch_batch(EB) ), COpts0),
-    % time/1 alone keeps the uniformization kernel (thinning at each attempt's
-    % time); --clocked forces per-cell clocks (default clock(_, 1)) instead
-    ( memberchk(clocked(true), Opts) -> ForceClk = true ; ForceClk = false ),
+    % Kernel (--kernel=auto|uniformized|clocked; --clocked = --kernel=clocked).
+    % clock/2,3 always use the clocked kernel. time/1 alone keeps the
+    % uniformized kernel (thinning at each attempt's time) unless clocked is
+    % asked for. Constant-rate models default to auto: the module carries
+    % both kernels (default clocks, clock(_, 1)) and the runtime switches
+    % between them (rd_codegen, "Kernel switching").
+    kernel_option(Opts, Kernel),
+    mf_timed(IR, Timed),
+    compile_clocks(M, CT, [], OwnClocks),
+    (   Kernel == clocked -> ForceClk = true, KOpts = []
+    ;   Kernel == auto, Timed == false, OwnClocks == none, \+ uniformized_only(Opts)
+    ->  ForceClk = true, KOpts = [kernel(auto)]
+    ;   ForceClk = false, KOpts = [] ),
     compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, [force(ForceClk)], ClockSpec),
     COpts = [dirs(DirSpec), clocks(ClockSpec), world(World)|COpts0],
-    ir_wasm(IR, COpts, Bytes, Meta0),
+    append(COpts, KOpts, COpts2),
+    ir_wasm(IR, COpts2, Bytes, Meta0),
     make_directory_path(Out),
     directory_file_path(Out, 'model.wasm', WF),
     setup_call_cleanup(open(WF, write, S, [type(binary)]), maplist(put_byte(S), Bytes), close(S)),
@@ -73,6 +84,7 @@ compile(Model, Out, Opts) :-
     format("compiled ~w: ~D states in ~w bits, ~w cases -> ~w units in ~w groups (~w dispatch), ~D table bytes, M = ~4g, worst case ~w instrs/attempt~n",
            [MB, Meta.states, Meta.state_bits, Meta.cases, Plan.units, Plan.groups, Plan.dispatch,
             Meta.table_bytes, Meta.bound, Cert.total_worst_case_per_attempt]),
+    print_kernel(Meta.kernel),
     format("  ~s~n", [MF.summary]),
     ( memberchk(check(true), Opts) -> self_check(M, IR) ; true ),
     ( memberchk(vectors(V), Opts) -> write_vectors(M, IR, CT, V, Out) ; true ),
@@ -80,10 +92,32 @@ compile(Model, Out, Opts) :-
 
 % What mean field and the pair approximation give for this model (rd_mf):
 % time-dependent outcomes, clock shapes, dir/3.
-mf_class_ir(Dir, ClockSpec, ir(_, _, Cases, _, _), MF) :-
-    ( member(case(_,_,_,_,_,Rows,_,_), Cases), member(_-Os, Rows), member(o(x(_,_),_,_), Os) -> Timed = true ; Timed = false ),
+mf_class_ir(Dir, ClockSpec, IR, MF) :-
+    mf_timed(IR, Timed),
     ( ClockSpec = clocks(_, Classes, _) -> findall(Sh, member(cl(Sh, _, _), Classes), Shapes) ; Shapes = [] ),
     mf_class(Dir, Shapes, Timed, MF).
+
+mf_timed(ir(_, _, Cases, _, _), Timed) :-
+    ( member(case(_,_,_,_,_,Rows,_,_), Cases), member(_-Os, Rows), member(o(x(_,_),_,_), Os) -> Timed = true ; Timed = false ).
+
+print_kernel(K) :-
+    (   K.kind == "switching"
+    ->  ( K.direct_worst_case == null -> D = "none (dir/3)" ; format(string(D), "~w per event", [K.direct_worst_case]) ),
+        format("  kernels (the runtime chooses): uniformized ~w instrs/attempt, clocked ~w, sum tree ~w, direct ~w~n",
+               [K.uniformized_worst_case, K.clocked_worst_case, K.sum_tree_worst_case, D])
+    ;   format("  kernel: ~w~n", [K.kind]) ).
+
+% Options that only concern the uniformized kernel keep auto on it: the
+% epoch modes (gaps between board-level attempts) and per-attempt profiles.
+uniformized_only(Opts) :-
+    ( memberchk(exact_epochs(true), Opts) ; memberchk(epoch_batch(_), Opts) ; memberchk(profile(true), Opts) ), !.
+
+kernel_option(Opts, K) :-
+    (   memberchk(kernel(K0), Opts) -> K = K0
+    ;   memberchk(clocked(true), Opts) -> K = clocked
+    ;   K = auto ),
+    ( memberchk(K, [auto, uniformized, clocked]) -> true
+    ; format(user_error, "unknown kernel ~w (auto, uniformized, clocked)~n", [K]), halt(2) ).
 
 % Reference channels for pairs harvested from simulations (JSON [[a,b],...] of
 % decimal code strings); written to OUTDIR/vectors-harvest.json.

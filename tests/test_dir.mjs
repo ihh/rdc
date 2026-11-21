@@ -49,17 +49,17 @@ for (const topo of (process.env.TOPOS || 'vn,hex,moore').split(',')) {
   const vx = offs.reduce((s, [dx], k) => s + deg * wts[k] / tot * dx, 0);
   const vy = offs.reduce((s, [, dy], k) => s + deg * wts[k] / tot * dy, 0);
   const mx = offs.reduce((s, [dx], k) => s + deg * wts[k] / tot * dx * dx, 0);
-  let sx = 0, sy = 0;
+  let sx = 0, sy = 0, sT = 0;
   for (let tr = 0; tr < trials; tr++) {
     sim.configure(N, N); sim.seed(Number(process.env.SEEDBASE || 1000) + tr);
     const g = sim.grid(); g.fill(BigInt(E)); g[32 * N + 32] = BigInt(W);
-    sim.run(Math.round(t * N * N * deg * sim.M));
+    sim.runUntil(t); sT += sim.time();
     const at = sim.grid().findIndex(v => v === BigInt(W));
     let dx = (at % N) - 32, dy = Math.floor(at / N) - 32;
     if (dx < -N / 2) dx += N; if (dx > N / 2) dx -= N; if (dy < -N / 2) dy += N; if (dy > N / 2) dy -= N;
     sx += dx; sy += dy;
   }
-  const T = sim.time(), ex = vx * T, ey = vy * T, se = Math.sqrt(mx * T / trials);
+  const T = sT / trials, ex = vx * T, ey = vy * T, se = Math.sqrt(mx * T / trials);
   const mxv = sx / trials, myv = sy / trials;
   console.log(`walker ${topo}: mean dx ${mxv.toFixed(2)} (expected ${ex.toFixed(2)}, se ${se.toFixed(2)}), mean dy ${myv.toFixed(2)} (expected ${ey.toFixed(2)})`);
   assert.ok(Math.abs(mxv - ex) < 4 * se, `${topo} drift x`);

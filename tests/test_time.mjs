@@ -113,6 +113,8 @@ for (const [d, H, mode] of decays) {
   for (const tt of [0.3, 0.8, 1.6, 2.6, 3.9]) {
     while (sim.time() < tt) sim.run(256);
     const t = sim.time(), frac = sim.grid().filter(x => x === A).length / (N * N);
+    // every a decayed: nothing can happen again, and time is +inf
+    if (t === Infinity) { assert.equal(frac, 0, `${d}: idle board at t = inf`); console.log(`${sim.meta.source} (${sim.clocked ? 'clocked' : mode}) decay: every a gone by t=${tt}, time +inf`); break; }
     const want = Math.exp(-sim.deg * H(t)), sd = Math.sqrt(want * (1 - want) / (N * N));
     console.log(`${sim.meta.source} (${sim.clocked ? 'clocked' : mode}) decay t=${t.toFixed(3)}: fraction ${frac.toFixed(4)} vs ${want.toFixed(4)} (sd ${sd.toFixed(4)})`);
     assert.ok(Math.abs(frac - want) < 5 * sd + 2e-4, `${d} t=${t}`);

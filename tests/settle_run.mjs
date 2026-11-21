@@ -43,10 +43,10 @@ function run(layout, seed) {
     const i = hutCells.length ? hutCells[Math.floor(r() * hutCells.length)] : Math.floor(r() * g.length);
     g[i] = code(h[i] ? 'c(hut,gatherer(out))' : 'c(wild(0),gatherer(out))');
   }
-  const perUnit = N * N * sim.deg * sim.M, rows = [];
+  const rows = [];
   let extinctAt = null;
   for (let t = 10; t <= TEND; t += 10) {
-    sim.run(Math.round((t - sim.time()) * perUnit));
+    sim.runUntil(t);
     const v = sim.grid(), c = { gatherer: 0, hunter: 0, wolf: 0, deer: 0, inHut: 0, hHut: 0, hBand: 0, hFar: 0 };
     for (let i = 0; i < v.length; i++) {
       const s = info.get(Number(v[i])), a = s.animal;

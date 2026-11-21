@@ -8,16 +8,27 @@ export async function instantiate(bytes, meta) {
 }
 
 export class Simulation {
+  // switching modules: the kernels, and the cost of an attempt (an event for
+  // the tree kernels) relative to a uniformized attempt
+  static KERNELS = ['uniformized', 'clocked', 'sum', 'direct'];
+  static HYSTERESIS = 1.5;
   constructor(x, meta) {
     this.x = x; this.meta = meta; this.M = x.bound();
     this.attempts = 0; this.events = 0;
     this.clocked = !!meta.clocks;          // per-cell gamma clocks (event-driven kernel)
+    // Switching modules (meta.kernel.kind "switching") carry both kernels;
+    // this.kernel is 'auto' (choose by the measured ratio), 'clocked' or
+    // 'uniformized' (setKernel). this.clocked then says which one runs.
+    this.switching = meta.kernel?.kind === 'switching';
+    this.kernel = 'auto'; this.switches = 0; this.active = 'clocked';
     // the kernel keeps the global time: time-dependent rates, or random gaps
     // between attempts (anything but --epoch-batch=0)
     this.timed = (meta.time_rates || []).length > 0 || (meta.epochs && meta.epochs !== 'mean');
   }
   configure(w, h, topology) {
     if (w < 3 || h < 3) throw RangeError('grid must be at least 3x3');
+    // a switching module keeps to its uniformized kernel on larger grids
+    if (this.switching) { this.canClock = w * h <= (1 << 20); this.clocked = this.canClock; this.active = this.canClock ? 'clocked' : 'uniformized'; }
     if (this.clocked && w * h > (1 << 20)) throw RangeError('clocked models support at most 2^20 cells');
     // A module is compiled for one world (its neighbour table and directions);
     // the topology argument, if given, must name it.
@@ -29,7 +40,9 @@ export class Simulation {
       throw RangeError('clock means in this model are too long for its world (firing probabilities would exceed 1)');
     // clocks: times padded to 4^k, a 64-byte level table, internal levels (< 4^k/3 nodes)
     let p4 = 1; while (p4 < w * h) p4 *= 4;
-    const need = this.x.grid_ptr() + 8 * w * h + (this.clocked ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 : 0);
+    // the direct kernel's bond totals follow the leaves: 8 deg bytes per cell
+    const bonds = this.switching && this.x.run_direct ? 8 * this.meta.world.degree * w * h + 64 : 0;
+    const need = this.x.grid_ptr() + 8 * w * h + (this.clocked ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 + bonds : 0);
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
     this.x.configure(w, h, 0);
@@ -47,25 +60,137 @@ export class Simulation {
       });
       this.clocksReady = false;
     }
+    // uniformized time with mean steps: tBase + (attempts - aBase) / (cells deg M)
+    this.tBase = 0; this.aBase = 0; this.checked = false; this.sinceCheck = 0;
+    this.tree = null; this.rateEvents = 0; this.rateTime = 0; this.sliceEvents = 0; this.sliceTime = 0;
   }
   // Clocked models: (re)sample every cell's clock from now. run() does this
   // automatically the first time after configure(); call it after rewriting
   // the grid, or touch(i) after changing single cells.
-  initClocks() { if (this.clocked) { this.x.clock_init(); this.clocksReady = true; } }
-  touch(i) { if (this.clocked && this.clocksReady) this.x.touch(i); }
+  touch(i) {
+    if (this.switching) { if (this.tree === 'clocked') this.x.touch(i); else this.tree = null; }
+    else if (this.clocked && this.clocksReady) this.x.touch(i);
+  }
   seed(s) { this.x.seed(BigInt.asUintN(64, BigInt(s))); }
   grid() { return new BigUint64Array(this.x.memory.buffer, this.x.grid_ptr(), this.w * this.h); }
   // n attempts; returns accepted (state-changing or identity) events
   run(n) {
-    if (this.clocked && !this.clocksReady) this.initClocks();
-    const e = this.x.run(n); this.attempts += n; this.events += e; return e;
+    if (!this.switching) {
+      if (this.clocked && !this.clocksReady) this.initClocks();
+      const e = this.x.run(n); this.attempts += n; this.events += e; return e;
+    }
+    // switching: the kernel is chosen again after each slice of attempts
+    // (sliceLength), counted across calls (run(1) in a loop must not measure
+    // every attempt)
+    let e = 0;
+    while (n > 0) {
+      const slice = this.sliceLength();
+      this.maybeChoose();
+      const m = Math.min(n, slice - this.sinceCheck);
+      this.sinceCheck += m;
+      const k = this.active;
+      if (k !== 'uniformized' && this.tree !== k) {      // build the tree this kernel uses
+        if (k === 'clocked') this.x.clock_init(); else if (k === 'sum') this.x.sum_init(); else this.x.direct_init();
+        this.tree = k;
+      }
+      const t0 = this.time();
+      const ek = k === 'uniformized' ? this.x.run_uniform(m) : k === 'clocked' ? this.x.run(m)
+               : k === 'sum' ? this.x.run_sum(m) : this.x.run_direct(m);
+      this.attempts += m; n -= m; e += ek;
+      // events per unit time over the current slice (the same law under
+      // every kernel): the direct kernel's attempt rate
+      const dt = this.time() - t0;
+      if (dt > 0 && Number.isFinite(dt)) { this.sliceEvents += ek; this.sliceTime += dt; }
+    }
+    this.events += e; return e;
+  }
+  // Run until time() >= T. The event-driven kernels of a switching module
+  // stop exactly at T (set_stop: the first event past T is not made, which is
+  // exact for exponential clocks), so time() is then T and the grid is the
+  // state at T. Otherwise slices are sized from the current attempt rate and
+  // may overshoot by part of one. Returns the events.
+  runUntil(T) {
+    let e = 0;
+    const cells = this.w * this.h;
+    if (this.switching) this.x.set_stop(T);
+    try {
+      while (this.time() < T) {
+        if (this.switching) this.maybeChoose();       // size the slice for the kernel that will run it
+        const rate = !this.clocked ? cells * this.deg * this.M
+                   : this.switching ? this.deg * this.x.class_load() : cells * this.deg * this.M;
+        const n = this.switching && this.clocked ? cells
+                : Math.max(1, Math.min(cells, Math.round((T - this.time()) * rate)));
+        e += this.run(n);
+      }
+    } finally { if (this.switching) this.x.set_stop(Infinity); }
+    return e;
+  }
+  // 'auto' or one kernel: 'uniformized', 'clocked', 'sum', 'direct'
+  // (switching modules only)
+  setKernel(k) {
+    if (!['auto', ...Simulation.KERNELS].includes(k)) throw RangeError(`unknown kernel ${k}`);
+    if (k !== 'auto' && k !== 'uniformized' && !this.canClock) throw RangeError(`the ${k} kernel supports at most 2^20 cells`);
+    if (k === 'direct' && !this.x.run_direct) throw RangeError('no direct kernel in this module (dir/3)');
+    this.kernel = k; this.checked = false;
+  }
+  // Rebuild the active kernel's structure from the grid on the next run
+  // (after the grid was rewritten).
+  initClocks() { this.tree = null; this.clocksReady = true; if (!this.switching && this.clocked) this.x.clock_init(); }
+  // Expected cost per unit of simulated time of each kernel, in uniformized
+  // attempts: the attempt rate (cells deg M; deg sum M_s for the per-state
+  // bounds; for the direct kernel the event rate, measured over the last
+  // slice, which is the same under every kernel) times the cost of one attempt
+  // (one event for the direct kernel) relative to a uniformized one, taken
+  // from the module's certificates. Measured costs follow the certificates'
+  // ratios to within a factor of about 2 for the clocked and direct kernels
+  // (tools/kernel_bench.mjs). The sum tree makes the same attempts as the
+  // clocked kernel at 1.4 to 1.6 times the cost on every bundled model, so
+  // 'auto' never takes it. Costs are fixed, not wall-clock timings, so a seed
+  // gives one trajectory.
+  kernelCosts() {
+    const cells = this.w * this.h, L = this.x.class_load(), k = this.meta.kernel, u = k.uniformized_worst_case;
+    const c = { uniformized: cells * this.deg * this.M };
+    if (this.canClock) {
+      c.clocked = k.clocked_worst_case / u * this.deg * L;
+      if (this.x.run_direct && k.direct_worst_case && this.rateTime > 0)
+        c.direct = k.direct_worst_case / u * this.rateEvents / this.rateTime;
+      this.sliceEvents = 0; this.sliceTime = 0;
+    }
+    return c;
+  }
+  // Attempts between choices: 16 per cell under the uniformized kernel, 2 per
+  // cell under the event-driven ones, whose attempts cost 5 to 40 times more,
+  // so that measuring (one pass over the cells) stays a small share either way.
+  sliceLength() { return (this.active === 'uniformized' ? 16 : 2) * this.w * this.h; }
+  maybeChoose() {
+    if (!this.checked || this.sinceCheck >= this.sliceLength()) {
+      if (this.sliceTime > 0) { this.rateEvents = this.sliceEvents; this.rateTime = this.sliceTime; }
+      this.chooseKernel(); this.sinceCheck = 0;
+    }
+  }
+  chooseKernel() {
+    let want = this.active;
+    if (this.kernel !== 'auto') want = this.kernel;
+    else {
+      const c = this.kernelCosts();
+      const best = Object.keys(c).reduce((a, b) => c[a] <= c[b] ? a : b);
+      // switch when the best is cheaper than the current one by the hysteresis factor
+      if (!this.checked || !(this.active in c) || c[best] * Simulation.HYSTERESIS < c[this.active]) want = best;
+    }
+    this.checked = true;
+    if (want === this.active) return;
+    const t = this.time();
+    this.x.set_now(t); this.tBase = t; this.aBase = this.attempts;
+    this.active = want; this.clocked = want !== 'uniformized';
+    if (this.active !== 'uniformized') this.tree = null;   // rebuilt from the grid, from time t
+    this.switches++;
   }
   // Physical time: event time for clocked models, else the kernel's clock,
   // except with constant rates and mean steps (--epoch-batch=0), where it is
   // attempts / (oriented bonds * M)
   time() {
     if (this.clocked || this.timed) return this.x.now();
-    return this.M > 0 ? this.attempts / (this.w * this.h * this.deg * this.M) : 0;
+    return this.M > 0 ? this.tBase + (this.attempts - this.aBase) / (this.w * this.h * this.deg * this.M) : this.tBase;
   }
   // All outcomes for an ordered pair, as [c, d, rate] with BigInt codes.
   outcomes(a, b) {
@@ -79,7 +204,7 @@ export class Simulation {
     return res;
   }
   // Set the global clock (for tests of time-dependent rates).
-  setTime(t) { this.x.set_now(t); }
+  setTime(t) { this.x.set_now(t); if (this.switching) { this.tBase = t; this.aBase = this.attempts; } }
   attempt(a, b, u) {
     const fired = this.x.attempt(BigInt.asIntN(64, a), BigInt.asIntN(64, b), u);
     const m = new BigUint64Array(this.x.memory.buffer, 0, 2);

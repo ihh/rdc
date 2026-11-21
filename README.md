@@ -210,9 +210,11 @@ in clause order wins, and no answer means `clock(X, 1)`.
 * Larger shapes make a cell's attempts more regular (coefficient of variation
   1/sqrt(Shape)). Neighbours changed by the same reaction restart together,
   which gives local synchrony (`models/excitable.pl`).
-* Mean defaults to `1/(deg * M_alt)`, where M_alt bounds the total hazard of
-  any state in X's top-level alternative. An explicit Mean must be at most
-  that, so firing probabilities stay at most 1. The compiler records, per
+* Mean defaults to `1/(deg * M_s)`, where M_s bounds the total hazard of the
+  state X against any neighbour, computed per state (or per top-level
+  alternative of the type when enumerating its states would exceed the
+  compile budget). An explicit Mean must be at most `1/(deg * M_alt)`, the
+  alternative's bound, so firing probabilities stay at most 1. The compiler records, per
   topology, whether every class satisfies this, and the runtime refuses the
   others.
 
@@ -264,6 +266,93 @@ first heap kernel and 5.7 M with the previous tree), about 1,020
 instructions per event, worst observed 1,616 against a certificate of 2,155.
 At 32² (everything in L1) an event takes 66 ns, and 114 ns at 256², so about
 40% of the time at 256² is cache misses on randomly located cells.
+
+### Kernels
+
+Four kernels simulate the Markov model exactly. They differ in how they
+choose what happens next, and so in what they waste:
+
+* **Uniformized.** Every oriented bond is offered attempts at the global
+  bound M, and an outcome of rate r fires with probability r/M. An attempt
+  is one table lookup with no data structure, and the worst case per attempt
+  is the smallest (342 instructions for `rps.pl`). It wastes attempts
+  wherever a pair's total rate is below M.
+* **Clocked (shape 1).** Each cell in state s has an exponential clock at
+  `deg * M_s`, its own state's bound, in the 4-ary tree of next times; the
+  earliest fires and thins within the cell. It wastes attempts only where a
+  cell's rate depends on its neighbours. A tree update stops at the first
+  unchanged minimum, usually after a level or two.
+* **Sum tree.** The same per-cell rates, sampled the other way: one
+  exponential wait from the total, then a uniform walk down a tree of sums
+  to the cell (the minimum of exponential clocks has the law of the total,
+  and the cell that attains it is chosen in proportion to its rate). It
+  makes the same attempts as the clocked kernel. An update rewrites the
+  whole path, since every ancestor's sum changes; a cell whose new state has
+  the same bound is not updated.
+* **Direct.** A sum tree of each cell's exact rate, the sum of its bonds'
+  pair totals, which are stored (8 bytes per bond). Every draw fires. An
+  event recomputes the totals of the bonds of each changed cell, in both
+  directions (2k pair totals), and the leaves of those cells and their
+  neighbours. Not for `dir/3` models.
+
+`--kernel=auto|uniformized|clocked` chooses at compile time (`--clocked` is
+`--kernel=clocked`). `auto`, the default for constant-rate models without
+`clock/2,3`, compiles all four into one module, sharing the attempt
+function, and the runtime chooses among them. The best kernel depends on the
+configuration, and the configuration changes during a run: in
+`models/cavern_tiny.pl` the ratio of uniformized to clocked attempts is 40
+at `init/2` and about 1.8 a few time units later. Before each slice of
+attempts (16 per cell under the uniformized kernel, 2 per cell under the
+others), the runtime estimates each kernel's cost per unit of simulated
+time: its attempt rate (cells deg M; deg times the sum of M_s over the
+cells, from `class_load`; the event rate over the last slice for the direct
+kernel) times its cost per attempt relative to a uniformized attempt, the
+ratio of the module's certificates. It moves to a kernel 1.5 times cheaper
+than the current one. The estimates use no wall-clock timing, so a seed
+gives one trajectory. The sum tree costs 1.4 to 1.6 times as much as the
+clocked kernel for the same attempts on every model below, so `auto` never
+takes it; `sim.setKernel('sum')` does.
+
+A switch is exact. Entering an event-driven kernel builds its tree from the
+grid at the current time, which is the law of exponential clocks, and time
+carries over. `sim.runUntil(T)` stops the event-driven kernels exactly at T
+(the first event past T is not made), so the grid is then the state at T
+under every kernel. A board on which nothing can happen has time +inf.
+Modules on grids larger than 2^20 cells stay uniformized. Time-dependent
+rates, the epoch options (`--exact-epochs`, `--epoch-batch`) and `--profile`
+keep `auto` on the uniformized kernel, and `clock/2,3` always use the
+clocked one. `rdc.pl` prints the four worst cases; the main certificate of
+a switching module is the uniformized one.
+
+Simulated time per wall-clock second at 256² (`make kernel-bench`, writing
+`bench/kernels.json`; from `init/2` or uniform states, 3 s per kernel after
+a warm-up):
+
+| Model | uniformized | clocked | sum tree | direct | auto |
+|---|---|---|---|---|---|
+| `bench/fire` (rates 10^-4 to 9·10^6) | 3.4·10^-5 | 2.14 | 1.37 | 5.53 | 5.28 (91 switches) |
+| `cavern_tiny` | 120 | 44 | 31 | 69 | 118 |
+| `cavern_large` | 60 | 24 | 17 | 8.2 | 59 |
+| `rps` | 112 | 26 | 18 | 12 | 113 |
+| `foodweb/web` | 110 | 50 | 33 | 15 | 110 |
+| `settle/settle` | 55 | 53 | 35 | 47 | 52 (clocked) |
+| `runtumble` (`dir/3`) | 142 | 116 | 81 | - | 141 |
+| `world/geology_alone` | 48,500 | 9,270 | 5,990 | 6,520 | 47,600 |
+
+On the fire model the clocked kernel is cheaper between fires and the direct
+kernel during them (burning cells have bound 9·10^6, and their actual rate
+is much lower once their neighbours have burnt), and `auto` follows. Costs
+per attempt relative to a uniformized attempt, measured: clocked 4.3 to 7.2,
+sum tree 6.3 to 10.8, direct 13 to 40 (pair totals cost more in models with
+more rule units).
+
+`tests/test_kernels.mjs` checks the law. Under each kernel, and with the
+kernel cycling through all four every 0.25 time units, decay matches
+exp(-0.3 k t). `models/test/two_speed.pl` (slow x to y, fast y to z)
+matches its closed forms under each kernel and under `auto`, which starts
+uniformized and leaves it once y has gone. In `rps.pl` (interacting cells)
+the mean densities over 60 replicates at t = 2 agree between every kernel
+and the uniformized one.
 
 ### Time-dependent rates
 

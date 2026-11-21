@@ -113,6 +113,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ClockOff is (DirEnd + 7) // 8 * 8,
     nb_setval(rd_dir_tagw, CTTagW),
     refine_clocks(ClockSpec, Dispatch, Groups, CTTagW, NAlts, AltBounds, ClockSpec1),
+    % kernel(auto): both kernels in one module (see "Kernel switching")
+    ( memberchk(kernel(auto), Opts), ClockSpec1 \== none -> Switch = true ; Switch = false ),
     clock_layout(ClockSpec1, AltBounds, ClockOff, ClockPlaced, ClockEnd, ClockBytes),
     % log table (for the division-free ln): 128 x (1/c_j, ln c_j), c_j = 1 + j/128
     MathOff is (ClockEnd + 7) // 8 * 8, nb_setval(rd_ln_table, MathOff),
@@ -151,6 +153,34 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   ClockPlaced == none
     ->  run_body(GridOff, Bound, Profile, ProfOff, DirMode, RunBody, StepPlain), Clocked = false
     ;   event_run_body(GridOff, Profile, ProfOff, DirMode, ClockPlaced, RunBody, StepPlain), Clocked = true ),
+    RunLocals = [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64],
+    (   Switch == true
+    ->  run_body(GridOff, Bound, Profile, ProfOff, DirMode, UniBody, UniStep),
+        class_load_body(GridOff, ClockPlaced, LoadBody),
+        sum_run_body(GridOff, Profile, ProfOff, DirMode, ClockPlaced, SumBody, SumStep),
+        sum_next_body(SumNext), sum_update_body(SumUpd), sum_init_body(GridOff, ClockPlaced, SumInit),
+        SwitchFns = [ fn(3, RunLocals, UniBody), fn(7, [i32, f64], LoadBody),
+                      fn(3, RunLocals, SumBody), fn(16, [i32, i32, f64, f64, f64, i32], SumNext),
+                      fn(12, [i32, i32], SumUpd), fn(13, [i32, i32, i32], SumInit) | DirectFns1 ],
+        append(DirectFns, [fn(15, [], [local_get(0), global_set(35)])], DirectFns1),
+        SwitchExports0 = [ export(run_uniform, func, 31), export(class_load, func, 32),
+                           export(run_sum, func, 33), export(sum_init, func, 36) ],
+        % the direct kernel: isotropic models (dir/3 would weight the bonds)
+        (   DirMode == none
+        ->  dispatch_code(total, Dispatch, Placed, [local_get(6)], PairTotal),
+            nbr_body(NbrBody), leaf_sum_body(CellRate), refresh_body(GridOff, Refresh),
+            direct_run_body(GridOff, DirRun, DirStep), direct_init_body(GridOff, DirInit),
+            DirectFns = [ fn(17, [f64, i32, i32, i32, f64, i32, i32], PairTotal),
+                          fn(18, [i32,i32,i32,i32,i32,i32,i32,i32,i32,i32,i32,i32], NbrBody),
+                          fn(11, [i32, f64], CellRate), fn(12, [i32, i32, i32], Refresh),
+                          fn(3, RunLocals, DirRun), fn(13, [i32, i32, i32, i32, i32], DirInit) ],
+            SwitchExports1 = [ export(pair_total, func, 37), export(run_direct, func, 41),
+                               export(direct_init, func, 42) | SwitchExports0 ]
+        ;   DirectFns = [], SwitchExports1 = SwitchExports0 ),
+        % set_stop(t) (global 35) follows the others
+        length(DirectFns, NDF), StopIdx is 37 + NDF,
+        SwitchExports = [ export(set_stop, func, StopIdx) | SwitchExports1 ]
+    ;   SwitchFns = [], SwitchExports = [] ),
     (   Profile == true -> instrument(DirPick0, DirPick),
                            maplist([fn(T,L,B), fn(T,L,B1)]>>instrument(B, B1), ClockFns0, ClockFns)
     ;   DirPick = DirPick0, ClockFns = ClockFns0 ),
@@ -161,12 +191,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               func([i32],[i32]), func([i32,i32,i32],[]), func([i64],[]),
               func([],[i32]), func([],[f64]), func([i64,i32],[i32]),
               func([f64],[f64]), func([i64],[i32]), func([i32],[f64]), func([i32],[]), func([],[]),
-              func([i32,f64],[f64]), func([f64],[]) ],
+              func([i32,f64],[f64]), func([f64],[]), func([f64],[i32]),
+              func([i64,i64],[f64]), func([i32,i32],[i32]) ],
     next_instrs(NextBody),
     Funcs = [ fn(0, [i64], NextBody),
               fn(1, [i32,i32,i32,f64,i32], AttemptBody),
               fn(2, [i32,i32,i32,i32,i32,i32,i32,f64], EnumBody),
-              fn(3, [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64], RunBody),
+              fn(3, RunLocals, RunBody),
               % configure(w, h, topology); also lays out the clock event tree
               % after the grid (see tree_layout_instrs)
               fn(4, [i32,i32,i32,i32], ConfigureBody),
@@ -221,7 +252,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                                         fn(13, [f64, f64, i32], EpochBatch),
                                         % basis mode: chan_advance(k), chan_init(t)
                                         fn(12, [i64, i32, f64, f64, f64, i32], ChanAdv),
-                                        fn(15, [i32, f64, f64], ChanInit) ]], MoreFns),
+                                        fn(15, [i32, f64, f64], ChanInit) ], SwitchFns], MoreFns),
     zig_slow_body(ZigSlow), exp1_body(Exp1Body),
     Globals = [ global(i64, true, i64_const(0x853C49E6748FEA9B)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
@@ -254,6 +285,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 % left in it (epoch_batch_body)
                 global(f64, true, f64_const(1.0)), global(i32, true, i32_const(0)),
                 % 34: the current channel (basis mode)
+                global(i32, true, i32_const(0)),
+                % 35: stop time of the event-driven kernels (set_stop)
+                global(f64, true, f64_const(inf)),
+                % 36: base of the direct kernel's bond totals
                 global(i32, true, i32_const(0)) ],
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
@@ -263,7 +298,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 export(clock_init, func, 16), export(touch, func, 17), export(now, func, 18),
                 export(clock_params_ptr, func, 19), export(exp, func, 20), export(sin, func, 21),
                 export(cos, func, 22), export(eval_rate, func, 23), export(set_now, func, 24),
-                export(exp1, func, 27), export(epoch_batch, func, 28) ],
+                export(exp1, func, 27), export(epoch_batch, func, 28) | SwitchExports ],
     Data0 = [ data(DB, DirBytes), data(TB, TableBytes) ],
     ( DirBytes0 == [] -> Data1 = Data0 ; append(Data0, [data(DirOff, DirBytes0)], Data1) ),
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
@@ -277,6 +312,24 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         ClockCert = _{ fixed: CFixed, per_tree_level: CPerLevel, tree_levels_assumed: 8 }
     ;   ClockCost = 0, ClockCert = null ),
     certificate(Dispatch, Placed, StepPlain, DirCost + ClockCost, Cert),
+    (   Switch == true
+    ->  certificate(Dispatch, Placed, UniStep, DirCost, CertU),
+        sum_cost(ClockFns0, SumCost),
+        certificate(Dispatch, Placed, SumStep, DirCost + SumCost, CertS),
+        (   DirMode == none
+        ->  direct_cost(ClockFns0, PairTotal, NbrBody, CellRate, Refresh, DirCostX),
+            certificate(Dispatch, Placed, DirStep, DirCostX, CertD), DirW = CertD.total_worst_case_per_attempt
+        ;   DirW = null ),
+        KernelJ = _{ kind: "switching", uniformized_worst_case: CertU.total_worst_case_per_attempt,
+                     clocked_worst_case: Cert.total_worst_case_per_attempt,
+                     sum_tree_worst_case: CertS.total_worst_case_per_attempt,
+                     direct_worst_case: DirW,
+                     hysteresis: 1.5 }
+    ;   Clocked == true -> KernelJ = _{ kind: "clocked" }
+    ;   KernelJ = _{ kind: "uniformized" } ),
+    % a switching module reports the uniformized kernel's certificate (the
+    % others are in kernel)
+    ( Switch == true -> CertMain = CertU ; CertMain = Cert ),
     length(Bytes, CodeBytes),
     TableBytesN is End - TB,
     ct_json(CT, TypeJson),
@@ -306,8 +359,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
               time_mode: TMode, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
-              clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds,
-              certificate: Cert, cell_type: TypeJson, case_info: CaseMeta }.
+              clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds, kernel: KernelJ,
+              certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta }.
 
 %% ---------------------------------------------------------------------------
 %% Table layout. Per unit: row index (u32 x Size+1, absolute addresses), row
@@ -531,6 +584,17 @@ group_code(Mode, PUs, Code) :-
 % attempt locals:   0 a, 1 b, 2 u, 3 key, 4 p, 5 end, 6 total
 % enumerate locals: 0 a, 1 b, 2 out, 3 key, 4 p, 5 end, 6 n, 7 addr
 
+% total (pair_total, constant rates only): add the unit's row total for
+% (a, b) to local 6. locals 0 a, 1 b, 2 -, 3 key, 4 5 -, 6 sum
+unit_code(total, pu(U, _, TB, _, _, _), [block(Body)]) :- !,
+    U = u(t(MA,VA,MB,VB),Comps,Size,_,_,_),
+    test_instrs(0, MA, VA, TA), test_instrs(1, MB, VB, TBi),
+    key_instrs(Comps, KI0),
+    foldl([k(_,_,W,_,_,M),P0,P1]>>( M = map(_,N,_,_) -> P1 is P0*N ; P1 is P0 << W ), Comps, 1, Span),
+    (   Span =< Size -> KI = KI0
+    ;   append(KI0, [local_tee(3), i32_const(Size), i32_ge_u, br_if(0), local_get(3)], KI) ),
+    append([TA, TBi, KI, [ local_set(3), local_get(6), local_get(3), i32_const(3), i32_shl, f64_load(TB),
+                           f64_add, local_set(6) ]], Body).
 unit_code(Mode, PU, [block(Body)]) :-
     unit_pieces(Mode, PU, pieces(Prefix, LoopPre, Fire, LoopPost)),
     append([LoopPre, [if(Fire)], LoopPost], Loop0),
@@ -2006,7 +2070,11 @@ event_run_body(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, St
                     i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ]) ] ], Main),
     append([ [ call(14), local_tee(2),
                i32_const(3), i32_shl, global_get(6), i32_add, f64_load(0), local_tee(15),
-               f64_const(inf), f64_eq, br_if(1),          % every cell idle: stop
+               % the next event is past the stop time (global 35, +inf unless
+               % set): time is the stop time and the event stays pending
+               global_get(35), f64_gt, if([ global_get(35), global_set(9), br(2) ]),
+               % every cell idle: nothing can happen again, so time is infinite
+               local_get(15), f64_const(inf), f64_eq, if([ f64_const(inf), global_set(9), br(2) ]),
                local_get(15), global_set(9),
                % y = floor(i / W) as trunc((i + 1/2) / W): exact for i < 2^20
                local_get(2), f64_convert_i32_u, f64_const(0.5), f64_add, global_get(14), f64_mul,
@@ -2136,6 +2204,308 @@ sincos_body(Off, Is) :-
 % without the constant term's final step (caller multiplies by r2 and adds 1).
 horner([C|Cs], [f64_const(C)|Is]) :-
     findall(I, ( member(K, Cs), member(I, [local_get(3), f64_mul, f64_const(K), f64_add]) ), Is).
+
+%% ---------------------------------------------------------------------------
+%% Kernel switching.
+%
+% Two kernels simulate the Markov law exactly. The uniformized kernel offers
+% every bond attempts at the global bound M; the clocked kernel with shape 1
+% schedules each cell at k M_s, its own state's bound (refine_clocks), and
+% thins within the cell. Both are exact at every moment, so a run may switch
+% between them at any time (the clocks are resampled from the current time
+% on entering the clocked kernel, which is exact because they are
+% exponential).
+%
+% With kernel(auto) (rdc.pl passes it for constant-rate models without
+% clock/2,3, together with default clocks) the module carries both: run (3)
+% is the clocked kernel and run_uniform (31) the uniformized one, sharing
+% the attempt function. class_load() (32) returns the sum over cells of M_s.
+% The runtime measures the ratio R = cells M / sum M_s, the number of
+% uniformized attempts per clocked attempt, and uses the clocked kernel while
+% R is above 5 (a clocked attempt costs about five uniformized ones), with a
+% factor 2 of hysteresis either way. Which kernel is faster depends on the
+% configuration, which changes during a run, so it is not decided here.
+%
+% class_load: locals 0 cell, 1 sum
+class_load_body(GridOff, cp(ClsBase, _, _, _, _), Is) :-
+    grid_load(0, GridOff, G),
+    append([ [ local_get(0), global_get(10), i32_ge_u, br_if(1) ], G,
+             [ call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_get(1), f64_add, local_set(1),
+               local_get(0), i32_const(1), i32_add, local_set(0), br(0) ] ], L),
+    Is = [ i32_const(0), local_set(0), f64_const(0.0), local_set(1), block([loop(L)]), local_get(1) ].
+
+%% ---------------------------------------------------------------------------
+%% Sum-tree kernel: the direct method over cells, with per-state bounds.
+%
+% Cell i has rate deg M_s, its state's bound (as in the clocked kernel). The
+% leaves of the 4-ary tree (the event tree's layout, in the same memory) hold
+% M_s, and each internal node the sum of its four children, recomputed from
+% them on every update in a fixed order, so no rounding accumulates. An
+% event: L = the root; the time advances by Exp(1) / (deg L); a uniform u in
+% [0, L) walks down to cell i, chosen with probability M_s(i) / L; then the
+% attempt is the clocked kernel's (a direction, and an outcome of rate r with
+% probability r / M_s(i)). A cell whose state changed gets its new bound and
+% its path recomputed. Against the clocked kernel: one exponential per event
+% instead of one per rescheduled cell, and additions instead of comparisons
+% of times. The law is the same: the earliest of independent exponential
+% clocks is Exp(sum of rates), attained by cell i with probability rate_i
+% over the sum.
+
+% sum_next(u) -> the cell where u falls. locals 0 u, 1 n, 2 g, 3 4 5 partial
+% sums, 6 child (0..3): child = [u >= s1] + [u >= s2] + [u >= s3], and u
+% drops the partial sum before it (selects, no branches).
+sum_next_pieces([ i32_const(0), local_set(1) ],
+                [ local_get(1), i32_const(5), i32_shl, global_get(8), i32_add, local_tee(2), f64_load(8), local_set(3),
+                  local_get(3), local_get(2), f64_load(16), f64_add, local_set(4),
+                  local_get(4), local_get(2), f64_load(24), f64_add, local_set(5),
+                  local_get(0), local_get(3), f64_ge, local_get(0), local_get(4), f64_ge, i32_add,
+                  local_get(0), local_get(5), f64_ge, i32_add, local_set(6),
+                  local_get(0),
+                  local_get(5), local_get(4), local_get(3), f64_const(0.0),
+                  local_get(6), i32_const(1), i32_ge_u, select,
+                  local_get(6), i32_const(2), i32_ge_u, select,
+                  local_get(6), i32_const(3), i32_ge_u, select,
+                  f64_sub, local_set(0),
+                  local_get(1), i32_const(2), i32_shl, i32_const(1), i32_add, local_get(6), i32_add, local_tee(1),
+                  global_get(7), i32_lt_u, br_if(0) ],
+                [ local_get(1), global_get(7), i32_sub ]).
+sum_next_body(Is) :- sum_next_pieces(Pre, Loop, Post), append([Pre, [block([loop(Loop)])], Post], Is).
+
+% sum_update(i): recompute the sums on cell i's path to the root.
+% locals 0 i, 1 node, 2 g
+sum_update_pieces([ local_get(0), global_get(7), i32_add, local_set(1) ],
+                  [ local_get(1), i32_eqz, br_if(1),
+                    local_get(1), i32_const(1), i32_sub, i32_const(2), i32_shr_u, local_tee(1),
+                    i32_const(3), i32_shl, global_get(8), i32_add,
+                    local_get(1), i32_const(5), i32_shl, global_get(8), i32_add, local_tee(2), f64_load(8),
+                    local_get(2), f64_load(16), f64_add, local_get(2), f64_load(24), f64_add,
+                    local_get(2), f64_load(32), f64_add, f64_store(0), br(0) ]).
+sum_update_body(Is) :- sum_update_pieces(Pre, Loop), append(Pre, [block([loop(Loop)])], Is).
+
+% leaf of the cell in local L := M_s of its state
+sum_leaf(L, GridOff, ClsBase, Is) :-
+    taddr(L, TA), grid_load(L, GridOff, G),
+    append([TA, G, [call(12), i32_const(5), i32_shl, f64_load(ClsBase), f64_store(0)]], Is).
+
+% the same, and the path recomputed, only if the bound changed (local 17)
+sum_leaf_changed(L, GridOff, ClsBase, Is) :-
+    taddr(L, TA), grid_load(L, GridOff, G),
+    append([G, [call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_tee(17)], TA,
+            [f64_load(0), f64_ne, if(Upd)]], Is),
+    append([TA, [local_get(17), f64_store(0), local_get(L), call(35)]], Upd).
+
+% sum_init(): leaves from the grid, padding 0, then internal nodes from the
+% last to the root. locals 0 i, 1 end, 2 g
+sum_init_body(GridOff, cp(ClsBase, _, _, _, _), Is) :-
+    sum_leaf(0, GridOff, ClsBase, Leaf), taddr(0, TA),
+    append([ [ local_get(0), global_get(10), i32_ge_u, br_if(1) ], Leaf,
+             [ local_get(0), i32_const(1), i32_add, local_set(0), br(0) ] ], L1),
+    append([ [ local_get(0), local_get(1), i32_ge_u, br_if(1) ], TA, [ f64_const(0.0), f64_store(0),
+             local_get(0), i32_const(1), i32_add, local_set(0), br(0) ] ], L2),
+    L3 = [ local_get(0), i32_eqz, br_if(1),
+           local_get(0), i32_const(1), i32_sub, local_tee(0), i32_const(3), i32_shl, global_get(8), i32_add,
+           local_get(0), i32_const(5), i32_shl, global_get(8), i32_add, local_tee(2), f64_load(8),
+           local_get(2), f64_load(16), f64_add, local_get(2), f64_load(24), f64_add,
+           local_get(2), f64_load(32), f64_add, f64_store(0), br(0) ],
+    Is = [ i32_const(0), local_set(0), block([loop(L1)]),
+           i32_const(1), global_get(13), i32_const(1), i32_shl, i32_shl, local_set(1),
+           block([loop(L2)]),
+           global_get(7), local_set(0), block([loop(L3)]) ].
+
+% run_sum(n): n events (attempts). Locals as the clocked kernel's; 16 is L.
+sum_run_body(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, StepPlain) :-
+    neighbour_code(Nb),
+    grid_load(2, GridOff, GA), grid_load(4, GridOff, GB),
+    sum_leaf(2, GridOff, ClsBase, LeafI), sum_leaf(4, GridOff, ClsBase, LeafJ),
+    (   DirMode == directional
+    ->  Dir = [ local_get(6), local_get(9), i64_const(0xFFFFFFFF), i64_and, i32_wrap_i64,
+                call(10), local_tee(3), i32_const(-1), i32_eq, br_if(0) ]
+    ;   Dir = [ local_get(9), i64_const(0xFFFFFFFF), i64_and, global_get(3), i64_extend_i32_u, i64_mul,
+                i64_const(32), i64_shr_u, i32_wrap_i64, local_set(3) ] ),
+    append([ Dir, Nb, GB, [local_set(7)],
+             [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15),
+               local_get(6), local_get(7),
+               local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
+               f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
+               call(1),
+               if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
+                    local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
+                    local_get(8), i32_const(1), i32_add, local_set(8),
+                    i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ]) ] ], Main),
+    append([ [ global_get(8), f64_load(0), local_tee(16), f64_const(0.0), f64_le,   % every cell idle
+               if([ global_get(35), global_set(9), br(2) ]),
+               % the next event is past the stop time (global 35): time is the
+               % stop time and the event is not made (its draw is fresh)
+               global_get(9), call(27), global_get(3), f64_convert_i32_u, local_get(16), f64_mul, f64_div,
+               f64_add, local_tee(17), global_get(35), f64_gt, if([ global_get(35), global_set(9), br(2) ]),
+               local_get(17), global_set(9),
+               call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul,
+               local_get(16), f64_mul, call(34), local_set(2),
+               local_get(2), f64_convert_i32_u, f64_const(0.5), f64_add, global_get(14), f64_mul,
+               i32_trunc_f64_u, local_set(11),
+               local_get(2), local_get(11), global_get(1), i32_mul, i32_sub, local_set(10) ],
+             GA, [local_set(6), call(0), local_set(9), i32_const(0), local_set(14)],
+             [ block(Main) ],
+             GA, [ local_get(6), i64_ne, if(LeafIU) ],
+             [ local_get(14), if(LeafJU) ],
+             [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
+    _ = LeafI-LeafJ,
+    sum_leaf_changed(2, GridOff, ClsBase, LeafIU), sum_leaf_changed(4, GridOff, ClsBase, LeafJU),
+    Exit = [ local_get(1), local_get(0), i32_ge_u, br_if(1) ],
+    (   Profile == true
+    ->  instrument(StepPlain, StepI), profile_record(ProfOff, Record),
+        append([ [i32_const(0), global_set(5)], Exit, StepI, Record, [br(0)] ], Step)
+    ;   append([ Exit, StepPlain, [br(0)] ], Step) ),
+    Body = [ block([loop(Step)]), local_get(8) ].
+
+% Static worst case of the sum tree per event, beyond the step itself: three
+% class lookups, the exponential (fast and slow paths), two RNG calls, and per
+% tree level one step down and two updates; reported for 8 levels (2^16
+% cells), like the clock machinery.
+% The exponential's slow path may call the RNG once, ln twice and exp once.
+sum_cost(ClockFns, Cost) :-
+    ClockFns = [fn(_,_,Ln), fn(_,_,Class)|_],
+    math_funcs([fn(_,_,Exp)|_]),
+    maplist(instr_count, [Ln, Class, Exp], [CL, CC, CX]),
+    next_instrs(NB), length(NB, LNB),
+    exp1_body(E1), zig_slow_body(ZS), maplist(instr_count, [E1, ZS], [CE, CZ]),
+    sum_next_pieces(NPre, NLoop, NPost), sum_update_pieces(UPre, ULoop),
+    maplist(instr_count, [NPre, NLoop, NPost, UPre, ULoop], [CN0, CNL, CN1, CU0, CUL]),
+    Cost is 3*CC + CE + CZ + 3*LNB + 2*CL + CX + CN0 + CN1 + 2*CU0 + 8*(CNL + 2*CUL).
+
+%% ---------------------------------------------------------------------------
+%% Direct kernel: the direct method over cells, with exact rates.
+%
+% As the sum-tree kernel, but a leaf holds the cell's actual rate h_i, the sum
+% over its bonds of the pair's total rate (pair_total, function 37, adds the
+% row totals of the units that match the pair). Every draw fires: the cell is
+% chosen with probability h_i / L, then a bond with probability total / h_i,
+% then an outcome with probability rate / total (the attempt function with
+% u below the pair's total). An event changes up to two cells, and with them
+% the totals of their bonds, in both directions, and the leaves of those
+% cells and their neighbours (refresh, function 40): 2k pair totals per
+% changed cell. Isotropic models only (dir/3 would weight the bonds).
+
+% nbr(i, d) -> the neighbour of cell i in direction d (neighbour_code, with
+% its locals: 3 d, 4 result, 5 shear, 10 x, 11 y, 12 dbase, 13 scratch)
+nbr_body(Is) :-
+    neighbour_code(Nb),
+    append([ [ local_get(1), local_set(3),
+               local_get(0), f64_convert_i32_u, f64_const(0.5), f64_add, global_get(14), f64_mul,
+               i32_trunc_f64_u, local_set(11),
+               local_get(0), local_get(11), global_get(1), i32_mul, i32_sub, local_set(10) ],
+             Nb, [ local_get(4) ] ], Is).
+
+% Bond totals are stored: bond(c, d) = pair_total(x_c, x_nbr(c,d)), an f64 at
+% global 36 + 8 (c k + d), after the tree's leaves (direct_init sets global
+% 36). A leaf is the sum of its cell's k bonds, recomputed from them.
+bond_addr(C, D, [local_get(C), global_get(3), i32_mul, local_get(D), i32_add, i32_const(3), i32_shl,
+                 global_get(36), i32_add]).
+
+% leaf_sum(c) -> sum of c's bond totals. locals 0 c, 1 d, 2 sum
+leaf_sum_body(Is) :-
+    bond_addr(0, 1, BA),
+    append([ [ f64_const(0.0), local_set(2), i32_const(0), local_set(1),
+               block([loop(L)]), local_get(2) ] ], Is),
+    append([ [ local_get(1), global_get(3), i32_ge_u, br_if(1), local_get(2) ], BA,
+             [ f64_load(0), f64_add, local_set(2), local_get(1), i32_const(1), i32_add, local_set(1), br(0) ] ], L).
+
+% set_leaf(c): leaf c := leaf_sum(c), and its path
+set_leaf(C, Is) :- taddr(C, TA), append([TA, [local_get(C), call(39), f64_store(0), local_get(C), call(35)]], Is).
+
+% refresh(c), after c's state changed: c's own bonds; for each neighbour n,
+% its bonds that lead to c (found by nbr, so any world works) and its leaf;
+% then c's leaf. locals 0 c, 1 d, 2 n, 3 e
+refresh_body(GridOff, Is) :-
+    bond_addr(0, 1, BC), bond_addr(2, 3, BN),
+    grid_load(0, GridOff, GC), grid_load(2, GridOff, GN),
+    set_leaf(2, SLN), set_leaf(0, SLC),
+    append([ [ local_get(3), global_get(3), i32_ge_u, br_if(1),
+               local_get(2), local_get(3), call(38), local_get(0), i32_eq ],
+             [ if(Back) ],
+             [ local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], Inner),
+    append([BN, GN, GC, [call(37), f64_store(0)]], Back),
+    append([ [ local_get(1), global_get(3), i32_ge_u, br_if(1),
+               local_get(0), local_get(1), call(38), local_set(2) ],
+             BC, GC, GN, [ call(37), f64_store(0),
+               i32_const(0), local_set(3), block([loop(Inner)]) ], SLN,
+             [ local_get(1), i32_const(1), i32_add, local_set(1), br(0) ] ], Outer),
+    append([ [ i32_const(0), local_set(1), block([loop(Outer)]) ], SLC ], Is).
+
+% direct_init(): bond base, every bond and leaf, padding 0, internal nodes.
+% locals 0 i, 1 end, 2 g, 3 d, 4 n
+direct_init_body(GridOff, Is) :-
+    taddr(0, TA), bond_addr(0, 3, BA), grid_load(0, GridOff, GI), grid_load(4, GridOff, GN),
+    append([ [ local_get(3), global_get(3), i32_ge_u, br_if(1),
+               local_get(0), local_get(3), call(38), local_set(4) ], BA, GI, GN,
+             [ call(37), f64_store(0), local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], LB),
+    append([ [ local_get(0), global_get(10), i32_ge_u, br_if(1),
+               i32_const(0), local_set(3), block([loop(LB)]) ], TA,
+             [ local_get(0), call(39), f64_store(0), local_get(0), i32_const(1), i32_add, local_set(0), br(0) ] ], L1),
+    append([ [ local_get(0), local_get(1), i32_ge_u, br_if(1) ], TA, [ f64_const(0.0), f64_store(0),
+             local_get(0), i32_const(1), i32_add, local_set(0), br(0) ] ], L2),
+    L3 = [ local_get(0), i32_eqz, br_if(1),
+           local_get(0), i32_const(1), i32_sub, local_tee(0), i32_const(3), i32_shl, global_get(8), i32_add,
+           local_get(0), i32_const(5), i32_shl, global_get(8), i32_add, local_tee(2), f64_load(8),
+           local_get(2), f64_load(16), f64_add, local_get(2), f64_load(24), f64_add,
+           local_get(2), f64_load(32), f64_add, f64_store(0), br(0) ],
+    Is = [ % bonds after the leaves: global 6 + 8 * 4^levels
+           i32_const(8), global_get(13), i32_const(1), i32_shl, i32_shl, global_get(6), i32_add, global_set(36),
+           i32_const(0), local_set(0), block([loop(L1)]),
+           i32_const(1), global_get(13), i32_const(1), i32_shl, i32_shl, local_set(1),
+           block([loop(L2)]),
+           global_get(7), local_set(0), block([loop(L3)]) ].
+
+% run_direct(n): n events. locals as the clocked kernel's, and 15 u (within
+% the cell), 16 L, 17 scratch, 18 the bond's total
+direct_run_body(GridOff, Body, StepPlain) :-
+    grid_load(2, GridOff, GA), grid_load(4, GridOff, GB), taddr(2, TI), bond_addr(2, 3, BA),
+    Fire = [ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
+             local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
+             local_get(8), i32_const(1), i32_add, local_set(8),
+             i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ],
+    append([ [ local_get(3), global_get(3), i32_ge_u, br_if(1) ], BA,           % rounding: no bond
+             [ f64_load(0), local_tee(18), local_get(15), f64_gt,
+               if(Chosen),
+               local_get(15), local_get(18), f64_sub, local_set(15),
+               local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], Bonds),
+    append([ [ local_get(2), local_get(3), call(38), local_set(4) ], GB,
+             [ local_set(7), local_get(6), local_get(7), local_get(15), call(1), if(Fire), br(2) ] ], Chosen),
+    append([ [ global_get(8), f64_load(0), local_tee(16), f64_const(0.0), f64_le,   % nothing can happen
+               if([ global_get(35), global_set(9), br(2) ]),
+               global_get(9), call(27), local_get(16), f64_div, f64_add,
+               local_tee(17), global_get(35), f64_gt, if([ global_get(35), global_set(9), br(2) ]),
+               local_get(17), global_set(9),
+               call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul,
+               local_get(16), f64_mul, call(34), local_set(2) ],
+             GA, [ local_set(6),
+                   call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul ],
+             TI, [ f64_load(0), f64_mul, local_set(15),
+                   i32_const(0), local_set(14), i32_const(0), local_set(3),
+                   block([loop(Bonds)]) ],
+             GA, [ local_get(6), i64_ne, if([local_get(2), call(40)]),
+                   local_get(14), if([local_get(4), call(40)]),
+                   local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
+    Exit = [ local_get(1), local_get(0), i32_ge_u, br_if(1) ],
+    append([ Exit, StepPlain, [br(0)] ], Step),
+    Body = [ block([loop(Step)]), local_get(8) ].
+
+% Static worst case per event beyond the step: the exponential, two RNG
+% calls, the walk down (8 levels), the bond loop (k), one neighbour, and two
+% refreshes, each k times (a neighbour, two pair totals at most k times k
+% neighbours and k pair totals, a leaf sum and a path of 8 levels) plus a
+% leaf sum and a path.
+direct_cost(ClockFns, PairTotal, Nbr, LeafSum, Refresh, Cost) :-
+    ClockFns = [fn(_,_,Ln)|_], math_funcs([fn(_,_,Exp)|_]),
+    nb_getval(rd_world_degree, K),
+    maplist(instr_count, [Ln, Exp, PairTotal, Nbr, LeafSum, Refresh], [CL, CX, CP, CN, CS, CF]),
+    next_instrs(NB), length(NB, LNB),
+    exp1_body(E1), zig_slow_body(ZS), maplist(instr_count, [E1, ZS], [CE, CZ]),
+    sum_next_pieces(NPre, NLoop, NPost), sum_update_pieces(UPre, ULoop),
+    maplist(instr_count, [NPre, NLoop, NPost, UPre, ULoop], [CN0, CNL, CN1, CU0, CUL]),
+    Path is CU0 + 8*CUL, Leaf is K*CS + Path,
+    Ref is CF + K*(CN + CP + K*(CN + CP) + Leaf) + Leaf,
+    Cost is CE + CZ + 3*LNB + 2*CL + CX + CN0 + CN1 + 8*CNL + CN + 2*Ref.
 
 %% ---------------------------------------------------------------------------
 %% Per-state default clock rates.
