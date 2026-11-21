@@ -255,6 +255,7 @@ function site(ev) {
   const r = canvas.getBoundingClientRect();
   const px = Math.floor((ev.clientX - r.left) / r.width * S * N), y = Math.floor((ev.clientY - r.top) / r.height * N);
   if (px < 0 || y < 0 || px >= S * N || y >= N) return null;
+  if (S === 1) return [px, y];          // unsheared worlds are drawn cell for pixel (draw())
   // invert the sheared drawing: display column -> cell column
   const dc = Math.floor(((px - (y % S)) + S * N) % (S * N) / S);
   const x = ((dc - Math.floor(y / S)) % N + N) % N;
