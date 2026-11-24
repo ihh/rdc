@@ -5,11 +5,12 @@
 % a random subset of rule templates that exercise copies, keys, demotion,
 % repeated variables, computed rates, unfolding (accepted and refused),
 % negation and recursion.
+:- use_module('../lib/rd_seed').
 :- initialization(main, main).
 
 main([NS, SS, Dir]) :-
     atom_number(NS, N), atom_number(SS, Seed),
-    set_random(seed(Seed)),
+    seed_random(Seed),
     forall(between(1, N, K), gen(Dir, K)).
 
 pick(L, X) :- random_member(X, L).

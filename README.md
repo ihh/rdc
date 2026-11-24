@@ -851,11 +851,14 @@ and models with more than 256 states.
   along simulations (several topologies, dense and sparse starts); the
   reference generator is computed for them in Prolog and the WASM module must
   match (247 pairs for `cavern_tiny`, 4,000 for `cavern_large`).
-* `tests/fuzz.sh N SEED` generates random models mixing atomic, product and
+* `tests/fuzz.sh N SEED` (seeded through `lib/rd_seed.pl`, since SWI-Prolog
+  9.0.4 gives one random stream for every seed below 2^32) generates random models mixing atomic, product and
   correlated (joint) alternatives with rule templates that exercise copies,
   keys, demotion, repeated variables, computed rates, accepted and refused
   unfolding, negation and recursion; each is compiled with an exhaustive IR
-  check and an exhaustive WASM check. 360 models (seeds 1, 2 and 5), 0 failures.
+  check and an exhaustive WASM check. 200 distinct models (seeds 1 to 4), 0
+  failures. (The earlier count of 360 models was one set of 50 tested repeatedly;
+  see the seeding note above.)
 * `tests/test_rng.mjs`. Bond selection: chi-square tests of visits per site,
   row and column, and arrivals per site (which tests directions), on
   non-square, non-power-of-two grids in all three topologies.

@@ -41,6 +41,7 @@ Design decisions:
 :- use_module(lib/rd_load).
 :- use_module(lib/rd_ref).
 :- use_module(lib/rd_dir).
+:- use_module(lib/rd_seed).
 :- use_module(library(apply)).
 :- use_module(library(assoc)).
 :- use_module(library(lists)).
@@ -173,26 +174,10 @@ init_entry(Index, C-W0, I-W) :-
 %% Random numbers
 
 %!  rdsim_seed(+Seed) is det.
-%   Seed the generator from a nonnegative integer. set_random(seed(S)) cannot
-%   take S directly on SWI-Prolog 9.0.4 (x86-64 macOS): every S below 2^32
-%   gives one stream, S below 2^64 depends only on its high 32 bits, and the
-%   first draws from consecutive larger seeds are strongly correlated. So S is
-%   expanded to 256 well-mixed bits by four steps of the SplitMix64 generator.
+%   Seed the generator from a nonnegative integer (rd_seed).
 rdsim_seed(Seed) :-
     ( integer(Seed), Seed >= 0 -> true ; rd_error(bad_seed, Seed) ),
-    X0 is Seed /\ 0xFFFFFFFFFFFFFFFF,
-    splitmix(X0, X1, A),
-    splitmix(X1, X2, B),
-    splitmix(X2, X3, C),
-    splitmix(X3, _, D),
-    Big is (1 << 256) + (A << 192) + (B << 128) + (C << 64) + D,
-    set_random(seed(Big)).
-
-splitmix(X0, X, Z) :-
-    X is (X0 + 0x9E3779B97F4A7C15) /\ 0xFFFFFFFFFFFFFFFF,
-    Z1 is ((X xor (X >> 30)) * 0xBF58476D1CE4E5B9) /\ 0xFFFFFFFFFFFFFFFF,
-    Z2 is ((Z1 xor (Z1 >> 27)) * 0x94D049BB133111EB) /\ 0xFFFFFFFFFFFFFFFF,
-    Z is Z2 xor (Z2 >> 31).
+    seed_random(Seed).
 
 %% ---------------------------------------------------------------------------
 %% Grids
