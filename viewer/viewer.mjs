@@ -110,7 +110,8 @@ function reset() {
   canvas.width = S * N; canvas.height = N;
   // icons and limited views draw cells as tiles (square worlds)
   const viewR = game && game.views.size ? Math.min(...game.views.values()) : 0;
-  tiles = S === 1 && (viewR > 0 || (!!meta.icons && N <= 64));
+  const sighted = !!(game && game.sights.size);
+  tiles = S === 1 && (viewR > 0 || sighted || (!!meta.icons && N <= 64));
   V = viewR > 0 ? Math.min(N, 2 * viewR + 1) : N;
   if (tiles) { T = Math.max(8, Math.min(48, Math.floor(1024 / V))); canvas.width = canvas.height = V * T; }
   canvas.style.aspectRatio = S === 2 ? `${N} / ${(N * Math.sqrt(3) / 2).toFixed(2)}` : '1';
@@ -279,13 +280,29 @@ function drawTiles() {
     const c = game.cursors.find(c => game.views.has(c.id)) || game.cursors[0];
     if (c) { vx = c.site % N - (V >> 1); vy = Math.floor(c.site / N) - (V >> 1); }
   } else { vx = 0; vy = 0; }
-  const g = sim.grid();
+  const g = sim.grid(), sight = game ? game.sightOf() : null, mask = game ? game.mask : 0n;
   for (let wy = 0; wy < V; wy++) for (let wx = 0; wx < V; wx++) {
-    const i = siteIndex(vx + wx, vy + wy), code = g[i];
+    const i = siteIndex(vx + wx, vy + wy);
+    // sight/2: unseen cells are dark; with remember/1, cells seen before are
+    // drawn as they were last seen, dimmed
+    let code = g[i], dim = false;
+    if (sight && !sight.visible.has(i)) {
+      if (sight.seen && sight.seen.has(i)) { code = sight.seen.get(i); dim = true; }
+      else { ctx.fillStyle = '#000'; ctx.fillRect(wx * T, wy * T, T, T); continue; }
+    }
+    ctx.globalAlpha = dim ? 0.35 : 1;
     ctx.fillStyle = css(rgbOf(code)); ctx.fillRect(wx * T, wy * T, T, T);
     const ic = iconFor(code);
-    if (ic && ic.img) ctx.drawImage(ic.img, wx * T + 2, wy * T + 2, T - 4, T - 4);
+    if (ic && ic.img) {
+      const a = game && game.rotations ? game.rotations.get(code & ~mask) : undefined;
+      if (a === undefined) ctx.drawImage(ic.img, wx * T + 2, wy * T + 2, T - 4, T - 4);
+      else {                            // rotate/2,3: turn the icon about the cell's centre
+        ctx.save(); ctx.translate(wx * T + T / 2, wy * T + T / 2); ctx.rotate(a);
+        ctx.drawImage(ic.img, -T / 2 + 2, -T / 2 + 2, T - 4, T - 4); ctx.restore();
+      }
+    }
   }
+  ctx.globalAlpha = 1;
 }
 
 function renderLegend(counts, total) {
@@ -426,7 +443,7 @@ $('run').onclick = () => {
 // ---------------------------------------------------------------- game layer
 // Keys go to the game when it binds them (and not while typing in the editor).
 const gameKey = ev => game && ev.target.tagName !== 'TEXTAREA' && ev.target.tagName !== 'INPUT'
-                      && game.g.keys.some(k => k.code === ev.key);
+                      && (game.g.keys.some(k => k.code === ev.key) || game.g.input_keys.some(k => k.code === ev.key));
 window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (!ev.repeat) game.keyDown(ev.key); } });
 window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); game.keyUp(ev.key); } });
 // Meters in their corners, the cursors as outlines, and the ending.

@@ -48,6 +48,7 @@ texpr_check(E, Where) :- ( ok(E) -> true ; rd_error(unsupported_time_expression,
 
 ok(X) :- number(X), !.
 ok('$t') :- !.
+ok('$in'(N)) :- !, atom(N).                      % a game input in [0, 1] (input/2)
 ok(pi) :- !.
 ok(-A) :- !, ok(A).
 ok(acos(cos(A))) :- !, ok(A).
@@ -75,7 +76,7 @@ texpr_bounds(E, Lo, Hi) :-
 %% abs, with one period P. Knots is the sorted list X-V of corners in [0, P)
 %% with their values; E is linear between consecutive knots (cyclically).
 %% Corners where E is straight are dropped. Fails for anything else.
-texpr_pl(E, P, Ks) :- pl(E, per(P, Ks0)), pl_simplify(Ks0, P, Ks).
+texpr_pl(E, P, Ks) :- \+ has_in(E), pl(E, per(P, Ks0)), pl_simplify(Ks0, P, Ks).
 
 % periodic(t, P, Knots): P a positive number, knots X-V with numeric X, V,
 % X a fraction of the period, 0 =< X < 1, strictly increasing; returned as
@@ -219,6 +220,7 @@ expand_basis(T, Defs, T1) :- T =.. [F|As], maplist({Defs}/[A, B]>>expand_basis(A
 %% never correctness. Equal terms are merged and zero coefficients dropped.
 %% The decomposition is checked numerically at a few times.
 texpr_basis(E, Terms) :-
+    \+ has_in(E),
     bas(E, Ts0), merge_terms(Ts0, Terms),
     forall(member(T, [0.0, 0.37, 1.9, 7.3, 41.0]),
            ( texpr_eval(E, T, V),
@@ -253,6 +255,7 @@ merge_terms(Ts0, Ts) :-
 %% division by time-free factors, and sin/cos of W t + phase (the phase is
 %% folded into B and C). Fails for anything else (the rate is then thinned).
 texpr_harmonic(E, W, A, B, C) :-
+    \+ has_in(E),
     lin(E, Ts),
     findall(W0, ( member(k(K0, W0, _), Ts), K0 \== one ), Ws0), sort(Ws0, Ws),
     (   Ws = [] -> fail
@@ -260,9 +263,10 @@ texpr_harmonic(E, W, A, B, C) :-
     sum_kind(Ts, one, A), sum_kind(Ts, s, B), sum_kind(Ts, c, C).
 
 %% Several frequencies: E = A + sum_m (B_m sin(m W0 t) + C_m cos(m W0 t)).
-texpr_freqs(E, Ws) :- lin(E, Ts), findall(W, member(k(s,W,_), Ts) ; member(k(c,W,_), Ts), Ws0), sort(Ws0, Ws).
+texpr_freqs(E, Ws) :- \+ has_in(E), lin(E, Ts), findall(W, member(k(s,W,_), Ts) ; member(k(c,W,_), Ts), Ws0), sort(Ws0, Ws).
 
 texpr_trig(E, W0, K, [A|BCs]) :-
+    \+ has_in(E),
     lin(E, Ts), sum_kind(Ts, one, A0), A is float(A0),
     forall(( member(k(Kd,W,_), Ts), Kd \== one ),
            ( M is round(W / W0), M >= 1, M =< K, abs(W - M*W0) =< 1e-9 * W )),
@@ -295,9 +299,16 @@ angle(X, W, P) :- has_t(X),
 
 scale(Ts, K, Ts1) :- maplist({K}/[k(Kd,W,X), k(Kd,W,Y)]>>(Y is X*K), Ts, Ts1).
 has_t(E) :- sub_term(X, E), X == '$t', !.
+has_t(E) :- has_in(E).
+
+% Game inputs ('$in'(Name), set by the game layer between ticks) are
+% piecewise constant in time, so a rate that reads one is exact under
+% thinning; the exact time modes decline it.
+has_in(E) :- sub_term(X, E), compound(X), X = '$in'(_), !.
 
 iv(X, X, X) :- number(X), !.
 iv('$t', 0.0, inf) :- !.
+iv('$in'(_), 0.0, 1.0) :- !.
 iv(pi, P, P) :- !, P is pi.
 iv(-A, L, H) :- !, iv(A, L0, H0), neg(H0, L), neg(L0, H).
 iv(A+B, L, H) :- !, iv(A, L1, H1), iv(B, L2, H2), add(L1, L2, L), add(H1, H2, H).
@@ -348,7 +359,12 @@ min_l(L, M) :- ( memberchk(ninf, L) -> M = ninf ; exclude(==(inf), L, L1), ( L1 
 max_l(L, M) :- ( memberchk(inf, L) -> M = inf ; exclude(==(ninf), L, L1), ( L1 == [] -> M = ninf ; max_list(L1, M) ) ).
 
 %% Evaluation at time T (reference semantics and the Prolog IR interpreter).
-texpr_eval(E0, T, V) :- texpr_desugar(E0, E), subst(E, T, E1), V0 is E1, V is float(V0).
+texpr_eval(E0, T, V) :- texpr_desugar(E0, E), subst(E, T, E1), inputs_now(E1, E2), V0 is E2, V is float(V0).
+
+% '$in'(N) -> its current value (nb rd_input_values: Name-Value pairs; 0 if unset)
+inputs_now(X, X) :- \+ compound(X), !.
+inputs_now('$in'(N), V) :- !, ( nb_current(rd_input_values, Vs), memberchk(N-V0, Vs) -> V = V0 ; V = 0.0 ).
+inputs_now(E, E1) :- E =.. [F|As], maplist(inputs_now, As, Bs), E1 =.. [F|Bs].
 
 subst('$t', T, T) :- !.
 subst(periodic(A, P, Ks), T, V) :- !, subst(A, T, A1), X is A1, periodic_knots(P, Ks, P1-Ks1), periodic_value(X, P1, Ks1, V).
@@ -359,6 +375,10 @@ subst(E, T, E1) :- E =.. [F|As], maplist([A,B]>>subst(A, T, B), As, Bs), E1 =.. 
 %% kernel functions (rd_codegen: 20 exp, 21 sin, 22 cos).
 texpr_wasm(X, _, [f64_const(V)]) :- number(X), !, V is float(X).
 texpr_wasm('$t', TL, [local_get(TL)]) :- !.
+% inputs: f64 values at 192 + 8 i (between the direction table and the rule
+% tables), written by the runtime's setInput
+texpr_wasm('$in'(N), _, [i32_const(A), f64_load(0)]) :- !,
+    nb_getval(rd_input_names, Ns), nth0(I, Ns, N), A is 192 + 8*I.
 texpr_wasm(pi, _, [f64_const(P)]) :- !, P is pi.
 texpr_wasm(-A, TL, Is) :- !, texpr_wasm(A, TL, IA), append(IA, [f64_neg], Is).
 % acos(cos(y)) = |y - 2 pi nearest(y / 2 pi)|

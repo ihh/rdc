@@ -1,15 +1,13 @@
 # A game layer for rdc: design study
 
-Status (2026-11-23): implemented, in `lib/rd_npc.pl`, `lib/rd_game.pl`,
-`runtime/rd_game.mjs` and spec section H: actions, `place/3`, `npc_rate/3,4`
-(direction-free and headed, with generated `dir/3`), the control bit, cursors
-with `follows/2`, keys with guards and `own` directions (`heading/2`), timers,
-meters, gains, receipts, `show/4`, `over/3`, `respawn/5` with `lives/2`,
-levels (rows or `level_cell/3`), `view/2`, `icon/2,3`, and replay from a seed
-and an input log. Respawn takes a trigger pattern, `respawn(Id, Pattern,
-Residue, Spawn, Site)`, unlike the four arguments of section 3.5. Not yet:
-`npc_under_cursor/1`, `input/2` rates and the extensions of section 7.5.
-`runUntil` stops `clock/2,3` modules exactly (section 5.2).
+Status (2026-11-24): implemented, in `lib/rd_npc.pl`, `lib/rd_game.pl`,
+`runtime/rd_game.mjs` and spec section H: everything in section 2, the
+control bit with `npc_under_cursor/1`, `respawn/5` (a trigger pattern, unlike
+the four arguments of section 3.5) with `lives/2`, replay, and the extensions
+of section 7.5 except scrolling by a moving seam: `stamp/4`, `sweep/2`,
+`shift/3`, the `ray/2` guard with `transparent/1`, `sight/2` with
+`remember/1`, `turns/1`, `view/2` as the camera, `icon/2,3` with `rotate/2,3`,
+and `input/2` rates (section 2.10) with `input_key/2`, run by thinning.
 
 ## 1. Summary
 

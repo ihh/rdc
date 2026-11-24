@@ -220,6 +220,14 @@ export class Simulation {
     for (let i = 0; i < n; i++) res.push([u[3 * i + 1], u[3 * i + 2], f[3 * i]]);
     return res;
   }
+  // Game inputs (input/2 in reaction bodies): values in [0, 1], read by the
+  // kernel at f64 address 192 + 8 i. They should change only between runs.
+  setInput(name, v) {
+    const i = (this.meta.inputs || []).indexOf(name);
+    if (i < 0) throw RangeError(`no input ${name}`);
+    if (!(v >= 0 && v <= 1)) throw RangeError('an input is in [0, 1]');
+    new Float64Array(this.x.memory.buffer, 192, 8)[i] = v;
+  }
   // Set the global clock (for tests of time-dependent rates).
   setTime(t) { this.x.set_now(t); if (this.switching) { this.tBase = t; this.aBase = this.attempts; } }
   attempt(a, b, u) {

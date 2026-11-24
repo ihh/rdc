@@ -54,6 +54,7 @@
   "icons":null,
   "init": [ {"code":"0", "term":"a", "weight":1.0} ],
   "initial_pages":1,
+  "inputs": [],
   "kernel": {"kind":"uniformized"},
   "mean_field": {
     "exact_rates":true,

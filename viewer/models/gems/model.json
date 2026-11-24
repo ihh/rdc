@@ -362,6 +362,7 @@
     ],
     "gains": [],
     "headings": [],
+    "input_keys": [],
     "keys": [
       {
 	"action":"go(1)",
@@ -2087,15 +2088,10 @@
       {"dir":2, "name":"drop(2)", "particle":"3"},
       {"dir":3, "name":"drop(3)", "particle":"3"}
     ],
-    "receipts": [
-      {
-	"after":"4",
-	"cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"5"} ],
-	"meter":"gems",
-	"n":1
-      }
-    ],
+    "receipts": [ {"map": [ ["5", "4" ] ], "meter":"gems", "n":1} ],
     "respawns": [ {"cursor":"player", "residue": [ ["6", "1" ] ], "site":"start", "spawn":"4"} ],
+    "rotations":null,
+    "shifts": [],
     "show": [
       {
 	"corner":"top_left",
@@ -2122,9 +2118,14 @@
 	"style": {"color":"#c9b99a", "kind":"pips", "max":3}
       }
     ],
+    "sights": [],
     "sim_rate":1.0,
+    "stamps": [],
+    "sweeps": [],
     "tick_rate":60,
     "timers": [],
+    "transparent":null,
+    "turns":null,
     "views": [ {"cursor":"player", "radius":7} ]
   },
   "grid_offset":12464,
@@ -2173,6 +2174,7 @@
   ],
   "init": [],
   "initial_pages":1,
+  "inputs": [],
   "kernel": {
     "clocked_worst_case":2822,
     "direct_worst_case":null,

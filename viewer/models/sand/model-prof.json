@@ -63,6 +63,7 @@
     {"code":"2", "term":"stone", "weight":10.0}
   ],
   "initial_pages":1,
+  "inputs": [],
   "kernel": {"kind":"uniformized"},
   "mean_field": {
     "exact_rates":true,

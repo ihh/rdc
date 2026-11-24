@@ -128,6 +128,7 @@
   "icons":null,
   "init": [ {"code":"1", "term":"g", "weight":1.0} ],
   "initial_pages":1,
+  "inputs": [],
   "kernel": {
     "clocked_worst_case":2245,
     "direct_worst_case":13245,

@@ -148,7 +148,10 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/games/pusher.pl out/pusher > /dev/null
 	$(SWIPL) rdc.pl -- models/test/headed.pl out/test_headed > /dev/null
 	$(SWIPL) rdc.pl -- models/games/gems.pl out/gems > /dev/null
-	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems
+	$(SWIPL) rdc.pl -- models/test/arcade.pl out/test_arcade > /dev/null
+	$(SWIPL) rdc.pl -- models/test/turns.pl out/test_turns > /dev/null
+	$(SWIPL) rdc.pl -- models/games/dungeon.pl out/dungeon > /dev/null
+	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_turns
 	node tests/test_stop.mjs out/excitable out/ticker out/clocks_mixed out/decay_clock
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)
 	cd v0 && $(SWIPL) -q -g run_tests -t halt -s tests/test_compiler.pl && node tests/test_runtime.mjs
@@ -183,8 +186,9 @@ viewer: all out/runtumble-hex/model.wasm
 	@cp out/runtumble-hex-prof/model.wasm viewer/models/runtumble_hex/model-prof.wasm; cp out/runtumble-hex-prof/model.json viewer/models/runtumble_hex/model-prof.json
 	@mkdir -p viewer/models/pusher; $(SWIPL) rdc.pl -- models/games/pusher.pl viewer/models/pusher > /dev/null
 	@mkdir -p viewer/models/gems; $(SWIPL) rdc.pl -- models/games/gems.pl viewer/models/gems > /dev/null
+	@mkdir -p viewer/models/dungeon; $(SWIPL) rdc.pl -- models/games/dungeon.pl viewer/models/dungeon > /dev/null
 	@mkdir -p viewer/models/fire; $(SWIPL) rdc.pl -- models/bench/fire.pl viewer/models/fire > /dev/null
-	@printf '[\n {"name":"gems","title":"Game: Gems (arrows move, WASD drop stones)","source":"models/games/gems.pl"},\n {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},\n {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},\n {"name":"sand","title":"Falling sand (side-view world)","profile":true},\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true,"source":"models/runtumble.pl","world":"hex"},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
+	@printf '[\n {"name":"dungeon","title":"Game: Dungeon (turn-based; arrows, space fires)","source":"models/games/dungeon.pl"},\n {"name":"gems","title":"Game: Gems (arrows move, WASD drop stones)","source":"models/games/gems.pl"},\n {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},\n {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},\n {"name":"sand","title":"Falling sand (side-view world)","profile":true},\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true,"source":"models/runtumble.pl","world":"hex"},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
 	@rm -f viewer/models/index.json.tmp
 	@node tools/web_bundle.mjs
 	@du -sh viewer/models

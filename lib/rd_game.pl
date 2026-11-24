@@ -32,6 +32,25 @@ over(Result, Condition, Message).     win or lose; Condition: under(Cursor, Patt
 level(Rows).  legend(Char, State).    the initial board, one atom per row; or
 level_size(W, H).  level_cell(X, Y, State).   a generated one (first clause wins)
 tick_rate(PerSecond).  sim_rate(PerSecond).   defaults 60 and 1.0
+npc_under_cursor(Name).               the npc_rate presses of Name go on under a cursor
+input_key(Input, Key).                input(Input, V) in a rate is 1 while Key is held
+stamp(Name, Dir, Cells, Move).        all or nothing: each c(DX, DY, From, To) in Cells,
+                                      relative to the cursor, matches From and becomes
+                                      To (which may use From's variables); Move: stay
+                                      or to(DX, DY)
+sweep(Name, Dir).                     apply action Name to every site at once, against
+                                      the board as it was; writes to the neighbour win
+shift(Name, Row, Dir).                rotate row Row one cell east or west, cursors too
+ray(Range, Pattern)                   a key guard: Pattern lies within Range in the
+                                      binding's direction, with only transparent cells
+                                      before it
+transparent(Pattern).                 cells that sight and rays pass (default: all)
+sight(Id, Radius).  remember(Id).     draw only what the cursor can see; remember: and,
+                                      dimmed, what it has seen
+turns(Span).                          the world moves Span of simulated time per tick in
+                                      which a player's action changed the board, else not
+rotate(Pattern, Dir).                 turn a state's icon toward Dir (icons face up);
+rotate(Pattern, Dir, Degrees).        Degrees turns art that faces elsewhere
 place(Name, Dir, Particle).           a placement into the cursor's neighbour, as the
                                       painting tools place: overwrites/2 and supply/3
 heading(State, Dir).                  the direction a key with Dir = own uses
@@ -82,7 +101,17 @@ game_json(Model, CT, HCs, J) :-
     findall(_{ name: NS, dir: Dr, particle: PC },
             ( member(place(N, Dr, P), Pls), str(N, NS), code(CT, Wrapped, P, PC),
               ( integer(Dr) -> true ; rd_error(place_direction_not_an_index, place(N, Dr, P)) ) ), Places),
-    findall(N, ( member(a(N,_,_,_,_,_,_), Table) ; member(place(N,_,_), Pls) ), Ns0), sort(Ns0, Names),
+    answers_open(Model, HCs, stamp(_, _, _, _), Sts),
+    maplist(stamp_json(Ctx, M), Sts, Stamps),
+    answers(Model, HCs, sweep(_, _), Sws),
+    findall(_{ name: NS, dir: D }, ( member(sweep(N, D), Sws), str(N, NS),
+                                    ( memberchk(a(N,_,_,_,_,_,_), Table) -> true ; rd_error(sweep_action_undefined, N) ) ), Sweeps),
+    answers(Model, HCs, shift(_, _, _), Shs),
+    findall(_{ name: NS, row: Y, dir: D }, ( member(shift(N, Y, D), Shs), str(N, NS), integer(Y),
+                                            ( model_world(Model, world(_, _, Offs, _)), nth0(D, Offs, d(DX, 0)), abs(DX) =:= 1 -> true
+                                            ; rd_error(shift_direction_not_horizontal, shift(N, Y, D)) ) ), Shifts),
+    findall(N, ( member(a(N,_,_,_,_,_,_), Table) ; member(place(N,_,_), Pls) ; member(stamp(N,_,_,_), Sts)
+               ; member(sweep(N,_), Sws) ; member(shift(N,_,_), Shs) ), Ns0), sort(Ns0, Names),
     answers(Model, HCs, heading(_, _), Hds),
     findall([C, D], ( member(heading(S, D), Hds), code(CT, Wrapped, S, C) ), Headings),
     % gains, per action name
@@ -92,8 +121,12 @@ game_json(Model, CT, HCs, J) :-
               number(G), str(N, NS), str(Me, MS) ), Gains),
     % keys and timers
     answers(Model, HCs, key_code(_, _), KCs),
-    answers(Model, HCs, key(_, _, _, _), K4),
-    answers(Model, HCs, key(_, _, _, _, _), K5),
+    % (a guard's ray pattern may hold variables; everything else is ground)
+    answers_open(Model, HCs, key(_, _, _, _), K4),
+    answers_open(Model, HCs, key(_, _, _, _, _), K5),
+    forall(( member(KT, K4) ; member(KT, K5) ),
+           ( KT =.. [key|KAs], append(KFix, [KG], KAs), ground(KFix), ground_but_rays(KG) -> true
+           ; rd_error(game_clause_not_ground, KT) )),
     findall(key(player, K, N, D, G), member(key(K, N, D, G), K4), Keys4),
     findall(key(C, K, N, D, G), member(key(C, K, N, D, G), K5), Keys5),
     append(Keys4, Keys5, KeysT),
@@ -117,6 +150,22 @@ game_json(Model, CT, HCs, J) :-
     maplist(respawn_json(Ctx, M), Rsp, Respawns),
     answers(Model, HCs, lives(_, _), Lvs),
     findall(_{ cursor: IS, meter: MS }, ( member(lives(I, Me), Lvs), str(I, IS), str(Me, MS) ), Lives),
+    answers(Model, HCs, input_key(_, _), IKs),
+    findall(_{ input: IS, code: Code }, ( member(input_key(I, K), IKs), str(I, IS), key_code_of(KCs, K, Code) ), InputKeys),
+    answers_open(Model, HCs, transparent(_), Trs),
+    findall(TC, ( member(transparent(TP), Trs), cases(Ctx, TP, TCs), member(TC, TCs) ), Transp),
+    ( Trs == [] -> TranspJ = null ; TranspJ = Transp ),
+    answers(Model, HCs, sight(_, _), Sgs),
+    answers(Model, HCs, remember(_), Rms),
+    findall(_{ cursor: IS, radius: Rd, remember: Mem },
+            ( member(sight(I, Rd), Sgs), integer(Rd), Rd >= 1, str(I, IS),
+              ( memberchk(remember(I), Rms) -> Mem = true ; Mem = false ) ), Sights),
+    one(Model, HCs, turns, null, Turns),
+    ( Turns == null ; number(Turns), Turns > 0 -> true ; rd_error(bad_turns, Turns) ),
+    answers_open(Model, HCs, rotate(_, _), Rots2),
+    answers_open(Model, HCs, rotate(_, _, _), Rots3),
+    findall(rotate(P, D, 0), member(rotate(P, D), Rots2), Rots2a), append(Rots2a, Rots3, Rots),
+    rotate_json(Ctx, M, Rots, Rotations),
     answers(Model, HCs, view(_, _), Vws),
     findall(_{ cursor: IS, radius: Rd }, ( member(view(I, Rd), Vws), integer(Rd), Rd >= 1, str(I, IS) ), Views),
     level_json(Model, CT, HCs, Wrapped, Level),
@@ -124,6 +173,8 @@ game_json(Model, CT, HCs, J) :-
     J = _{ tick_rate: TickRate, sim_rate: SimRate, control_mask: Mask,
            actions: Actions, places: Places, headings: Headings, gains: Gains,
            keys: Keys, timers: Timers, respawns: Respawns, lives: Lives, views: Views,
+           stamps: Stamps, sweeps: Sweeps, shifts: Shifts, input_keys: InputKeys,
+           transparent: TranspJ, sights: Sights, turns: Turns, rotations: Rotations,
            cursors: Cursors, meters: Meters, receipts: Receipts,
            show: Shows, over: Overs, level: Level }.
 
@@ -147,6 +198,11 @@ answers_open(Model, HCs, Template, As) :-
                        findall(T, M:B1, As0), sort(As0, As1) ), Ass),
         game(F/Ar)),
     append(Ass, As).
+
+ground_but_rays(ray(_, _)) :- !.
+ground_but_rays(G) :- compound(G), G =.. [F|As], memberchk(F, [all, any, not]), !,
+    ( F == not -> As = [A], ground_but_rays(A) ; As = [L], is_list(L), maplist(ground_but_rays, L) ).
+ground_but_rays(G) :- ground(G).
 
 % the first answer of a one-argument fact, or Default
 one(Model, HCs, F, Default, Value) :-
@@ -203,6 +259,9 @@ guard_json(ctx(_,_,_,TR), _, repeat(D, I), _{ kind: "repeat", delay: DT, interva
 guard_json(_, KCs, latest(Ks), _{ kind: "latest", keys: Cs }) :- !,
     maplist(key_code_of(KCs), Ks, Cs).
 guard_json(ctx(_,_,_,TR), _, cooldown(Ms), _{ kind: "cooldown", ticks: T }) :- !, ticks(TR, Ms, T).
+guard_json(Ctx, _, ray(Range, P), _{ kind: "ray", range: Range, cases: Cs }) :- !,
+    ( integer(Range), Range >= 1 -> true ; rd_error(bad_ray_range, Range) ),
+    cases(Ctx, P, Cs).
 guard_json(Ctx, KCs, all(Gs), _{ kind: "all", of: Js }) :- !, maplist(guard_json(Ctx, KCs), Gs, Js).
 guard_json(Ctx, KCs, any(Gs), _{ kind: "any", of: Js }) :- !, maplist(guard_json(Ctx, KCs), Gs, Js).
 guard_json(Ctx, KCs, not(G), _{ kind: "not", of: J }) :- !, guard_json(Ctx, KCs, G, J).
@@ -234,10 +293,16 @@ meter_json(Ctx, meter(N, Spec), J) :-
     ->  code(CT, W, P, C), J = _{ name: NS, kind: "supply", particle: C }
     ;   rd_error(bad_meter, meter(N, Spec)) ).
 
-receipt_json(Ctx, receipt(S, Me, N, After), _{ cases: Cs, meter: MS, n: N, after: A }) :-
-    Ctx = ctx(_, CT, W, _),
-    ( number(N), atomic(Me), ground(After) -> true ; rd_error(bad_receipt, receipt(S, Me, N, After)) ),
-    cases(Ctx, S, Cs), str(Me, MS), code(CT, W, After, A).
+% After may use S's variables: tabulated over the states S matches.
+receipt_json(ctx(Model, CT, W, _), receipt(S, Me, N, After), _{ map: Pairs, meter: MS, n: N }) :-
+    ( number(N), atomic(Me) -> true ; rd_error(bad_receipt, receipt(S, Me, N, After)) ),
+    model_module(Model, M),
+    ( W == true -> CellG = base_cell(S) ; CellG = cell(S) ),
+    run_bounded(Model, findall(S-After, ( M:CellG, ground(After) ), SA0), receipt), sort(SA0, SA),
+    ( SA == [] -> rd_error(receipt_matches_no_state, S) ; true ),
+    length(SA, NS), ( NS =< 65536 -> true ; rd_error(receipt_table_over_budget, S) ),
+    findall([SC, AC], ( member(S1-A1, SA), code(CT, W, S1, SC), code(CT, W, A1, AC) ), Pairs),
+    str(Me, MS).
 
 show_json(show(Me, Style, Label, Corner), _{ meter: MS, style: SJ, label: LS, corner: CS }) :-
     str(Me, MS), str(Label, LS),
@@ -264,6 +329,39 @@ cond_json(Ctx, all(Cs), _{ kind: "all", of: Js }) :- !, maplist(cond_json(Ctx), 
 cond_json(Ctx, any(Cs), _{ kind: "any", of: Js }) :- !, maplist(cond_json(Ctx), Cs, Js).
 cond_json(Ctx, not(C), _{ kind: "not", of: J }) :- !, cond_json(Ctx, C, J).
 cond_json(_, C, _) :- rd_error(bad_over_condition, C).
+
+%% stamps
+
+% Each template cell maps the base states its From pattern admits to To,
+% tabulated over the states (To may use From's variables).
+stamp_json(ctx(Model, CT, W, _), M, stamp(N, D, Cells, Move), _{ name: NS, dir: D, cells: CJ, move: MJ }) :-
+    str(N, NS),
+    ( integer(D) -> true ; rd_error(stamp_direction_not_an_index, stamp(N, D)) ),
+    ( is_list(Cells), Cells \== [] -> true ; rd_error(bad_stamp_cells, stamp(N, Cells)) ),
+    maplist(stamp_cell(Model, M, CT, W, N), Cells, CJ),
+    (   Move == stay -> MJ = "stay"
+    ;   Move = to(DX, DY), integer(DX), integer(DY) -> MJ = [DX, DY]
+    ;   rd_error(bad_stamp_move, stamp(N, Move)) ).
+
+stamp_cell(Model, M, CT, W, N, c(DX, DY, From, To), _{ dx: DX, dy: DY, map: Pairs }) :- !,
+    ( integer(DX), integer(DY) -> true ; rd_error(bad_stamp_offset, stamp(N, DX-DY)) ),
+    ( W == true -> CellG = base_cell(From) ; CellG = cell(From) ),
+    run_bounded(Model, findall(From-To, ( M:CellG, ground(To) ), FT0), stamp),
+    sort(FT0, FT), length(FT, NF),
+    ( NF =< 65536 -> true ; rd_error(stamp_table_over_budget, stamp(N)) ),
+    ( FT == [] -> rd_error(stamp_cell_matches_no_state, stamp(N, c(DX, DY, From, To))) ; true ),
+    findall([FC, TC], ( member(F1-T1, FT), code(CT, W, F1, FC), code(CT, W, T1, TC) ), Pairs).
+stamp_cell(_, _, _, _, N, C, _) :- rd_error(bad_stamp_cell, stamp(N, C)).
+
+%% rotation of icons
+
+rotate_json(_, _, [], null) :- !.
+rotate_json(ctx(Model, CT, W, _), M, Rots, Pairs) :-
+    ( W == true -> CellG = base_cell(S) ; CellG = cell(S) ),
+    run_bounded(Model, findall(S, M:CellG, Ss0), rotate), sort(Ss0, Ss),
+    length(Ss, NS), ( NS =< 65536 -> true ; rd_error(rotate_table_over_budget, NS) ),
+    findall([C, D, Deg], ( member(S, Ss), once(( member(rotate(P, D, Deg), Rots), \+ S \= P, S = P, integer(D), number(Deg) )),
+                           code(CT, W, S, C) ), Pairs).
 
 %% respawn
 

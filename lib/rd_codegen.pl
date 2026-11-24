@@ -352,6 +352,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   PMode = pl(PP, PXs) -> nb_getval(rd_pl_env, PMs),
         TMode = _{ kind: "piecewise", period: PP, knots: PXs, attempt_rate: PMs, constant_bound: Bound0 }
     ;   TMode = _{ kind: "thinning" } ),
+    ( nb_current(rd_input_names, INs) -> true ; INs = [] ),
+    findall(S, ( member(N, INs), atom_string(N, S) ), InputsJ),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
     ( nb_getval(rd_epochs, batch(_)) -> EpochsJ = batch ; nb_getval(rd_epochs, EpochsJ) ),
@@ -361,7 +363,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
+              time_mode: TMode, inputs: InputsJ, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds, kernel: KernelJ,
               certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta }.
 

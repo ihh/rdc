@@ -144,6 +144,7 @@ allowed_builtin(atom(_)).      allowed_builtin(number(_)).  allowed_builtin(inte
 allowed_builtin(atomic(_)).    allowed_builtin(compound(_)).
 allowed_builtin(functor(_,_,_)). allowed_builtin(arg(_,_,_)). allowed_builtin(_ =.. _).
 allowed_builtin(time(_)).      % reaction bodies only (checked in load_model)
+allowed_builtin(input(_,_)).   % reaction bodies only: a game input in [0, 1]
 
 control((_,_)). control((_;_)). control((_->_)). control(\+ _).
 
@@ -166,6 +167,14 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     % time(T) may appear only in reaction bodies
     forall(( member(t(H2,B2,L2,_), Terms01), \+ functor(H2, r, 5), body_call(B2, pos, time/1, _) ),
            rd_error(time_outside_reaction, line(L2, H2))),
+    % input(Name, V) likewise; the names, in order, index the kernel's inputs
+    forall(( member(t(H3,B3,L3,_), Terms01), \+ functor(H3, r, 5), body_call(B3, pos, input/2, _) ),
+           rd_error(input_outside_reaction, line(L3, H3))),
+    findall(IN, ( member(t(H3,B3,_,_), Terms01), functor(H3, r, 5), input_goal(B3, IN) ), INs0),
+    sort(INs0, INs),
+    ( forall(member(IN, INs), atom(IN)) -> true ; rd_error(input_name_not_an_atom, INs) ),
+    length(INs, NIn), ( NIn =< 8 -> true ; rd_error(too_many_inputs, INs) ),
+    nb_setval(rd_input_names, INs),
     % time_basis(Name, T, Expr) declares a named time function; the
     % generated basis(Name, Y) binds Y to the symbol '$basis'(Name), which
     % rates may use only linearly (rd_analyze substitutes Expr)
@@ -376,6 +385,11 @@ run_bounded(model(_,_,_,Opts,_), Goal, What) :-
 
 option_default(Opt, Opts, Default) :-
     ( memberchk(Opt, Opts) -> true ; arg(1, Opt, Default) ).
+
+% input(Name, _) goals anywhere in a body
+input_goal(V, _) :- var(V), !, fail.
+input_goal(input(N, _), N) :- !.
+input_goal(G, N) :- control(G), G =.. [_|As], member(A, As), input_goal(A, N).
 
 % Top-level goals of a clause body (conjunctions flattened).
 conj_goals(B, [B]) :- var(B), !.

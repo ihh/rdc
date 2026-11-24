@@ -134,6 +134,7 @@
     {"code":"3", "term":"red", "weight":1.0}
   ],
   "initial_pages":1,
+  "inputs": [],
   "kernel": {
     "clocked_worst_case":2289,
     "direct_worst_case":10409,

@@ -415,6 +415,7 @@
     {"code":"4", "term":"c(rock,none,s(0))", "weight":30.0}
   ],
   "initial_pages":1,
+  "inputs": [],
   "kernel": {
     "clocked_worst_case":2370,
     "direct_worst_case":16979,

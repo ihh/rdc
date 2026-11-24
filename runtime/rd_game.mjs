@@ -23,11 +23,23 @@ export class Game {
     this.respawnSpecs = g.respawns.map(r => ({ ...r, residue: new Map(r.residue.map(([a, b]) => [BigInt(a), BigInt(b)])), spawn: BigInt(r.spawn) }));
     this.livesOf = new Map(g.lives.map(l => [l.cursor, l.meter]));
     this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
+    this.stamps = new Map(g.stamps.map(st => [`${st.name}|${st.dir}`, { ...st,
+      cells: st.cells.map(c => ({ dx: c.dx, dy: c.dy, map: new Map(c.map.map(([a, b]) => [BigInt(a), BigInt(b)])) })) }]));
+    this.sweeps = new Map(g.sweeps.map(w => [w.name, w]));
+    this.shifts = new Map(g.shifts.map(h => [h.name, h]));
+    this.transparent = g.transparent && prepareCases(g.transparent);
+    this.sights = new Map(g.sights.map(x => [x.cursor, x]));
+    // rotate/2,3: state -> the angle to draw its icon at (icons face up)
+    this.rotations = g.rotations && new Map(g.rotations.map(([c, d, deg]) => {
+      const [dx, dy] = meta.world.neighbours[d];
+      return [BigInt(c), Math.atan2(dy, dx) + Math.PI / 2 + deg * Math.PI / 180];
+    }));
     this.gains = new Map();
     for (const x of g.gains) { if (!this.gains.has(x.action)) this.gains.set(x.action, []); this.gains.get(x.action).push(x); }
     this.bindings = g.keys.map((b, n) => ({ ...b, n }));
+    this.prepGuards(this.bindings.map(b => b.guard));
     this.meterSpecs = g.meters.map(m => ({ ...m, cases: m.cases && prepareCases(m.cases) }));
-    this.receipts = g.receipts.map(r => ({ ...r, cases: prepareCases(r.cases), after: BigInt(r.after) }));
+    this.receipts = g.receipts.map(r => ({ ...r, map: new Map(r.map.map(([a, b]) => [BigInt(a), BigInt(b)])) }));
     this.overs = g.over.map(o => ({ ...o, condition: prepCond(o.condition) }));
   }
 
@@ -49,6 +61,8 @@ export class Game {
   start() {
     const sim = this.sim, grid = sim.grid();
     this.k = 0; this.t0 = sim.time(); this.over = null; this.log = []; this.script = null;
+    this.turnT = 0;                   // turns/1: simulated time used so far
+    this.seen = new Map();            // remember/1: site -> the code last seen there
     this.down = new Map();            // code -> tick it went down
     this.order = [];                  // codes in press order, latest last
     this.pressed = new Set(); this.released = new Set(); this.queue = [];
@@ -101,18 +115,23 @@ export class Game {
       }
     }
     this.queue = [];
+    for (const ik of this.g.input_keys) this.sim.setInput(ik.input, this.down.has(ik.code) ? 1 : 0);
     // 2. act: bindings in clause order, each on the board the previous left
+    let acted = false;
     for (const b of this.bindings)
-      if (this.guard(b.guard, b, k) && this.apply(b.cursor, b.action, b.dir)) this.lastChange.set(b.n, k);
+      if (this.guard(b.guard, b, k) && this.apply(b.cursor, b.action, b.dir)) { this.lastChange.set(b.n, k); acted = true; }
     for (const t of this.g.timers) if ((k + 1) % t.ticks === 0) this.apply(t.cursor, t.action, t.dir);
-    // 3. simulate
-    this.sim.runUntil(this.t0 + (k + 1) * this.dt);
+    // 3. simulate: a tick's span, or with turns/1 a turn's span after a player's action
+    const before = this.sim.time();
+    if (this.g.turns === null) this.sim.runUntil(this.t0 + (k + 1) * this.dt);
+    else if (acted) { this.turnT += this.g.turns; this.sim.runUntil(this.t0 + this.turnT); }
+    const advanced = Number.isFinite(this.sim.time()) ? this.sim.time() - before : 0;
     // 4. follow, then respawn a cursor whose state calls for it
     for (const c of this.cursors) if (c.follows) this.follow(c);
     for (const r of this.respawnSpecs) this.respawn(r);
     // 5. harvest receipts, refill supplies
     if (this.receipts.length) this.harvest();
-    if (this.box) this.box.advance(this.dt);
+    if (this.box) this.box.advance(this.g.turns === null ? this.dt : advanced);
     // 6. meters, 7. endings
     this.updateMeters();
     this.k = k + 1;
@@ -148,11 +167,15 @@ export class Game {
   // Apply action `name` in direction `dir` at the cursor. True if the board or
   // the cursor changed.
   apply(cursorId, name, dir0) {
+    if (this.sweeps.has(name)) return this.sweep(this.sweeps.get(name));      // not tied to a cursor
+    if (this.shifts.has(name)) return this.shift(this.shifts.get(name));
     const c = this.byId.get(cursorId); if (!c || c.lost) return false;
     const g = this.sim.grid(), i = c.site, a = g[i] & ~this.mask;
     const dir = dir0 === 'own' ? this.ownDir(name, a) : dir0;
     if (dir === null || dir === undefined) return false;
     const j = this.neighbour(i, dir), b = g[j] & ~this.mask;
+    const st = this.stamps.get(`${name}|${dir}`);
+    if (st) return this.stamp(c, st);
     const pl = this.places.get(`${name}|${dir}`);
     if (pl !== undefined) {                       // a placement, by the painting tools' rules
       const p = this.box && this.box.particles.find(q => q.code === pl);
@@ -169,6 +192,87 @@ export class Game {
     this.sim.touch(i); this.sim.touch(j);
     if (changed) for (const x of this.gains.get(name) || []) this.add(x.meter, x.n);
     return changed;
+  }
+
+  // the site at offset (dx, dy) from site i, on the world's torus
+  offsetSite(i, dx, dy) {
+    const W = this.sim.w, H = this.sim.h, S = this.meta.world.shear || 1;
+    let x = i % W + dx, y = Math.floor(i / W) + dy;
+    if (S > 1) { while (y >= H) { y -= H; x += H / S; } while (y < 0) { y += H; x -= H / S; } }
+    return ((y % H + H) % H) * W + ((x % W + W) % W);
+  }
+
+  // A stamp: every template cell must match, then all are written at once.
+  stamp(c, st) {
+    const g = this.sim.grid(), sites = st.cells.map(t => this.offsetSite(c.site, t.dx, t.dy));
+    const outs = st.cells.map((t, n) => t.map.get(g[sites[n]] & ~this.mask));
+    if (outs.some(o => o === undefined) || new Set(sites).size !== sites.length) return false;
+    sites.forEach((i, n) => { g[i] = outs[n]; });
+    if (st.move !== 'stay') c.site = this.offsetSite(c.site, st.move[0], st.move[1]);
+    for (const i of sites) { this.writeBit(i); this.sim.touch(i); }
+    this.writeBit(c.site);
+    for (const x of this.gains.get(st.name) || []) this.add(x.meter, x.n);
+    return true;
+  }
+
+  // A sweep: the action at every site, read from a copy of the board; all
+  // writes to the initiating sites first, then all writes to the neighbours,
+  // which win, so a group of cells translates in lockstep.
+  sweep(w) {
+    const g = this.sim.grid(), old = g.slice(), C = [], D = [], moved = [];
+    for (let i = 0; i < old.length; i++) {
+      const j = this.neighbour(i, w.dir);
+      const act = this.actions.get(`${w.name}|${w.dir}|${old[i] & ~this.mask}|${old[j] & ~this.mask}`);
+      if (!act) continue;
+      C.push([i, act.c]); D.push([j, act.d]);
+      if (act.move === 'follow') for (const c of this.cursors) if (c.site === i) moved.push([c, j]);
+    }
+    if (!C.length) return false;
+    for (const [i, v] of C) g[i] = v;
+    for (const [j, v] of D) g[j] = v;
+    for (const [c, j] of moved) c.site = j;
+    for (const [i] of C) { this.writeBit(i); this.sim.touch(i); }
+    for (const [j] of D) { this.writeBit(j); this.sim.touch(j); }
+    return true;
+  }
+
+  // A shift: row `row` rotates one cell east or west; cursors in it move along.
+  shift(h) {
+    const g = this.sim.grid(), W = this.sim.w, dx = this.meta.world.neighbours[h.dir][0], y = h.row;
+    const old = g.slice(y * W, y * W + W);
+    for (let x = 0; x < W; x++) g[y * W + ((x + dx) % W + W) % W] = old[x];
+    for (const c of this.cursors) if (Math.floor(c.site / W) === y) c.site = y * W + ((c.site % W + dx) % W + W) % W;
+    for (let x = 0; x < W; x++) this.sim.touch(y * W + x);
+    return true;
+  }
+
+  isTransparent(code) { return !this.transparent || matches(this.transparent, code); }
+
+  // Sites the cursor sees within its sight radius: a straight line to each
+  // passes only transparent cells (the end cell itself may be opaque).
+  visible(c, R) {
+    const g = this.sim.grid(), W = this.sim.w, x0 = c.site % W, y0 = Math.floor(c.site / W), out = new Set([c.site]);
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      if (dx * dx + dy * dy > R * R + R) continue;
+      const n = Math.max(Math.abs(dx), Math.abs(dy));
+      let ok = true;
+      for (let s = 1; s < n && ok; s++) {
+        const i = this.offsetSite(c.site, Math.round(dx * s / n), Math.round(dy * s / n));
+        if (!this.isTransparent(g[i])) ok = false;
+      }
+      if (ok) out.add(this.offsetSite(c.site, dx, dy));
+    }
+    return out;
+  }
+  // For drawing: the visible sites, and with remember/1 the codes last seen.
+  sightOf() {
+    for (const [id, sp] of this.sights) {
+      const c = this.byId.get(id); if (!c) continue;
+      const vis = this.visible(c, sp.radius);
+      if (sp.remember) { const g = this.sim.grid(); for (const i of vis) this.seen.set(i, g[i]); }
+      return { visible: vis, seen: sp.remember ? this.seen : null };
+    }
+    return null;
   }
 
   // If the state under the cursor no longer matches, move to the one matching
@@ -207,8 +311,10 @@ export class Game {
   harvest() {
     const g = this.sim.grid();
     for (let i = 0; i < g.length; i++)
-      for (const r of this.receipts)
-        if (matches(r.cases, g[i])) { this.add(r.meter, r.n); g[i] = r.after | (g[i] & this.mask); this.sim.touch(i); break; }
+      for (const r of this.receipts) {
+        const after = r.map.get(g[i] & ~this.mask);
+        if (after !== undefined) { this.add(r.meter, r.n); g[i] = after | (g[i] & this.mask); this.sim.touch(i); break; }
+      }
   }
 
   add(meter, n) {
@@ -242,6 +348,19 @@ export class Game {
         const held = this.order.filter(c => G.keys.includes(c));
         return held.length > 0 && held[held.length - 1] === b.code;
       }
+      case 'ray': {                     // along the binding's direction, through transparent cells
+        const c = this.byId.get(b.cursor); if (!c) return false;
+        const g = this.sim.grid();
+        const dir = b.dir === 'own' ? this.ownDir(b.action, g[c.site] & ~this.mask) : b.dir;
+        if (dir === null || dir === undefined) return false;
+        let i = c.site;
+        for (let s = 0; s < G.range; s++) {
+          i = this.neighbour(i, dir);
+          if (matches(G.cases, g[i])) return true;
+          if (!this.isTransparent(g[i])) return false;
+        }
+        return false;
+      }
       case 'cooldown': return !this.lastChange.has(b.n) || k - this.lastChange.get(b.n) >= G.ticks;
       case 'all': return G.of.every(x => this.guard(x, b, k));
       case 'any': return G.of.some(x => this.guard(x, b, k));
@@ -262,6 +381,13 @@ export class Game {
     throw new Error('unknown condition ' + C.kind);
   }
 }
+
+Game.prototype.prepGuards = function (gs) {
+  for (const G of gs) {
+    if (G.kind === 'ray' && !G.prepared) { G.cases = prepareCases(G.cases); G.prepared = true; }
+    if (G.of) this.prepGuards(Array.isArray(G.of) ? G.of : [G.of]);
+  }
+};
 
 function prepCond(C) {
   if (C.kind === 'under') return { ...C, cases: prepareCases(C.cases) };

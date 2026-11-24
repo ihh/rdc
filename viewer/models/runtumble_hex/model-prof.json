@@ -106,6 +106,7 @@
     {"code":"11", "term":"s(5)", "weight":5.0}
   ],
   "initial_pages":1,
+  "inputs": [],
   "kernel": {"kind":"uniformized"},
   "mean_field": {
     "exact_rates":true,

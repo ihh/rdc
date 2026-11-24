@@ -32,6 +32,9 @@ game_pred(level/1). game_pred(legend/2). game_pred(tick_rate/1). game_pred(sim_r
 game_pred(place/3). game_pred(heading/2). game_pred(respawn/5). game_pred(lives/2).
 game_pred(view/2). game_pred(icon/2). game_pred(icon/3).
 game_pred(level_size/2). game_pred(level_cell/3).
+game_pred(npc_under_cursor/1). game_pred(input_key/2). game_pred(stamp/4). game_pred(sweep/2).
+game_pred(shift/3). game_pred(transparent/1). game_pred(sight/2). game_pred(remember/1).
+game_pred(turns/1). game_pred(rotate/2). game_pred(rotate/3).
 
 %% ---------------------------------------------------------------------------
 %% The control bit
@@ -130,6 +133,7 @@ memberchk_variant(X, L) :- member(Y, L), Y =@= X, !.
 % Anything else depends on a direction r/5 cannot see and is rejected.
 
 npc_rclauses(M, Terms, Table, K, RTerms, DirHCs) :-
+    nb_setval(rd_npc_terms, Terms),
     findall(L-(H-B), ( member(t(H, B, L, _), Terms),
                        ( functor(H, npc_rate, 3) ; functor(H, npc_rate, 4) ) ), Npcs),
     findall(N-A, member(a(N, _, A, _, _, _, _), Table), NAs0), sort(NAs0, NAs),
@@ -142,18 +146,24 @@ npc_rclauses(M, Terms, Table, K, RTerms, DirHCs) :-
                   ( Hc = hc(dir(k(_, A), Dh, 1), true, 0) ; Hc = hc(dir(k(_, A), _, 0), true, 0) ) ),
             DirHCs).
 
+% npc_under_cursor(Name): the action's random presses go on under a cursor:
+% the generated clause copies the initiating site's bit instead of requiring 0.
+npc_bit(Terms, N, X) :-
+    ( member(t(npc_under_cursor(N1), true, _, _), Terms), N1 == N -> true ; X = 0 ).
+
 npc_group(M, Npcs, Table, K, N-A, R0-H0, R-H) :-
     findall(B, member(a(N, _, A, B, _, _, _), Table), Bs0), sort(Bs0, Bs),
     findall(B-Rate, ( member(B, Bs), npc_rate_of(M, Npcs, N, A, B, Rate, _) ), BRs),
     (   BRs == [] -> R = R0, H = H0
     ;   findall(Dir, member(a(N, Dir, A, _, _, _, _), Table), Ds0), sort(Ds0, Ds),
         (   forall(member(B-_, BRs), free_outcome(Table, K, N, A, B, _, _))
-        ->  findall(t(r(k(0, A), k(Y, B), k(0, C), k(Y, D), Rate), true, 0, []),
-                    ( member(B-Rate, BRs), free_outcome(Table, K, N, A, B, C, D) ), New),
+        ->  findall(t(r(k(X, A), k(Y, B), k(X, C), k(Y, D), Rate), true, 0, []),
+                    ( member(B-Rate, BRs), free_outcome(Table, K, N, A, B, C, D), nb_getval(rd_npc_terms, Ts), npc_bit(Ts, N, X) ), New),
             H = H0
         ;   Ds = [Dh]
-        ->  findall(t(r(k(0, A), k(Y, B), k(0, C), k(Y, D), R1), true, 0, []),
-                    ( member(B-Rate, BRs), member(a(N, Dh, A, B, C, D, _), Table), R1 is Rate / K ), New),
+        ->  findall(t(r(k(X, A), k(Y, B), k(X, C), k(Y, D), R1), true, 0, []),
+                    ( member(B-Rate, BRs), member(a(N, Dh, A, B, C, D, _), Table), R1 is Rate / K,
+                      nb_getval(rd_npc_terms, Ts), npc_bit(Ts, N, X) ), New),
             H = [A-Dh|H0]
         ;   throw(rd(npc_action_depends_on_direction,
                      action(N, A)-'npc_rate needs one outcome in every direction, or one direction per state (a heading)')) ),

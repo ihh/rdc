@@ -46,7 +46,7 @@ for (const { a, b, ch } of vec.pairs) {
   const got = new Map(); let total = 0;
   for (const [c, d, r] of sim.outcomes(A, B)) {
     total += r;
-    if (c === A && d === B) continue;
+    if (c === A && d === B || r === 0) continue;   // identities, and channels off at this time or input
     const k = `${c},${d}`; got.set(k, (got.get(k) || 0) + r);
   }
   maxTotal = Math.max(maxTotal, total);

@@ -102,6 +102,7 @@
     {"code":"7", "term":"s(3)", "weight":7.5}
   ],
   "initial_pages":1,
+  "inputs": [],
   "kernel": {"kind":"uniformized"},
   "mean_field": {
     "exact_rates":true,

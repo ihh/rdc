@@ -845,6 +845,18 @@ state, which generates `dir/3` weights); stones dropped with WASD by
 three lives with `respawn/5`. Replay plays a game again from its seed and its
 log of keys and painting; Save replay writes that log as JSON.
 
+`models/games/dungeon.pl` is turn-based (`turns(0.25)`: the world moves a
+quarter of a time unit each time you act), drawn with line of sight
+(`sight/2`, `transparent/1`, `remember/1`) and icons that turn with their
+heading (`rotate/3`). Space fires a bolt only with a wolf in a clear line
+(the `ray(12, wolf(_))` guard). Other layer primitives: `stamp/4` (an
+all-or-nothing multi-cell rewrite, for rigid pieces), `sweep/2` (an action
+applied to the whole board at once, for lockstep formations), `shift/3`
+(rotate a row and the cursors on it), `npc_under_cursor/1`, and game inputs:
+`input(wind, W)` in a rate with `input_key(wind, g)` makes a rate follow a
+held key (thinning, exact because inputs change only between ticks).
+`models/test/arcade.pl` and `models/test/turns.pl` exercise each one.
+
 A cursor is a site held by the layer, independent of the state there, and
 only actions move it. `npc_rate` expands to ordinary reactions; in a model
 that uses it every state carries a control bit, set where a cursor is bound,

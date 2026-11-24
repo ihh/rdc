@@ -1650,6 +1650,7 @@
     {"code":"4", "term":"c(rock,none,s(0,0,0))", "weight":30.0}
   ],
   "initial_pages":2,
+  "inputs": [],
   "kernel": {
     "clocked_worst_case":2580,
     "direct_worst_case":25481,

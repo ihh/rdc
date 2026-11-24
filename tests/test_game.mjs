@@ -17,7 +17,7 @@ async function setup(dir, seed = 1) {
   game.loadLevel(); game.seed = seed; game.start();
   return { sim, game, meta, N, term: i => decode(meta.cell_type, sim.grid()[i]) };
 }
-const [gameDir, pusherDir, headedDir, gemsDir] = process.argv.slice(2);
+const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, turnsDir] = process.argv.slice(2);
 const R = 'ArrowRight', U = 'ArrowUp';
 
 // --- keys, guards and the cursor
@@ -209,6 +209,63 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(meta.icons[0].src, 'game-icons:delapouite/person');
 }
 
+// --- sweep, shift, stamp, the ray guard, sight, and an input key
+{
+  const { sim, game, N, term } = await setup(arcadeDir, 4);
+  const row = (y, x0, x1) => Array.from({ length: x1 - x0 }, (_, k) => term(y * N + x0 + k).replace(/^k\(\d,|\)$/g, ''));
+  const tap = k => { game.keyDown(k); game.tick(); game.keyUp(k); game.tick(); };
+  assert.deepEqual(row(2, 2, 7), ['empty', 'inv', 'inv', 'inv', 'empty']);
+  tap('m');
+  assert.deepEqual(row(2, 2, 8), ['empty', 'empty', 'inv', 'inv', 'inv', 'empty'], 'the formation marched one cell, in lockstep');
+  const rider = game.byId.get('rider');
+  assert.equal(rider.site, 4 * N + 3);
+  tap('k');
+  assert.deepEqual(row(4, 2, 8), ['empty', 'empty', 'p', 'p', 'p', 'empty'], 'the row rotated east');
+  assert.equal(rider.site, 4 * N + 4, 'and carried its cursor');
+  const piece = game.byId.get('piece');
+  tap('j');
+  assert.equal(piece.site, 7 * N + 15, 'the piece fell one cell');
+  assert.deepEqual([term(6 * N + 15), term(7 * N + 15), term(8 * N + 15)], ['empty', 'p', 'p']);
+  for (let k = 0; k < 5; k++) tap('j');
+  assert.equal(piece.site, 9 * N + 15, 'it stopped on the water: all or nothing');
+  // the ray: a wall between the player and the target blocks the shot
+  const me = game.byId.get('player');
+  tap('f');
+  assert.equal(term(me.site + 1), 'empty', 'no clear line: no shot');
+  const vis = game.visible(me, 6);
+  assert.ok(vis.has(8 * N + 8) && !vis.has(8 * N + 9), 'sight: the wall is seen, not what is behind it');
+  sim.grid()[8 * N + 8] = sim.grid()[8 * N + 7]; sim.touch(8 * N + 8);
+  tap('f');
+  assert.equal(term(me.site + 1), 'spark', 'a clear line: the shot fires');
+  // input: the raft moves only while g is held
+  const raft = () => sim.grid().findIndex((c, i) => term(i).includes('raft'));
+  const r0 = raft();
+  for (let k = 0; k < 60; k++) game.tick();
+  assert.equal(raft(), r0, 'no wind, no drift');
+  const places = new Set([r0]);
+  game.keyDown('g'); for (let k = 0; k < 60; k++) { game.tick(); places.add(raft()); } game.keyUp('g');
+  assert.ok(places.size > 1, 'the wind drives it (it visited more than one cell)');
+}
+
+// --- turn pacing, random presses under a cursor, rotation
+{
+  const { sim, game, N, term } = await setup(turnsDir, 3);
+  const t0 = sim.time(), free = () => sim.grid().findIndex((c, i) => i !== game.byId.get('bug').site && term(i).startsWith('k(0,h('));
+  const f0 = free();
+  for (let k = 0; k < 120; k++) game.tick();
+  assert.equal(sim.time(), t0, 'no action, no time');
+  assert.equal(free(), f0, 'and nothing moved');
+  game.keyDown('ArrowRight'); game.tick(); game.keyUp('ArrowRight'); game.tick();
+  assert.equal(sim.time(), t0 + 0.5, 'one action: one turn of 0.5');
+  for (let k = 0; k < 40; k++) { game.keyDown('ArrowRight'); game.tick(); game.keyUp('ArrowRight'); game.tick(); }
+  assert.equal(term(10 * N + 10), 'k(1,empty)', 'npc_under_cursor: the bound bug crawled off (the cursor stays: NPC moves never move it)');
+  const meta = JSON.parse(fs.readFileSync(`${turnsDir}/model.json`));
+  const rot = new Map(meta.game.rotations.map(([c, d]) => [decode(meta.cell_type, BigInt(c)), d]));
+  assert.equal(rot.get('k(0,h(3))'), 3); assert.equal(rot.get('k(0,h(0))'), 0);
+  assert.ok(Math.abs(game.rotations.get(BigInt(meta.game.rotations.find(([c]) => decode(meta.cell_type, BigInt(c)) === 'k(0,h(0))')[0])) - Math.PI / 2) < 1e-12,
+            'east is a quarter turn clockwise from up');
+}
+
 // --- rejections
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-game-'));
@@ -226,6 +283,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('legend', base + "level(['aq']). legend(a, a).\n", 'level_char_without_legend');
   reject('turns', base + 'action(t, D, a, a, b(D), a, stay) :- direction(D).\nnpc_rate(t, a, 1.0).\n', 'npc_action_depends_on_direction');
   reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
+  reject('input', base + 'q(X) :- input(w, X).\n', 'input_outside_reaction');
+  reject('shift', base + 'shift(s, 0, 1).\n', 'shift_direction_not_horizontal');
   fs.rmSync(tmp, { recursive: true });
 }
 console.log('game layer: all checks passed');

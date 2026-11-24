@@ -51,6 +51,7 @@ time_split(B, B, []) :- var(B), !.
 time_split((A, B), C, Ts) :- !, time_split(A, A1, T1), time_split(B, B1, T2), append(T1, T2, Ts),
     ( A1 == true -> C = B1 ; B1 == true -> C = A1 ; C = (A1, B1) ).
 time_split(time(T), true, [T]) :- !.
+time_split(input(N, V), V = '$in'(N), []) :- !.     % a game input (rd_texpr)
 time_split(G, G, []).
 
 opt(Opts, Name, Default, V) :- Opt =.. [Name, V], ( memberchk(Opt, Opts) -> true ; V = Default ).
@@ -310,7 +311,7 @@ rate_value(PR0, I-Line-Desc, PA, PB, Rate) :-
     nb_getval(rd_time_bases, Defs), expand_basis(PR0, Defs, PR),
     rate_value(PR, I-Line-Desc, PA, PB, Rate).
 rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
-    ground(PR), sub_term(X, PR), X == '$t', !,
+    ground(PR), sub_term(X, PR), ( X == '$t' ; compound(X), X = '$in'(_) ), !,
     texpr_check(PR, clause(I, Line, Desc)),
     texpr_bounds(PR, Lo, Hi),
     (   Lo \== ninf, Lo >= 0 -> true
