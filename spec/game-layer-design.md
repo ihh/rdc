@@ -333,6 +333,11 @@ exclude each other by construction.
 
 ### 3.3 Overriding random keypresses under the cursor
 
+**Decision (2026-11-23).** While a cursor is bound to a site, the site takes no
+action-derived (`npc_rate`) rules. Rules with no action bound, including every
+ordinary `r/5` rule, still fire there. The first implementation uses the site
+bit below. `npc_under_cursor/1` stays a later option.
+
 If walkers have `npc_rate(step, walker, 0.5)`, a walker under the player's
 cursor would keep taking random steps alongside the player's. The kernels must
 not know about cursors, and a conservation check is ruled out. Three designs
