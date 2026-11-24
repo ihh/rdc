@@ -24,6 +24,7 @@
   },
   "certificate": {
     "attempt_worst_case":75,
+    "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":1,
     "per_attempt_overhead":183,
@@ -40,15 +41,26 @@
   ],
   "directional":false,
   "directions":"isotropic (no dir/3)",
+  "epoch_batch":0,
+  "epochs":"mean",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":2344},
   "format":"rd-wasm-v3",
-  "grid_offset":18760,
+  "grid_offset":24912,
   "groups": [
     {"comps": [ [] ], "origins": [ [0 ] ], "unit_sizes": [1 ], "units":1},
     {"comps": [], "origins": [], "unit_sizes": [], "units":0}
   ],
   "init": [ {"code":"0", "term":"a", "weight":1.0} ],
   "initial_pages":1,
-  "module_bytes":5061,
+  "kernel": {"kind":"uniformized"},
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"autonomous",
+    "notes": [],
+    "pair":"isotropic",
+    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure"
+  },
+  "module_bytes":12065,
   "plan": {
     "analyser_bound":0.3,
     "cases":1,
@@ -61,12 +73,14 @@
   },
   "profile":true,
   "profile_bins":4096,
-  "profile_offset":2344,
+  "profile_offset":8496,
   "source":"decay.pl",
   "state_bits":1,
   "states":2,
-  "table_bytes":2088,
+  "table_bytes":8240,
+  "time_mode":null,
   "time_rates": [],
+  "tools":null,
   "unfolding": [],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

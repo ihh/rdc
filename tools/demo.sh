@@ -12,12 +12,13 @@ name=$(basename "$model" .pl)
 out=$here/viewer/models/local/$name
 mkdir -p "$out"
 swipl "$here/rdc.pl" -- "$model" "$out" "$@"
+cp "$model" "$out/source.pl"
 # local catalogue: every build in viewer/models/local
 ( cd "$here/viewer/models/local"; first=1; echo '['
   for d in */; do d=${d%/}; [ -f "$d/model.wasm" ] || continue
     [ $first = 1 ] || echo ','; first=0
     pace=sweeps; [ "$d" = "$name" ] && [ -n "$PACE" ] && pace=$PACE
-    printf ' {"name":"local/%s","title":"%s (local)","pace":"%s"}' "$d" "$d" "$pace"
+    printf ' {"name":"local/%s","title":"%s (local)","pace":"%s","source":"models/local/%s.pl","sourceUrl":"models/local/%s/source.pl"}' "$d" "$d" "$pace" "$d" "$d"
   done; echo; echo ']' ) > "$here/viewer/models/local/index.json"
 port=${PORT:-8000}
 echo "open http://localhost:$port/viewer/?model=local/$name"

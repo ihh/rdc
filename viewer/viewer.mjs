@@ -2,12 +2,13 @@
 // with a per-frame time budget. Colours come from the model's color/2 clauses,
 // compiled to tables (meta.colors); initial weights from init/2 (meta.init).
 import { instantiate, decode, randomState, readProfile, resetProfile } from '../runtime/rd_runtime.mjs';
+import { ToolBox } from '../runtime/rd_tools.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas = $('grid'), ctx = canvas.getContext('2d');
 let cat = [], entry = null, sim = null, fast = null, prof = null, meta = null;
 let N = 128, S = 1, running = true, image = null, pix = null;
-let colorCache = new Map(), brush = null, palette = [];
+let colorCache = new Map(), box = null, lastSimTime = 0;
 let windowStart = performance.now(), windowAttempts = 0, windowEvents = 0, lastRate = 0;
 
 // ---------------------------------------------------------------- colours
@@ -63,35 +64,33 @@ async function selectModel(i) {
   entry = cat[i];
   fast = await loadBuild(entry.name, '');
   prof = entry.profile ? await loadBuild(entry.name, '-prof') : null;
+  useBuild();
+  $('initmode').value = meta.init.length ? 'init' : 'uniform';
+  $('pace').value = entry.pace || 'sweeps'; speedLabel();
+  if (entry.size) $('size').value = entry.size;
+  reset();
+  loadEditorSource();
+}
+// Make `fast` the running build: colours, tools and the description.
+function useBuild() {
   $('profile').disabled = !prof; $('profile').checked = false;
   sim = fast; meta = fast.meta;
   prepareColors(meta);
   colorCache = new Map();
-  palette = meta.init.map(s => ({ code: BigInt(s.code), term: s.term, w: s.weight }));
-  // small state spaces: every state is a brush (weight 0 unless init/2 names it)
-  if (meta.states <= 24) for (let k = 0; k < 2000 && palette.length < meta.states; k++) {
-    const c = randomState(meta.cell_type);
-    if (!palette.some(p => p.code === c)) palette.push({ code: c, term: decode(meta.cell_type, c), w: 0 });
-  }
-  if (!palette.some(p => p.w > 0)) palette.forEach(p => { p.w = 1; });
-  if (!palette.length) for (let k = 0; k < 6; k++) { const c = randomState(meta.cell_type); palette.push({ code: c, term: decode(meta.cell_type, c), w: 1 }); }
-  brush = palette[0];
+  box = new ToolBox(meta, { decode, randomState });
   renderSwatches(); renderInfo();
-  $('initmode').value = meta.init.length ? 'init' : 'uniform';
   // a module is compiled for one world (neighbours, directions)
   $('topo').innerHTML = `<option>${meta.world.name} (${meta.world.degree} neighbours)</option>`; $('topo').disabled = true;
   $('c-cert').textContent = meta.certificate.total_worst_case_per_attempt;
-  $('pace').value = entry.pace || 'sweeps'; speedLabel();
-  if (entry.size) $('size').value = entry.size;
-  reset();
 }
 
 // ---------------------------------------------------------------- grid setup
 function rnd() { return Math.random(); }
 function sampleInit() {
-  let t = 0; for (const p of palette) t += p.w;
-  let x = rnd() * t; for (const p of palette) { x -= p.w; if (x < 0) return p.code; }
-  return palette[palette.length - 1].code;
+  let t = 0; for (const p of meta.init) t += p.weight;
+  let x = rnd() * t;
+  for (const p of meta.init) { x -= p.weight; if (x < 0) return BigInt(p.code); }
+  return BigInt(meta.init[meta.init.length - 1].code);
 }
 function reset() {
   N = +$('size').value;
@@ -106,7 +105,7 @@ function reset() {
   const g = sim.grid(), mode = $('initmode').value;
   if (mode === 'init' && meta.init.length) for (let i = 0; i < g.length; i++) g[i] = sampleInit();
   else if (mode === 'uniform') for (let i = 0; i < g.length; i++) g[i] = randomState(meta.cell_type);
-  else if (mode === 'fill') g.fill(brush.code);
+  else if (mode === 'fill') g.fill(box.current.code);
   else { // clumped: Voronoi blobs of sampled states
     const pts = Array.from({ length: 8 }, () => [rnd() * N, rnd() * N, meta.init.length ? sampleInit() : randomState(meta.cell_type)]);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -116,6 +115,7 @@ function reset() {
     }
   }
   if (sim === prof) resetProfile(prof);
+  box.refillAll(); lastSimTime = 0; renderSupply();
   windowStart = performance.now(); windowAttempts = 0; windowEvents = 0;
   draw();
 }
@@ -158,6 +158,11 @@ function frame(now) {
       windowEvents += sim.run(n); done += n;
     }
     windowAttempts += done;
+  }
+  if (sim) {                            // supplies refill with simulated time
+    const t = sim.time();
+    if (Number.isFinite(t)) { box.advance(t - lastSimTime); lastSimTime = t; }
+    renderSupply();
   }
   draw();
   if (now - windowStart > 1000) {
@@ -226,14 +231,33 @@ function showProfile(p) {
 // ---------------------------------------------------------------- UI
 function renderSwatches() {
   $('swatches').innerHTML = '';
-  palette.forEach(p => {
+  box.particles.forEach(p => {
     const b = document.createElement('button');
-    b.className = 'swatch' + (p === brush ? ' on' : ''); b.style.background = css(rgbOf(p.code));
+    b.className = 'swatch' + (p === box.current ? ' on' : ''); b.style.background = css(rgbOf(p.code));
     b.title = p.term; b.setAttribute('aria-label', 'Brush: ' + p.term);
-    b.onclick = () => { brush = p; renderSwatches(); };
+    b.onclick = () => { box.current = p; renderSwatches(); };
     $('swatches').appendChild(b);
   });
-  $('brushname').textContent = brush ? brush.term : '';
+  $('brushname').textContent = box.current ? box.current.term : '';
+  syncToolControls(); renderSupply();
+}
+// The controls show the selected particle's tools and ranges.
+function syncToolControls() {
+  const p = box.current; if (!p) return;
+  const prev = $('tool').value;
+  $('tool').innerHTML = p.tools.map(t => `<option value="${t}">${t === 'brush' ? 'Brush' : 'Spray'}</option>`).join('');
+  $('tool').value = p.tools.includes(prev) ? prev : p.tools[0];
+  const r = $('radius'); r.min = p.radius.min; r.max = p.radius.max; r.value = p.radius.value;
+  r.disabled = p.radius.min === p.radius.max;
+  const q = $('spray'); q.value = rateToSlider(p); q.disabled = p.rate.min === p.rate.max;
+  toolLabels();
+}
+// The rate slider (0..100) is logarithmic between the particle's limits.
+const rateToSlider = p => p.rate.max === p.rate.min ? 0 : 100 * Math.log(p.rate.value / p.rate.min) / Math.log(p.rate.max / p.rate.min);
+const sliderToRate = (p, v) => +(p.rate.min * (p.rate.max / p.rate.min) ** (v / 100)).toPrecision(2);
+function renderSupply() {
+  const p = box && box.current, el = $('supply');
+  el.textContent = p && p.supply ? `${Math.floor(p.supply.stock)} / ${p.supply.capacity} left` : '';
 }
 function renderInfo() {
   const m = meta, c = m.certificate, p = m.plan;
@@ -262,36 +286,34 @@ function site(ev) {
   return [x, y];
 }
 let painting = false, spraying = false, sprayAt = null;
-const put = (x, y) => { const i = ((y + N) % N) * N + (x + N) % N; sim.grid()[i] = brush.code; sim.touch(i); };  // touch: event-driven kernels resample the cell
+const siteIndex = (x, y) => ((y % N + N) % N) * N + (x % N + N) % N;
 function paint(ev) {
-  const s = site(ev); if (!s || !brush) return;
+  const s = site(ev); if (!s || !box.current) return;
   if ($('tool').value === 'spray') { sprayAt = s; return; }
-  const [cx, cy] = s, R = +$('radius').value;
+  const [cx, cy] = s, R = box.current.radius.value;
   for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++)
-    if (dx * dx + dy * dy <= R * R + R) put(cx + dx, cy + dy);
+    if (dx * dx + dy * dy <= R * R + R) box.place(sim, siteIndex(cx + dx, cy + dy));
 }
-// Spray: cells chosen uniformly in the disc, at the spray rate (cells per
+// Spray: cells chosen uniformly in the disc, at the particle's rate (cells per
 // second, a Poisson count per frame) while the pointer is held.
-const sprayRate = () => Math.round(10 ** (+$('spray').value / 25));
 function spray(dt) {
-  if (!sprayAt || !brush) return;
-  const R = +$('radius').value + 0.5, mean = sprayRate() * dt;
+  const p = box.current;
+  if (!sprayAt || !p) return;
+  const R = p.radius.value + 0.5, mean = p.rate.value * dt;
   let n = 0;
   if (mean > 30) n = Math.max(0, Math.round(mean + Math.sqrt(mean) * gauss()));
-  else { const L = Math.exp(-mean); for (let p = Math.random(); p > L; p *= Math.random()) n++; }
+  else { const L = Math.exp(-mean); for (let u = Math.random(); u > L; u *= Math.random()) n++; }
   for (let k = 0; k < n; k++) {
     const r = R * Math.sqrt(Math.random()), a = 2 * Math.PI * Math.random();
-    put(sprayAt[0] + Math.round(r * Math.cos(a)), sprayAt[1] + Math.round(r * Math.sin(a)));
+    box.place(sim, siteIndex(sprayAt[0] + Math.round(r * Math.cos(a)), sprayAt[1] + Math.round(r * Math.sin(a))));
   }
 }
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 canvas.addEventListener('pointerdown', ev => {
   const s = site(ev); if (!s) return;
   if (ev.shiftKey) {
-    const code = sim.grid()[s[1] * N + s[0]];
-    let p = palette.find(q => q.code === code);
-    if (!p) { p = { code, term: decode(meta.cell_type, code), w: 0 }; palette.push(p); if (palette.length > 40) palette.splice(meta.init.length, 1); }
-    brush = p; renderSwatches(); return;
+    if (box.pick(sim.grid()[s[1] * N + s[0]])) renderSwatches();
+    return;
   }
   painting = true; spraying = $('tool').value === 'spray'; canvas.setPointerCapture(ev.pointerId); paint(ev);
 });
@@ -313,8 +335,73 @@ $('model').onchange = e => selectModel(+e.target.value);
 $('profile').onchange = e => swapTo(e.target.checked ? prof : fast);
 function speedLabel() { const t = sweepsTarget(); $('speedv').textContent = t === Infinity ? 'max' : t; }
 $('speed').oninput = speedLabel; $('pace').onchange = speedLabel; speedLabel();
-const toolLabels = () => { $('radiusv').textContent = $('radius').value; $('sprayv').textContent = sprayRate() + '/s'; };
-$('radius').oninput = toolLabels; $('spray').oninput = toolLabels; toolLabels();
+function toolLabels() {
+  const p = box && box.current; if (!p) return;
+  $('radiusv').textContent = p.radius.value; $('sprayv').textContent = p.rate.value + '/s';
+}
+$('radius').oninput = e => { box.current.radius.value = +e.target.value; toolLabels(); };
+$('spray').oninput = e => { const p = box.current; p.rate.value = sliderToRate(p, +e.target.value); toolLabels(); };
+
+// ---------------------------------------------------------------- model editor
+// The compiler runs in a worker, started the first time the editor opens.
+let worker = null, workerReady = false, nextJob = 0, job = null, sources = null, editorPath = null, savedText = '';
+const edStatus = (text, cls = '') => { $('ed-status').textContent = text; $('ed-status').className = 'mono ' + cls; };
+const entrySource = e => e.source || `models/${e.name}.pl`;
+function startWorker() {
+  workerReady = false;
+  worker = new Worker('compiler/rdc-worker.js');
+  worker.onmessage = ({ data }) => {
+    if (data.type === 'ready') { workerReady = true; $('ed-compile').disabled = false; edStatus('compiler ready'); }
+    else if (data.type === 'fatal') edStatus('compiler failed to start: ' + data.detail, 'err');
+    else if (data.type === 'result' && job === data.id) finishCompile(data);
+  };
+  worker.onerror = e => { edStatus('compiler error: ' + e.message, 'err'); endJob(); };
+}
+function endJob() { job = null; $('ed-stop').disabled = true; $('ed-compile').disabled = !workerReady; }
+async function loadEditorSource() {
+  if (!$('editor').open || !entry) return;
+  if (!worker) { edStatus('loading compiler (about 2 MB)...'); startWorker(); }
+  if (!sources) sources = await (await fetch('compiler/sources.json')).json();
+  editorPath = entrySource(entry);
+  let text = sources[editorPath];
+  if (text === undefined && entry.sourceUrl) text = await (await fetch(entry.sourceUrl)).text();
+  savedText = text ?? '';
+  $('ed-text').value = savedText;
+  $('ed-path').textContent = editorPath;
+}
+function compileEdit() {
+  if (!workerReady || job !== null) return;
+  job = ++nextJob;
+  $('ed-compile').disabled = true; $('ed-stop').disabled = false; edStatus('compiling...');
+  worker.postMessage({ id: job, path: editorPath, text: $('ed-text').value, world: entry.world || '' });
+}
+async function finishCompile(r) {
+  endJob();
+  if (r.status !== 'ok') { edStatus((r.status === 'rejected' ? 'rejected: ' : 'error: ') + r.detail, 'err'); return; }
+  try {
+    const built = await instantiate(r.wasm.buffer, JSON.parse(r.json));
+    const keep = JSON.stringify(built.meta.cell_type) === JSON.stringify(meta.cell_type)
+              && built.meta.world.name === meta.world.name;
+    const old = keep ? sim.grid().slice() : null;
+    fast = built; prof = null;
+    useBuild();
+    if (keep) {                         // same states and world: the board carries over
+      sim.configure(N, N); sim.seed(Math.floor(Math.random() * 2 ** 32));
+      sim.grid().set(old); box.refillAll(); lastSimTime = 0;
+    } else {
+      if ($('initmode').value === 'init' && !meta.init.length) $('initmode').value = 'uniform';
+      reset();
+    }
+    edStatus(`compiled in ${r.seconds.toFixed(2)} s; ${meta.states.toLocaleString()} states; board ${keep ? 'kept, time restarted' : 'reset (state space changed)'}`);
+  } catch (e) { edStatus('could not run the module: ' + e.message, 'err'); }
+}
+$('editor').addEventListener('toggle', loadEditorSource);
+$('ed-compile').onclick = compileEdit;
+$('ed-revert').onclick = () => { $('ed-text').value = savedText; };
+$('ed-stop').onclick = () => { worker.terminate(); endJob(); $('ed-compile').disabled = true; edStatus('stopped; restarting compiler...'); startWorker(); };
+$('ed-text').addEventListener('keydown', ev => {
+  if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') { ev.preventDefault(); compileEdit(); }
+});
 
 loadCatalog().then(() => requestAnimationFrame(frame)).catch(e => {
   $('inspect').innerHTML = `<span class="err">Could not load models: ${esc(e.message)}. Serve this directory over HTTP (e.g. python3 -m http.server).</span>`;

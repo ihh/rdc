@@ -1,9 +1,9 @@
 [
- {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time"},
+ {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},
  {"name":"sand","title":"Falling sand (side-view world)","profile":true},
  {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},
  {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},
- {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true},
+ {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true,"source":"models/runtumble.pl","world":"hex"},
  {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},
  {"name":"cavern_tiny","title":"Cavern: small","profile":true},
  {"name":"rps","title":"Rock-paper-scissors","profile":true},

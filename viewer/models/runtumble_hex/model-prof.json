@@ -60,6 +60,7 @@
   },
   "certificate": {
     "attempt_worst_case":129,
+    "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":3,
     "per_attempt_overhead":341,
@@ -83,8 +84,11 @@
   ],
   "directional":true,
   "directions": {"hex":"7 distribution classes"},
+  "epoch_batch":0,
+  "epochs":"mean",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":3240},
   "format":"rd-wasm-v3",
-  "grid_offset":19656,
+  "grid_offset":25808,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {"comps": [ ["a@1:3 6->3" ] ], "origins": [ [0, 1 ] ], "unit_sizes": [3 ], "units":1},
@@ -100,7 +104,15 @@
     {"code":"11", "term":"s(5)", "weight":5.0}
   ],
   "initial_pages":1,
-  "module_bytes":7452,
+  "kernel": {"kind":"uniformized"},
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"autonomous",
+    "notes": ["dir/3: mean field unchanged; the pair approximation uses one pair law for all directions" ],
+    "pair":"approximate",
+    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
+  },
+  "module_bytes":14456,
   "plan": {
     "analyser_bound":1.02,
     "cases":2,
@@ -113,12 +125,14 @@
   },
   "profile":true,
   "profile_bins":4096,
-  "profile_offset":3240,
+  "profile_offset":9392,
   "source":"runtumble.pl",
   "state_bits":4,
   "states":7,
-  "table_bytes":2984,
+  "table_bytes":9136,
+  "time_mode":null,
   "time_rates": [],
+  "tools":null,
   "unfolding": [],
   "world": {
     "degree":6,

@@ -268,6 +268,7 @@
   },
   "certificate": {
     "attempt_worst_case":249,
+    "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":5,
     "per_attempt_overhead":183,
@@ -345,8 +346,11 @@
   ],
   "directional":false,
   "directions":"isotropic (no dir/3)",
+  "epoch_batch":0,
+  "epochs":"mean",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":27376},
   "format":"rd-wasm-v3",
-  "grid_offset":43792,
+  "grid_offset":49944,
   "groups": [
     {
       "comps": [ ["a@1:2 4->3", "a@3:2 3->3", "b@1:2 4->2", "b@3:2 3->3" ] ],
@@ -383,7 +387,15 @@
     {"code":"4", "term":"c(rock,none,s(0))", "weight":30.0}
   ],
   "initial_pages":1,
-  "module_bytes":35730,
+  "kernel": {"kind":"uniformized"},
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"autonomous",
+    "notes": [],
+    "pair":"isotropic",
+    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure"
+  },
+  "module_bytes":42738,
   "plan": {
     "analyser_bound":1.5499999999999998,
     "cases":13,
@@ -396,12 +408,14 @@
   },
   "profile":true,
   "profile_bins":4096,
-  "profile_offset":27376,
+  "profile_offset":33528,
   "source":"cavern_tiny.pl",
   "state_bits":9,
   "states":129,
-  "table_bytes":27120,
+  "table_bytes":33272,
+  "time_mode":null,
   "time_rates": [],
+  "tools":null,
   "unfolding": [
     "clause 1 (line 21): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",
     "clause 2 (line 23): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",

@@ -28,6 +28,7 @@
   },
   "certificate": {
     "attempt_worst_case":71,
+    "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":1,
     "per_attempt_overhead":338,
@@ -36,8 +37,11 @@
     "total_worst_case_per_attempt":409,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost":null,
-  "clocks":null,
+  "clock_cost": {"fixed":504, "per_tree_level":163, "tree_levels_assumed":8},
+  "clocks": {
+    "classes": [ {"alt_bound":0.0, "mean":null, "shape":1.0},  {"alt_bound":1.0, "mean":null, "shape":1.0} ],
+    "valid":true
+  },
   "colors": [
     {"clause":1, "keys": [], "line":5, "ma":"3", "rows": [ [0, 726562 ] ], "va":"0"},
     {"clause":2, "keys": [], "line":6, "ma":"3", "rows": [ [0, 15188605 ] ], "va":"1"},
@@ -45,8 +49,11 @@
   ],
   "directional":true,
   "directions": {"side":"2 distribution classes"},
+  "epoch_batch":0,
+  "epochs":"mean",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":2488},
   "format":"rd-wasm-v3",
-  "grid_offset":2416,
+  "grid_offset":8640,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {"comps": [ [] ], "origins": [ [0 ] ], "unit_sizes": [1 ], "units":1}
@@ -57,7 +64,22 @@
     {"code":"2", "term":"stone", "weight":10.0}
   ],
   "initial_pages":1,
-  "module_bytes":5184,
+  "kernel": {
+    "clocked_worst_case":2276,
+    "direct_worst_case":null,
+    "hysteresis":1.5,
+    "kind":"switching",
+    "sum_tree_worst_case":2041,
+    "uniformized_worst_case":409
+  },
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"autonomous",
+    "notes": ["dir/3: mean field unchanged; the pair approximation uses one pair law for all directions" ],
+    "pair":"approximate",
+    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
+  },
+  "module_bytes":14437,
   "plan": {
     "analyser_bound":1.0,
     "cases":1,
@@ -74,8 +96,10 @@
   "source":"sand.pl",
   "state_bits":2,
   "states":3,
-  "table_bytes":2160,
+  "table_bytes":8384,
+  "time_mode":null,
   "time_rates": [],
+  "tools":null,
   "unfolding": [],
   "world": {"degree":4, "name":"side", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

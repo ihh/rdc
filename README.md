@@ -76,6 +76,8 @@ clause has been checked; directives are rejected.
   `'#rrggbb'` or `rgb(R,G,B)`, first matching clause wins. It is compiled like
   a one-cell rule, tabulated over only the fields its body reads.
 * `init(Cell, Weight)` (optional, finite and ground) weights random initial states.
+* `palette/1`, `tool/2`, `tool_radius/4`, `tool_rate/4`, `overwrites/2`, `supply/3`
+  (optional) control the viewer's painting tools. See "Painting tools" below.
 * Any other predicates are helpers. They may be recursive (every user predicate
   is tabled, so left recursion over finite domains terminates) and may use
   stratified negation `\+ G` on ground goals.
@@ -243,7 +245,8 @@ certificate cannot accommodate.
 
 Gamma variates are `mean * g(q)` with q ~ Exp(1) (see below). g is tabulated at the points
 q = 2^e (1 + j/128), e = -40..5 (5,889 entries, computed at compile time by
-Newton's method on the regularized incomplete gamma function), so a variate's
+Newton's method on the regularized incomplete gamma function, to a relative
+tolerance and with only IEEE arithmetic, so the table is the same on every platform), so a variate's
 table position comes from q's exponent and top mantissa bits, with no second
 logarithm. Exp(1) variates, used by the clocks and with exact epochs, come
 from a 256-layer ziggurat (Marsaglia and Tsang 2000) tried once.
@@ -778,6 +781,53 @@ over HTTP (`python3 -m http.server`) to use it locally.
 `tools/demo.sh MODEL.pl [rdc options]` compiles any model into
 `viewer/models/local/` (untracked), lists it first in the model menu, and
 serves the directory (`PORT`, default 8000; `PACE=time` for time units).
+
+### Editing and compiling in the browser
+
+"Edit model source" under the board opens the model's Prolog. "Compile and run"
+(Cmd/Ctrl-Enter) compiles it in a Web Worker with the same compiler, on the
+WebAssembly build of SWI-Prolog in `viewer/compiler/` (about 2.2 MB gzipped,
+downloaded the first time the editor opens). If the state space and world are
+unchanged the board carries over and simulated time restarts; otherwise the
+board resets. Rejections and syntax errors appear under the editor. "Stop"
+ends a long compile. `make web-check` runs every model through the browser
+compiler and compares it with native `swipl`: `model.wasm` must be byte-identical
+and `model.json` equal up to how SWI-Prolog versions spell floats.
+
+### Painting tools
+
+These predicates are optional display and input metadata. They do not change
+`model.wasm`, its certificate or the statistical law.
+
+```prolog
+palette(sand). palette(wall).        % placeable states, in this order
+tool(wall, brush).                   % brush and/or spray (default both)
+tool_radius(wall, 0, 2, 1).          % min, max, default radius, first match wins
+tool_radius(_, 1, 8, 4).
+tool_rate(sand, 10, 500, 50).        % spray: cells per wall-clock second
+overwrites(sand, empty).             % sand may replace only empty
+supply(sand, 20, 2.5).               % stock 20, +2.5 per unit of simulated time
+```
+
+Defaults: the `init/2` states, plus every state if there are at most 24; both
+tools; radius 0 to 32 (3); rate 1 to 10,000 (100); a particle with no matching
+`overwrites/2` clause replaces anything; unlimited supply. The spec's section G
+gives the exact rules.
+
+## Pure Prolog simulator
+
+`rdsim.pl` simulates constant-rate models with no compilation step, using the
+reference rule evaluator and exact uniformization:
+
+```
+swipl rdsim.pl -- models/rps.pl --size=32 --time=2 --seed=1
+```
+
+It is a proof of concept, 30 to 50 times slower than the compiled module
+(22,000 to 51,000 events per second). Mean densities on `decay`, `rps`,
+`two_speed` and `runtumble` agree with the compiled simulator (largest |z| of 14
+comparisons: 1.28). It rejects clocks, time-dependent rates, sheared worlds
+and models with more than 256 states.
 
 ## Verification
 

@@ -81,6 +81,7 @@
   },
   "certificate": {
     "attempt_worst_case":159,
+    "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":5,
     "per_attempt_overhead":183,
@@ -99,8 +100,11 @@
   ],
   "directional":false,
   "directions":"isotropic (no dir/3)",
+  "epoch_batch":0,
+  "epochs":"mean",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":5008},
   "format":"rd-wasm-v3",
-  "grid_offset":21424,
+  "grid_offset":27576,
   "groups": [
     {
       "comps": [ ["a@0:2 4->4", "b@0:2 4->4" ] ],
@@ -122,7 +126,15 @@
     {"code":"3", "term":"red", "weight":1.0}
   ],
   "initial_pages":1,
-  "module_bytes":8363,
+  "kernel": {"kind":"uniformized"},
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"autonomous",
+    "notes": [],
+    "pair":"isotropic",
+    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure"
+  },
+  "module_bytes":15367,
   "plan": {
     "analyser_bound":1.37,
     "cases":5,
@@ -135,12 +147,14 @@
   },
   "profile":true,
   "profile_bins":4096,
-  "profile_offset":5008,
+  "profile_offset":11160,
   "source":"rps.pl",
   "state_bits":2,
   "states":4,
-  "table_bytes":4752,
+  "table_bytes":10904,
+  "time_mode":null,
   "time_rates": [],
+  "tools":null,
   "unfolding": [],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

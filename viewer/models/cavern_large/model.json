@@ -485,6 +485,7 @@
   },
   "certificate": {
     "attempt_worst_case":351,
+    "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":3,
     "per_attempt_overhead":183,
@@ -493,8 +494,32 @@
     "total_worst_case_per_attempt":534,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost":null,
-  "clocks":null,
+  "clock_cost": {"fixed":681, "per_tree_level":163, "tree_levels_assumed":8},
+  "clocks": {
+    "classes": [
+      {"alt_bound":0.0, "mean":null, "shape":1.0},
+      {"alt_bound":0.01, "mean":null, "shape":1.0},
+      {"alt_bound":0.001, "mean":null, "shape":1.0},
+      {"alt_bound":0.4, "mean":null, "shape":1.0},
+      {"alt_bound":0.41000000000000003, "mean":null, "shape":1.0},
+      {"alt_bound":0.401, "mean":null, "shape":1.0},
+      {"alt_bound":0.8, "mean":null, "shape":1.0},
+      {"alt_bound":0.81, "mean":null, "shape":1.0},
+      {"alt_bound":0.801, "mean":null, "shape":1.0},
+      {"alt_bound":1.2000000000000002, "mean":null, "shape":1.0},
+      {"alt_bound":1.21, "mean":null, "shape":1.0},
+      {"alt_bound":1.201, "mean":null, "shape":1.0},
+      {"alt_bound":1.05, "mean":null, "shape":1.0},
+      {"alt_bound":1.2, "mean":null, "shape":1.0},
+      {"alt_bound":1.45, "mean":null, "shape":1.0},
+      {"alt_bound":1.4500000000000002, "mean":null, "shape":1.0},
+      {"alt_bound":1.6, "mean":null, "shape":1.0},
+      {"alt_bound":1.85, "mean":null, "shape":1.0},
+      {"alt_bound":2.0, "mean":null, "shape":1.0},
+      {"alt_bound":2.25, "mean":null, "shape":1.0}
+    ],
+    "valid":true
+  },
   "colors": [
     {"clause":1, "keys": [], "line":63, "ma":"7", "rows": [ [0, 4866104 ] ], "va":"4"},
     {"clause":2, "keys": [], "line":64, "ma":"7", "rows": [ [0, 8022616 ] ], "va":"2"},
@@ -1551,8 +1576,11 @@
   ],
   "directional":false,
   "directions":"isotropic (no dir/3)",
+  "epoch_batch":0,
+  "epochs":"mean",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":71392},
   "format":"rd-wasm-v3",
-  "grid_offset":50272,
+  "grid_offset":77544,
   "groups": [
     {
       "comps": [
@@ -1619,8 +1647,23 @@
     {"code":"2", "term":"c(fractured,none,s(0,0,0))", "weight":10.0},
     {"code":"4", "term":"c(rock,none,s(0,0,0))", "weight":30.0}
   ],
-  "initial_pages":1,
-  "module_bytes":66419,
+  "initial_pages":2,
+  "kernel": {
+    "clocked_worst_case":2580,
+    "direct_worst_case":25481,
+    "hysteresis":1.5,
+    "kind":"switching",
+    "sum_tree_worst_case":2345,
+    "uniformized_worst_case":534
+  },
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"autonomous",
+    "notes": [],
+    "pair":"isotropic",
+    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure"
+  },
+  "module_bytes":98630,
   "plan": {
     "analyser_bound":2.3499999999999996,
     "cases":21,
@@ -1637,8 +1680,10 @@
   "source":"cavern_large.pl",
   "state_bits":19,
   "states":263680,
-  "table_bytes":50016,
+  "table_bytes":77288,
+  "time_mode":null,
   "time_rates": [],
+  "tools":null,
   "unfolding": [
     "clause 1 (line 26): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",
     "clause 2 (line 28): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",

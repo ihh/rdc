@@ -147,63 +147,72 @@ ref_clock(Model, Cell, clock(S, M)) :-
 
 g_grid_e(-40, 5).
 
-gamma_g_table(K, _N, Table) :-
+% The table is the same on every platform: the solver below uses only +, -,
+% *, / and comparisons, which IEEE 754 defines exactly, and its own ln, exp and
+% ln Gamma. Each entry solves F(y) = q for y = k g, where F(y) = -ln Q(k, y),
+% on the scale u = ln y with a relative tolerance, so that entries at q = 2^-40
+% are as accurate as entries at q = 1.
+gamma_g_table(K0, _N, Table) :-
+    K is float(K0),
     g_grid_e(E0, E1),
-    findall(Q, ( between(E0, E1, E), between(0, 127, J), Q is 2.0**E * (1 + J/128) ), Qs0),
-    E2 is E1 + 1, QEnd is 2.0**E2, append(Qs0, [QEnd], Qs),
-    foldl({K}/[Q, X0-Acc, X1-[X1|Acc]]>>solve_g(K, Q, X0, X1), Qs, 0.0-[], _-Rev),
+    findall(Q, ( between(E0, E1, E), between(0, 127, J), pow2(E, P2), Q is P2 * (1 + J / 128.0) ), Qs0),
+    E2 is E1 + 1, pow2(E2, QEnd), append(Qs0, [QEnd], Qs),
+    ln_gamma(K, LG),
+    Qs = [Q1|_], ln_d(Q1, LQ1), ln_d(K, LK),
+    U0 is (LQ1 + LG + LK) / K,                  % F(y) ~ y^k / Gamma(k+1) near 0
+    foldl({K, LG}/[Q, U-Acc, U1-[X|Acc]]>>solve_g(K, LG, Q, U, U1, X), Qs, U0-[], _-Rev),
     reverse(Rev, Table).
 
-% Newton on h(x) = ln Q(k, kx) + q, safeguarded by bisection; g increases with
-% q, so the previous grid point brackets from below.
-solve_g(K, Q, Prev, X) :-
-    upper_bracket(K, Q, Prev, Hi),
-    X0 is (Prev + Hi) / 2,
-    newton(K, Q, Prev, Hi, X0, 0, X).
+% Newton on f(u) = ln F(e^u) - ln q, safeguarded by bisection (f increases).
+solve_g(K, LG, Q, Guess, U, X) :-
+    ln_d(Q, LQ),
+    ln_d(2.0 * (K + 70.0), Hi),
+    Start is max(-700.0, min(Hi, Guess)),
+    newton(K, LG, LQ, -700.0, Hi, Start, 0, U),
+    exp_d(U, Y), X is Y / K.
 
-upper_bracket(K, Q, Lo, Hi) :-
-    H0 is max(2*Lo, 1.0e-6), bracket_up(K, Q, H0, Hi).
-bracket_up(K, Q, H, Hi) :-
-    ( h(K, Q, H, V), V < 0 -> Hi = H ; H1 is H*2, bracket_up(K, Q, H1, Hi) ).
-
-newton(K, Q, Lo, Hi, X0, It, X) :-
-    h(K, Q, X0, V),
-    (   ( abs(V) < 1.0e-13 ; It > 200 ; Hi - Lo < 1.0e-15 * max(1.0, Hi) ) -> X = X0
-    ;   ( V > 0 -> Lo1 = X0, Hi1 = Hi ; Lo1 = Lo, Hi1 = X0 ),
-        dh(K, Q, X0, D),
-        Xn is X0 - V / D,
-        ( Xn > Lo1, Xn < Hi1 -> X1 = Xn ; X1 is (Lo1 + Hi1) / 2 ),
+newton(K, LG, LQ, Lo, Hi, U0, It, U) :-
+    f_slope(K, LG, LQ, U0, V, Slope),
+    (   ( abs(V) < 2.0e-15 ; It >= 100 ; Hi - Lo < 1.0e-14 ) -> U = U0
+    ;   ( V > 0 -> Lo1 = Lo, Hi1 = U0 ; Lo1 = U0, Hi1 = Hi ),
+        Un is U0 - V / Slope,
+        ( Un > Lo1, Un < Hi1 -> U1 = Un ; U1 is (Lo1 + Hi1) / 2 ),
         It1 is It + 1,
-        newton(K, Q, Lo1, Hi1, X1, It1, X) ).
+        newton(K, LG, LQ, Lo1, Hi1, U1, It1, U) ).
 
-h(K, Q, X, V) :- Y is K*X, ln_q(K, Y, LQ), V is LQ + Q.
-dh(K, _Q, X, D) :-
-    Y is K*X, ln_q(K, Y, LQ),
-    LF is (K-1)*log(max(Y,1.0e-300)) - Y - lgamma(K),
-    D is -K * exp(LF - LQ).
+% f(u), and its slope d ln F / d ln y = y (pdf / Q) / F.
+f_slope(K, LG, LQ, U, V, Slope) :-
+    exp_d(U, Y),
+    neg_ln_q(K, LG, U, Y, F),
+    ln_d(F, LF),
+    V is LF - LQ,
+    exp_d(K*U - Y - LG + F, YH),
+    Slope is max(YH / F, 1.0e-3).
 
-% ln of the regularized upper incomplete gamma Q(a, y).
-ln_q(_, Y, 0.0) :- Y =< 0, !.
-ln_q(A, Y, L) :-
+% F(y) = -ln Q(a, y): the series for P when y < a + 1 (accurate for tiny P),
+% the continued fraction for Q otherwise.
+neg_ln_q(A, LG, U, Y, F) :-
     (   Y < A + 1
-    ->  gser(A, Y, P), Q is 1 - P, ( Q > 0 -> L is log(Q) ; L = -745.0 )
-    ;   gcf_ln(A, Y, L) ).
+    ->  gser(A, Y, 1.0, 1.0, S),
+        exp_d(A*U - Y - LG, E0),
+        P is E0 * S / A,
+        ( P < 0.5 -> ln1p_d(-P, L), F is -L ; Q is 1 - P, ln_d(Q, L), F is -L )
+    ;   gcf(A, Y, H), ln_d(H, LH),
+        F is Y - A*U + LG - LH ).
 
-gser(A, Y, P) :-
-    gser_sum(A, Y, 1, 1/A, 1/A, S),
-    P is S * exp(-Y + A*log(Y) - lgamma(A)).
+% sum over n >= 0 of y^n / ((a+1)...(a+n))
+gser(A, Y, Term0, Sum0, S) :- gser_sum(A, Y, 1, Term0, Sum0, S).
 gser_sum(A, Y, N, Term0, Sum0, S) :-
     Term is Term0 * Y / (A + N),
     Sum is Sum0 + Term,
-    (   ( abs(Term) < abs(Sum) * 1.0e-17 ; N > 100000 ) -> S = Sum
+    (   ( Term =< Sum * 1.0e-17 ; N > 100000 ) -> S = Sum
     ;   N1 is N + 1, gser_sum(A, Y, N1, Term, Sum, S) ).
 
-% Modified Lentz continued fraction for Q(a,y); returns ln Q.
-gcf_ln(A, Y, L) :-
+% Modified Lentz continued fraction: Q(a, y) = e^-y y^a H / Gamma(a).
+gcf(A, Y, H) :-
     Tiny = 1.0e-300,
-    B0 is Y + 1 - A, C0 is 1/Tiny, D0 is 1/B0, H0 = D0,
-    lentz(A, 1, B0, C0, D0, H0, Tiny, H),
-    L is -Y + A*log(Y) - lgamma(A) + log(H).
+    B0 is Y + 1 - A, C0 is 1/Tiny, D0 is 1/B0,
+    lentz(A, 1, B0, C0, D0, D0, Tiny, H).
 lentz(A, I, B, C, D, H, Tiny, Hout) :-
     An is -I * (I - A), B1 is B + 2,
     D1a is An*D + B1, ( abs(D1a) < Tiny -> D1b = Tiny ; D1b = D1a ), D1 is 1/D1b,
@@ -211,3 +220,64 @@ lentz(A, I, B, C, D, H, Tiny, Hout) :-
     Del is D1*C1, H1 is H*Del,
     (   ( abs(Del - 1) < 1.0e-16 ; I > 100000 ) -> Hout = H1
     ;   I1 is I + 1, lentz(A, I1, B1, C1, D1, H1, Tiny, Hout) ).
+
+%% Elementary functions from IEEE arithmetic alone.
+
+% 2^E as a float, |E| =< 1000
+pow2(E, P) :- ( E >= 0 -> P is float(1 << E) ; P is 1.0 / float(1 << (-E)) ).
+
+ln2_hi(6.93147180369123816490e-01).
+ln2_lo(1.90821492927058770002e-10).
+
+% ln x = e ln 2 + 2 atanh((m-1)/(m+1)), m in [sqrt(1/2), sqrt 2)
+ln_d(X0, L) :-
+    X is X0,
+    ln_scale(X, 0, M, E),
+    S is (M - 1) / (M + 1),
+    atanh_series(S, A),
+    ln2_hi(Hi), ln2_lo(Lo),
+    L is E*Hi + (2*A + E*Lo).
+
+ln_scale(X, E0, M, E) :-
+    (   X >= 4294967296.0 -> X1 is X / 4294967296.0, E1 is E0 + 32, ln_scale(X1, E1, M, E)
+    ;   X < 2.3283064365386963e-10 -> X1 is X * 4294967296.0, E1 is E0 - 32, ln_scale(X1, E1, M, E)
+    ;   X >= 1.4142135623730951 -> X1 is X / 2, E1 is E0 + 1, ln_scale(X1, E1, M, E)
+    ;   X < 0.7071067811865476 -> X1 is X * 2, E1 is E0 - 1, ln_scale(X1, E1, M, E)
+    ;   M = X, E = E0 ).
+
+% atanh s = s + s^3/3 + ... for |s| =< 0.172 (12 terms reach 2^-60)
+atanh_series(S, A) :-
+    Z is S*S,
+    R is 1/3.0 + Z*(1/5.0 + Z*(1/7.0 + Z*(1/9.0 + Z*(1/11.0 + Z*(1/13.0 + Z*(1/15.0
+         + Z*(1/17.0 + Z*(1/19.0 + Z*(1/21.0 + Z*(1/23.0 + Z/25.0)))))))))),
+    A is S + S*Z*R.
+
+% ln(1 + z) for |z| =< 1/2: 2 atanh(z / (2 + z)), by the series while it is
+% short and through ln otherwise
+ln1p_d(Z, L) :-
+    S is Z / (2 + Z),
+    (   abs(S) =< 0.172 -> atanh_series(S, A), L is 2*A
+    ;   ln_d(1 + Z, L) ).
+
+% exp x = 2^n exp r, |r| =< ln2 / 2, by Taylor series to degree 14
+exp_d(X0, Y) :-
+    X is X0,
+    (   X < -700.0 -> Y = 0.0
+    ;   X > 700.0 -> Y = 1.0e304
+    ;   N is round(X / 0.6931471805599453),
+        ln2_hi(Hi), ln2_lo(Lo),
+        R is (X - N*Hi) - N*Lo,
+        E is 1 + R*(1 + R/2*(1 + R/3*(1 + R/4*(1 + R/5*(1 + R/6*(1 + R/7*(1 + R/8*(1 + R/9
+             *(1 + R/10*(1 + R/11*(1 + R/12*(1 + R/13*(1 + R/14))))))))))))),
+        pow2(N, P2),
+        Y is E * P2 ).
+
+% ln Gamma(x), x > 0: shift above 16, then the Stirling series
+ln_gamma(X, L) :- ln_gamma_(X, 0.0, L).
+ln_gamma_(X, Acc, L) :-
+    (   X < 16.0
+    ->  ln_d(X, Lx), Acc1 is Acc + Lx, X1 is X + 1, ln_gamma_(X1, Acc1, L)
+    ;   ln_d(X, Lx),
+        Z is 1 / (X*X),
+        T is (1.0/12 + Z*(-1.0/360 + Z*(1.0/1260 + Z*(-1.0/1680 + Z*(1.0/1188 + Z*(-691.0/360360)))))) / X,
+        L is (X - 0.5)*Lx - X + 0.9189385332046727 + T - Acc ).

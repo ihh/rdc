@@ -13,6 +13,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_check).
 :- use_module(lib/rd_codegen).
 :- use_module(lib/rd_color).
+:- use_module(lib/rd_tools).
 :- use_module(lib/rd_dir).
 :- use_module(lib/rd_clock).
 :- use_module(lib/rd_mf).
@@ -72,9 +73,10 @@ compile(Model, Out, Opts) :-
                         [I,Line,G,NB,S0,S1]) ), LogS),
     file_base_name(Model, MB),
     compile_colors(M, CT, Colors), compile_init(M, CT, Init),
+    compile_tools(M, CT, Tools),
     ( model_directional(M) -> Dirl = true ; Dirl = false ), _ = WName,
     mf_class_ir(Dirl, ClockSpec, IR, MF),
-    Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, directional: Dirl,
+    Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, directional: Dirl,
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),

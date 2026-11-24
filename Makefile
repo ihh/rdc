@@ -138,6 +138,11 @@ test: all out/two_speed/model.wasm $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $
 	node tests/test_geology.mjs
 	node tests/test_scrn.mjs
 	python3 tests/test_meanfield.py
+	$(SWIPL) -g run_tests -t halt tests/test_rdsim.pl
+	$(SWIPL) rdc.pl -- models/test/tools.pl out/test_tools > /dev/null
+	node tests/test_tools.mjs out/test_tools out/rps out/decay
+	node tools/web_bundle.mjs > /dev/null
+	node tests/test_web_compiler.mjs
 	node tests/test_kernels.mjs out/decay out/two_speed out/rps
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)
 	cd v0 && $(SWIPL) -q -g run_tests -t halt -s tests/test_compiler.pl && node tests/test_runtime.mjs
@@ -147,6 +152,11 @@ bench: all
 
 perf: all $(PROF:%=out/%-prof/model.wasm)
 	node tests/perf.mjs $(PROF)
+
+# Every model through the browser compiler, against native (a few minutes).
+web-check:
+	node tools/web_bundle.mjs
+	node tests/test_web_compiler.mjs --all
 
 clean:
 	rm -rf out
@@ -166,8 +176,9 @@ viewer: all out/runtumble-hex/model.wasm
 	@$(SWIPL) rdc.pl -- models/runtumble.pl out/runtumble-hex-prof --world=hex --profile > /dev/null
 	@cp out/runtumble-hex-prof/model.wasm viewer/models/runtumble_hex/model-prof.wasm; cp out/runtumble-hex-prof/model.json viewer/models/runtumble_hex/model-prof.json
 	@mkdir -p viewer/models/fire; $(SWIPL) rdc.pl -- models/bench/fire.pl viewer/models/fire > /dev/null
-	@printf '[\n {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time"},\n {"name":"sand","title":"Falling sand (side-view world)","profile":true},\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
+	@printf '[\n {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},\n {"name":"sand","title":"Falling sand (side-view world)","profile":true},\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true,"source":"models/runtumble.pl","world":"hex"},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
 	@rm -f viewer/models/index.json.tmp
+	@node tools/web_bundle.mjs
 	@du -sh viewer/models
 
 # Storage vs work curve for one model (SPECTRUM_MODEL), over merge caps and
@@ -214,4 +225,4 @@ kernel-bench:
 	@for m in $(KBMODELS); do swipl rdc.pl -- $$m out/kb/$$(basename $$m .pl) > /dev/null || exit 1; done
 	node tools/kernel_bench.mjs $(foreach m,$(KBMODELS),out/kb/$(basename $(notdir $(m)))) --secs=3 --json=bench/kernels.json
 
-.PHONY: all test bench perf clean viewer fuzz spectrum foodweb scrn scrn-examples meanfield kernel-bench
+.PHONY: web-check all test bench perf clean viewer fuzz spectrum foodweb scrn scrn-examples meanfield kernel-bench

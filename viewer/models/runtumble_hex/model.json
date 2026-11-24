@@ -60,6 +60,7 @@
   },
   "certificate": {
     "attempt_worst_case":129,
+    "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":3,
     "per_attempt_overhead":341,
@@ -68,8 +69,14 @@
     "total_worst_case_per_attempt":470,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost":null,
-  "clocks":null,
+  "clock_cost": {"fixed":477, "per_tree_level":163, "tree_levels_assumed":8},
+  "clocks": {
+    "classes": [
+      {"alt_bound":0.0, "mean":null, "shape":1.0},
+      {"alt_bound":1.02, "mean":null, "shape":1.0}
+    ],
+    "valid":true
+  },
   "colors": [
     {"clause":1, "keys": [], "line":15, "ma":"1", "rows": [ [0, 726562 ] ], "va":"0"},
     {
@@ -83,8 +90,11 @@
   ],
   "directional":true,
   "directions": {"hex":"7 distribution classes"},
+  "epoch_batch":0,
+  "epochs":"mean",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":3328},
   "format":"rd-wasm-v3",
-  "grid_offset":3240,
+  "grid_offset":9480,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {"comps": [ ["a@1:3 6->3" ] ], "origins": [ [0, 1 ] ], "unit_sizes": [3 ], "units":1},
@@ -100,7 +110,22 @@
     {"code":"11", "term":"s(5)", "weight":5.0}
   ],
   "initial_pages":1,
-  "module_bytes":6649,
+  "kernel": {
+    "clocked_worst_case":2310,
+    "direct_worst_case":null,
+    "hysteresis":1.5,
+    "kind":"switching",
+    "sum_tree_worst_case":2075,
+    "uniformized_worst_case":470
+  },
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"autonomous",
+    "notes": ["dir/3: mean field unchanged; the pair approximation uses one pair law for all directions" ],
+    "pair":"approximate",
+    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
+  },
+  "module_bytes":15961,
   "plan": {
     "analyser_bound":1.02,
     "cases":2,
@@ -117,8 +142,10 @@
   "source":"runtumble.pl",
   "state_bits":4,
   "states":7,
-  "table_bytes":2984,
+  "table_bytes":9224,
+  "time_mode":null,
   "time_rates": [],
+  "tools":null,
   "unfolding": [],
   "world": {
     "degree":6,

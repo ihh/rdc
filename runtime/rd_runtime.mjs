@@ -68,8 +68,18 @@ export class Simulation {
   // automatically the first time after configure(); call it after rewriting
   // the grid, or touch(i) after changing single cells.
   touch(i) {
+    if (this.wake()) return;
     if (this.switching) { if (this.tree === 'clocked') this.x.touch(i); else this.tree = null; }
     else if (this.clocked && this.clocksReady) this.x.touch(i);
+  }
+  // An idle board has time +inf. A cell written then starts the clock again
+  // from the time the board was last known to be running, and every clock is
+  // resampled on the next run. Returns true if the board was idle.
+  wake() {
+    if (!(this.clocked || this.timed) || Number.isFinite(this.x.now())) return false;
+    this.setTime(this.idleFrom ?? 0);
+    this.tree = null; this.clocksReady = false;
+    return true;
   }
   seed(s) { this.x.seed(BigInt.asUintN(64, BigInt(s))); }
   grid() { return new BigUint64Array(this.x.memory.buffer, this.x.grid_ptr(), this.w * this.h); }
@@ -77,7 +87,10 @@ export class Simulation {
   run(n) {
     if (!this.switching) {
       if (this.clocked && !this.clocksReady) this.initClocks();
-      const e = this.x.run(n); this.attempts += n; this.events += e; return e;
+      const t0 = this.clocked ? this.x.now() : 0;
+      const e = this.x.run(n); this.attempts += n; this.events += e;
+      if (this.clocked && Number.isFinite(t0) && !Number.isFinite(this.x.now())) this.idleFrom = t0;
+      return e;
     }
     // switching: the kernel is chosen again after each slice of attempts
     // (sliceLength), counted across calls (run(1) in a loop must not measure
@@ -99,6 +112,7 @@ export class Simulation {
       this.attempts += m; n -= m; e += ek;
       // events per unit time over the current slice (the same law under
       // every kernel): the direct kernel's attempt rate
+      if (Number.isFinite(t0) && !Number.isFinite(this.time())) this.idleFrom = t0;
       const dt = this.time() - t0;
       if (dt > 0 && Number.isFinite(dt)) { this.sliceEvents += ek; this.sliceTime += dt; }
     }
@@ -123,6 +137,7 @@ export class Simulation {
         e += this.run(n);
       }
     } finally { if (this.switching) this.x.set_stop(Infinity); }
+    if (!Number.isFinite(this.time()) && Number.isFinite(T)) this.idleFrom = T;  // nothing happened after T
     return e;
   }
   // 'auto' or one kernel: 'uniformized', 'clocked', 'sum', 'direct'
