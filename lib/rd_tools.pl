@@ -1,4 +1,6 @@
-:- module(rd_tools, [ compile_tools/3 ]).   % +Model, +CT, -Json (null if none)
+:- module(rd_tools, [ compile_tools/3,      % +Model, +CT, -Json (null if none)
+                      pattern_cases/5      % +Model, +CT, +Pattern, +Body, -Cases
+                    ]).
 
 /** <module> Painting tools: what a player may place, where, and how much.
 
@@ -47,9 +49,13 @@ clauses_of(HCs, F, A, Cs) :-
 % All ground answers of the head, clause by clause.
 answers(Model, Cs, Template, Answers) :-
     model_module(Model, M),
+    % clause order between clauses; within one, the standard order of terms
+    % (tabled answers come in no fixed order)
     run_bounded(Model,
-        findall(T, ( member(hc(H,B,_), Cs), copy_term(H-B, T-B1), T = Template, M:B1 ), Answers),
+        findall(As1, ( member(hc(H,B,_), Cs), copy_term(H-B, T-B1), T = Template,
+                       findall(T, M:B1, As0), sort(As0, As1) ), Ass),
         tools),
+    append(Ass, Answers),
     forall(member(T, Answers), ( ground(T) -> true ; rd_error(tool_clause_not_ground, T) )).
 
 % The first clause matching Template, with a solution of its body.
@@ -135,18 +141,27 @@ overwrite_cases(Model, CT, HCs, New, Cases) :-
     (   Mine == [] -> Cases = null
     ;   findall(J, ( nth1(I, Mine, C), over_case(Model, CT, New, I, C, J) ), Cases) ).
 
-over_case(Model, CT, New, I, hc(H, Body, Line), _{ ma: MAs, va: VAs, keys: Keys, rows: Rows }) :-
+over_case(Model, CT, New, _I, hc(H, Body, _Line), J) :-
     copy_term(H-Body, overwrites(N, P)-B1), N = New,
+    pattern_case(Model, CT, P, B1, J).
+
+%!  pattern_cases(+Model, +CT, +Pattern, +Body, -Cases)
+%   States matching Pattern for which Body succeeds, as one-cell cases (mask
+%   test, key over the fields Body reads, row lookup), like color/2.
+pattern_cases(Model, CT, P, B, Cases) :-
+    findall(J, ( copy_term(P-B, P1-B1), pattern_case(Model, CT, P1, B1, J) ), Cases).
+
+pattern_case(Model, CT, P, B1, _{ ma: MAs, va: VAs, keys: Keys, rows: Rows }) :-
     match(P, CT, 0, a, Tests, Recs),
     foldl([t(_,Mi,Vi), M0-V0, M1-V1]>>(M1 is M0 \/ Mi, V1 is V0 \/ Vi), Tests, 0-0, MA-VA),
     classify(Recs, B1, 1, none, none, KeyRecs, _),
     maplist(key_comp, KeyRecs, KCs0), strides(KCs0, 1, KCs),
     foldl([kc(_,_,_,R,_),S0,S1]>>(S1 is S0*R), KCs, 1, Size),
-    ( Size =< 1 << 16 -> true ; rd_error(overwrites_table_over_budget, clause(I, Line, Size)) ),
+    ( Size =< 1 << 16 -> true ; rd_error(pattern_table_over_budget, P-Size) ),
     model_module(Model, M),
     run_bounded(Model,
         findall(Key, ( enum_keys(KeyRecs, KCs, 0, Key), once(M:B1) ), Rows0),
-        overwrites(I)),
+        pattern),
     sort(Rows0, Rows), Rows \== [],
     format(string(MAs), '~w', [MA]), format(string(VAs), '~w', [VA]),
     maplist([kc(a,O,W,R,St), _{off:O, width:W, radix:R, stride:St}]>>true, KCs, Keys).

@@ -118,25 +118,27 @@ export class Simulation {
     }
     this.events += e; return e;
   }
-  // Run until time() >= T. The event-driven kernels of a switching module
-  // stop exactly at T (set_stop: the first event past T is not made, which is
-  // exact for exponential clocks), so time() is then T and the grid is the
-  // state at T. Otherwise slices are sized from the current attempt rate and
+  // Run until time() >= T. The event-driven kernels (switching modules, and
+  // modules with clock/2,3) stop exactly at T: set_stop makes the kernel leave
+  // the first event past T pending, with its time unchanged, so time() is then
+  // T, the grid is the state at T, and the law does not depend on where the
+  // slices fall. Otherwise slices are sized from the current attempt rate and
   // may overshoot by part of one. Returns the events.
   runUntil(T) {
     let e = 0;
     const cells = this.w * this.h;
-    if (this.switching) this.x.set_stop(T);
+    if (this.x.set_stop) this.x.set_stop(T);
     try {
       while (this.time() < T) {
         if (this.switching) this.maybeChoose();       // size the slice for the kernel that will run it
         const rate = !this.clocked ? cells * this.deg * this.M
                    : this.switching ? this.deg * this.x.class_load() : cells * this.deg * this.M;
-        const n = this.switching && this.clocked ? cells
+        // an event kernel ends exactly at T, so one slice of any length will do
+        const n = this.x.set_stop && this.clocked ? cells
                 : Math.max(1, Math.min(cells, Math.round((T - this.time()) * rate)));
         e += this.run(n);
       }
-    } finally { if (this.switching) this.x.set_stop(Infinity); }
+    } finally { if (this.x.set_stop) this.x.set_stop(Infinity); }
     if (!Number.isFinite(this.time()) && Number.isFinite(T)) this.idleFrom = T;  // nothing happened after T
     return e;
   }

@@ -180,6 +180,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         % set_stop(t) (global 35) follows the others
         length(DirectFns, NDF), StopIdx is 37 + NDF,
         SwitchExports = [ export(set_stop, func, StopIdx) | SwitchExports1 ]
+    ;   Clocked == true                  % clock/2,3: the event kernel stops at global 35 too
+    ->  SwitchFns = [ fn(15, [], [local_get(0), global_set(35)]) ],
+        SwitchExports = [ export(set_stop, func, 31) ]
     ;   SwitchFns = [], SwitchExports = [] ),
     (   Profile == true -> instrument(DirPick0, DirPick),
                            maplist([fn(T,L,B), fn(T,L,B1)]>>instrument(B, B1), ClockFns0, ClockFns)

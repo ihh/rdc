@@ -1,4 +1,5 @@
 [
+ {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},
  {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},
  {"name":"sand","title":"Falling sand (side-view world)","profile":true},
  {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},

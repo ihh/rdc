@@ -3,12 +3,14 @@
 // compiled to tables (meta.colors); initial weights from init/2 (meta.init).
 import { instantiate, decode, randomState, readProfile, resetProfile } from '../runtime/rd_runtime.mjs';
 import { ToolBox } from '../runtime/rd_tools.mjs';
+import { Game } from '../runtime/rd_game.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas = $('grid'), ctx = canvas.getContext('2d');
 let cat = [], entry = null, sim = null, fast = null, prof = null, meta = null;
 let N = 128, S = 1, running = true, image = null, pix = null;
 let colorCache = new Map(), box = null, lastSimTime = 0;
+let game = null, gameWall = 0;          // the game layer (meta.game), and the wall time of its tick 0
 let windowStart = performance.now(), windowAttempts = 0, windowEvents = 0, lastRate = 0;
 
 // ---------------------------------------------------------------- colours
@@ -93,7 +95,8 @@ function sampleInit() {
   return BigInt(meta.init[meta.init.length - 1].code);
 }
 function reset() {
-  N = +$('size').value;
+  game = meta.game ? new Game(fast, meta, null) : null;
+  N = game && game.levelSize() ? game.levelSize() : +$('size').value;
   for (const s of [fast, prof]) if (s) { s.configure(N, N); s.seed(Math.floor(Math.random() * 2 ** 32)); }
   // Sheared worlds (vertical wrap shifted by H/S) are drawn as a seamless
   // rectangle: each cell S pixels wide, row r shifted by floor(r/S) cells
@@ -114,6 +117,12 @@ function reset() {
       g[y * N + x] = pts[best][2];
     }
   }
+  if (game) {                           // the level replaces the initial state; cursors, meters, keys
+    if (sim !== fast) swapTo(fast);
+    if (game.g.level) game.loadLevel();
+    game.box = box; game.start(); gameWall = performance.now();
+  }
+  renderHud();
   if (sim === prof) resetProfile(prof);
   box.refillAll(); lastSimTime = 0; renderSupply();
   windowStart = performance.now(); windowAttempts = 0; windowEvents = 0;
@@ -141,7 +150,15 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (spraying) spray(dt);
-  if (running && sim && $('pace').value === 'time') {
+  if (game) {                           // game time: tick_rate ticks per second of wall-clock time
+    if (running && !game.over) {
+      const due = Math.floor((now - gameWall) / 1000 * game.g.tick_rate);
+      let n = 0;
+      while (game.k < due && n++ < 8 && game.tick());
+      if (game.k < due) gameWall = now - game.k / game.g.tick_rate * 1000;   // fell behind: drop the backlog
+    }
+    renderHud();
+  } else if (running && sim && $('pace').value === 'time') {
     const rate = sweepsTarget(), a0 = sim.attempts, t0 = performance.now();
     const goal = rate === Infinity ? Infinity : sim.time() + rate * dt;
     const step = rate === Infinity ? 0.01 : rate * dt / 8;
@@ -326,7 +343,41 @@ const stop = () => { painting = false; spraying = false; sprayAt = null; };
 canvas.addEventListener('pointerup', stop);
 canvas.addEventListener('pointercancel', stop);
 
-$('run').onclick = () => { running = !running; $('run').textContent = running ? 'Pause' : 'Run'; };
+$('run').onclick = () => {
+  running = !running; $('run').textContent = running ? 'Pause' : 'Run';
+  if (running && game) gameWall = performance.now() - game.k / game.g.tick_rate * 1000;   // no catch-up after a pause
+};
+
+// ---------------------------------------------------------------- game layer
+// Keys go to the game when it binds them (and not while typing in the editor).
+const gameKey = ev => game && ev.target.tagName !== 'TEXTAREA' && ev.target.tagName !== 'INPUT'
+                      && game.g.keys.some(k => k.code === ev.key);
+window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (!ev.repeat) game.keyDown(ev.key); } });
+window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); game.keyUp(ev.key); } });
+// Meters in their corners, the cursors as outlines, and the ending.
+function renderHud() {
+  const hud = $('hud');
+  if (!game) { hud.hidden = true; return; }
+  hud.hidden = false;
+  const corners = { top_left: [], top_right: [], bottom_left: [], bottom_right: [] };
+  for (const sh of game.g.show) {
+    const v = game.meters.get(sh.meter) ?? 0, st = sh.style;
+    let body;
+    if (st.kind === 'number') body = `<b>${String(Math.round(v)).padStart(st.digits, '0')}</b>`;
+    else if (st.kind === 'bar') body = `<span class="bar"><i style="width:${Math.max(0, Math.min(100, 100 * v / st.max))}%;background:${st.color}"></i></span>`;
+    else body = `<span class="pips">${Array.from({ length: st.max }, (_, k) => `<i style="background:${k < v ? st.color : 'transparent'}"></i>`).join('')}</span>`;
+    corners[sh.corner].push(`<div>${esc(sh.label)} ${body}</div>`);
+  }
+  for (const [c, items] of Object.entries(corners)) $('hud-' + c).innerHTML = items.join('');
+  const r = canvas.getBoundingClientRect(), b = $('hud').getBoundingClientRect(), cw = r.width / N, chh = r.height / N;
+  $('hud-cursors').innerHTML = S !== 1 ? '' : game.cursors.map(c => {
+    const x = c.site % N, y = Math.floor(c.site / N);
+    return `<i style="left:${r.left - b.left + x * cw - 1}px;top:${r.top - b.top + y * chh - 1}px;width:${cw}px;height:${chh}px${c.lost ? ';border-style:dashed' : ''}"></i>`;
+  }).join('');
+  const o = game.over;
+  $('hud-over').hidden = !o;
+  if (o) $('hud-over').innerHTML = `<div class="${o.result}">${o.result === 'win' ? 'You win' : 'Game over'}</div><p>${esc(o.message)}</p><p class="note">Reset to play again</p>`;
+}
 $('step').onclick = () => { sim.run(N * N); draw(); };
 $('reset').onclick = reset;
 $('size').onchange = reset;
@@ -385,7 +436,7 @@ async function finishCompile(r) {
     const old = keep ? sim.grid().slice() : null;
     fast = built; prof = null;
     useBuild();
-    if (keep) {                         // same states and world: the board carries over
+    if (keep && !meta.game) {           // same states and world: the board carries over
       sim.configure(N, N); sim.seed(Math.floor(Math.random() * 2 ** 32));
       sim.grid().set(old); box.refillAll(); lastSimTime = 0;
     } else {

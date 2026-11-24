@@ -134,6 +134,7 @@
   "epochs":"mean",
   "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":49784},
   "format":"rd-wasm-v3",
+  "game":null,
   "grid_offset":72352,
   "groups": [
     {"comps": [ [] ], "origins": [ [4 ] ], "unit_sizes": [1 ], "units":1},
@@ -151,7 +152,7 @@
     "pair":"isotropic",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure; both approximate (clock shapes [12.0] are not exponential)"
   },
-  "module_bytes":62180,
+  "module_bytes":62199,
   "plan": {
     "analyser_bound":1.25,
     "cases":5,

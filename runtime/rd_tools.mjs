@@ -6,13 +6,13 @@ export const DEFAULT_RATE = { min: 1, max: 10000, default: 100 };
 const MAX_LISTED_STATES = 24;
 
 // The cases of overwrites/2 for one particle: mask test, key, row lookup.
-function prepareCases(cases) {
+export function prepareCases(cases) {
   return cases && cases.map(c => ({
     MA: BigInt(c.ma), VA: BigInt(c.va), rows: new Set(c.rows),
     ks: c.keys.map(k => ({ off: BigInt(k.off), mask: (1n << BigInt(k.width)) - 1n, radix: k.radix, stride: k.stride })),
   }));
 }
-function matches(cases, code) {
+export function matches(cases, code) {
   for (const c of cases) {
     if ((code & c.MA) !== c.VA) continue;
     let key = 0, ok = true;
@@ -40,6 +40,7 @@ function makeParticle(p) {
 export class ToolBox {
   constructor(meta, { decode, randomState }) {
     this.decode = term => decode(meta.cell_type, term);
+    this.controlMask = meta.game ? BigInt(meta.game.control_mask) : 0n;   // lib/rd_npc.pl
     this.explicit = !!(meta.tools && meta.tools.explicit_palette);
     if (meta.tools) this.particles = meta.tools.particles.map(makeParticle);
     else {
@@ -61,7 +62,7 @@ export class ToolBox {
     if (p) this.current = p;
     return p || null;
   }
-  mayReplace(p, old) { return p.code !== old && (!p.over || matches(p.over, old)); }
+  mayReplace(p, old) { return p.code !== (old & ~this.controlMask) && (!p.over || matches(p.over, old)); }
   // Place the particle at site i if allowed and in stock. Re-placing the state
   // a cell already holds costs nothing and does nothing.
   place(sim, i, p = this.current) {
@@ -69,7 +70,7 @@ export class ToolBox {
     const g = sim.grid();
     if (!this.mayReplace(p, g[i])) return false;
     if (p.supply) { if (p.supply.stock < 1) return false; p.supply.stock -= 1; }
-    g[i] = p.code; sim.touch(i);
+    g[i] = p.code | (g[i] & this.controlMask); sim.touch(i);   // a cursor's control bit stays
     return true;
   }
   // Refill for dt units of simulated time.

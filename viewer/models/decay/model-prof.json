@@ -45,6 +45,7 @@
   "epochs":"mean",
   "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":2344},
   "format":"rd-wasm-v3",
+  "game":null,
   "grid_offset":24912,
   "groups": [
     {"comps": [ [] ], "origins": [ [0 ] ], "unit_sizes": [1 ], "units":1},

@@ -34,6 +34,7 @@ Sugar: a reaction whose Rate is a non-numeric atom N is rewritten to
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(ugraphs)).
+:- use_module(rd_npc).
 
 :- meta_predicate run_bounded(+, 0, +).
 
@@ -174,13 +175,17 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     ->  Terms01b = [t(basis(BN, '$basis'(BN)), time_basis(BN, _, _), 0, [])|Terms01]
     ;   Terms01b = Terms01 ),
     desugar_species(Terms01b, Terms02),
-    desugar_faces(Terms02, Terms0),
+    desugar_faces(Terms02, Terms0w),
+    % npc_rate: one control bit per site (rd_npc)
+    control_wrap(Terms0w, Terms0, Wrapped),
     % directional: dir/3 defined, or a world predicate called anywhere
+    % (game-layer clauses run outside the simulation and do not count)
     (   \+ \+ ( member(t(H1,_,_,_), Terms0), functor(H1, dir, 3)
-              ; member(t(_,B1,_,_), Terms0), body_call(B1, pos, Q1, _), memberchk(Q1, WorldPreds) )
+              ; member(t(H1,B1,_,_), Terms0), \+ ( functor(H1, F1, A1), game_pred(F1/A1) ),
+                body_call(B1, pos, Q1, _), memberchk(Q1, WorldPreds) )
     ->  Dirl = true ; Dirl = false ),
     exclude([O]>>(O = directional(_) ; O = world(_) ; O = topology(_)), Options, Options1),
-    Opts = [directional(Dirl), world(World)|Options1],
+    Opts = [directional(Dirl), world(World), control(Wrapped)|Options1],
     findall(t(C, true, 0, []), member(C, WFacts), BuiltinTerms),
     append(Terms0, BuiltinTerms, Terms),
     partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms, Other),
@@ -195,7 +200,14 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     variant_sha1(File-Terms, Hash), sub_atom(Hash, 0, 12, _, Short),
     atom_concat(rdm_, Short, M),
     install_module(M, Other, Defined),
-    desugar_rates(RTerms, Defined, RClauses0),
+    (   Wrapped == true                 % npc_rate clauses become ground r/5 clauses
+    ->  World = world(_, Deg, _, _),
+        findall(H-B1, ( member(t(H, B, _, _), Other), functor(H, action, 7), wrap_negation(B, B1) ), ActCs),
+        action_table(M, ActCs, Deg, ATable),
+        npc_rclauses(M, Other, ATable, Deg, NpcR),
+        append(RTerms, NpcR, RTermsAll)
+    ;   RTermsAll = RTerms ),
+    desugar_rates(RTermsAll, Defined, RClauses0),
     numbered(RClauses0, 1, RClauses),
     include([t(H,_,_,_)]>>functor(H,cell,1), Other, CTerms),
     findall(cc(H,B,L), member(t(H,B,L,_), CTerms), CClauses),

@@ -318,9 +318,10 @@ takes it; `sim.setKernel('sum')` does.
 
 A switch is exact. Entering an event-driven kernel builds its tree from the
 grid at the current time, which is the law of exponential clocks, and time
-carries over. `sim.runUntil(T)` stops the event-driven kernels exactly at T
-(the first event past T is not made), so the grid is then the state at T
-under every kernel. A board on which nothing can happen has time +inf.
+carries over. `sim.runUntil(T)` stops the event-driven kernels exactly at T,
+in switching modules and in models with `clock/2,3` (the first event past T
+stays pending), so the grid is then the state at T under every kernel, and
+the trajectory does not depend on how the run is sliced (`tests/test_stop.mjs`). A board on which nothing can happen has time +inf.
 Modules on grids larger than 2^20 cells stay uniformized. Time-dependent
 rates, the epoch options (`--exact-epochs`, `--epoch-batch`) and `--profile`
 keep `auto` on the uniformized kernel, and `clock/2,3` always use the
@@ -813,6 +814,33 @@ Defaults: the `init/2` states, plus every state if there are at most 24; both
 tools; radius 0 to 32 (3); rate 1 to 10,000 (100); a particle with no matching
 `overwrites/2` clause replaces anything; unlimited supply. The spec's section G
 gives the exact rules.
+
+### Games
+
+The game layer, like the painting tools, edits the board between simulation
+slices and leaves `model.wasm` unchanged (spec section H; design study in
+`spec/game-layer-design.md`). `models/games/pusher.pl` is a playable example,
+listed first in the viewer: arrow keys push boxes onto goals while wanderers,
+which take the player's walking action at random, roam the floor.
+
+```prolog
+action(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player), follow) :-
+    tile(G), tile(H), direction(D).                 % a named two-cell rewrite
+action(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker), follow) :-
+    tile(G), tile(H), direction(D).
+npc_rate(wander, c(_, walker), 0.5).                % NPCs: random presses, as r/5
+key(K, go(D), D, all([latest([up, down, left, right]), repeat(180, 90)])) :- key_dir(K, D).
+cursor(player, first(c(_, player))).                % a site held by the layer
+meter(boxes, count(c(plain, box))).
+over(win, meter(boxes, eq, 0), 'Every box is on a goal').
+```
+
+A cursor is a site held by the layer, independent of the state there, and
+only actions move it. `npc_rate` expands to ordinary reactions; in a model
+that uses it every state carries a control bit, set where a cursor is bound,
+so a controlled cell takes no random actions while every other rule still
+applies. `runtime/rd_game.mjs` runs the tick loop (input, actions, simulation
+to the tick's end, `follows/2`, receipts, meters, endings) and has no DOM code.
 
 ## Pure Prolog simulator
 

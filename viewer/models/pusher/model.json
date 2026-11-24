@@ -1,0 +1,615 @@
+{
+  "alt_bounds": [0.0, 12.5 ],
+  "bound":12.5,
+  "case_info": [
+    {
+      "clause":"1",
+      "copies":4,
+      "demoted": [],
+      "head":"r(k(_,c(G,imp(_))),k(_,c(H,none)),k(_,c(G,none)),k(_,c(H,box)),12.5)",
+      "id":0,
+      "key_components":0,
+      "key_fields": [],
+      "line":21,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"2",
+      "copies":3,
+      "demoted": [],
+      "head":"r(k(_,c(G,imp(_))),k(_,wall),k(_,c(G,box)),k(_,wall),12.5)",
+      "id":1,
+      "key_components":0,
+      "key_fields": [],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"2",
+      "copies":3,
+      "demoted": [],
+      "head":"r(k(_,c(G,imp(_))),k(_,c(_,_)),k(_,c(G,box)),k(_,c(_,_)),12.5)",
+      "id":2,
+      "key_components":2,
+      "key_fields": ["b@2", "b@3" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":24,
+      "table_size":60
+    },
+    {
+      "clause":"3",
+      "copies":4,
+      "demoted": [],
+      "head":"r(k(_,c(G,wait(_))),k(_,c(H,none)),k(_,c(G,none)),k(_,c(H,player)),12.5)",
+      "id":3,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.1",
+      "copies":3,
+      "demoted": [],
+      "head":"r(k(_,c(G,wait(_))),k(_,wall),k(_,c(G,player)),k(_,wall),12.5)",
+      "id":4,
+      "key_components":0,
+      "key_fields": [],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.2",
+      "copies":3,
+      "demoted": [],
+      "head":"r(k(_,c(G,wait(_))),k(_,c(_,box)),k(_,c(G,player)),k(_,c(_,box)),12.5)",
+      "id":5,
+      "key_components":1,
+      "key_fields": ["b@2" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"4.3",
+      "copies":3,
+      "demoted": [],
+      "head":"r(k(_,c(G,wait(_))),k(_,c(_,walker)),k(_,c(G,player)),k(_,c(_,walker)),12.5)",
+      "id":6,
+      "key_components":1,
+      "key_fields": ["b@2" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"5",
+      "copies":4,
+      "demoted": [],
+      "head":"r(k(_,c(G,walker)),k(_,c(H,player)),k(_,c(G,walker)),k(_,c(H,caught)),1.0)",
+      "id":7,
+      "key_components":0,
+      "key_fields": [],
+      "line":29,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(k(0,c(goal,walker)),k(_,c(goal,none)),k(0,c(goal,none)),k(_,c(goal,walker)),0.5)",
+      "id":8,
+      "key_components":0,
+      "key_fields": [],
+      "line":65,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(k(0,c(goal,walker)),k(_,c(plain,none)),k(0,c(goal,none)),k(_,c(plain,walker)),0.5)",
+      "id":9,
+      "key_components":0,
+      "key_fields": [],
+      "line":65,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8",
+      "copies":1,
+      "demoted": [],
+      "head":"r(k(0,c(plain,walker)),k(_,c(goal,none)),k(0,c(plain,none)),k(_,c(goal,walker)),0.5)",
+      "id":10,
+      "key_components":0,
+      "key_fields": [],
+      "line":65,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9",
+      "copies":1,
+      "demoted": [],
+      "head":"r(k(0,c(plain,walker)),k(_,c(plain,none)),k(0,c(plain,none)),k(_,c(plain,walker)),0.5)",
+      "id":11,
+      "key_components":0,
+      "key_fields": [],
+      "line":65,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    }
+  ],
+  "cases":12,
+  "cell_type": {
+    "alts": [
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
+	      "tag_width":1,
+	      "width":1
+	    }
+	  }
+	],
+	"skeleton":"k(§0§,wall)"
+      },
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
+	      "tag_width":1,
+	      "width":1
+	    }
+	  },
+	  {
+	    "holes": ["§1§" ],
+	    "offset":1,
+	    "sub": {
+	      "alts": [ {"fields": [], "skeleton":"goal"},  {"fields": [], "skeleton":"plain"} ],
+	      "tag_width":1,
+	      "width":1
+	    }
+	  },
+	  {
+	    "holes": ["§2§" ],
+	    "offset":2,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"box"},
+		{"fields": [], "skeleton":"caught"},
+		{
+		  "fields": [
+		    {
+		      "holes": ["§0§" ],
+		      "offset":0,
+		      "sub": {
+			"alts": [
+			  {"fields": [], "skeleton":"0"},
+			  {"fields": [], "skeleton":"1"},
+			  {"fields": [], "skeleton":"2"},
+			  {"fields": [], "skeleton":"3"}
+			],
+			"tag_width":2,
+			"width":2
+		      }
+		    }
+		  ],
+		  "skeleton":"imp(§0§)"
+		},
+		{"fields": [], "skeleton":"none"},
+		{"fields": [], "skeleton":"player"},
+		{
+		  "fields": [
+		    {
+		      "holes": ["§0§" ],
+		      "offset":0,
+		      "sub": {
+			"alts": [
+			  {"fields": [], "skeleton":"0"},
+			  {"fields": [], "skeleton":"1"},
+			  {"fields": [], "skeleton":"2"},
+			  {"fields": [], "skeleton":"3"}
+			],
+			"tag_width":2,
+			"width":2
+		      }
+		    }
+		  ],
+		  "skeleton":"wait(§0§)"
+		},
+		{"fields": [], "skeleton":"walker"}
+	      ],
+	      "tag_width":3,
+	      "width":5
+	    }
+	  }
+	],
+	"skeleton":"k(§0§,c(§1§,§2§))"
+      }
+    ],
+    "tag_width":1,
+    "width":8
+  },
+  "certificate": {
+    "attempt_worst_case":133,
+    "epoch_gap_extra":0,
+    "heap_allocation_per_attempt":0,
+    "max_outcomes_per_row":1,
+    "per_attempt_overhead":297,
+    "runtime_recursion":0,
+    "scratch_bytes":16,
+    "total_worst_case_per_attempt":430,
+    "unit":"wasm instructions executed (static count)"
+  },
+  "clock_cost": {"fixed":477, "per_tree_level":163, "tree_levels_assumed":8},
+  "clocks": {
+    "classes": [
+      {"alt_bound":0.0, "mean":null, "shape":1.0},
+      {"alt_bound":12.5, "mean":null, "shape":1.0},
+      {"alt_bound":1.0, "mean":null, "shape":1.0}
+    ],
+    "valid":true
+  },
+  "colors": [
+    {"clause":1, "keys": [], "line":37, "ma":"1", "rows": [ [0, 5857387 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":38, "ma":"61", "rows": [ [0, 1383204 ] ], "va":"29"},
+    {"clause":3, "keys": [], "line":39, "ma":"61", "rows": [ [0, 2902586 ] ], "va":"25"},
+    {"clause":4, "keys": [], "line":40, "ma":"61", "rows": [ [0, 15909198 ] ], "va":"1"},
+    {"clause":5, "keys": [], "line":41, "ma":"61", "rows": [ [0, 15909198 ] ], "va":"17"},
+    {"clause":6, "keys": [], "line":42, "ma":"57", "rows": [ [0, 10514490 ] ], "va":"1"},
+    {"clause":7, "keys": [], "line":43, "ma":"57", "rows": [ [0, 10514490 ] ], "va":"17"},
+    {"clause":8, "keys": [], "line":44, "ma":"57", "rows": [ [0, 6280168 ] ], "va":"33"},
+    {"clause":9, "keys": [], "line":45, "ma":"57", "rows": [ [0, 6280168 ] ], "va":"41"},
+    {"clause":10, "keys": [], "line":46, "ma":"57", "rows": [ [0, 13920984 ] ], "va":"49"},
+    {"clause":11, "keys": [], "line":47, "ma":"57", "rows": [ [0, 16731469 ] ], "va":"9"}
+  ],
+  "directional":true,
+  "directions": {"vn":"6 distribution classes"},
+  "epoch_batch":0,
+  "epochs":"mean",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":4360},
+  "format":"rd-wasm-v3",
+  "game": {
+    "actions": [
+      {"a":"33", "b":"25", "c":"25", "d":"33", "dir":0, "move":"follow", "name":"go(0)"},
+      {"a":"33", "b":"29", "c":"25", "d":"37", "dir":0, "move":"follow", "name":"go(0)"},
+      {"a":"37", "b":"25", "c":"29", "d":"33", "dir":0, "move":"follow", "name":"go(0)"},
+      {"a":"37", "b":"29", "c":"29", "d":"37", "dir":0, "move":"follow", "name":"go(0)"},
+      {"a":"33", "b":"25", "c":"25", "d":"33", "dir":1, "move":"follow", "name":"go(1)"},
+      {"a":"33", "b":"29", "c":"25", "d":"37", "dir":1, "move":"follow", "name":"go(1)"},
+      {"a":"37", "b":"25", "c":"29", "d":"33", "dir":1, "move":"follow", "name":"go(1)"},
+      {"a":"37", "b":"29", "c":"29", "d":"37", "dir":1, "move":"follow", "name":"go(1)"},
+      {"a":"33", "b":"25", "c":"25", "d":"33", "dir":2, "move":"follow", "name":"go(2)"},
+      {"a":"33", "b":"29", "c":"25", "d":"37", "dir":2, "move":"follow", "name":"go(2)"},
+      {"a":"37", "b":"25", "c":"29", "d":"33", "dir":2, "move":"follow", "name":"go(2)"},
+      {"a":"37", "b":"29", "c":"29", "d":"37", "dir":2, "move":"follow", "name":"go(2)"},
+      {"a":"33", "b":"25", "c":"25", "d":"33", "dir":3, "move":"follow", "name":"go(3)"},
+      {"a":"33", "b":"29", "c":"25", "d":"37", "dir":3, "move":"follow", "name":"go(3)"},
+      {"a":"37", "b":"25", "c":"29", "d":"33", "dir":3, "move":"follow", "name":"go(3)"},
+      {"a":"37", "b":"29", "c":"29", "d":"37", "dir":3, "move":"follow", "name":"go(3)"},
+      {"a":"33", "b":"1", "c":"41", "d":"17", "dir":0, "move":"stay", "name":"go(0)"},
+      {"a":"33", "b":"5", "c":"41", "d":"21", "dir":0, "move":"stay", "name":"go(0)"},
+      {"a":"37", "b":"1", "c":"45", "d":"17", "dir":0, "move":"stay", "name":"go(0)"},
+      {"a":"37", "b":"5", "c":"45", "d":"21", "dir":0, "move":"stay", "name":"go(0)"},
+      {"a":"33", "b":"1", "c":"105", "d":"81", "dir":1, "move":"stay", "name":"go(1)"},
+      {"a":"33", "b":"5", "c":"105", "d":"85", "dir":1, "move":"stay", "name":"go(1)"},
+      {"a":"37", "b":"1", "c":"109", "d":"81", "dir":1, "move":"stay", "name":"go(1)"},
+      {"a":"37", "b":"5", "c":"109", "d":"85", "dir":1, "move":"stay", "name":"go(1)"},
+      {"a":"33", "b":"1", "c":"169", "d":"145", "dir":2, "move":"stay", "name":"go(2)"},
+      {"a":"33", "b":"5", "c":"169", "d":"149", "dir":2, "move":"stay", "name":"go(2)"},
+      {"a":"37", "b":"1", "c":"173", "d":"145", "dir":2, "move":"stay", "name":"go(2)"},
+      {"a":"37", "b":"5", "c":"173", "d":"149", "dir":2, "move":"stay", "name":"go(2)"},
+      {"a":"33", "b":"1", "c":"233", "d":"209", "dir":3, "move":"stay", "name":"go(3)"},
+      {"a":"33", "b":"5", "c":"233", "d":"213", "dir":3, "move":"stay", "name":"go(3)"},
+      {"a":"37", "b":"1", "c":"237", "d":"209", "dir":3, "move":"stay", "name":"go(3)"},
+      {"a":"37", "b":"5", "c":"237", "d":"213", "dir":3, "move":"stay", "name":"go(3)"},
+      {"a":"49", "b":"25", "c":"25", "d":"49", "dir":0, "move":"follow", "name":"wander"},
+      {"a":"49", "b":"29", "c":"25", "d":"53", "dir":0, "move":"follow", "name":"wander"},
+      {"a":"53", "b":"25", "c":"29", "d":"49", "dir":0, "move":"follow", "name":"wander"},
+      {"a":"53", "b":"29", "c":"29", "d":"53", "dir":0, "move":"follow", "name":"wander"},
+      {"a":"49", "b":"25", "c":"25", "d":"49", "dir":1, "move":"follow", "name":"wander"},
+      {"a":"49", "b":"29", "c":"25", "d":"53", "dir":1, "move":"follow", "name":"wander"},
+      {"a":"53", "b":"25", "c":"29", "d":"49", "dir":1, "move":"follow", "name":"wander"},
+      {"a":"53", "b":"29", "c":"29", "d":"53", "dir":1, "move":"follow", "name":"wander"},
+      {"a":"49", "b":"25", "c":"25", "d":"49", "dir":2, "move":"follow", "name":"wander"},
+      {"a":"49", "b":"29", "c":"25", "d":"53", "dir":2, "move":"follow", "name":"wander"},
+      {"a":"53", "b":"25", "c":"29", "d":"49", "dir":2, "move":"follow", "name":"wander"},
+      {"a":"53", "b":"29", "c":"29", "d":"53", "dir":2, "move":"follow", "name":"wander"},
+      {"a":"49", "b":"25", "c":"25", "d":"49", "dir":3, "move":"follow", "name":"wander"},
+      {"a":"49", "b":"29", "c":"25", "d":"53", "dir":3, "move":"follow", "name":"wander"},
+      {"a":"53", "b":"25", "c":"29", "d":"49", "dir":3, "move":"follow", "name":"wander"},
+      {"a":"53", "b":"29", "c":"29", "d":"53", "dir":3, "move":"follow", "name":"wander"}
+    ],
+    "control_mask":"2",
+    "cursors": [
+      {
+	"follows": [ {"keys": [], "ma":"57", "rows": [0 ], "va":"33"} ],
+	"id":"player",
+	"start": {"first": [ {"keys": [], "ma":"57", "rows": [0 ], "va":"33"} ]}
+      }
+    ],
+    "gains": [
+      {"action":"go(0)", "meter":"moves", "n":1},
+      {"action":"go(1)", "meter":"moves", "n":1},
+      {"action":"go(2)", "meter":"moves", "n":1},
+      {"action":"go(3)", "meter":"moves", "n":1}
+    ],
+    "keys": [
+      {
+	"action":"go(1)",
+	"code":"ArrowDown",
+	"cursor":"player",
+	"dir":1,
+	"guard": {
+	  "kind":"all",
+	  "of": [
+	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
+	    {"delay":11, "interval":5, "kind":"repeat"}
+	  ]
+	},
+	"key":"down"
+      },
+      {
+	"action":"go(2)",
+	"code":"ArrowLeft",
+	"cursor":"player",
+	"dir":2,
+	"guard": {
+	  "kind":"all",
+	  "of": [
+	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
+	    {"delay":11, "interval":5, "kind":"repeat"}
+	  ]
+	},
+	"key":"left"
+      },
+      {
+	"action":"go(0)",
+	"code":"ArrowRight",
+	"cursor":"player",
+	"dir":0,
+	"guard": {
+	  "kind":"all",
+	  "of": [
+	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
+	    {"delay":11, "interval":5, "kind":"repeat"}
+	  ]
+	},
+	"key":"right"
+      },
+      {
+	"action":"go(3)",
+	"code":"ArrowUp",
+	"cursor":"player",
+	"dir":3,
+	"guard": {
+	  "kind":"all",
+	  "of": [
+	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
+	    {"delay":11, "interval":5, "kind":"repeat"}
+	  ]
+	},
+	"key":"up"
+      }
+    ],
+    "level": {
+      "fill":"#",
+      "legend": [ ["#", "0" ],  [" ", "29" ],  [".", "25" ],  ["$", "5" ],  ["@", "37" ],  ["w", "53" ] ],
+      "rows": [
+	"################",
+	"#      #       #",
+	"#  $   #   .   #",
+	"#   @  $  w    #",
+	"#  ##      ##  #",
+	"#   .   $    . #",
+	"#      ###     #",
+	"#  w        $  #",
+	"#   .   #      #",
+	"#      ##      #",
+	"#              #",
+	"#   ##     #   #",
+	"#         w    #",
+	"#              #",
+	"#              #",
+	"################"
+      ]
+    },
+    "meters": [
+      {
+	"cases": [ {"keys": [], "ma":"61", "rows": [0 ], "va":"5"} ],
+	"kind":"count",
+	"name":"boxes"
+      },
+      {"initial":0, "kind":"stock", "max":99999, "min":0, "name":"moves"}
+    ],
+    "over": [
+      {
+	"condition": {
+	  "cases": [ {"keys": [], "ma":"57", "rows": [0 ], "va":"9"} ],
+	  "cursor":"player",
+	  "kind":"under"
+	},
+	"message":"Caught by a wanderer",
+	"result":"lose"
+      },
+      {
+	"condition": {"kind":"meter", "meter":"boxes", "n":0, "op":"eq"},
+	"message":"Every box is on a goal",
+	"result":"win"
+      }
+    ],
+    "receipts": [],
+    "show": [
+      {
+	"corner":"top_left",
+	"label":"BOXES LEFT",
+	"meter":"boxes",
+	"style": {"digits":2, "kind":"number"}
+      },
+      {
+	"corner":"top_right",
+	"label":"MOVES",
+	"meter":"moves",
+	"style": {"digits":4, "kind":"number"}
+      }
+    ],
+    "sim_rate":1.0,
+    "tick_rate":60,
+    "timers": []
+  },
+  "grid_offset":10512,
+  "groups": [
+    {"comps": [], "origins": [], "unit_sizes": [], "units":0},
+    {"comps": [ ["a@3:3 8->3" ] ], "origins": [ [1, 4 ] ], "unit_sizes": [3 ], "units":1},
+    {
+      "comps": [ ["a@1:5 32->6", "b@2:6 64->10" ] ],
+      "origins": [ [0, 3, 7, 5, 6, 2, 8, 9, 10, 11 ] ],
+      "unit_sizes": [60 ],
+      "units":1
+    }
+  ],
+  "init": [],
+  "initial_pages":1,
+  "kernel": {
+    "clocked_worst_case":2270,
+    "direct_worst_case":null,
+    "hysteresis":1.5,
+    "kind":"switching",
+    "sum_tree_worst_case":2035,
+    "uniformized_worst_case":430
+  },
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"autonomous",
+    "notes": ["dir/3: mean field unchanged; the pair approximation uses one pair law for all directions" ],
+    "pair":"approximate",
+    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
+  },
+  "module_bytes":17057,
+  "plan": {
+    "analyser_bound":25.0,
+    "cases":12,
+    "dispatch":"ab",
+    "group_bound":12.5,
+    "groups":3,
+    "max_units_per_group":1,
+    "table_entries":63,
+    "units":2
+  },
+  "profile":false,
+  "profile_bins":4096,
+  "profile_offset":0,
+  "source":"pusher.pl",
+  "state_bits":8,
+  "states":54,
+  "table_bytes":10256,
+  "time_mode":null,
+  "time_rates": [],
+  "tools": {
+    "explicit_palette":true,
+    "particles": [
+      {
+	"code":"0",
+	"overwrites": [ {"keys": [], "ma":"57", "rows": [0 ], "va":"25"} ],
+	"radius": {"default":0, "max":2, "min":0},
+	"rate":null,
+	"supply":null,
+	"term":"k(0,wall)",
+	"tools": ["brush" ]
+      },
+      {
+	"code":"5",
+	"overwrites": [ {"keys": [], "ma":"57", "rows": [0 ], "va":"25"} ],
+	"radius": {"default":0, "max":2, "min":0},
+	"rate":null,
+	"supply":null,
+	"term":"k(0,c(plain,box))",
+	"tools": ["brush" ]
+      },
+      {
+	"code":"53",
+	"overwrites": [ {"keys": [], "ma":"57", "rows": [0 ], "va":"25"} ],
+	"radius": {"default":0, "max":2, "min":0},
+	"rate":null,
+	"supply":null,
+	"term":"k(0,c(plain,walker))",
+	"tools": ["brush" ]
+      },
+      {
+	"code":"29",
+	"overwrites": [
+	  {
+	    "keys": [
+	      {"off":2, "radix":2, "stride":1, "width":1},
+	      {"off":3, "radix":30, "stride":2, "width":5}
+	    ],
+	    "ma":"1",
+	    "rows": [
+	      0,
+	      1,
+	      2,
+	      3,
+	      4,
+	      5,
+	      6,
+	      7,
+	      8,
+	      9,
+	      10,
+	      11,
+	      12,
+	      13,
+	      20,
+	      21,
+	      26,
+	      27,
+	      36,
+	      37,
+	      42,
+	      43,
+	      52,
+	      53,
+	      58,
+	      59
+	    ],
+	    "va":"1"
+	  },
+	  {"keys": [], "ma":"57", "rows": [0 ], "va":"25"}
+	],
+	"radius": {"default":0, "max":2, "min":0},
+	"rate":null,
+	"supply":null,
+	"term":"k(0,c(plain,none))",
+	"tools": ["brush" ]
+      }
+    ]
+  },
+  "unfolding": ["clause 4 (line 26): unfolded settled/1 into 3 branch(es), est. table 125 -> 101" ],
+  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
+}

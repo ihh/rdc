@@ -1,8 +1,13 @@
 # A game layer for rdc: design study
 
-Status: proposal. Nothing here is implemented in the compiler, runtime or
-viewer. Section 8 lists which claims were measured with throwaway models and
-which were only reasoned through.
+Status: the first slice is implemented (2026-11-23): actions, `npc_rate/3,4`
+with the control bit, cursors with `follows/2`, keys with guards, timers,
+meters, gains, receipts, `show/4`, `over/3` and levels (`lib/rd_npc.pl`,
+`lib/rd_game.pl`, `runtime/rd_game.mjs`, spec section H, `models/games/pusher.pl`).
+Not yet: `place/3`, headed `npc_rate` expansion (generated `dir/3`), `own`
+directions, `respawn/4`, `npc_under_cursor/1`, replay from a log file, and the
+extensions of section 7.5. `runUntil` now stops `clock/2,3` modules exactly
+(section 5.2).
 
 ## 1. Summary
 
