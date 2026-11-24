@@ -29,8 +29,23 @@ show(Meter, Style, Label, Corner).    number(Digits), bar(Max, Color), pips(Max,
 over(Result, Condition, Message).     win or lose; Condition: under(Cursor, Pattern),
                                       lost(Cursor), meter(M, Op, N) (Op: le, ge, eq),
                                       after(Ms), all(Cs), any(Cs), not(C)
-level(Rows).  legend(Char, State).    the initial board, one atom per row
+level(Rows).  legend(Char, State).    the initial board, one atom per row; or
+level_size(W, H).  level_cell(X, Y, State).   a generated one (first clause wins)
 tick_rate(PerSecond).  sim_rate(PerSecond).   defaults 60 and 1.0
+place(Name, Dir, Particle).           a placement into the cursor's neighbour, as the
+                                      painting tools place: overwrites/2 and supply/3
+heading(State, Dir).                  the direction a key with Dir = own uses
+                                      (default: the one direction an action has for
+                                      the state under the cursor)
+respawn(Id, Pattern, Residue, Spawn, Site).  when the state under the cursor matches
+                                      Pattern: write Residue there (it may share
+                                      Pattern's variables), Spawn at Site (at(X, Y)
+                                      or start), and move the cursor there
+lives(Id, Meter).                     each respawn takes one from Meter; none at 0
+view(Id, Radius).                     show only the (2R+1)^2 window around the cursor
+icon(Pattern, Icon).  icon(Pattern, Icon, Color).   draw cells as an SVG icon:
+                                      'lorc/ghost' (game-icons.net, CC BY 3.0) or
+                                      url(Address); first matching clause wins
 
 Clause order matters as in Prolog: actions and over/3 take the first clause
 that answers; key/4,5 bindings fire in clause order within a tick.
@@ -63,7 +78,13 @@ game_json(Model, CT, HCs, J) :-
     include([H-_]>>functor(H, action, 7), All, ActCs),
     action_table(M, ActCs, Deg, Table),
     maplist(action_json(Ctx), Table, Actions),
-    findall(N, member(a(N,_,_,_,_,_,_), Table), Ns0), sort(Ns0, Names),
+    answers(Model, HCs, place(_, _, _), Pls),
+    findall(_{ name: NS, dir: Dr, particle: PC },
+            ( member(place(N, Dr, P), Pls), str(N, NS), code(CT, Wrapped, P, PC),
+              ( integer(Dr) -> true ; rd_error(place_direction_not_an_index, place(N, Dr, P)) ) ), Places),
+    findall(N, ( member(a(N,_,_,_,_,_,_), Table) ; member(place(N,_,_), Pls) ), Ns0), sort(Ns0, Names),
+    answers(Model, HCs, heading(_, _), Hds),
+    findall([C, D], ( member(heading(S, D), Hds), code(CT, Wrapped, S, C) ), Headings),
     % gains, per action name
     answers_open(Model, HCs, gain(_, _, _), Gs),     % the action may be a pattern
     findall(_{ action: NS, meter: MS, n: G },
@@ -92,10 +113,17 @@ game_json(Model, CT, HCs, J) :-
     maplist(show_json, Ss, Shows),
     answers_open(Model, HCs, over(_, _, _), Os),
     maplist(over_json(Ctx), Os, Overs),
+    answers_open(Model, HCs, respawn(_, _, _, _, _), Rsp),
+    maplist(respawn_json(Ctx, M), Rsp, Respawns),
+    answers(Model, HCs, lives(_, _), Lvs),
+    findall(_{ cursor: IS, meter: MS }, ( member(lives(I, Me), Lvs), str(I, IS), str(Me, MS) ), Lives),
+    answers(Model, HCs, view(_, _), Vws),
+    findall(_{ cursor: IS, radius: Rd }, ( member(view(I, Rd), Vws), integer(Rd), Rd >= 1, str(I, IS) ), Views),
     level_json(Model, CT, HCs, Wrapped, Level),
     control_mask(CT, Wrapped, Table, Mask),
     J = _{ tick_rate: TickRate, sim_rate: SimRate, control_mask: Mask,
-           actions: Actions, gains: Gains, keys: Keys, timers: Timers,
+           actions: Actions, places: Places, headings: Headings, gains: Gains,
+           keys: Keys, timers: Timers, respawns: Respawns, lives: Lives, views: Views,
            cursors: Cursors, meters: Meters, receipts: Receipts,
            show: Shows, over: Overs, level: Level }.
 
@@ -157,9 +185,9 @@ key_code_of(KCs, K, Code) :-
     ;   atom_string(K, Code) ).
 
 key_json(Ctx, KCs, Names, key(C, K, N, D, G),
-         _{ cursor: CS, key: KS, code: Code, action: NS, dir: D, guard: GJ }) :-
+         _{ cursor: CS, key: KS, code: Code, action: NS, dir: DJ, guard: GJ }) :-
     check_action(Names, N, key(K)),
-    ( integer(D) -> true ; rd_error(key_direction_not_an_index, key(K, N, D)) ),
+    ( integer(D) -> DJ = D ; D == own -> DJ = "own" ; rd_error(key_direction_not_an_index, key(K, N, D)) ),
     str(C, CS), str(K, KS), str(N, NS),
     key_code_of(KCs, K, Code),
     guard_json(Ctx, KCs, G, GJ).
@@ -180,9 +208,9 @@ guard_json(Ctx, KCs, any(Gs), _{ kind: "any", of: Js }) :- !, maplist(guard_json
 guard_json(Ctx, KCs, not(G), _{ kind: "not", of: J }) :- !, guard_json(Ctx, KCs, G, J).
 guard_json(_, _, G, _) :- rd_error(bad_key_guard, G).
 
-timer_json(ctx(_,_,_,TR), Names, timer(C, Ms, N, D), _{ cursor: CS, ticks: T, action: NS, dir: D }) :-
+timer_json(ctx(_,_,_,TR), Names, timer(C, Ms, N, D), _{ cursor: CS, ticks: T, action: NS, dir: DJ }) :-
     check_action(Names, N, timer(C)),
-    ( integer(D) -> true ; rd_error(timer_direction_not_an_index, timer(C, N, D)) ),
+    ( integer(D) -> DJ = D ; D == own -> DJ = "own" ; rd_error(timer_direction_not_an_index, timer(C, N, D)) ),
     ticks(TR, Ms, T), str(C, CS), str(N, NS).
 
 %% cursors
@@ -237,22 +265,58 @@ cond_json(Ctx, any(Cs), _{ kind: "any", of: Js }) :- !, maplist(cond_json(Ctx), 
 cond_json(Ctx, not(C), _{ kind: "not", of: J }) :- !, cond_json(Ctx, C, J).
 cond_json(_, C, _) :- rd_error(bad_over_condition, C).
 
+%% respawn
+
+% The residue is a function of the state under the cursor: tabulated over the
+% states that match the pattern.
+respawn_json(ctx(Model, CT, W, _), M, respawn(Id, P, Res, Spawn, Site),
+             _{ cursor: IS, residue: Pairs, spawn: SC, site: SJ }) :-
+    str(Id, IS),
+    ( W == true -> CellG = base_cell(P) ; CellG = cell(P) ),
+    run_bounded(Model, findall(P-Res, ( M:CellG, ground(Res) ), PRs0), respawn),
+    sort(PRs0, PRs),
+    ( PRs == [] -> rd_error(respawn_pattern_matches_no_state, P) ; true ),
+    length(PRs, NP), ( NP =< 65536 -> true ; rd_error(respawn_table_over_budget, NP) ),
+    findall([PC, RC], ( member(P1-R1, PRs), code(CT, W, P1, PC), code(CT, W, R1, RC) ), Pairs),
+    ( ground(Spawn) -> code(CT, W, Spawn, SC) ; rd_error(respawn_spawn_not_ground, Spawn) ),
+    (   Site == start -> SJ = "start"
+    ;   Site = at(X, Y), integer(X), integer(Y) -> SJ = [X, Y]
+    ;   rd_error(bad_respawn_site, Site) ).
+
 %% the level
 
+% Either rows of characters with a legend, or a size and a state per site
+% (computed, for generated levels). Both become the codes of all W x H sites,
+% row by row.
 level_json(Model, CT, HCs, W, J) :-
     answers(Model, HCs, level(_), Ls),
-    (   Ls = [] -> J = null
-    ;   Ls = [level(Rows)|_],
-        ( is_list(Rows), Rows \== [] -> true ; rd_error(bad_level, Rows) ),
-        maplist([R, S]>>( atom_string(R, S) ), Rows, RowS),
+    answers(Model, HCs, level_size(_, _), LSz),
+    (   Ls = [level(Rows)|_]
+    ->  ( is_list(Rows), Rows \== [] -> true ; rd_error(bad_level, Rows) ),
+        maplist([R, Cs]>>( atom_chars(R, Cs) ), Rows, CharRows),
         answers(Model, HCs, legend(_, _), Leg),
-        ( Leg = [legend(F, _)|_] -> true ; rd_error(level_without_legend, Rows) ),
-        findall(Ch-Code, ( member(legend(Ch0, S), Leg), atom_string(Ch0, Ch), code(CT, W, S, Code) ), Pairs),
-        forall(( member(R, RowS), string_chars(R, Cs), member(C, Cs) ),
-               ( atom_string(C, CS), memberchk(CS-_, Pairs) -> true ; rd_error(level_char_without_legend, C) )),
-        findall([Ch, Co], member(Ch-Co, Pairs), LegD),
-        atom_string(F, FS),
-        J = _{ rows: RowS, legend: LegD, fill: FS } ).
+        ( Leg = [legend(Fill, _)|_] -> true ; rd_error(level_without_legend, Rows) ),
+        findall(Ch-S, member(legend(Ch, S), Leg), Pairs),
+        length(Rows, H), foldl([Cs, M0, M1]>>( length(Cs, L), M1 is max(M0, L) ), CharRows, 0, Wd),
+        findall(S, ( between(1, H, Y), nth1(Y, CharRows, Cs), between(1, Wd, X),
+                     ( nth1(X, Cs, Ch) -> true ; Ch = Fill ),
+                     ( memberchk(Ch-S, Pairs) -> true ; rd_error(level_char_without_legend, Ch) ) ), States)
+    ;   LSz = [level_size(Wd, H)|_]
+    ->  ( integer(Wd), integer(H), Wd >= 1, H >= 1, Wd * H =< 1 << 20 -> true ; rd_error(bad_level_size, Wd-H) ),
+        model_module(Model, M),
+        findall(B-Bd, ( member(hc(Hd, Bd, _), HCs), functor(Hd, level_cell, 3), B = Hd ), LCs),
+        findall(S, ( between(0, H, Y0), Y0 < H, between(0, Wd, X0), X0 < Wd,
+                     ( first_level_cell(Model, M, LCs, X0, Y0, S) -> true ; rd_error(level_cell_missing, X0-Y0) ) ),
+                States)
+    ;   States = [] ),
+    (   States == [] -> J = null
+    ;   maplist(code(CT, W), States, Codes),
+        J = _{ width: Wd, height: H, cells: Codes } ).
+
+first_level_cell(Model, M, LCs, X, Y, S) :-
+    member(level_cell(X1, Y1, S1)-B, LCs), copy_term(level_cell(X1, Y1, S1)-B, level_cell(X, Y, S)-B1),
+    run_bounded(Model, findall(S, once(M:B1), [S]), level_cell), !,
+    ( ground(S) -> true ; rd_error(level_cell_not_ground, X-Y) ).
 
 % The control bit's mask: the codes of k(1, S) and k(0, S) differ by it for
 % every state (checked on the states the actions name).

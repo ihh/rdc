@@ -11,6 +11,18 @@ export class Game {
     this.dt = g.sim_rate / g.tick_rate;           // simulated time per tick
     this.actions = new Map(g.actions.map(a => [`${a.name}|${a.dir}|${a.a}|${a.b}`,
       { c: BigInt(a.c), d: BigInt(a.d), move: a.move }]));
+    this.places = new Map(g.places.map(p => [`${p.name}|${p.dir}`, BigInt(p.particle)]));
+    // Dir = own: the state's heading/2, or the one direction an action has for it
+    this.headings = new Map(g.headings.map(([c, d]) => [BigInt(c), d]));
+    this.actionDirs = new Map();
+    for (const a of g.actions) {
+      const k = `${a.name}|${a.a}`;
+      if (!this.actionDirs.has(k)) this.actionDirs.set(k, new Set());
+      this.actionDirs.get(k).add(a.dir);
+    }
+    this.respawnSpecs = g.respawns.map(r => ({ ...r, residue: new Map(r.residue.map(([a, b]) => [BigInt(a), BigInt(b)])), spawn: BigInt(r.spawn) }));
+    this.livesOf = new Map(g.lives.map(l => [l.cursor, l.meter]));
+    this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
     this.gains = new Map();
     for (const x of g.gains) { if (!this.gains.has(x.action)) this.gains.set(x.action, []); this.gains.get(x.action).push(x); }
     this.bindings = g.keys.map((b, n) => ({ ...b, n }));
@@ -20,24 +32,23 @@ export class Game {
   }
 
   // The board a level describes is square: the larger of its sides, filled
-  // with the first legend state. Configure the simulation with this size.
+  // with the level's first state beyond them. Configure the simulation with
+  // this size.
   levelSize() {
     const L = this.g.level; if (!L) return null;
-    const N = Math.max(3, L.rows.length, ...L.rows.map(r => r.length));
-    const S = this.meta.world.shear || 1;
+    const N = Math.max(3, L.width, L.height), S = this.meta.world.shear || 1;
     return S > 1 ? Math.ceil(N / S) * S : N;
   }
   loadLevel() {
     const L = this.g.level, N = this.sim.w, grid = this.sim.grid();
-    const legend = new Map(L.legend.map(([ch, code]) => [ch, BigInt(code)]));
-    grid.fill(legend.get(L.fill));
-    L.rows.forEach((row, y) => [...row].forEach((ch, x) => { grid[y * N + x] = legend.get(ch); }));
+    grid.fill(BigInt(L.cells[0]));
+    for (let y = 0; y < L.height; y++) for (let x = 0; x < L.width; x++) grid[y * N + x] = BigInt(L.cells[y * L.width + x]);
   }
 
   // Cursors, meters and input state from the board as it is now.
   start() {
     const sim = this.sim, grid = sim.grid();
-    this.k = 0; this.t0 = sim.time(); this.over = null; this.log = [];
+    this.k = 0; this.t0 = sim.time(); this.over = null; this.log = []; this.script = null;
     this.down = new Map();            // code -> tick it went down
     this.order = [];                  // codes in press order, latest last
     this.pressed = new Set(); this.released = new Set(); this.queue = [];
@@ -49,6 +60,7 @@ export class Game {
         const cs = prepareCases(c.start.first), i = grid.findIndex(x => matches(cs, x));
         if (i >= 0) cur.site = i; else cur.lost = true;
       }
+      cur.start = cur.site;
       return cur;
     });
     this.byId = new Map(this.cursors.map(c => [c.id, c]));
@@ -59,6 +71,16 @@ export class Game {
 
   keyDown(code) { this.queue.push(['down', code]); }
   keyUp(code) { this.queue.push(['up', code]); }
+  // A painting-tool placement, applied at the next tick so that it replays.
+  paint(i, code) { this.queue.push(['paint', i, String(code)]); }
+
+  // Replay: a seed and the log of key and paint events by tick reproduce the
+  // game, given the same module and the same initial board.
+  record() { return { seed: this.seed ?? null, ticks: this.k, events: this.log.map(e => [...e]) }; }
+  replay(rec) {
+    this.script = new Map();
+    for (const [k, ...ev] of rec.events) { if (!this.script.has(k)) this.script.set(k, []); this.script.get(k).push(ev); }
+  }
 
   // One tick (design study section 4.1). Returns false once the game is over.
   tick() {
@@ -66,8 +88,10 @@ export class Game {
     const k = this.k;
     // 1. input
     this.pressed.clear(); this.released.clear();
-    for (const [ev, code] of this.queue) {
-      this.log.push([k, ev, code]);
+    const events = this.script ? (this.script.get(k) || []) : this.queue;
+    for (const [ev, code, pcode] of events) {
+      this.log.push(ev === 'paint' ? [k, ev, code, pcode] : [k, ev, code]);
+      if (ev === 'paint') { const p = this.box && this.box.particles.find(q => q.code === BigInt(pcode)); if (p) this.box.place(this.sim, code, p); continue; }
       if (ev === 'down' && !this.down.has(code)) {
         this.down.set(code, k); this.pressed.add(code);
         this.order = this.order.filter(c => c !== code); this.order.push(code);
@@ -83,8 +107,9 @@ export class Game {
     for (const t of this.g.timers) if ((k + 1) % t.ticks === 0) this.apply(t.cursor, t.action, t.dir);
     // 3. simulate
     this.sim.runUntil(this.t0 + (k + 1) * this.dt);
-    // 4. follow
+    // 4. follow, then respawn a cursor whose state calls for it
     for (const c of this.cursors) if (c.follows) this.follow(c);
+    for (const r of this.respawnSpecs) this.respawn(r);
     // 5. harvest receipts, refill supplies
     if (this.receipts.length) this.harvest();
     if (this.box) this.box.advance(this.dt);
@@ -113,12 +138,28 @@ export class Game {
   }
   moveCursor(c, to) { const from = c.site; c.site = to; this.writeBit(from); this.writeBit(to); }
 
+  // Dir = own: the direction the state under the cursor determines.
+  ownDir(name, a) {
+    if (this.headings.has(a)) return this.headings.get(a);
+    const ds = this.actionDirs.get(`${name}|${a}`);
+    return ds && ds.size === 1 ? [...ds][0] : null;
+  }
+
   // Apply action `name` in direction `dir` at the cursor. True if the board or
   // the cursor changed.
-  apply(cursorId, name, dir) {
+  apply(cursorId, name, dir0) {
     const c = this.byId.get(cursorId); if (!c || c.lost) return false;
-    const g = this.sim.grid(), i = c.site, j = this.neighbour(i, dir);
-    const a = g[i] & ~this.mask, b = g[j] & ~this.mask;
+    const g = this.sim.grid(), i = c.site, a = g[i] & ~this.mask;
+    const dir = dir0 === 'own' ? this.ownDir(name, a) : dir0;
+    if (dir === null || dir === undefined) return false;
+    const j = this.neighbour(i, dir), b = g[j] & ~this.mask;
+    const pl = this.places.get(`${name}|${dir}`);
+    if (pl !== undefined) {                       // a placement, by the painting tools' rules
+      const p = this.box && this.box.particles.find(q => q.code === pl);
+      if (!p || !this.box.place(this.sim, j, p)) return false;
+      for (const x of this.gains.get(name) || []) this.add(x.meter, x.n);
+      return true;
+    }
     const act = this.actions.get(`${name}|${dir}|${a}|${b}`);
     if (!act) return false;
     const changed = act.c !== a || act.d !== b || act.move === 'follow';
@@ -142,6 +183,25 @@ export class Game {
     }
     if (found.size === 1) { this.moveCursor(c, [...found][0]); c.lost = false; }
     else c.lost = true;
+  }
+
+  // The state under the cursor calls for a respawn: write the residue there,
+  // the spawn state at the site (if the painting rules allow it now; else try
+  // again next tick), move the cursor, and take a life.
+  respawn(r) {
+    const c = this.byId.get(r.cursor); if (!c) return;
+    const g = this.sim.grid(), under = g[c.site] & ~this.mask;
+    if (!r.residue.has(under)) return;
+    const meter = this.livesOf.get(r.cursor);
+    if (meter !== undefined && this.meters.get(meter) <= 0) return;
+    const to = r.site === 'start' ? c.start : this.siteAt(r.site[0], r.site[1]);
+    const p = this.box && this.box.particles.find(q => q.code === r.spawn);
+    if (to !== c.site && p && p.over && !this.box.mayReplace(p, g[to])) return;
+    g[c.site] = r.residue.get(under); g[to] = r.spawn;
+    this.sim.touch(c.site); this.sim.touch(to);
+    const from = c.site; c.site = to; c.lost = false;
+    this.writeBit(from); this.writeBit(to);
+    if (meter !== undefined) this.add(meter, -1);
   }
 
   harvest() {

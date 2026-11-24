@@ -142,6 +142,7 @@
     {"comps": [ [] ], "origins": [ [1 ] ], "unit_sizes": [1 ], "units":1},
     {"comps": [ ["a@2:2 4->2" ] ], "origins": [ [2, 3 ] ], "unit_sizes": [2 ], "units":1}
   ],
+  "icons":null,
   "init": [ {"code":"1", "term":"fire", "weight":2.0},  {"code":"0", "term":"rest", "weight":98.0} ],
   "initial_pages":1,
   "kernel": {"kind":"clocked"},

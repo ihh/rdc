@@ -120,6 +120,7 @@
       "units":1
     }
   ],
+  "icons":null,
   "init": [
     {"code":"1", "term":"blue", "weight":1.0},
     {"code":"0", "term":"empty", "weight":2.0},

@@ -185,11 +185,11 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
                 body_call(B1, pos, Q1, _), memberchk(Q1, WorldPreds) )
     ->  Dirl = true ; Dirl = false ),
     exclude([O]>>(O = directional(_) ; O = world(_) ; O = topology(_)), Options, Options1),
-    Opts = [directional(Dirl), world(World), control(Wrapped)|Options1],
+    Opts = [directional(Dirl1), world(World), control(Wrapped)|Options1],
     findall(t(C, true, 0, []), member(C, WFacts), BuiltinTerms),
     append(Terms0, BuiltinTerms, Terms),
     partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms, Other),
-    ( RTerms == [] -> rd_error(no_reactions, File) ; true ),
+    ( RTerms == [], Wrapped == false -> rd_error(no_reactions, File) ; true ),
     defined_preds(Other, Defined),
     % a model may not redefine a Prolog builtin (it would fail obscurely later)
     forall(( member(F/A, Defined), functor(G, F, A), predicate_property(system:G, built_in) ),
@@ -204,16 +204,19 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     ->  World = world(_, Deg, _, _),
         findall(H-B1, ( member(t(H, B, _, _), Other), functor(H, action, 7), wrap_negation(B, B1) ), ActCs),
         action_table(M, ActCs, Deg, ATable),
-        npc_rclauses(M, Other, ATable, Deg, NpcR),
+        npc_rclauses(M, Other, ATable, Deg, NpcR, NpcDirs),
         append(RTerms, NpcR, RTermsAll)
-    ;   RTermsAll = RTerms ),
+    ;   RTermsAll = RTerms, NpcDirs = [] ),
+    ( RTermsAll == [] -> rd_error(no_reactions, File) ; true ),
     desugar_rates(RTermsAll, Defined, RClauses0),
     numbered(RClauses0, 1, RClauses),
     include([t(H,_,_,_)]>>functor(H,cell,1), Other, CTerms),
     findall(cc(H,B,L), member(t(H,B,L,_), CTerms), CClauses),
     findall(hc(H,B1,L), (member(t(H,B,L,_), Other), wrap_negation(B, B1)), HClauses0),
     callgraph_recursive(Other, Defined, Rec),
-    HClauses = hclauses(HClauses0, Rec).
+    append(NpcDirs, HClauses0, HClauses1),
+    ( NpcDirs \== [] -> Dirl1 = true ; Dirl1 = Dirl ),   % generated heading weights come first
+    HClauses = hclauses(HClauses1, Rec).
 
 % species(S, Color) :- Body  declares legal states and their display colour:
 % it stands for  cell(S) :- Body  and  color(S, Color) :- Body.

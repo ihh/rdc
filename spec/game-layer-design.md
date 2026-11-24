@@ -1,13 +1,15 @@
 # A game layer for rdc: design study
 
-Status: the first slice is implemented (2026-11-23): actions, `npc_rate/3,4`
-with the control bit, cursors with `follows/2`, keys with guards, timers,
-meters, gains, receipts, `show/4`, `over/3` and levels (`lib/rd_npc.pl`,
-`lib/rd_game.pl`, `runtime/rd_game.mjs`, spec section H, `models/games/pusher.pl`).
-Not yet: `place/3`, headed `npc_rate` expansion (generated `dir/3`), `own`
-directions, `respawn/4`, `npc_under_cursor/1`, replay from a log file, and the
-extensions of section 7.5. `runUntil` now stops `clock/2,3` modules exactly
-(section 5.2).
+Status (2026-11-23): implemented, in `lib/rd_npc.pl`, `lib/rd_game.pl`,
+`runtime/rd_game.mjs` and spec section H: actions, `place/3`, `npc_rate/3,4`
+(direction-free and headed, with generated `dir/3`), the control bit, cursors
+with `follows/2`, keys with guards and `own` directions (`heading/2`), timers,
+meters, gains, receipts, `show/4`, `over/3`, `respawn/5` with `lives/2`,
+levels (rows or `level_cell/3`), `view/2`, `icon/2,3`, and replay from a seed
+and an input log. Respawn takes a trigger pattern, `respawn(Id, Pattern,
+Residue, Spawn, Site)`, unlike the four arguments of section 3.5. Not yet:
+`npc_under_cursor/1`, `input/2` rates and the extensions of section 7.5.
+`runUntil` stops `clock/2,3` modules exactly (section 5.2).
 
 ## 1. Summary
 

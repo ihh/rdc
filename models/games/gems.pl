@@ -1,0 +1,72 @@
+% Gems: collect every gem in a generated cave while hunters roam it. You see
+% only the cells around you (view/2), drawn as icons. Hunters crawl along
+% their heading (npc_rate on a headed action) and turn at random; one that
+% faces you catches you. WASD drops a stone that blocks them, from a small
+% stock that refills slowly. Three lives.
+
+cell(rock). cell(floor). cell(gem). cell(stone).
+cell(player). cell(got). cell(hurt).
+cell(h(D)) :- direction(D).                     % a hunter heading D
+
+% hunters turn at random, and catch the player they face
+r(h(D), X, h(E), X, 0.3) :- cell(X), direction(E), E \== D.
+r(h(D), player, h(D), hurt, 4.0).
+
+color(rock, '#3a3f47'). color(floor, '#12161d'). color(gem, '#12161d').
+color(stone, '#5b5348'). color(player, '#12161d'). color(got, '#12161d').
+color(hurt, '#5a1a1a'). color(h(_), '#12161d').
+
+icon(player, 'delapouite/person', '#5fd3e8').
+icon(got, 'delapouite/person', '#5fd3e8').
+icon(gem, 'lorc/cut-diamond', '#7fd4ff').
+icon(stone, 'lorc/stone-block', '#c9b99a').
+icon(hurt, 'lorc/dread-skull', '#ff8080').
+icon(h(_), 'lorc/ghost', '#e07ae6').
+
+% --- game layer ---------------------------------------------------------
+
+action(go(D), D, player, floor, floor, player, follow) :- direction(D).
+action(go(D), D, player, gem, floor, got, follow) :- direction(D).
+action(crawl, D, h(D), floor, floor, h(D), follow) :- direction(D).
+npc_rate(crawl, h(_), 2.0).                    % one direction per state: a heading
+
+place(drop(D), D, stone) :- direction(D).
+supply(stone, 3, 0.25).
+overwrites(stone, floor).
+palette(_) :- fail.                             % no free painting
+
+key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
+drop_key(d, 0). drop_key(s, 1). drop_key(a, 2). drop_key(w, 3).
+key(K, go(D), D, all([latest([up, down, left, right]), repeat(160, 80)])) :- key_dir(K, D).
+key(K, drop(D), D, pressed) :- drop_key(K, D).
+
+cursor(player, first(player)).
+view(player, 7).
+
+meter(gems, stock(0, 0, 999)).
+meter(left, count(gem)).
+meter(lives, stock(3, 0, 3)).
+meter(stones, supply(stone)).
+receipt(got, gems, 1, player).
+lives(player, lives).
+respawn(player, hurt, floor, player, start).
+show(gems, number(3), 'GEMS', top_left).
+show(left, number(3), 'LEFT', top_right).
+show(lives, pips(3, '#5fd3e8'), 'LIVES', bottom_left).
+show(stones, pips(3, '#c9b99a'), 'STONES', bottom_right).
+
+over(lose, under(player, hurt), 'The hunters caught you').
+over(win, meter(left, eq, 0), 'Every gem collected').
+
+% the cave: a border of rock, a clear corner to start in, and a scatter of
+% rock, gems and hunters from a fixed hash of the coordinates
+level_size(40, 40).
+level_cell(X, Y, rock) :- ( X =:= 0 ; Y =:= 0 ; X =:= 39 ; Y =:= 39 ).
+level_cell(2, 2, player).
+level_cell(X, Y, floor) :- X =< 5, Y =< 5.
+level_cell(X, Y, S) :- hash(X, Y, H), scatter(H, X, Y, S).
+hash(X, Y, H) :- H is ((X * 7919 + Y * 104729 + X * Y * 31) xor (X * Y * Y)) mod 100.
+scatter(H, _, _, rock) :- H < 22.
+scatter(H, _, _, gem) :- H >= 22, H < 24.
+scatter(H, X, Y, h(D)) :- H =:= 24, D is (X + Y) mod 4.
+scatter(H, _, _, floor) :- H > 24.

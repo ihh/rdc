@@ -1,6 +1,6 @@
 :- module(rd_npc, [ control_wrap/3,     % +Terms, -Terms1, -Wrapped
                     action_table/4,     % +Module, +Clauses, +Degree, -Table
-                    npc_rclauses/5,     % +Module, +Terms, +Table, +Degree, -RTerms
+                    npc_rclauses/6,     % +Module, +Terms, +Table, +Degree, -RTerms, -DirClauses
                     game_pred/1         % ?Name/Arity
                   ]).
 
@@ -29,6 +29,9 @@ game_pred(action/7). game_pred(key/4). game_pred(key/5). game_pred(key_code/2).
 game_pred(timer/4). game_pred(cursor/2). game_pred(follows/2). game_pred(meter/2).
 game_pred(gain/3). game_pred(receipt/4). game_pred(show/4). game_pred(over/3).
 game_pred(level/1). game_pred(legend/2). game_pred(tick_rate/1). game_pred(sim_rate/1).
+game_pred(place/3). game_pred(heading/2). game_pred(respawn/5). game_pred(lives/2).
+game_pred(view/2). game_pred(icon/2). game_pred(icon/3).
+game_pred(level_size/2). game_pred(level_cell/3).
 
 %% ---------------------------------------------------------------------------
 %% The control bit
@@ -111,24 +114,50 @@ memberchk_variant(X, L) :- member(Y, L), Y =@= X, !.
 %% ---------------------------------------------------------------------------
 %% NPC rates to r/5
 %
-% For each (Name, A, B) in the table whose npc rate is positive: the action
-% must be defined in every direction with one outcome (C, D). Then the clause
-%   r(k(0, A), k(Y, B), k(0, C), k(Y, D), Rate)
-% makes every bond of an A cell propose the action at Rate: a random player
-% pressing each direction key at Rate. An outcome that depends on the
-% direction cannot be written as r/5, which does not see the direction, and is
-% rejected.
+% For each (Name, A) with a positive npc rate, one of two cases:
+%
+% * Direction-free: for every B, the action is defined in every direction
+%   with one outcome (C, D). Then r(k(0, A), k(Y, B), k(0, C), k(Y, D), Rate)
+%   makes every bond of an A cell propose it at Rate: a random player pressing
+%   each direction key at Rate.
+% * Headed: the action is defined for A in one direction Dh only (the state
+%   carries its heading). Then the clause has rate Rate / deg, and A gets the
+%   direction weights dir(A, Dh, 1), dir(A, _, 0), placed before the model's
+%   own dir/3 clauses: all of A's hazard goes to the bond toward Dh, Rate in
+%   total, as if a player pressed the heading's key at Rate. The weights apply
+%   to every rule A initiates.
+%
+% Anything else depends on a direction r/5 cannot see and is rejected.
 
-npc_rclauses(M, Terms, Table, K, RTerms) :-
+npc_rclauses(M, Terms, Table, K, RTerms, DirHCs) :-
     findall(L-(H-B), ( member(t(H, B, L, _), Terms),
                        ( functor(H, npc_rate, 3) ; functor(H, npc_rate, 4) ) ), Npcs),
-    findall(N-A-B, member(a(N, _, A, B, _, _, _), Table), Keys0),
-    sort(Keys0, Keys),
-    findall(t(r(k(0, A), k(Y, B), k(0, C), k(Y, D), Rate), true, L, []),
-            ( member(N-A-B, Keys),
-              npc_rate_of(M, Npcs, N, A, B, Rate, L),
-              outcome_all_dirs(Table, K, N, A, B, C, D) ),
-            RTerms).
+    findall(N-A, member(a(N, _, A, _, _, _, _), Table), NAs0), sort(NAs0, NAs),
+    foldl(npc_group(M, Npcs, Table, K), NAs, []-[], RRev-Heads),
+    reverse(RRev, RTerms),
+    sort(Heads, HeadSet),
+    forall(( member(A-D1, HeadSet), member(A2-D2, HeadSet), A == A2, D1 \== D2 ),
+           throw(rd(npc_headings_disagree, A-[D1, D2]))),
+    findall(Hc, ( member(A-Dh, HeadSet),
+                  ( Hc = hc(dir(k(_, A), Dh, 1), true, 0) ; Hc = hc(dir(k(_, A), _, 0), true, 0) ) ),
+            DirHCs).
+
+npc_group(M, Npcs, Table, K, N-A, R0-H0, R-H) :-
+    findall(B, member(a(N, _, A, B, _, _, _), Table), Bs0), sort(Bs0, Bs),
+    findall(B-Rate, ( member(B, Bs), npc_rate_of(M, Npcs, N, A, B, Rate, _) ), BRs),
+    (   BRs == [] -> R = R0, H = H0
+    ;   findall(Dir, member(a(N, Dir, A, _, _, _, _), Table), Ds0), sort(Ds0, Ds),
+        (   forall(member(B-_, BRs), free_outcome(Table, K, N, A, B, _, _))
+        ->  findall(t(r(k(0, A), k(Y, B), k(0, C), k(Y, D), Rate), true, 0, []),
+                    ( member(B-Rate, BRs), free_outcome(Table, K, N, A, B, C, D) ), New),
+            H = H0
+        ;   Ds = [Dh]
+        ->  findall(t(r(k(0, A), k(Y, B), k(0, C), k(Y, D), R1), true, 0, []),
+                    ( member(B-Rate, BRs), member(a(N, Dh, A, B, C, D, _), Table), R1 is Rate / K ), New),
+            H = [A-Dh|H0]
+        ;   throw(rd(npc_action_depends_on_direction,
+                     action(N, A)-'npc_rate needs one outcome in every direction, or one direction per state (a heading)')) ),
+        append(New, R0, R) ).
 
 % the first npc_rate clause (in source order) that gives a rate for (N, A, B)
 npc_rate_of(M, Npcs, N, A, B, Rate, L) :-
@@ -140,10 +169,7 @@ npc_rate_of(M, Npcs, N, A, B, Rate, L) :-
     ( number(R), R >= 0 -> true ; throw(rd(bad_npc_rate, line(L, H1))) ),
     R > 0, Rate = R.
 
-outcome_all_dirs(Table, K, N, A, B, C, D) :-
-    findall(Dir-(C0-D0), member(a(N, Dir, A, B, C0, D0, _), Table), DOs),
-    findall(O, member(_-O, DOs), Os0), sort(Os0, Os),
-    length(DOs, ND),
-    (   Os = [C-D], ND =:= K -> true
-    ;   throw(rd(npc_action_depends_on_direction,
-                 action(N, A, B)-'npc_rate needs one outcome for every direction; give the state a heading field and make turning its own action')) ).
+free_outcome(Table, K, N, A, B, C, D) :-
+    findall(Dir-(O1-O2), member(a(N, Dir, A, B, O1, O2, _), Table), DOs),
+    findall(O, member(_-O, DOs), Os0), sort(Os0, [C-D]),
+    length(DOs, K).

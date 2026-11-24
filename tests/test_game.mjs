@@ -14,10 +14,10 @@ async function setup(dir, seed = 1) {
   const game = new Game(sim, meta, null);
   const N = game.levelSize(); sim.configure(N, N); sim.seed(seed);
   game.box = new ToolBox(meta, { decode, randomState });
-  game.loadLevel(); game.start();
+  game.loadLevel(); game.seed = seed; game.start();
   return { sim, game, meta, N, term: i => decode(meta.cell_type, sim.grid()[i]) };
 }
-const [gameDir, pusherDir] = process.argv.slice(2);
+const [gameDir, pusherDir, headedDir, gemsDir] = process.argv.slice(2);
 const R = 'ArrowRight', U = 'ArrowUp';
 
 // --- keys, guards and the cursor
@@ -106,6 +106,109 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(term(me.site), 'k(1,c(plain,player))', 'back from waiting');
 }
 
+// --- place/3 through the painting tools' rules; respawn and lives
+{
+  const { sim, game, N, term } = await setup(pusherDir, 5);
+  const g = sim.grid(), wall = g[0];
+  for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { g[i] = wall; sim.touch(i); }
+  const me = game.byId.get('player'), start = me.site;
+  const tap = k => { game.keyDown(k); game.tick(); game.keyUp(k); game.tick(); };
+  assert.equal(game.meters.get('blocks'), 3);
+  game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();
+  game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();
+  assert.equal(me.site, start + 2, 'two steps right, next to a box');
+  tap('w');                                         // drop a block above the player
+  assert.equal(term(me.site - N), 'k(0,c(plain,block))');
+  assert.equal(game.meters.get('blocks'), 2, 'a placement takes one from the stock');
+  tap('w');                                         // occupied now: overwrites/2 refuses
+  assert.equal(game.meters.get('blocks'), 2, 'a refused placement costs nothing');
+  tap('s'); tap('a');
+  assert.equal(game.meters.get('blocks'), 0);
+  g[me.site - N] = g[start]; sim.touch(me.site - N);   // clear it (the start cell is empty floor)
+  tap('w');
+  assert.equal(term(me.site - N), 'k(0,c(plain,none))', 'no stock: nothing placed');
+  for (let life = 2; life >= 0; life--) {
+    const caught = BigInt(sim.meta.game.respawns[0].residue.find(([a]) => decode(sim.meta.cell_type, BigInt(a)) === 'k(0,c(plain,caught))')[0]);
+    if (life < 2) {                                   // step off the start again first
+      game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();
+    }
+    g[me.site] = caught | game.mask;
+    sim.touch(me.site); game.tick();
+    {
+      assert.equal(me.site, start, 'respawned at the start');
+      assert.equal(term(start), 'k(1,c(plain,player))');
+      assert.equal(game.meters.get('lives'), life, 'one life taken');
+    }
+  }
+  assert.equal(game.meters.get('lives'), 0);
+  const caught = BigInt(sim.meta.game.respawns[0].residue.find(([a]) => decode(sim.meta.cell_type, BigInt(a)) === 'k(0,c(plain,caught))')[0]);
+  g[me.site] = caught | game.mask; sim.touch(me.site); game.tick();
+  assert.ok(game.over && game.over.result === 'lose', 'no lives left: caught for good');
+}
+
+// --- NPC actions along a heading; an own-direction key on a bound NPC
+{
+  const meta = JSON.parse(fs.readFileSync(`${headedDir}/model.json`));
+  const code = t => { for (let c = 0n; c < 64n; c++) if (decode(meta.cell_type, c) === t) return c; };
+  const E = code('k(0,empty)'), H = code('k(0,h(0))'), N = 64;
+  for (const k of ['uniformized', 'clocked', 'sum']) {
+    let east = 0, side = 0; const n = 300;
+    for (let s = 0; s < n; s++) {
+      const sim = await instantiate(fs.readFileSync(`${headedDir}/model.wasm`), meta);
+      sim.configure(N, N); sim.seed(s + 1); sim.setKernel(k);
+      const g = sim.grid(); g.fill(E); g[32 * N + 10] = H; sim.runUntil(1);
+      const i = sim.grid().findIndex(c => c === H);
+      east += i % N - 10; side += Math.abs(Math.floor(i / N) - 32);
+    }
+    assert.ok(Math.abs(east / n - 4) < 0.5, `${k}: a bug crawls 4 per unit time along its heading (${east / n})`);
+    assert.equal(side, 0, `${k}: and never sideways`);
+  }
+  const { sim, game, N: M, term } = await setup(headedDir, 2);
+  const me = game.byId.get('player');
+  assert.equal(term(me.site), 'k(1,h(1))');
+  for (let k = 0; k < 120; k++) game.tick();
+  assert.equal(me.site, 5 * M + 5, 'the bound bug takes no random steps');
+  assert.notEqual(term(8 * M + 20), 'k(0,h(0))', 'the free bug crawled');
+  game.keyDown('t'); game.tick(); game.keyUp('t'); game.tick();
+  assert.equal(me.site, 6 * M + 5, 'the own key moved it along its heading (down)');
+}
+
+// --- replay: the seed and the logged keys and paint reproduce the game
+{
+  const play = async (rec) => {
+    const s = await setup(gameDir, 99);
+    if (rec) s.game.replay(rec);
+    let x = 12345; const rnd = () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const keys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], held = new Set();
+    for (let k = 0; k < 600; k++) {
+      if (!rec) {
+        if (rnd() < 0.1) { const key = keys[Math.floor(rnd() * 4)]; if (held.has(key)) { s.game.keyUp(key); held.delete(key); } else { s.game.keyDown(key); held.add(key); } }
+        if (k === 100) s.game.paint(3 * s.N + 20, s.game.box.particles[0].code);
+      }
+      if (!s.game.tick()) break;
+    }
+    return { grid: Array.from(s.sim.grid(), String).join(','), meters: [...s.game.meters], rec: s.game.record(), sites: s.game.cursors.map(c => c.site) };
+  };
+  const a = await play(null), b = await play(a.rec);
+  assert.ok(a.rec.events.length > 20, 'keys were logged');
+  assert.ok(a.rec.events.some(e => e[1] === 'paint'), 'paint was logged');
+  assert.equal(b.grid, a.grid, 'replay: the same board');
+  assert.deepEqual(b.meters, a.meters); assert.deepEqual(b.sites, a.sites);
+}
+
+// --- a generated level, a view and icons
+{
+  const { game, term, N } = await setup(gemsDir, 1);
+  assert.equal(N, 40);
+  assert.equal(term(2 * N + 2), 'k(1,player)', 'level_cell placed the player and the cursor');
+  assert.equal(term(0), 'k(0,rock)');
+  assert.equal(game.views.get('player'), 7);
+  assert.ok(game.meters.get('left') > 0);
+  const meta = JSON.parse(fs.readFileSync(`${gemsDir}/model.json`));
+  assert.equal(meta.icons.length, 6);
+  assert.equal(meta.icons[0].src, 'game-icons:delapouite/person');
+}
+
 // --- rejections
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-game-'));
@@ -121,6 +224,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
          'game_action_undefined');
   reject('guard', base + 'action(go, D, a, a, a, a, stay) :- direction(D).\nkey(x, go, 0, soon).\n', 'bad_key_guard');
   reject('legend', base + "level(['aq']). legend(a, a).\n", 'level_char_without_legend');
+  reject('turns', base + 'action(t, D, a, a, b(D), a, stay) :- direction(D).\nnpc_rate(t, a, 1.0).\n', 'npc_action_depends_on_direction');
+  reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
   fs.rmSync(tmp, { recursive: true });
 }
 console.log('game layer: all checks passed');

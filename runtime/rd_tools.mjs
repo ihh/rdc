@@ -34,6 +34,7 @@ function makeParticle(p) {
     rate: { min: rate.min, max: rate.max, value: rate.default },
     supply: p.supply ? { capacity: p.supply.capacity, refill: p.supply.refill, stock: p.supply.capacity } : null,
     over: prepareCases(p.overwrites || null),
+    paint: p.paint !== false,
   };
 }
 
@@ -50,7 +51,7 @@ export class ToolBox {
         for (let k = 0; k < 2000 && this.particles.length < meta.states; k++) add(randomState(meta.cell_type));
       if (!this.particles.length) for (let k = 0; k < 6; k++) add(randomState(meta.cell_type));
     }
-    this.current = this.particles[0] || null;
+    this.current = this.particles.find(p => p.paint) || null;   // particles only the game places are not painted
   }
   // Shift-click: a state on the board becomes the brush, if the palette allows.
   pick(code) {

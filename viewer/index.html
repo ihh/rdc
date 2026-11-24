@@ -38,6 +38,7 @@ input[type=range]{accent-color:var(--accent);width:110px}
 #hud-cursors i{position:absolute;box-sizing:border-box;border:2px solid #fff;border-radius:2px;box-shadow:0 0 6px #fff}
 #hud-over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#000a;pointer-events:none}
 #hud-over[hidden]{display:none}
+#icon-credit a{color:var(--accent)}
 #hud-over div{font-size:32px} #hud-over .win{color:#9ef0a0} #hud-over .lose{color:#ff8a8a} #hud-over p{margin:6px 0;font-weight:400}
 canvas#grid{display:block;width:100%;aspect-ratio:1;image-rendering:pixelated;cursor:crosshair;touch-action:none}
 .inspect{font-family:var(--mono);font-size:11.5px;color:var(--dim);min-height:1.6em;margin-top:7px;overflow-wrap:anywhere}
@@ -87,6 +88,11 @@ canvas#hist{width:100%;height:70px;display:block;background:#08121d;border-radiu
         <option value="fill">Fill with brush state</option>
       </select>
       <button id="reset">Reset</button>
+      <span id="replay-row" hidden>
+        <button id="replay" title="Play this game again from its start, with the same seed and inputs">Replay</button>
+        <button id="save-replay">Save replay</button>
+        <label class="ctl"><input id="load-replay" type="file" accept="application/json" style="width:180px" aria-label="Load a replay"></label>
+      </span>
     </div>
     <div class="row">
       <label class="ctl">Grid <select id="size"><option>64</option><option selected>128</option><option>192</option><option>256</option></select></label>
@@ -102,6 +108,7 @@ canvas#hist{width:100%;height:70px;display:block;background:#08121d;border-radiu
         <div id="hud-over" hidden role="status"></div>
       </div></div>
     <div class="inspect" id="inspect">Hover to inspect a cell. Drag to paint (Spray scatters cells at the spray rate while held); shift-click picks a cell's state as the brush.</div>
+    <div class="note" id="icon-credit" hidden>Icons by Lorc and Delapouite, <a href="https://game-icons.net">game-icons.net</a>, under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</div>
   </div>
   <div class="panel" style="margin-top:12px">
     <details id="editor">

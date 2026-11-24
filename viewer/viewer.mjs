@@ -2,7 +2,7 @@
 // with a per-frame time budget. Colours come from the model's color/2 clauses,
 // compiled to tables (meta.colors); initial weights from init/2 (meta.init).
 import { instantiate, decode, randomState, readProfile, resetProfile } from '../runtime/rd_runtime.mjs';
-import { ToolBox } from '../runtime/rd_tools.mjs';
+import { ToolBox, prepareCases, matches } from '../runtime/rd_tools.mjs';
 import { Game } from '../runtime/rd_game.mjs';
 
 const $ = id => document.getElementById(id);
@@ -11,6 +11,10 @@ let cat = [], entry = null, sim = null, fast = null, prof = null, meta = null;
 let N = 128, S = 1, running = true, image = null, pix = null;
 let colorCache = new Map(), box = null, lastSimTime = 0;
 let game = null, gameWall = 0;          // the game layer (meta.game), and the wall time of its tick 0
+let pendingReplay = null;               // a record to play back after the next reset
+// Tile drawing (icons, or a window around a cursor): T pixels per cell, a
+// window of V x V cells whose top-left cell is (vx, vy).
+let tiles = false, T = 32, V = 0, vx = 0, vy = 0;
 let windowStart = performance.now(), windowAttempts = 0, windowEvents = 0, lastRate = 0;
 
 // ---------------------------------------------------------------- colours
@@ -78,7 +82,7 @@ function useBuild() {
   $('profile').disabled = !prof; $('profile').checked = false;
   sim = fast; meta = fast.meta;
   prepareColors(meta);
-  colorCache = new Map();
+  colorCache = new Map(); iconOf.clear();
   box = new ToolBox(meta, { decode, randomState });
   renderSwatches(); renderInfo();
   // a module is compiled for one world (neighbours, directions)
@@ -97,12 +101,18 @@ function sampleInit() {
 function reset() {
   game = meta.game ? new Game(fast, meta, null) : null;
   N = game && game.levelSize() ? game.levelSize() : +$('size').value;
-  for (const s of [fast, prof]) if (s) { s.configure(N, N); s.seed(Math.floor(Math.random() * 2 ** 32)); }
+  const seed = pendingReplay ? pendingReplay.seed : Math.floor(Math.random() * 2 ** 32);
+  for (const s of [fast, prof]) if (s) { s.configure(N, N); s.seed(seed); }
   // Sheared worlds (vertical wrap shifted by H/S) are drawn as a seamless
   // rectangle: each cell S pixels wide, row r shifted by floor(r/S) cells
   // plus (r mod S) pixels. For hex (S = 2) rows are sqrt(3)/2 apart.
   S = meta.world.shear || 1;
   canvas.width = S * N; canvas.height = N;
+  // icons and limited views draw cells as tiles (square worlds)
+  const viewR = game && game.views.size ? Math.min(...game.views.values()) : 0;
+  tiles = S === 1 && (viewR > 0 || (!!meta.icons && N <= 64));
+  V = viewR > 0 ? Math.min(N, 2 * viewR + 1) : N;
+  if (tiles) { T = Math.max(8, Math.min(48, Math.floor(1024 / V))); canvas.width = canvas.height = V * T; }
   canvas.style.aspectRatio = S === 2 ? `${N} / ${(N * Math.sqrt(3) / 2).toFixed(2)}` : '1';
   image = ctx.createImageData(S * N, N); pix = new Uint32Array(image.data.buffer);
   const g = sim.grid(), mode = $('initmode').value;
@@ -120,8 +130,15 @@ function reset() {
   if (game) {                           // the level replaces the initial state; cursors, meters, keys
     if (sim !== fast) swapTo(fast);
     if (game.g.level) game.loadLevel();
-    game.box = box; game.start(); gameWall = performance.now();
+    game.box = box; game.seed = seed; game.start(); gameWall = performance.now();
+    if (pendingReplay) { game.replay(pendingReplay); pendingReplay = null; }
   }
+  $('replay-row').hidden = !game;
+  // credit the game-icons.net authors whose icons this model uses (CC BY 3.0)
+  const authors = [...new Set((tiles && meta.icons || []).filter(i => i.src.startsWith('game-icons:'))
+                    .map(i => i.src.slice(11).split('/')[0]))].map(a => a[0].toUpperCase() + a.slice(1));
+  $('icon-credit').hidden = !authors.length;
+  if (authors.length) $('icon-credit').innerHTML = `Icons by ${esc(authors.join(' and '))}, <a href="https://game-icons.net">game-icons.net</a>, under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.`;
   renderHud();
   if (sim === prof) resetProfile(prof);
   box.refillAll(); lastSimTime = 0; renderSupply();
@@ -217,8 +234,58 @@ function draw() {
     }
     if (counts) { const e = counts.get(c); if (e) e.n++; else counts.set(c, { n: 1, code: g[i] }); }
   }
-  ctx.putImageData(image, 0, 0);
+  if (tiles) drawTiles(); else ctx.putImageData(image, 0, 0);
   if (counts) renderLegend(counts, g.length);
+}
+
+// ---------------------------------------------------------------- tiles and icons
+// game-icons.net SVGs from a fixed commit of their repository (CC BY 3.0); each
+// is a white shape on a black square: the square is dropped and the shape
+// recoloured. url(...) icons are used as given.
+const GAME_ICONS = 'https://cdn.jsdelivr.net/gh/game-icons/icons@82d948812bfe3f269ef8f731dcdb07b08160edc4/';
+const iconImages = new Map(), iconOf = new Map();
+function iconImage(src, color) {
+  const key = src + '|' + color;
+  if (iconImages.has(key)) return iconImages.get(key);
+  const entry = { img: null }; iconImages.set(key, entry);
+  const url = src.startsWith('game-icons:') ? GAME_ICONS + src.slice(11) + '.svg' : src;
+  fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(svg => {
+    if (src.startsWith('game-icons:'))
+      svg = svg.replace(/<path d="M0 0h512v512H0z"\/>/, '').replace(/fill="#fff"/g, `fill="${color}"`);
+    const img = new Image();
+    img.onload = () => { entry.img = img; };
+    img.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  }).catch(() => {});                   // no icon: the cell keeps its colour
+  return entry;
+}
+function iconFor(code) {
+  if (!meta.icons) return null;
+  if (iconOf.has(code)) return iconOf.get(code);
+  let res = null;
+  for (const ic of meta.icons) {
+    if (!ic.prepared) ic.prepared = prepareCases(ic.cases);
+    if (matches(ic.prepared, code)) {
+      const bg = rgbOf(code), lum = (0.3 * (bg >> 16) + 0.59 * ((bg >> 8) & 255) + 0.11 * (bg & 255)) / 255;
+      res = iconImage(ic.src, ic.color || (lum > 0.5 ? '#000000' : '#ffffff'));
+      break;
+    }
+  }
+  iconOf.set(code, res);
+  return res;
+}
+// The window follows the first cursor that has a view.
+function drawTiles() {
+  if (V < N && game) {
+    const c = game.cursors.find(c => game.views.has(c.id)) || game.cursors[0];
+    if (c) { vx = c.site % N - (V >> 1); vy = Math.floor(c.site / N) - (V >> 1); }
+  } else { vx = 0; vy = 0; }
+  const g = sim.grid();
+  for (let wy = 0; wy < V; wy++) for (let wx = 0; wx < V; wx++) {
+    const i = siteIndex(vx + wx, vy + wy), code = g[i];
+    ctx.fillStyle = css(rgbOf(code)); ctx.fillRect(wx * T, wy * T, T, T);
+    const ic = iconFor(code);
+    if (ic && ic.img) ctx.drawImage(ic.img, wx * T + 2, wy * T + 2, T - 4, T - 4);
+  }
 }
 
 function renderLegend(counts, total) {
@@ -248,7 +315,7 @@ function showProfile(p) {
 // ---------------------------------------------------------------- UI
 function renderSwatches() {
   $('swatches').innerHTML = '';
-  box.particles.forEach(p => {
+  box.particles.filter(p => p.paint).forEach(p => {
     const b = document.createElement('button');
     b.className = 'swatch' + (p === box.current ? ' on' : ''); b.style.background = css(rgbOf(p.code));
     b.title = p.term; b.setAttribute('aria-label', 'Brush: ' + p.term);
@@ -256,6 +323,7 @@ function renderSwatches() {
     $('swatches').appendChild(b);
   });
   $('brushname').textContent = box.current ? box.current.term : '';
+  $('swatches').closest('.panel').hidden = !box.current;   // nothing to paint (an empty palette)
   syncToolControls(); renderSupply();
 }
 // The controls show the selected particle's tools and ranges.
@@ -294,6 +362,11 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 function site(ev) {
   const r = canvas.getBoundingClientRect();
+  if (tiles) {                          // a window of V x V tiles
+    const wx = Math.floor((ev.clientX - r.left) / r.width * V), wy = Math.floor((ev.clientY - r.top) / r.height * V);
+    if (wx < 0 || wy < 0 || wx >= V || wy >= V) return null;
+    return [((vx + wx) % N + N) % N, ((vy + wy) % N + N) % N];
+  }
   const px = Math.floor((ev.clientX - r.left) / r.width * S * N), y = Math.floor((ev.clientY - r.top) / r.height * N);
   if (px < 0 || y < 0 || px >= S * N || y >= N) return null;
   if (S === 1) return [px, y];          // unsheared worlds are drawn cell for pixel (draw())
@@ -303,13 +376,15 @@ function site(ev) {
   return [x, y];
 }
 let painting = false, spraying = false, sprayAt = null;
+// In a game, paint goes through the game's log so that replays include it.
+const placeAt = i => game ? game.paint(i, box.current.code) : box.place(sim, i);
 const siteIndex = (x, y) => ((y % N + N) % N) * N + (x % N + N) % N;
 function paint(ev) {
   const s = site(ev); if (!s || !box.current) return;
   if ($('tool').value === 'spray') { sprayAt = s; return; }
   const [cx, cy] = s, R = box.current.radius.value;
   for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++)
-    if (dx * dx + dy * dy <= R * R + R) box.place(sim, siteIndex(cx + dx, cy + dy));
+    if (dx * dx + dy * dy <= R * R + R) placeAt(siteIndex(cx + dx, cy + dy));
 }
 // Spray: cells chosen uniformly in the disc, at the particle's rate (cells per
 // second, a Poisson count per frame) while the pointer is held.
@@ -322,7 +397,7 @@ function spray(dt) {
   else { const L = Math.exp(-mean); for (let u = Math.random(); u > L; u *= Math.random()) n++; }
   for (let k = 0; k < n; k++) {
     const r = R * Math.sqrt(Math.random()), a = 2 * Math.PI * Math.random();
-    box.place(sim, siteIndex(sprayAt[0] + Math.round(r * Math.cos(a)), sprayAt[1] + Math.round(r * Math.sin(a))));
+    placeAt(siteIndex(sprayAt[0] + Math.round(r * Math.cos(a)), sprayAt[1] + Math.round(r * Math.sin(a))));
   }
 }
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
@@ -369,9 +444,10 @@ function renderHud() {
     corners[sh.corner].push(`<div>${esc(sh.label)} ${body}</div>`);
   }
   for (const [c, items] of Object.entries(corners)) $('hud-' + c).innerHTML = items.join('');
-  const r = canvas.getBoundingClientRect(), b = $('hud').getBoundingClientRect(), cw = r.width / N, chh = r.height / N;
-  $('hud-cursors').innerHTML = S !== 1 ? '' : game.cursors.map(c => {
-    const x = c.site % N, y = Math.floor(c.site / N);
+  const r = canvas.getBoundingClientRect(), b = $('hud').getBoundingClientRect(), W = tiles ? V : N, cw = r.width / W, chh = r.height / W;
+  $('hud-cursors').innerHTML = S !== 1 ? '' : game.cursors.filter(c => !tiles || V === N || (
+      ((c.site % N - vx) % N + N) % N < V && ((Math.floor(c.site / N) - vy) % N + N) % N < V)).map(c => {
+    const x = tiles ? ((c.site % N - vx) % N + N) % N : c.site % N, y = tiles ? ((Math.floor(c.site / N) - vy) % N + N) % N : Math.floor(c.site / N);
     return `<i style="left:${r.left - b.left + x * cw - 1}px;top:${r.top - b.top + y * chh - 1}px;width:${cw}px;height:${chh}px${c.lost ? ';border-style:dashed' : ''}"></i>`;
   }).join('');
   const o = game.over;
@@ -380,6 +456,18 @@ function renderHud() {
 }
 $('step').onclick = () => { sim.run(N * N); draw(); };
 $('reset').onclick = reset;
+// Replays: the seed and the tick-stamped key and paint events of this game.
+$('replay').onclick = () => { if (game) { pendingReplay = game.record(); reset(); } };
+$('save-replay').onclick = () => {
+  if (!game) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ model: meta.source, ...game.record() })], { type: 'application/json' }));
+  a.download = `${meta.source.replace(/\.pl$/, '')}-replay.json`; a.click();
+};
+$('load-replay').onchange = async e => {
+  const f = e.target.files[0]; if (!f || !game) return;
+  pendingReplay = JSON.parse(await f.text()); e.target.value = ''; reset();
+};
 $('size').onchange = reset;
 
 $('model').onchange = e => selectModel(+e.target.value);

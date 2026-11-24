@@ -101,6 +101,7 @@
     {"comps": [ ["a@1:3 6->3" ] ], "origins": [ [0, 1 ] ], "unit_sizes": [3 ], "units":1},
     {"comps": [ ["a@1:3 6->3" ] ], "origins": [ [1 ] ], "unit_sizes": [3 ], "units":1}
   ],
+  "icons":null,
   "init": [
     {"code":"0", "term":"empty", "weight":70.0},
     {"code":"1", "term":"s(0)", "weight":5.0},

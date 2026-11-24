@@ -51,6 +51,7 @@
     {"comps": [ [] ], "origins": [ [0 ] ], "unit_sizes": [1 ], "units":1},
     {"comps": [], "origins": [], "unit_sizes": [], "units":0}
   ],
+  "icons":null,
   "init": [ {"code":"0", "term":"a", "weight":1.0} ],
   "initial_pages":1,
   "kernel": {"kind":"uniformized"},

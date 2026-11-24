@@ -1627,6 +1627,7 @@
       "units":4
     }
   ],
+  "icons":null,
   "init": [
     {"code":"0", "term":"c(cave,none,s(0,0,0))", "weight":55.0},
     {"code":"193", "term":"c(cave,person(0,builder,6),s(0,0,0))", "weight":1.0},

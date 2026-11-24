@@ -1,5 +1,6 @@
 :- module(rd_color, [ compile_colors/3,   % +Model, +CT, -Json
-                      compile_init/3      % +Model, +CT, -Json
+                      compile_init/3,     % +Model, +CT, -Json
+                      compile_icons/3     % +Model, +CT, -Json (null if none)
                     ]).
 
 /** <module> Display metadata: cell colours and initial-state weights.
@@ -17,6 +18,7 @@ init(Cell, Weight).   Weights for random initial states (finite, ground answers)
 :- use_module(rd_load).
 :- use_module(rd_type).
 :- use_module(rd_analyze).
+:- use_module(rd_tools).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 
@@ -64,3 +66,26 @@ compile_init(Model, CT, Init) :-
                   format(string(S), '~w', [Code]), format(string(T), '~w', [Cell]) ),
                 Init)
     ;   Init = [] ).
+
+%!  compile_icons(+Model, +CT, -Json)
+%   icon(Pattern, Icon) and icon(Pattern, Icon, Color), in clause order: the
+%   first clause whose pattern matches a state gives its icon. Icon is a path
+%   in the game-icons.net collection ('lorc/ghost', CC BY 3.0) or url(Address).
+%   The colour defaults to black or white, whichever contrasts with color/2.
+compile_icons(Model, CT, Json) :-
+    model_hclauses(Model, hclauses(HCs, _)),
+    findall(hc(H,B,L), ( member(hc(H,B,L), HCs), ( functor(H, icon, 2) ; functor(H, icon, 3) ) ), ICs),
+    (   ICs == [] -> Json = null
+    ;   model_option(Model, control(W), false),
+        findall(_{ cases: Cs, src: Src, color: Col },
+                ( member(hc(H, B, L), ICs), copy_term(H-B, H1-B1),
+                  ( H1 = icon(P, I) -> C = null ; H1 = icon(P, I, C) ),
+                  icon_src(I, L, Src),
+                  ( C == null -> Col = null ; format(string(Col), '~w', [C]) ),
+                  ( W == true -> P1 = k(_, P) ; P1 = P ),
+                  pattern_cases(Model, CT, P1, B1, Cs), Cs \== [] ),
+                Json) ).
+
+icon_src(url(U), _, S) :- !, format(string(S), '~w', [U]).
+icon_src(I, _, S) :- atom(I), sub_atom(I, _, _, _, '/'), !, format(string(S), 'game-icons:~w', [I]).
+icon_src(I, L, _) :- rd_error(bad_icon, line(L, I)).
