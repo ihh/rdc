@@ -23,10 +23,9 @@ const R = 'ArrowRight', U = 'ArrowUp';
 // --- keys, guards and the cursor
 {
   const { sim, game, N, term } = await setup(gameDir);
-  const me = game.byId.get('player'), puppet = game.byId.get('puppet');
+  const me = game.byId.get('player');
   assert.equal(me.site, 2 * N + 4, 'cursor starts on the first me');
   assert.equal(term(me.site), 'me');
-  assert.equal(term(puppet.site), 'w(me)');
   // hold right for 60 ticks: repeat(180, 90) at 60 Hz fires at 0, 11, 16, ..., 56
   game.keyDown(R);
   for (let k = 0; k < 60; k++) game.tick();
@@ -49,24 +48,17 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(game.meters.get('steps'), steps, 'and gains nothing');
 }
 
-// --- the puppet (a walker of the player's kind, no random rule) moves only by
-// its timer; NPC walkers, whose rule calls the same action, wander
+// --- NPC walkers, whose rule calls the walking action, wander; the walker of
+// the player's kind, with no such rule, stays put
 {
   const { sim, game, N, term } = await setup(gameDir, 7);
-  const puppet = game.byId.get('puppet'), start = puppet.site;
   const others0 = [5 * N + 4, 7 * N + 19];
-  let ticks = 0, offRow = 0;
-  for (; ticks < 300 && !game.over; ticks++) {
-    game.tick();
-    if (Math.floor(puppet.site / N) !== 6) offRow++;
-  }
-  assert.equal(offRow, 0, 'the puppet never left its row: no random steps');
-  const east = puppet.site - start;
-  assert.ok(east > 0 && east <= Math.floor(ticks / 15), `timer moved it east ${east} cells in ${ticks} ticks`);
+  for (let k = 0; k < 300 && !game.over; k++) game.tick();
+  assert.equal(term(6 * N + 2), 'w(me)', 'the walker without a random rule never moved');
   assert.ok(others0.some(i => term(i) !== 'w(npc)'), 'NPC walkers moved');
 }
 
-// --- receipts and endings: NPCs eat the coins, each pop scores 10, then win
+// --- gain/2 in a reaction and endings: NPCs eat the coins, 10 points each, then win
 {
   const { game } = await setup(gameDir, 3);
   let k = 0;
@@ -205,11 +197,11 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(game.views.get('player'), 7);
   assert.ok(game.meters.get('left') > 0);
   const meta = JSON.parse(fs.readFileSync(`${gemsDir}/model.json`));
-  assert.equal(meta.icons.length, 6);
+  assert.equal(meta.icons.length, 5);
   assert.equal(meta.icons[0].src, 'game-icons:delapouite/person');
 }
 
-// --- the ray guard, a cost with a refill, sight, and an input key
+// --- the ray guard, a gain(ammo, -1) with a refill, sight, and an input key
 {
   const { sim, game, N, term } = await setup(arcadeDir, 4);
   const tap = k => { game.keyDown(k); game.tick(); game.keyUp(k); game.tick(); };
@@ -367,6 +359,27 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.rmSync(tmp, { recursive: true });
 }
 
+// --- gain/2 in a reaction is counted exactly by every kernel: when every
+// cell of a board has decayed once, the meter holds the number of cells
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-gain-'));
+  fs.writeFileSync(`${tmp}/g.pl`, 'cell(a). cell(b).\nr(a, X, b, X, 0.3) :- cell(X), gain(decays, 1).\n');
+  const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/g.pl`, `${tmp}/g`], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const meta = JSON.parse(fs.readFileSync(`${tmp}/g/model.json`));
+  assert.deepEqual(meta.gains.meters, ['decays']);
+  const A = BigInt(meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
+  for (const k of ['uniformized', 'clocked', 'sum', 'direct']) {
+    const sim = await instantiate(fs.readFileSync(`${tmp}/g/model.wasm`), meta);
+    sim.configure(16, 16); sim.seed(5); sim.setKernel(k); sim.grid().fill(A);
+    let total = 0;
+    for (let t = 1; t <= 40; t++) { sim.runUntil(t); total += sim.takeGains().decays || 0; }
+    assert.equal(total, 256, `${k}: one gain per decay, 256 cells`);
+    assert.deepEqual(sim.takeGains(), {}, `${k}: the counters were cleared`);
+  }
+  fs.rmSync(tmp, { recursive: true });
+}
+
 // --- rejections
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-game-'));
@@ -382,6 +395,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('legend', base + "level(['aq']). legend(a, a).\n", 'level_char_without_legend');
   reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
   reject('input', base + 'q(X) :- input(w, X).\n', 'input_outside_reaction');
+  reject('gainout', base + 'q(X) :- gain(m, X).\n', 'gain_outside_reaction_or_action');
+  reject('gainnum', base + 'r(a, b(0), a, a, 1.0) :- N = 2, gain(m, N).\n', 'gain_needs_a_meter_and_a_number');
   reject('scroll', base + 'scroll(0, 1.0).\n', 'scroll_needs_a_view');
   reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });

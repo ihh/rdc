@@ -868,8 +868,8 @@ with icons (`icon(gem, 'lorc/cut-diamond', '#7fd4ff')`, from game-icons.net
 under CC BY 3.0, fetched from a fixed commit of their repository); hunters
 that crawl along their heading (a reaction calling their action, with `dir/3`
 weights facing the heading); stones dropped with WASD,
-an ordinary action with a cost (`cost(drop(_), stones, 1)` against a stock
-meter that refills, `refill(stones, 0.25)`); and three lives with `respawn/5`. Replay plays a game again from its seed and its
+an ordinary action that spends from a stock meter (`gain(stones, -1)` in its
+body, refused when the stock is empty; `refill(stones, 0.25)`); and three lives with `respawn/5`. Replay plays a game again from its seed and its
 log of keys and painting; Save replay writes that log as JSON.
 
 `models/games/dungeon.pl` is turn-based: `turns(player)` makes the world wait
@@ -899,7 +899,15 @@ only actions move it. There is no notion of control in the simulation: an NPC
 is a state whose own reactions call its actions, and the player is a state of
 its own kind (`walker(me)` beside `walker(npc)`) without them, written in
 ordinary Prolog. `runtime/rd_game.mjs` runs the tick loop (input, actions, simulation
-to the tick's end, `follows/2`, receipts, meters, endings) and has no DOM code.
+to the tick's end, `follows/2`, gains, meters, endings) and has no DOM code.
+
+Scoring is written where it happens: `gain(Meter, N)` in the body of a reaction
+or an action. `r(bolt(_), wolf(_), floor, floor, 30.0) :- gain(score, 10).`
+scores each kill; the kernel adds N to a counter when such an outcome fires (6
+instructions, only for those outcomes; models without `gain/2` compile to the
+same bytes as before), and the game layer collects the counters after each
+slice. In an action, `gain(bolts, -1)` spends a bolt, and the action is refused
+when the stock is empty.
 
 ## Pure Prolog simulator
 

@@ -11,17 +11,15 @@
 
 cell(wall). cell(floor). cell(coin).
 cell(me(D)) :- direction(D).            % you, facing D
-cell(got(D)) :- direction(D).           % you, on the coin you just took
 cell(dead).
 cell(wolf(D)) :- direction(D).
 cell(bolt(D)) :- direction(D).
-cell(kill).                             % a wolf a bolt just hit (a receipt)
 
 % bolts fly straight, kill the first wolf, and stop at anything else
 dir(bolt(D), D, 1). dir(bolt(_), _, 0).
 dir(wolf(D), D, 1). dir(wolf(_), _, 0).          % wolves act toward their heading
 r(bolt(D), floor, floor, bolt(D), 30.0).
-r(bolt(_), wolf(_), floor, kill, 30.0).
+r(bolt(_), wolf(_), floor, floor, 30.0) :- gain(score, 10).   % a kill scores 10
 r(bolt(_), X, floor, X, 30.0) :- cell(X), X \= floor, X \= wolf(_).
 
 % wolves turn now and then, and bite the player they face
@@ -29,21 +27,18 @@ r(wolf(D), X, wolf(E), X, 0.4) :- cell(X), direction(E), E \== D.
 r(wolf(D), me(_), wolf(D), dead, 6.0).
 
 color(wall, '#4a4440'). color(floor, '#17140f'). color(coin, '#17140f').
-color(me(_), '#17140f'). color(got(_), '#17140f'). color(dead, '#4a1010').
-color(wolf(_), '#17140f'). color(bolt(_), '#17140f'). color(kill, '#17140f').
+color(me(_), '#17140f'). color(dead, '#4a1010').
+color(wolf(_), '#17140f'). color(bolt(_), '#17140f').
 
 icon(wall, 'delapouite/brick-wall', '#7d756c').
 icon(coin, 'delapouite/two-coins', '#f2c14e').
 icon(me(_), 'lorc/arrowhead', '#7fe0ff').
-icon(got(_), 'lorc/arrowhead', '#7fe0ff').
 icon(dead, 'lorc/dread-skull', '#ff8080').
 icon(wolf(_), 'lorc/wolf-head', '#d9a3ff').
 icon(bolt(_), 'lorc/barbed-arrow', '#fff2a8').
-icon(kill, 'lorc/sword-wound', '#ff6060').
 % the arrows' art points down and right (135 degrees clockwise from up), the
 % wolf's to the right (90): the third argument turns them back
 rotate(me(D), D, -135) :- direction(D).
-rotate(got(D), D, -135) :- direction(D).
 rotate(wolf(D), D, -90) :- direction(D).
 rotate(bolt(D), D, -135) :- direction(D).
 
@@ -54,13 +49,12 @@ clock(me(_), 30, 0.25).                 % ... which come every quarter of a time
 sim_rate(0.2).                          % and the time between plays out at a fifth of real speed
 
 action(go(D), D, me(E), floor, floor, me(D), follow) :- direction(D), direction(E).
-action(go(D), D, me(E), coin, floor, got(D), follow) :- direction(D), direction(E).
+action(go(D), D, me(E), coin, floor, me(D), follow) :- direction(D), direction(E), gain(gold, 1).
 action(go(D), D, me(E), X, me(D), X, stay) :- direction(D), direction(E), cell(X).   % blocked: turn to face it
 action(prowl, D, wolf(D), floor, floor, wolf(D), follow) :- direction(D).
 r(A, B, C, D, 0.375) :- A = wolf(_), action(prowl, _, A, B, C, D, _).   % 1.5 a unit, all on the heading's bond
 
-action(fire, D, me(D), floor, me(D), bolt(D), stay) :- direction(D).
-cost(fire, bolts, 1).
+action(fire, D, me(D), floor, me(D), bolt(D), stay) :- direction(D), gain(bolts, -1).
 palette(_) :- fail.
 heading(me(D), D) :- direction(D).
 
@@ -72,8 +66,8 @@ cursor(player, first(me(_))).
 sight(player, 8).
 remember(player).
 view(player, 9).
-transparent(floor). transparent(coin). transparent(me(_)). transparent(got(_)).
-transparent(wolf(_)). transparent(bolt(_)). transparent(kill). transparent(dead).
+transparent(floor). transparent(coin). transparent(me(_)).
+transparent(wolf(_)). transparent(bolt(_)). transparent(dead).
 
 meter(gold, stock(0, 0, 999)).
 meter(left, count(coin)).
@@ -81,8 +75,6 @@ meter(score, stock(0, 0, 99999)).
 meter(lives, stock(3, 0, 3)).
 meter(bolts, stock(5, 0, 5)).
 refill(bolts, 0.05).
-receipt(got(D), gold, 1, me(D)).
-receipt(kill, score, 10, floor).
 lives(player, lives).
 respawn(player, dead, floor, me(0), start).
 show(gold, number(2), 'GOLD', top_left).

@@ -92,6 +92,7 @@
   "epochs":"mean",
   "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":2912},
   "format":"rd-wasm-v3",
+  "gains": {"meters": [], "offset":9064},
   "game":null,
   "grid_offset":9064,
   "groups": [

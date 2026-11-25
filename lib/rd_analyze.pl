@@ -146,8 +146,23 @@ clause_case(Model, Opts, CT, rc(I, H, Body, Line, Names), Case) :-
     Rows \== [],
     maplist(rec_name(N1), FinalKeys, KeyNames),
     maplist(rec_name(N1), Demoted, DemotedNames),
-    Case = case(_, I, Line, tests(MA, VA, MB, VB), KeyComps, Rows, Copies,
+    % the clause's gain(Meter, N) goals (rd_load) travel with its copies, as
+    % gain(MeterIndex, N) entries: the code that fires an outcome adds N to the
+    % meter's counter (rd_codegen); copying ignores them
+    clause_gains(I, GainEntries), append(Copies, GainEntries, Copies1),
+    Case = case(_, I, Line, tests(MA, VA, MB, VB), KeyComps, Rows, Copies1,
                 info(Desc, KeyNames, DemotedNames)).
+
+% gains by clause number; an unfolded branch ('3.2') has its clause's
+clause_gains(I, Entries) :-
+    ( nb_current(rd_clause_gains, CGs), nb_current(rd_gain_meters, Ms) -> true ; CGs = [], Ms = [] ),
+    root_clause(I, I0),
+    (   integer(I0), nth1(I0, CGs, Gs)
+    ->  findall(gain(K, N), ( member(M-N, Gs), nth0(K, Ms, M) ), Entries)
+    ;   Entries = [] ).
+root_clause(I, I) :- integer(I), !.
+root_clause(I, I0) :- atom(I), atomic_list_concat([A|_], '.', I), atom_number(A, I0), !.
+root_clause(_, none).
 
 %% Estimated cost of a clause: sum over its cases of (product of key-field
 %% ranges + a fixed per-case overhead standing for the case's tests and
@@ -488,8 +503,8 @@ src(a, A, _, A).
 src(b, _, B, B).
 
 apply_copies(Copies, Dst, A, B, Bits0, Bits) :-
-    foldl({Dst,A,B}/[cp(S,SO,W,D,DO),X0,X1]>>(
-              D == Dst -> src(S,A,B,V), X1 is X0 \/ (((V >> SO) /\ ((1<<W)-1)) << DO) ; X1 = X0),
+    foldl({Dst,A,B}/[Cp,X0,X1]>>(
+              Cp = cp(S,SO,W,D,DO), D == Dst -> src(S,A,B,V), X1 is X0 \/ (((V >> SO) /\ ((1<<W)-1)) << DO) ; X1 = X0),
           Copies, Bits0, Bits).
 
 %% ---------------------------------------------------------------------------
@@ -504,7 +519,7 @@ print_ir_summary(ir(CT, W, Cases, Bound, stats(NC, Entries, Outs))) :-
            ( case_table_size(case(Id,I,Line,_,KCs,Rows,Copies,_), Size),
              length(Rows, NR),
              aggregate_all(max(L), (member(_-Os,Rows), length(Os,L)), MaxL),
-             length(Copies, NCp),
+             include([C]>>(C = cp(_,_,_,_,_)), Copies, CpOnly), length(CpOnly, NCp),
              format('  case ~w  clause ~w (line ~w): ~w~n', [Id, I, Line, Desc]),
              format('      key ~w  table ~D (~D nonempty)  max outcomes/row ~w  copies ~w~n',
                     [KN, Size, NR, MaxL, NCp]),

@@ -6,15 +6,17 @@ There is no control bit and no `npc_rate`: an NPC is a state whose own
 reactions call its actions in ordinary Prolog
 (`r(A,B,C,D,R) :- A = walker(npc), action(step,_,A,B,C,D,_)`), and the player
 is a state of its own kind without them. A player's only edits are actions,
-so `place/3` became an action with `cost/3` against a stock meter
-(`refill/2`), and `stamp`, `sweep` and `shift` were removed. `turns(Id)` waits
+so `place/3` became an action spending from a stock meter (`refill/2`),
+and `stamp`, `sweep` and `shift` were removed. Scoring is `gain(Meter, N)` in
+the body of a reaction (counted by the kernel) or an action (applied by the
+layer); `gain/3`, `cost/3`, `receipt/4` and `timer/4` are gone. `turns(Id)` waits
 at each event of the player's clock (shape 1 for exponential waits).
 `respawn/5` takes a trigger pattern. Also implemented: replay, the `ray/2`
 guard with `transparent/1`, `sight/2` with `remember/1`, `view/2`, scrolling
 (`scroll/2`, `strip_size/1`, `strip_cell/3`, `offscreen/1`), `icon/2,3` with
 `rotate/2,3`, hex geometry, and `input/2` rates with `input_key/2`. Sections 2
 and 3 below are the study as written, and still describe the control bit,
-`npc_rate`, `place/3`, `stamp`, `sweep` and `shift`.
+`npc_rate`, `place/3`, `stamp`, `sweep`, `shift`, `receipt` and `timer`.
 
 ## 1. Summary
 

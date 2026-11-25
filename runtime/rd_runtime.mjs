@@ -222,6 +222,16 @@ export class Simulation {
     for (let i = 0; i < n; i++) res.push([u[3 * i + 1], u[3 * i + 2], f[3 * i]]);
     return res;
   }
+  // What reactions with gain(Meter, N) have added since the last call
+  // (counters in module memory, written by the kernel when such an outcome
+  // fires), as {meter: total}; the counters are cleared.
+  takeGains() {
+    const gm = this.meta.gains, out = {};
+    if (!gm || !gm.meters.length) return out;
+    const f = new Float64Array(this.x.memory.buffer, gm.offset, gm.meters.length);
+    gm.meters.forEach((m, k) => { if (f[k]) out[m] = f[k]; f[k] = 0; });
+    return out;
+  }
   // The time of site i's next clock event under the clocked kernel (its leaf
   // in the event tree), building the tree if need be; null when the clocked
   // kernel is not the one running (a switching module on another kernel, or a

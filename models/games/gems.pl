@@ -5,7 +5,7 @@
 % stock that refills slowly. Three lives.
 
 cell(rock). cell(floor). cell(gem). cell(stone).
-cell(player). cell(got). cell(hurt).
+cell(player). cell(hurt).
 cell(h(D)) :- direction(D).                     % a hunter heading D
 
 % hunters turn at random, and catch the player they face
@@ -13,11 +13,10 @@ r(h(D), X, h(E), X, 0.3) :- cell(X), direction(E), E \== D.
 r(h(D), player, h(D), hurt, 4.0).
 
 color(rock, '#3a3f47'). color(floor, '#12161d'). color(gem, '#12161d').
-color(stone, '#5b5348'). color(player, '#12161d'). color(got, '#12161d').
+color(stone, '#5b5348'). color(player, '#12161d').
 color(hurt, '#5a1a1a'). color(h(_), '#12161d').
 
 icon(player, 'delapouite/person', '#5fd3e8').
-icon(got, 'delapouite/person', '#5fd3e8').
 icon(gem, 'lorc/cut-diamond', '#7fd4ff').
 icon(stone, 'lorc/stone-block', '#c9b99a').
 icon(hurt, 'lorc/dread-skull', '#ff8080').
@@ -26,13 +25,12 @@ icon(h(_), 'lorc/ghost', '#e07ae6').
 % --- game layer ---------------------------------------------------------
 
 action(go(D), D, player, floor, floor, player, follow) :- direction(D).
-action(go(D), D, player, gem, floor, got, follow) :- direction(D).
+action(go(D), D, player, gem, floor, player, follow) :- direction(D), gain(gems, 1).
 action(crawl, D, h(D), floor, floor, h(D), follow) :- direction(D).
 dir(h(D), D, 1). dir(h(_), _, 0).               % hunters act toward their heading
 r(A, B, C, D, 0.5) :- A = h(_), action(crawl, _, A, B, C, D, _).   % 2 a unit, all on the heading's bond
 
-action(drop(D), D, player, floor, player, stone, stay) :- direction(D).
-cost(drop(_), stones, 1).
+action(drop(D), D, player, floor, player, stone, stay) :- direction(D), gain(stones, -1).
 palette(_) :- fail.                             % no free painting
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
@@ -48,7 +46,6 @@ meter(left, count(gem)).
 meter(lives, stock(3, 0, 3)).
 meter(stones, stock(3, 0, 3)).
 refill(stones, 0.25).
-receipt(got, gems, 1, player).
 lives(player, lives).
 respawn(player, hurt, floor, player, start).
 show(gems, number(3), 'GEMS', top_left).

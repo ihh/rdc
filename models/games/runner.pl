@@ -4,7 +4,7 @@
 % drones that fly at you (a reaction calling their action), shoot them with space,
 % and pick up gems.
 
-cell(empty). cell(rock). cell(gem). cell(ship). cell(got). cell(wreck). cell(boom).
+cell(empty). cell(rock). cell(gem). cell(ship). cell(wreck).
 cell(drone(D)) :- direction(D).
 cell(shot(D)) :- direction(D).
 
@@ -12,23 +12,21 @@ cell(shot(D)) :- direction(D).
 dir(shot(D), D, 1). dir(shot(_), _, 0).
 dir(drone(D), D, 1). dir(drone(_), _, 0).
 r(shot(D), empty, empty, shot(D), 6.0).
-r(shot(_), drone(_), empty, boom, 6.0).
+r(shot(_), drone(_), empty, empty, 6.0) :- gain(score, 10).
 r(shot(_), X, empty, X, 6.0) :- cell(X), X \= empty, X \= drone(_).
 % a drone that reaches the ship wrecks it
 r(drone(D), ship, drone(D), wreck, 8.0).
 
 color(empty, '#0b1018'). color(rock, '#3d4652'). color(gem, '#0b1018'). color(ship, '#0b1018').
-color(got, '#0b1018'). color(wreck, '#4a1010'). color(boom, '#0b1018').
+color(wreck, '#4a1010').
 color(drone(_), '#0b1018'). color(shot(_), '#0b1018').
 icon(rock, 'lorc/rock', '#6b7684').
 icon(gem, 'lorc/cut-diamond', '#7fd4ff').
 icon(ship, 'lorc/arrowhead', '#9ef0a0').
-icon(got, 'lorc/arrowhead', '#9ef0a0').
 icon(wreck, 'lorc/dread-skull', '#ff8080').
-icon(boom, 'lorc/sword-wound', '#ffb060').
 icon(drone(_), 'lorc/spark-spirit', '#e07ae6').
 icon(shot(_), 'lorc/barbed-arrow', '#fff2a8').
-rotate(ship, 0, -135). rotate(got, 0, -135).      % the arrows' art points down and right
+rotate(ship, 0, -135).      % the arrows' art points down and right
 rotate(shot(D), D, -135) :- direction(D).
 
 % --- game layer ---------------------------------------------------------
@@ -37,11 +35,10 @@ scroll(0, 2.0).                         % east, two cells per unit of time
 view(player, 7).
 
 action(go(D), D, ship, empty, empty, ship, follow) :- direction(D).
-action(go(D), D, ship, gem, empty, got, follow) :- direction(D).
+action(go(D), D, ship, gem, empty, ship, follow) :- direction(D), gain(gems, 1).
 action(fly, D, drone(D), empty, empty, drone(D), follow) :- direction(D).
 r(A, B, C, D, 0.75) :- A = drone(_), action(fly, _, A, B, C, D, _).   % 3 a unit, toward the heading
-action(fire, 0, ship, empty, ship, shot(0), stay).
-cost(fire, shots, 1).
+action(fire, 0, ship, empty, ship, shot(0), stay) :- gain(shots, -1).
 palette(_) :- fail.
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
@@ -53,8 +50,6 @@ meter(gems, stock(0, 0, 999)).
 meter(score, stock(0, 0, 99999)).
 meter(shots, stock(4, 0, 4)).
 refill(shots, 1.0).
-receipt(got, gems, 1, ship).
-receipt(boom, score, 10, empty).
 show(gems, number(3), 'GEMS', top_left).
 show(score, number(4), 'SCORE', top_right).
 show(shots, pips(4, '#fff2a8'), 'SHOTS', bottom_right).

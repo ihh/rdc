@@ -71,14 +71,13 @@ overwrites(c(G, _), c(G, none)).                % objects go on empty floor of t
 
 % blocks, dropped by the player from a stock of three that refills slowly
 action(drop(D), D, c(G, player), c(plain, none), c(G, player), c(plain, block), stay) :-
-    tile(G), direction(D).
-cost(drop(_), blocks, 1).
+    tile(G), direction(D), gain(blocks, -1).
 
-% walking: the same action for the player (by key) and for wanderers (at random)
+% walking (by key; every move counts), and wandering (by a reaction, below)
 action(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player), follow) :-
-    tile(G), tile(H), direction(D).
+    tile(G), tile(H), direction(D), gain(moves, 1).
 action(go(D), D, c(G, player), c(H, box), c(G, wait(D)), c(H, imp(D)), stay) :-
-    tile(G), tile(H), direction(D).
+    tile(G), tile(H), direction(D), gain(moves, 1).
 action(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker), follow) :-
     tile(G), tile(H), direction(D).
 r(A, B, C, D, 0.5) :- A = c(_, walker), action(wander, _, A, B, C, D, _).   % wanderers take it at random
@@ -93,7 +92,6 @@ follows(player, c(_, player)).      % after a push, the player is one cell on
 
 meter(boxes, count(c(plain, box))).
 meter(moves, stock(0, 0, 99999)).
-gain(go(_), moves, 1).
 show(boxes, number(2), 'BOXES LEFT', top_left).
 show(moves, number(4), 'MOVES', top_right).
 meter(lives, stock(3, 0, 3)).

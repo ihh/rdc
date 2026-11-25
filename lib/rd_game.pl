@@ -16,15 +16,12 @@ key(Cursor, Key, Name, Dir, Guard).   holds; Guard: pressed, released, held,
                                       repeat(DelayMs, IntervalMs), latest(Keys),
                                       cooldown(Ms), all(Gs), any(Gs), not(G)
 key_code(Key, Code).                  browser key name (default: see default_code/2)
-timer(Cursor, Ms, Name, Dir).         apply Name every Ms of game time
 cursor(Id, Start).                    Start: at(X, Y) or first(Pattern)
 follows(Id, Pattern).                 after each slice, if the state under the
                                       cursor does not match, move to the one
                                       matching site within one step, if unique
 meter(Name, Spec).                    stock(Initial, Min, Max), count(Pattern),
                                       supply(Particle)
-gain(Action, Meter, N).               add N when a player's Action changes the board
-receipt(State, Meter, N, After).      each State cell adds N to Meter and becomes After
 show(Meter, Style, Label, Corner).    number(Digits), bar(Max, Color), pips(Max, Color)
 over(Result, Condition, Message).     win or lose; Condition: under(Cursor, Pattern),
                                       lost(Cursor), meter(M, Op, N) (Op: le, ge, eq),
@@ -45,8 +42,11 @@ turns(Id).                            the world waits for a key at each update o
                                       state without one is not waited for
 rotate(Pattern, Dir).                 turn a state's icon toward Dir (icons face up);
 rotate(Pattern, Dir, Degrees).        Degrees turns art that faces elsewhere
-cost(Action, Meter, N).               a player's Action needs N in the stock Meter and
-                                      takes it when it changes the board
+gain(Meter, N)                        in the body of a reaction or an action: each firing
+                                      of the reaction, or each use of the action that
+                                      changes the board, adds N (a number written in
+                                      the clause) to the meter; an action is refused if
+                                      it would take a stock meter below its minimum
 refill(Meter, Rate).                  a stock meter gains Rate per unit of simulated time
 heading(State, Dir).                  the direction a key with Dir = own uses
                                       (default: the one direction an action has for
@@ -91,23 +91,14 @@ game_json(Model, CT, HCs, J) :-
     include([H-_]>>functor(H, action, 7), All, ActCs),
     action_table(M, ActCs, Deg, Table),
     maplist(action_json(Ctx), Table, Actions),
-    findall(N, member(a(N,_,_,_,_,_,_), Table), Ns0), sort(Ns0, Names),
+    findall(N, member(a(N,_,_,_,_,_,_,_), Table), Ns0), sort(Ns0, Names),
     answers(Model, HCs, heading(_, _), Hds),
     findall([C, D], ( member(heading(S, D), Hds), code(CT, S, C) ), Headings),
-    % gains, per action name
-    answers_open(Model, HCs, gain(_, _, _), Gs),     % the action may be a pattern
-    findall(_{ action: NS, meter: MS, n: G },
-            ( member(N, Names), member(gain(P, Me, G), Gs), \+ P \= N,
-              number(G), str(N, NS), str(Me, MS) ), Gains),
-    % costs (per action name) and refills of stock meters
-    answers_open(Model, HCs, cost(_, _, _), CsT),
-    findall(_{ action: NS, meter: MS, n: G },
-            ( member(N, Names), member(cost(P, Me, G), CsT), \+ P \= N,
-              ( number(G), G >= 0 -> true ; rd_error(bad_cost, cost(P, Me, G)) ), str(N, NS), str(Me, MS) ), Costs),
+    % refills of stock meters
     answers(Model, HCs, refill(_, _), RfT),
     findall(_{ meter: MS, rate: Rt }, ( member(refill(Me, Rt), RfT),
                                        ( number(Rt), Rt >= 0 -> true ; rd_error(bad_refill, refill(Me, Rt)) ), str(Me, MS) ), Refills),
-    % keys and timers
+    % keys
     answers(Model, HCs, key_code(_, _), KCs),
     % (a guard's ray pattern may hold variables; everything else is ground)
     answers_open(Model, HCs, key(_, _, _, _), K4),
@@ -119,17 +110,13 @@ game_json(Model, CT, HCs, J) :-
     findall(key(C, K, N, D, G), member(key(C, K, N, D, G), K5), Keys5),
     append(Keys4, Keys5, KeysT),
     maplist(key_json(Ctx, KCs, Names), KeysT, Keys),
-    answers(Model, HCs, timer(_, _, _, _), Ts),
-    maplist(timer_json(Ctx, Names), Ts, Timers),
     % cursors
     answers_open(Model, HCs, cursor(_, _), Cs),
     answers_open(Model, HCs, follows(_, _), Fs),
     maplist(cursor_json(Ctx, Fs), Cs, Cursors),
-    % meters, receipts, display, endings
+    % meters, display, endings
     answers_open(Model, HCs, meter(_, _), Ms),
     maplist(meter_json(Ctx), Ms, Meters),
-    answers_open(Model, HCs, receipt(_, _, _, _), Rs),
-    maplist(receipt_json(Ctx), Rs, Receipts),
     answers(Model, HCs, show(_, _, _, _), Ss),
     maplist(show_json, Ss, Shows),
     answers_open(Model, HCs, over(_, _, _), Os),
@@ -168,12 +155,12 @@ game_json(Model, CT, HCs, J) :-
     sort(CS0, CSs), findall(C, ( member(S1, CSs), code(CT, S1, C) ), Clocked),
     level_json(Model, CT, HCs, Level),
     J = _{ tick_rate: TickRate, sim_rate: SimRate,
-           actions: Actions, headings: Headings, gains: Gains, costs: Costs, refills: Refills,
-           keys: Keys, timers: Timers, respawns: Respawns, lives: Lives, views: Views,
+           actions: Actions, headings: Headings, refills: Refills,
+           keys: Keys, respawns: Respawns, lives: Lives, views: Views,
            input_keys: InputKeys,
            transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,
            scroll: Scroll, strip: Strip,
-           cursors: Cursors, meters: Meters, receipts: Receipts,
+           cursors: Cursors, meters: Meters,
            show: Shows, over: Overs, level: Level }.
 
 %% helpers
@@ -221,9 +208,10 @@ ticks(TickRate, Ms, T) :-
 
 %% actions
 
-action_json(ctx(_, CT, _), a(N, Dir, A, B, C, D, Mv),
-            _{ name: NS, dir: Dir, a: As, b: Bs, c: Cs, d: Ds, move: MvS }) :-
-    str(N, NS), maplist(code(CT), [A, B, C, D], [As, Bs, Cs, Ds]), atom_string(Mv, MvS).
+action_json(ctx(_, CT, _), a(N, Dir, A, B, C, D, Mv, Gs),
+            _{ name: NS, dir: Dir, a: As, b: Bs, c: Cs, d: Ds, move: MvS, gains: GJ }) :-
+    str(N, NS), maplist(code(CT), [A, B, C, D], [As, Bs, Cs, Ds]), atom_string(Mv, MvS),
+    findall([MS, G], ( member(Me-G, Gs), str(Me, MS) ), GJ).
 
 %% keys
 
@@ -263,11 +251,6 @@ guard_json(Ctx, KCs, any(Gs), _{ kind: "any", of: Js }) :- !, maplist(guard_json
 guard_json(Ctx, KCs, not(G), _{ kind: "not", of: J }) :- !, guard_json(Ctx, KCs, G, J).
 guard_json(_, _, G, _) :- rd_error(bad_key_guard, G).
 
-timer_json(ctx(_,_,TR), Names, timer(C, Ms, N, D), _{ cursor: CS, ticks: T, action: NS, dir: DJ }) :-
-    check_action(Names, N, timer(C)),
-    ( integer(D) -> DJ = D ; D == own -> DJ = "own" ; rd_error(timer_direction_not_an_index, timer(C, N, D)) ),
-    ticks(TR, Ms, T), str(C, CS), str(N, NS).
-
 %% cursors
 
 cursor_json(Ctx, Fs, cursor(Id, Start), _{ id: IdS, start: SJ, follows: FJ }) :-
@@ -288,17 +271,6 @@ meter_json(Ctx, meter(N, Spec), J) :-
     ;   Spec = supply(P), Ctx = ctx(_, CT, _)
     ->  code(CT, P, C), J = _{ name: NS, kind: "supply", particle: C }
     ;   rd_error(bad_meter, meter(N, Spec)) ).
-
-% After may use S's variables: tabulated over the states S matches.
-receipt_json(ctx(Model, CT, _), receipt(S, Me, N, After), _{ map: Pairs, meter: MS, n: N }) :-
-    ( number(N), atomic(Me) -> true ; rd_error(bad_receipt, receipt(S, Me, N, After)) ),
-    model_module(Model, M),
-    CellG = cell(S),
-    run_bounded(Model, findall(S-After, ( M:CellG, ground(After) ), SA0), receipt), sort(SA0, SA),
-    ( SA == [] -> rd_error(receipt_matches_no_state, S) ; true ),
-    length(SA, NS), ( NS =< 65536 -> true ; rd_error(receipt_table_over_budget, S) ),
-    findall([SC, AC], ( member(S1-A1, SA), code(CT, S1, SC), code(CT, A1, AC) ), Pairs),
-    str(Me, MS).
 
 show_json(show(Me, Style, Label, Corner), _{ meter: MS, style: SJ, label: LS, corner: CS }) :-
     str(Me, MS), str(Label, LS),

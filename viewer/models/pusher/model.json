@@ -127,7 +127,7 @@
       "id":9,
       "key_components":2,
       "key_fields": ["a@1", "b@1" ],
-      "line":84,
+      "line":83,
       "max_row":1,
       "nonempty_rows":4,
       "table_size":4
@@ -249,84 +249,577 @@
   "epochs":"mean",
   "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":3888},
   "format":"rd-wasm-v3",
+  "gains": {"meters": [], "offset":10040},
   "game": {
     "actions": [
-      {"a":"21", "b":"19", "c":"21", "d":"3", "dir":0, "move":"stay", "name":"drop(0)"},
-      {"a":"23", "b":"19", "c":"23", "d":"3", "dir":0, "move":"stay", "name":"drop(0)"},
-      {"a":"21", "b":"19", "c":"21", "d":"3", "dir":1, "move":"stay", "name":"drop(1)"},
-      {"a":"23", "b":"19", "c":"23", "d":"3", "dir":1, "move":"stay", "name":"drop(1)"},
-      {"a":"21", "b":"19", "c":"21", "d":"3", "dir":2, "move":"stay", "name":"drop(2)"},
-      {"a":"23", "b":"19", "c":"23", "d":"3", "dir":2, "move":"stay", "name":"drop(2)"},
-      {"a":"21", "b":"19", "c":"21", "d":"3", "dir":3, "move":"stay", "name":"drop(3)"},
-      {"a":"23", "b":"19", "c":"23", "d":"3", "dir":3, "move":"stay", "name":"drop(3)"},
-      {"a":"21", "b":"17", "c":"17", "d":"21", "dir":0, "move":"follow", "name":"go(0)"},
-      {"a":"21", "b":"19", "c":"17", "d":"23", "dir":0, "move":"follow", "name":"go(0)"},
-      {"a":"23", "b":"17", "c":"19", "d":"21", "dir":0, "move":"follow", "name":"go(0)"},
-      {"a":"23", "b":"19", "c":"19", "d":"23", "dir":0, "move":"follow", "name":"go(0)"},
-      {"a":"21", "b":"17", "c":"17", "d":"21", "dir":1, "move":"follow", "name":"go(1)"},
-      {"a":"21", "b":"19", "c":"17", "d":"23", "dir":1, "move":"follow", "name":"go(1)"},
-      {"a":"23", "b":"17", "c":"19", "d":"21", "dir":1, "move":"follow", "name":"go(1)"},
-      {"a":"23", "b":"19", "c":"19", "d":"23", "dir":1, "move":"follow", "name":"go(1)"},
-      {"a":"21", "b":"17", "c":"17", "d":"21", "dir":2, "move":"follow", "name":"go(2)"},
-      {"a":"21", "b":"19", "c":"17", "d":"23", "dir":2, "move":"follow", "name":"go(2)"},
-      {"a":"23", "b":"17", "c":"19", "d":"21", "dir":2, "move":"follow", "name":"go(2)"},
-      {"a":"23", "b":"19", "c":"19", "d":"23", "dir":2, "move":"follow", "name":"go(2)"},
-      {"a":"21", "b":"17", "c":"17", "d":"21", "dir":3, "move":"follow", "name":"go(3)"},
-      {"a":"21", "b":"19", "c":"17", "d":"23", "dir":3, "move":"follow", "name":"go(3)"},
-      {"a":"23", "b":"17", "c":"19", "d":"21", "dir":3, "move":"follow", "name":"go(3)"},
-      {"a":"23", "b":"19", "c":"19", "d":"23", "dir":3, "move":"follow", "name":"go(3)"},
-      {"a":"21", "b":"5", "c":"25", "d":"13", "dir":0, "move":"stay", "name":"go(0)"},
-      {"a":"21", "b":"7", "c":"25", "d":"15", "dir":0, "move":"stay", "name":"go(0)"},
-      {"a":"23", "b":"5", "c":"27", "d":"13", "dir":0, "move":"stay", "name":"go(0)"},
-      {"a":"23", "b":"7", "c":"27", "d":"15", "dir":0, "move":"stay", "name":"go(0)"},
-      {"a":"21", "b":"5", "c":"57", "d":"45", "dir":1, "move":"stay", "name":"go(1)"},
-      {"a":"21", "b":"7", "c":"57", "d":"47", "dir":1, "move":"stay", "name":"go(1)"},
-      {"a":"23", "b":"5", "c":"59", "d":"45", "dir":1, "move":"stay", "name":"go(1)"},
-      {"a":"23", "b":"7", "c":"59", "d":"47", "dir":1, "move":"stay", "name":"go(1)"},
-      {"a":"21", "b":"5", "c":"89", "d":"77", "dir":2, "move":"stay", "name":"go(2)"},
-      {"a":"21", "b":"7", "c":"89", "d":"79", "dir":2, "move":"stay", "name":"go(2)"},
-      {"a":"23", "b":"5", "c":"91", "d":"77", "dir":2, "move":"stay", "name":"go(2)"},
-      {"a":"23", "b":"7", "c":"91", "d":"79", "dir":2, "move":"stay", "name":"go(2)"},
-      {"a":"21", "b":"5", "c":"121", "d":"109", "dir":3, "move":"stay", "name":"go(3)"},
-      {"a":"21", "b":"7", "c":"121", "d":"111", "dir":3, "move":"stay", "name":"go(3)"},
-      {"a":"23", "b":"5", "c":"123", "d":"109", "dir":3, "move":"stay", "name":"go(3)"},
-      {"a":"23", "b":"7", "c":"123", "d":"111", "dir":3, "move":"stay", "name":"go(3)"},
-      {"a":"29", "b":"17", "c":"17", "d":"29", "dir":0, "move":"follow", "name":"wander"},
-      {"a":"29", "b":"19", "c":"17", "d":"31", "dir":0, "move":"follow", "name":"wander"},
-      {"a":"31", "b":"17", "c":"19", "d":"29", "dir":0, "move":"follow", "name":"wander"},
-      {"a":"31", "b":"19", "c":"19", "d":"31", "dir":0, "move":"follow", "name":"wander"},
-      {"a":"29", "b":"17", "c":"17", "d":"29", "dir":1, "move":"follow", "name":"wander"},
-      {"a":"29", "b":"19", "c":"17", "d":"31", "dir":1, "move":"follow", "name":"wander"},
-      {"a":"31", "b":"17", "c":"19", "d":"29", "dir":1, "move":"follow", "name":"wander"},
-      {"a":"31", "b":"19", "c":"19", "d":"31", "dir":1, "move":"follow", "name":"wander"},
-      {"a":"29", "b":"17", "c":"17", "d":"29", "dir":2, "move":"follow", "name":"wander"},
-      {"a":"29", "b":"19", "c":"17", "d":"31", "dir":2, "move":"follow", "name":"wander"},
-      {"a":"31", "b":"17", "c":"19", "d":"29", "dir":2, "move":"follow", "name":"wander"},
-      {"a":"31", "b":"19", "c":"19", "d":"31", "dir":2, "move":"follow", "name":"wander"},
-      {"a":"29", "b":"17", "c":"17", "d":"29", "dir":3, "move":"follow", "name":"wander"},
-      {"a":"29", "b":"19", "c":"17", "d":"31", "dir":3, "move":"follow", "name":"wander"},
-      {"a":"31", "b":"17", "c":"19", "d":"29", "dir":3, "move":"follow", "name":"wander"},
-      {"a":"31", "b":"19", "c":"19", "d":"31", "dir":3, "move":"follow", "name":"wander"}
+      {
+	"a":"21",
+	"b":"19",
+	"c":"21",
+	"d":"3",
+	"dir":0,
+	"gains": [ ["blocks", -1 ] ],
+	"move":"stay",
+	"name":"drop(0)"
+      },
+      {
+	"a":"23",
+	"b":"19",
+	"c":"23",
+	"d":"3",
+	"dir":0,
+	"gains": [ ["blocks", -1 ] ],
+	"move":"stay",
+	"name":"drop(0)"
+      },
+      {
+	"a":"21",
+	"b":"19",
+	"c":"21",
+	"d":"3",
+	"dir":1,
+	"gains": [ ["blocks", -1 ] ],
+	"move":"stay",
+	"name":"drop(1)"
+      },
+      {
+	"a":"23",
+	"b":"19",
+	"c":"23",
+	"d":"3",
+	"dir":1,
+	"gains": [ ["blocks", -1 ] ],
+	"move":"stay",
+	"name":"drop(1)"
+      },
+      {
+	"a":"21",
+	"b":"19",
+	"c":"21",
+	"d":"3",
+	"dir":2,
+	"gains": [ ["blocks", -1 ] ],
+	"move":"stay",
+	"name":"drop(2)"
+      },
+      {
+	"a":"23",
+	"b":"19",
+	"c":"23",
+	"d":"3",
+	"dir":2,
+	"gains": [ ["blocks", -1 ] ],
+	"move":"stay",
+	"name":"drop(2)"
+      },
+      {
+	"a":"21",
+	"b":"19",
+	"c":"21",
+	"d":"3",
+	"dir":3,
+	"gains": [ ["blocks", -1 ] ],
+	"move":"stay",
+	"name":"drop(3)"
+      },
+      {
+	"a":"23",
+	"b":"19",
+	"c":"23",
+	"d":"3",
+	"dir":3,
+	"gains": [ ["blocks", -1 ] ],
+	"move":"stay",
+	"name":"drop(3)"
+      },
+      {
+	"a":"21",
+	"b":"17",
+	"c":"17",
+	"d":"21",
+	"dir":0,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(0)"
+      },
+      {
+	"a":"21",
+	"b":"19",
+	"c":"17",
+	"d":"23",
+	"dir":0,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(0)"
+      },
+      {
+	"a":"23",
+	"b":"17",
+	"c":"19",
+	"d":"21",
+	"dir":0,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(0)"
+      },
+      {
+	"a":"23",
+	"b":"19",
+	"c":"19",
+	"d":"23",
+	"dir":0,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(0)"
+      },
+      {
+	"a":"21",
+	"b":"17",
+	"c":"17",
+	"d":"21",
+	"dir":1,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(1)"
+      },
+      {
+	"a":"21",
+	"b":"19",
+	"c":"17",
+	"d":"23",
+	"dir":1,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(1)"
+      },
+      {
+	"a":"23",
+	"b":"17",
+	"c":"19",
+	"d":"21",
+	"dir":1,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(1)"
+      },
+      {
+	"a":"23",
+	"b":"19",
+	"c":"19",
+	"d":"23",
+	"dir":1,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(1)"
+      },
+      {
+	"a":"21",
+	"b":"17",
+	"c":"17",
+	"d":"21",
+	"dir":2,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(2)"
+      },
+      {
+	"a":"21",
+	"b":"19",
+	"c":"17",
+	"d":"23",
+	"dir":2,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(2)"
+      },
+      {
+	"a":"23",
+	"b":"17",
+	"c":"19",
+	"d":"21",
+	"dir":2,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(2)"
+      },
+      {
+	"a":"23",
+	"b":"19",
+	"c":"19",
+	"d":"23",
+	"dir":2,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(2)"
+      },
+      {
+	"a":"21",
+	"b":"17",
+	"c":"17",
+	"d":"21",
+	"dir":3,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(3)"
+      },
+      {
+	"a":"21",
+	"b":"19",
+	"c":"17",
+	"d":"23",
+	"dir":3,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(3)"
+      },
+      {
+	"a":"23",
+	"b":"17",
+	"c":"19",
+	"d":"21",
+	"dir":3,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(3)"
+      },
+      {
+	"a":"23",
+	"b":"19",
+	"c":"19",
+	"d":"23",
+	"dir":3,
+	"gains": [ ["moves", 1 ] ],
+	"move":"follow",
+	"name":"go(3)"
+      },
+      {
+	"a":"21",
+	"b":"5",
+	"c":"25",
+	"d":"13",
+	"dir":0,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(0)"
+      },
+      {
+	"a":"21",
+	"b":"7",
+	"c":"25",
+	"d":"15",
+	"dir":0,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(0)"
+      },
+      {
+	"a":"23",
+	"b":"5",
+	"c":"27",
+	"d":"13",
+	"dir":0,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(0)"
+      },
+      {
+	"a":"23",
+	"b":"7",
+	"c":"27",
+	"d":"15",
+	"dir":0,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(0)"
+      },
+      {
+	"a":"21",
+	"b":"5",
+	"c":"57",
+	"d":"45",
+	"dir":1,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(1)"
+      },
+      {
+	"a":"21",
+	"b":"7",
+	"c":"57",
+	"d":"47",
+	"dir":1,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(1)"
+      },
+      {
+	"a":"23",
+	"b":"5",
+	"c":"59",
+	"d":"45",
+	"dir":1,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(1)"
+      },
+      {
+	"a":"23",
+	"b":"7",
+	"c":"59",
+	"d":"47",
+	"dir":1,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(1)"
+      },
+      {
+	"a":"21",
+	"b":"5",
+	"c":"89",
+	"d":"77",
+	"dir":2,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(2)"
+      },
+      {
+	"a":"21",
+	"b":"7",
+	"c":"89",
+	"d":"79",
+	"dir":2,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(2)"
+      },
+      {
+	"a":"23",
+	"b":"5",
+	"c":"91",
+	"d":"77",
+	"dir":2,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(2)"
+      },
+      {
+	"a":"23",
+	"b":"7",
+	"c":"91",
+	"d":"79",
+	"dir":2,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(2)"
+      },
+      {
+	"a":"21",
+	"b":"5",
+	"c":"121",
+	"d":"109",
+	"dir":3,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(3)"
+      },
+      {
+	"a":"21",
+	"b":"7",
+	"c":"121",
+	"d":"111",
+	"dir":3,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(3)"
+      },
+      {
+	"a":"23",
+	"b":"5",
+	"c":"123",
+	"d":"109",
+	"dir":3,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(3)"
+      },
+      {
+	"a":"23",
+	"b":"7",
+	"c":"123",
+	"d":"111",
+	"dir":3,
+	"gains": [ ["moves", 1 ] ],
+	"move":"stay",
+	"name":"go(3)"
+      },
+      {
+	"a":"29",
+	"b":"17",
+	"c":"17",
+	"d":"29",
+	"dir":0,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"29",
+	"b":"19",
+	"c":"17",
+	"d":"31",
+	"dir":0,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"31",
+	"b":"17",
+	"c":"19",
+	"d":"29",
+	"dir":0,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"31",
+	"b":"19",
+	"c":"19",
+	"d":"31",
+	"dir":0,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"29",
+	"b":"17",
+	"c":"17",
+	"d":"29",
+	"dir":1,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"29",
+	"b":"19",
+	"c":"17",
+	"d":"31",
+	"dir":1,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"31",
+	"b":"17",
+	"c":"19",
+	"d":"29",
+	"dir":1,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"31",
+	"b":"19",
+	"c":"19",
+	"d":"31",
+	"dir":1,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"29",
+	"b":"17",
+	"c":"17",
+	"d":"29",
+	"dir":2,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"29",
+	"b":"19",
+	"c":"17",
+	"d":"31",
+	"dir":2,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"31",
+	"b":"17",
+	"c":"19",
+	"d":"29",
+	"dir":2,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"31",
+	"b":"19",
+	"c":"19",
+	"d":"31",
+	"dir":2,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"29",
+	"b":"17",
+	"c":"17",
+	"d":"29",
+	"dir":3,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"29",
+	"b":"19",
+	"c":"17",
+	"d":"31",
+	"dir":3,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"31",
+	"b":"17",
+	"c":"19",
+	"d":"29",
+	"dir":3,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      },
+      {
+	"a":"31",
+	"b":"19",
+	"c":"19",
+	"d":"31",
+	"dir":3,
+	"gains": [],
+	"move":"follow",
+	"name":"wander"
+      }
     ],
     "clocked": [],
-    "costs": [
-      {"action":"drop(0)", "meter":"blocks", "n":1},
-      {"action":"drop(1)", "meter":"blocks", "n":1},
-      {"action":"drop(2)", "meter":"blocks", "n":1},
-      {"action":"drop(3)", "meter":"blocks", "n":1}
-    ],
     "cursors": [
       {
 	"follows": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"21"} ],
 	"id":"player",
 	"start": {"first": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"21"} ]}
       }
-    ],
-    "gains": [
-      {"action":"go(0)", "meter":"moves", "n":1},
-      {"action":"go(1)", "meter":"moves", "n":1},
-      {"action":"go(2)", "meter":"moves", "n":1},
-      {"action":"go(3)", "meter":"moves", "n":1}
     ],
     "headings": [],
     "input_keys": [],
@@ -709,7 +1202,6 @@
 	"result":"win"
       }
     ],
-    "receipts": [],
     "refills": [ {"meter":"blocks", "rate":0.1} ],
     "respawns": [ {"cursor":"player", "residue": [ ["9", "17" ],  ["11", "19" ] ], "site":"start", "spawn":"23"} ],
     "rotations":null,
@@ -744,7 +1236,6 @@
     "sim_rate":1.0,
     "strip":null,
     "tick_rate":60,
-    "timers": [],
     "transparent":null,
     "turns":null,
     "views": []
@@ -926,7 +1417,7 @@
   "unfolding": [
     "clause 2 (line 23): unfolded blocks/1 into 2 branch(es), est. table 156 -> 127",
     "clause 4 (line 27): unfolded settled/1 into 4 branch(es), est. table 156 -> 135",
-    "clause 6 (line 84): unfolded action/7 into 1 branch(es), est. table 15,408 -> 36"
+    "clause 6 (line 83): unfolded action/7 into 1 branch(es), est. table 15,408 -> 36"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

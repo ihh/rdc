@@ -9,7 +9,7 @@ export class Game {
     this.sim = sim; this.meta = meta; this.box = box; this.g = g;
     this.dt = g.sim_rate / g.tick_rate;           // simulated time per tick
     this.actions = new Map(g.actions.map(a => [`${a.name}|${a.dir}|${a.a}|${a.b}`,
-      { c: BigInt(a.c), d: BigInt(a.d), move: a.move }]));
+      { c: BigInt(a.c), d: BigInt(a.d), move: a.move, gains: a.gains }]));
     // Dir = own: the state's heading/2, or the one direction an action has for it
     this.headings = new Map(g.headings.map(([c, d]) => [BigInt(c), d]));
     this.actionDirs = new Map();
@@ -22,8 +22,6 @@ export class Game {
     this.livesOf = new Map(g.lives.map(l => [l.cursor, l.meter]));
     this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
     this.clocked = new Set((g.clocked || []).map(BigInt));   // states with clock/2,3
-    this.costs = new Map();             // action -> [{meter, n}]: what it takes from stock meters
-    for (const x of g.costs) { if (!this.costs.has(x.action)) this.costs.set(x.action, []); this.costs.get(x.action).push(x); }
     this.transparent = g.transparent && prepareCases(g.transparent);
     this.sights = new Map(g.sights.map(x => [x.cursor, x]));
     // rotate/2,3: state -> the angle to draw its icon at (icons face up)
@@ -36,12 +34,9 @@ export class Game {
     }));
     this.scroll = g.scroll;              // {dir, speed} or null
     this.strip = g.strip && { ...g.strip, cells: g.strip.cells.map(BigInt) };
-    this.gains = new Map();
-    for (const x of g.gains) { if (!this.gains.has(x.action)) this.gains.set(x.action, []); this.gains.get(x.action).push(x); }
     this.bindings = g.keys.map((b, n) => ({ ...b, n }));
     this.prepGuards(this.bindings.map(b => b.guard));
     this.meterSpecs = g.meters.map(m => ({ ...m, cases: m.cases && prepareCases(m.cases) }));
-    this.receipts = g.receipts.map(r => ({ ...r, map: new Map(r.map.map(([a, b]) => [BigInt(a), BigInt(b)])) }));
     this.overs = g.over.map(o => ({ ...o, condition: prepCond(o.condition) }));
   }
 
@@ -137,7 +132,6 @@ export class Game {
       if (c && !c.ready) continue;   // waiting for its update (turns)
       if (this.guard(b.guard, b, k) && this.apply(b.cursor, b.action, b.dir)) { this.lastChange.set(b.n, k); acted = true; this.spent(c); }
     }
-    for (const t of this.g.timers) if ((k + 1) % t.ticks === 0) this.apply(t.cursor, t.action, t.dir);
     // 3. simulate a tick's span; with turns(Id), not while Id's cursor is ready
     // to act, and never past its next update
     const before = this.sim.time(), tc = this.turnOf && this.byId.get(this.turnOf);
@@ -151,8 +145,8 @@ export class Game {
     // 4. follow, then respawn a cursor whose state calls for it
     for (const c of this.cursors) if (c.follows) this.follow(c);
     for (const r of this.respawnSpecs) this.respawn(r);
-    // 5. harvest receipts, refill supplies
-    if (this.receipts.length) this.harvest();
+    // 5. what reactions scored (gain/2, counted by the kernel), refills
+    for (const [meter, n] of Object.entries(this.sim.takeGains())) this.add(meter, n);
     if (this.box) this.box.advance(advanced);
     for (const r of this.g.refills) this.add(r.meter, r.rate * advanced);   // refill/2
     // 6. meters, 7. endings
@@ -193,14 +187,12 @@ export class Game {
     const act = this.actions.get(`${name}|${dir}|${a}|${b}`);
     if (!act) return false;
     const changed = act.c !== a || act.d !== b || act.move === 'follow';
-    // cost/3: the action needs its costs in stock, and takes them if it changes the board
-    const costs = this.costs.get(name) || [];
-    if (changed && costs.some(x => (this.meters.get(x.meter) ?? 0) < x.n)) return false;
-    if (changed) for (const x of costs) this.add(x.meter, -x.n);
+    // gain/2 in the action: refused if a stock meter would go below its minimum
+    if (changed && act.gains.some(([m, n]) => n < 0 && !this.affords(m, -n))) return false;
     g[i] = act.c; g[j] = act.d;
     if (act.move === 'follow') c.site = j;
     this.sim.touch(i); this.sim.touch(j);
-    if (changed) for (const x of this.gains.get(name) || []) this.add(x.meter, x.n);
+    if (changed) for (const [m, n] of act.gains) this.add(m, n);
     return changed;
   }
 
@@ -371,13 +363,9 @@ export class Game {
     if (meter !== undefined) this.add(meter, -1);
   }
 
-  harvest() {
-    const g = this.sim.grid();
-    for (let i = 0; i < g.length; i++)
-      for (const r of this.receipts) {
-        const after = r.map.get(g[i]);
-        if (after !== undefined) { this.add(r.meter, r.n); g[i] = after; this.sim.touch(i); break; }
-      }
+  affords(meter, n) {
+    const m = this.meterSpecs.find(s => s.name === meter);
+    return !m || m.kind !== 'stock' || this.meters.get(meter) - n >= m.min;
   }
 
   add(meter, n) {

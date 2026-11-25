@@ -129,7 +129,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   SegBytes = [] ),
     length(SegBytes, NSegBytes),
     ZigOff is (SegOff + NSegBytes + 7) // 8 * 8, nb_setval(rd_zig_off, ZigOff),
-    zig_table_bytes(ZigBytes), length(ZigBytes, NZig), End is ZigOff + NZig,
+    zig_table_bytes(ZigBytes), length(ZigBytes, NZig), ZigEnd is ZigOff + NZig,
+    % gain(Meter, N) counters: one f64 per meter, added to when an outcome of
+    % a clause with gains fires; the game layer reads and clears them
+    ( nb_current(rd_gain_meters, GainMeters) -> true ; GainMeters = [] ),
+    length(GainMeters, NGain), GainOff is (ZigEnd + 7) // 8 * 8, nb_setval(rd_gain_off, GainOff),
+    End is GainOff + 8 * NGain,
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -356,6 +361,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   TMode = _{ kind: "thinning" } ),
     ( nb_current(rd_input_names, INs) -> true ; INs = [] ),
     findall(S, ( member(N, INs), atom_string(N, S) ), InputsJ),
+    findall(S, ( member(N, GainMeters), atom_string(N, S) ), GainMetersJ),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
     ( nb_getval(rd_epochs, batch(_)) -> EpochsJ = batch ; nb_getval(rd_epochs, EpochsJ) ),
@@ -365,7 +371,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode, inputs: InputsJ, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
+              time_mode: TMode, inputs: InputsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds, kernel: KernelJ,
               certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -684,9 +690,16 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
 
 fire_attempt(Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
+    gain_instrs(Copies, GI),
     append([ [i32_const(0), local_get(4), i64_load(8)], CC,
              [i64_store(0), i32_const(0), local_get(4), i64_load(16)], CD,
-             [i64_store(8), i32_const(1), return] ], Body).
+             [i64_store(8)], GI, [i32_const(1), return] ], Body).
+
+% counter[k] += N for each gain(k, N) the outcome's clause carries
+gain_instrs(Copies, Is) :-
+    findall(I, ( member(gain(K, N), Copies), nb_getval(rd_gain_off, Off), A is Off + 8 * K, F is float(N),
+                 I = [i32_const(A), i32_const(A), f64_load(0), f64_const(F), f64_add, f64_store(0)] ), Iss),
+    append(Iss, Is).
 
 fire_enumerate(Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
@@ -1604,7 +1617,7 @@ group_meta(PUs, _{ units: NU, unit_sizes: Sizes, origins: Os, comps: CompsJ }) :
 case_meta(case(Id,I,Line,_,KCs,Rows,Copies,info(Desc,KN,DN)), D) :-
     foldl([kc(_,_,_,R,_),P0,P1]>>(P1 is P0*R), KCs, 1, Size),
     aggregate_all(max(L), (member(_-Os, Rows), length(Os, L)), MaxRow),
-    length(Rows, NR), length(Copies, NC), length(KCs, NK),
+    length(Rows, NR), include([C]>>(C = cp(_,_,_,_,_)), Copies, CpOnly), length(CpOnly, NC), length(KCs, NK),
     format(string(Is), '~w', [I]),
     format(string(DescS), '~w', [Desc]),
     maplist([X,Y]>>format(string(Y),'~w',[X]), KN, KNs),
