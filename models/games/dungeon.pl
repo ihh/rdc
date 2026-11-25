@@ -1,11 +1,10 @@
-% Dungeon: a turn-based crawl. Your cell has a clock (a quarter of a time unit,
-% nearly regular); at each of its updates the world waits for your key
-% (turns/1), and between them it plays out at a fifth of real speed (sim_rate/1),
-% so you can watch bolts fly.
+% Dungeon: a turn-based crawl. Your cell has a clock (a turn every 1.25
+% seconds or so, nearly regular); at each of its updates the world waits for
+% your key (turns/1). Every rate is slowed fivefold by slow/2 (ordinary
+% Prolog), so you can watch bolts fly.
 % You see what is in your line of sight (sight/2, transparent/1) and remember
 % what you have seen. Arrow keys move and turn you; space fires a bolt the
-% way you face, but only with a wolf in a clear line (a ray/2 guard), from a
-% stock of five. Wolves prowl along their heading (a reaction calling their action)
+% way you face, from a stock of five. Wolves prowl along their heading (a reaction calling their action)
 % and bite what they face. Collect the coins. Icons turn with their heading
 % (rotate/3).
 
@@ -18,13 +17,13 @@ cell(bolt(D)) :- direction(D).
 % bolts fly straight, kill the first wolf, and stop at anything else
 dir(bolt(D), D, 1). dir(bolt(_), _, 0).
 dir(wolf(D), D, 1). dir(wolf(_), _, 0).          % wolves act toward their heading
-r(bolt(D), floor, floor, bolt(D), 30.0).
-r(bolt(_), wolf(_), floor, floor, 30.0) :- gain(score, 10).   % a kill scores 10
-r(bolt(_), X, floor, X, 30.0) :- cell(X), X \= floor, X \= wolf(_).
+r(bolt(D), floor, floor, bolt(D), R) :- slow(30, R).
+r(bolt(_), wolf(_), floor, floor, R) :- slow(30, R), gain(score, 10).   % a kill scores 10
+r(bolt(_), X, floor, X, R) :- cell(X), X \= floor, X \= wolf(_), slow(30, R).
 
 % wolves turn now and then, and bite the player they face
-r(wolf(D), X, wolf(E), X, 0.4) :- cell(X), direction(E), E \== D.
-r(wolf(D), me(_), wolf(D), dead, 6.0).
+r(wolf(D), X, wolf(E), X, R) :- cell(X), direction(E), E \== D, slow(0.4, R).
+r(wolf(D), me(_), wolf(D), dead, R) :- slow(6, R), gain(lives, -1).
 
 color(wall, '#4a4440'). color(floor, '#17140f'). color(coin, '#17140f').
 color(me(_), '#17140f'). color(dead, '#4a1010').
@@ -45,16 +44,16 @@ rotate(bolt(D), D, -135) :- direction(D).
 % --- game layer ---------------------------------------------------------
 
 turns(player).                          % the world waits for you at each of your updates
-clock(me(_), 30, 0.25).                 % ... which come every quarter of a time unit or so
-sim_rate(0.2).                          % and the time between plays out at a fifth of real speed
+clock(me(_), 30, 1.25).                 % ... which come every 1.25 seconds or so
+slow(R0, R) :- R is R0 / 5.             % the world at a fifth of its natural speed
 
-action(go(D), D, me(E), floor, floor, me(D), follow) :- direction(D), direction(E).
-action(go(D), D, me(E), coin, floor, me(D), follow) :- direction(D), direction(E), gain(gold, 1).
-action(go(D), D, me(E), X, me(D), X, stay) :- direction(D), direction(E), cell(X).   % blocked: turn to face it
-action(prowl, D, wolf(D), floor, floor, wolf(D), follow) :- direction(D).
-r(A, B, C, D, 0.375) :- A = wolf(_), action(prowl, _, A, B, C, D, _).   % 1.5 a unit, all on the heading's bond
+action(go(D), D, me(E), floor, floor, me(D)) :- direction(D), direction(E), move(player).
+action(go(D), D, me(E), coin, floor, me(D)) :- direction(D), direction(E), gain(gold, 1), move(player).
+action(go(D), D, me(E), X, me(D), X) :- direction(D), direction(E), cell(X).   % blocked: turn to face it
+action(prowl, D, wolf(D), floor, floor, wolf(D)) :- direction(D).
+r(A, B, C, D, R) :- A = wolf(_), action(prowl, _, A, B, C, D), slow(0.375, R).   % 1.5 x 1/5 a second, all on the heading's bond
 
-action(fire, D, me(D), floor, me(D), bolt(D), stay) :- direction(D), gain(bolts, -1).
+action(fire, D, me(D), floor, me(D), bolt(D)) :- direction(D), gain(bolts, -1).
 palette(_) :- fail.
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
@@ -73,16 +72,15 @@ meter(left, count(coin)).
 meter(score, stock(0, 0, 99999)).
 meter(lives, stock(3, 0, 3)).
 meter(bolts, stock(5, 0, 5)).
-refill(bolts, 0.05).
-lives(player, lives).
+refill(bolts, 0.01).
 respawn(player, dead, floor, me(0), start).
 show(gold, number(2), 'GOLD', top_left).
 show(score, number(4), 'SCORE', top_right).
 show(lives, pips(3, '#7fe0ff'), 'LIVES', bottom_left).
 show(bolts, pips(5, '#fff2a8'), 'BOLTS', bottom_right).
 
-over(lose, under(player, dead), 'The wolves got you').
-over(win, meter(left, eq, 0), 'All the gold is yours').
+over(meter(lives, eq, 0), 'The wolves got you').
+over(meter(left, eq, 0), 'All the gold is yours').
 
 % the dungeon: rooms of floor cut from rock by a fixed hash, a clear start
 level_size(36, 36).

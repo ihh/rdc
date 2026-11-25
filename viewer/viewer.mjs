@@ -3,7 +3,7 @@
 // compiled to tables (meta.colors); initial weights from init/2 (meta.init).
 import { instantiate, decode, randomState, readProfile, resetProfile } from '../runtime/rd_runtime.mjs';
 import { ToolBox, prepareCases, matches } from '../runtime/rd_tools.mjs';
-import { Game } from '../runtime/rd_game.mjs';
+import { Game, TICKS } from '../runtime/rd_game.mjs';
 import { highlight, errorLine } from './prolog_highlight.mjs';
 
 const $ = id => document.getElementById(id);
@@ -179,12 +179,12 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (spraying) spray(dt);
-  if (game) {                           // game time: tick_rate ticks per second of wall-clock time
+  if (game) {                           // game time: TICKS ticks per second of wall-clock time
     if (running && !game.over) {
-      const due = Math.floor((now - gameWall) / 1000 * game.g.tick_rate);
+      const due = Math.floor((now - gameWall) / 1000 * TICKS);
       let n = 0;
       while (game.k < due && n++ < 8 && game.tick());
-      if (game.k < due) gameWall = now - game.k / game.g.tick_rate * 1000;   // fell behind: drop the backlog
+      if (game.k < due) gameWall = now - game.k / TICKS * 1000;   // fell behind: drop the backlog
     }
     renderHud();
   } else if (running && sim && $('pace').value === 'time') {
@@ -575,7 +575,7 @@ canvas.addEventListener('pointercancel', stop);
 
 $('run').onclick = () => {
   running = !running; $('run').textContent = running ? 'Pause' : 'Run';
-  if (running && game) gameWall = performance.now() - game.k / game.g.tick_rate * 1000;   // no catch-up after a pause
+  if (running && game) gameWall = performance.now() - game.k / TICKS * 1000;   // no catch-up after a pause
 };
 
 // ---------------------------------------------------------------- game layer
@@ -607,7 +607,7 @@ function renderHud() {
   }).join('');
   const o = game.over;
   $('hud-over').hidden = !o;
-  if (o) $('hud-over').innerHTML = `<div class="${o.result}">${o.result === 'win' ? 'You win' : 'Game over'}</div><p>${esc(o.message)}</p><p class="note">Reset to play again</p>`;
+  if (o) $('hud-over').innerHTML = `<p>${esc(o.message)}</p><p class="note">Reset to play again</p>`;
 }
 $('step').onclick = () => { sim.run(N * N); draw(); };
 $('reset').onclick = reset;

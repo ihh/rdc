@@ -13,8 +13,9 @@
                      run_bounded/3,         % +Model, :Goal, +What
                      model_time_bases/2,    % +Model, -[Name-Expr] (Expr over '$t')
                      rd_error/2,            % +Kind, +Detail (throws)
-                     with_gains/2,          % :Goal, -Gains (the proof's gain/2 calls)
-                     '$rd_gain'/2           % gain/2 in model modules
+                     with_effects/2,        % :Goal, -Effects (the proof's gain/2 and move/1 calls)
+                     '$rd_gain'/2,          % gain/2 in model modules
+                     '$rd_move'/1           % move/1 in model modules
                    ]).
 
 /** <module> Load a reaction-diffusion model into a sandboxed, tabled module.
@@ -38,7 +39,7 @@ Sugar: a reaction whose Rate is a non-numeric atom N is rewritten to
 :- use_module(library(ugraphs)).
 :- use_module(rd_actions).
 
-:- meta_predicate run_bounded(+, 0, +), with_gains(0, -).
+:- meta_predicate run_bounded(+, 0, +), with_effects(0, -).
 
 %!  rd_error(+Kind, +Detail)
 %   All compiler rejections go through here so callers can catch rd(Kind,Detail).
@@ -169,8 +170,10 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     % time(T) may appear only in reaction bodies
     forall(( member(t(H2,B2,L2,_), Terms01), \+ functor(H2, r, 5), body_call(B2, pos, time/1, _) ),
            rd_error(time_outside_reaction, line(L2, H2))),
-    % gain(Meter, N) is a built-in a model may call anywhere, but not define
-    forall(( member(t(H7,_,L7,_), Terms01), functor(H7, gain, 2) ), rd_error(reserved_predicate, line(L7, gain/2))),
+    % gain(Meter, N) and move(Cursor) are built-ins a model may call
+    % anywhere, but not define
+    forall(( member(t(H7,_,L7,_), Terms01), ( functor(H7, gain, 2) ; functor(H7, move, 1) ) ),
+           ( functor(H7, F7, A7), rd_error(reserved_predicate, line(L7, F7/A7)) )),
     % input(Name, V) likewise; the names, in order, index the kernel's inputs
     forall(( member(t(H3,B3,L3,_), Terms01), \+ functor(H3, r, 5), body_call(B3, pos, input/2, _) ),
            rd_error(input_outside_reaction, line(L3, H3))),
@@ -201,10 +204,11 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     append(Terms0, BuiltinTerms, Terms),
     partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms, Other0),
     ( RTerms == [] -> rd_error(no_reactions, File) ; true ),
-    % gain(Meter, N) records a side effect of the proof it is called in: the
-    % gains of each proof travel with its outcome (with_gains/2), so outcomes
-    % that differ only in their gains are distinct events (rd_analyze)
-    Other = [t(gain(Me, N), '$rd_gain'(Me, N), 0, [])|Other0],
+    % gain(Meter, N) and move(Cursor) record side effects of the proof
+    % they are called in: the effects of each proof travel with its outcome
+    % (with_effects/2), so outcomes that differ only in their effects are
+    % distinct events (rd_analyze)
+    Other = [t(gain(Me, N), '$rd_gain'(Me, N), 0, []), t(move(Cu), '$rd_move'(Cu), 0, [])|Other0],
     defined_preds(Other, Defined),
     % a model may not redefine a Prolog builtin (it would fail obscurely later)
     forall(( member(F/A, Defined), functor(G, F, A), predicate_property(system:G, built_in) ),
@@ -214,7 +218,7 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     check_stratified(Other, Defined),
     variant_sha1(File-Terms, Hash), sub_atom(Hash, 0, 12, _, Short),
     atom_concat(rdm_, Short, M),
-    % a predicate that (perhaps through others) calls gain/2 is not tabled:
+    % a predicate that (perhaps through others) calls gain/2 or move/1 is not tabled:
     % a tabled predicate's answers are reused without running its body again
     gain_callers(Other, Defined, Untabled),
     install_module(M, Other, Defined, Untabled),
@@ -330,7 +334,7 @@ install_module(M, Terms, Defined, Untabled) :-
     ( current_module(M) -> true
     ; tmp_file_stream(text, Tmp, S),
       format(S, ':- module(~q, []).~n', [M]),
-      format(S, ':- import(rd_load:(\'$rd_gain\'/2)).~n', []),
+      format(S, ':- import(rd_load:(\'$rd_gain\'/2)).~n:- import(rd_load:(\'$rd_move\'/1)).~n', []),
       forall(member(P, Defined),
              ( memberchk(P, Untabled) -> format(S, ':- discontiguous ~q.~n', [P])
              ; format(S, ':- table ~q.~n:- discontiguous ~q.~n', [P, P]) )),
@@ -389,31 +393,39 @@ run_bounded(model(_,_,_,Opts,_), Goal, What) :-
 option_default(Opt, Opts, Default) :-
     ( memberchk(Opt, Opts) -> true ; arg(1, Opt, Default) ).
 
-%!  with_gains(:Goal, -Gains)
-%   Run Goal, and return the gain(Meter, N) calls of the proof found, as a
-%   sorted list of Meter-Total (meters an atom, amounts numbers). The record is
-%   a backtrackable global, so each proof has exactly the gains on its path.
-with_gains(Goal, Gains) :-
-    b_setval('$rd_gains', []),
+%!  with_effects(:Goal, -Effects)
+%   Run Goal, and return the side effects of the proof found, sorted:
+%   gain(Meter, Total) per meter (an atom; the amounts, numbers, summed), and
+%   move(Cursor) per cursor moved (an atom). The record is a backtrackable
+%   global, so each proof has exactly the effects on its path.
+with_effects(Goal, Effects) :-
+    b_setval('$rd_effects', []),
     call(Goal),
-    b_getval('$rd_gains', G0),
-    msort(G0, G1),
-    sum_gains(G1, Gains).
+    b_getval('$rd_effects', E0),
+    reverse(E0, E1),
+    findall(M-N, member(gain(M, N), E1), G0), msort(G0, G1), sum_gains(G1, Gains),
+    findall(move(C), member(move(C), E1), Ms),
+    findall(gain(M, N), member(M-N, Gains), GEs),
+    append(GEs, Ms, E2), sort(E2, Effects).
 sum_gains([], []).
 sum_gains([M-N|T], Out) :-
     ( atom(M), number(N) -> true ; rd_error(gain_needs_a_meter_and_a_number, gain(M, N)) ),
     ( T = [M-N2|T2] -> N3 is N + N2, sum_gains([M-N3|T2], Out) ; Out = [M-N|Out1], sum_gains(T, Out1) ).
 
-'$rd_gain'(M, N) :-
-    ( nb_current('$rd_gains', L) -> true ; L = [] ),
-    b_setval('$rd_gains', [M-N|L]).
+'$rd_gain'(M, N) :- rd_effect(gain(M, N)).
+'$rd_move'(C) :-
+    ( atom(C) -> true ; rd_error(move_needs_a_cursor, move(C)) ),
+    rd_effect(move(C)).
+rd_effect(E) :-
+    ( nb_current('$rd_effects', L) -> true ; L = [] ),
+    b_setval('$rd_effects', [E|L]).
 
-% gain/2 and the predicates that reach it through the call graph
+% gain/2, move/1 and the predicates that reach them through the call graph
 gain_callers(Terms, Defined, Callers) :-
     findall(P-Q, ( member(t(H,B,_,_), Terms), functor(H, F, A), P = F/A,
                    body_call(B, _, Q, _), memberchk(Q, Defined) ), Es0),
     sort(Es0, Es),
-    gain_reach([gain/2], Es, Callers).
+    gain_reach([gain/2, move/1], Es, Callers).
 gain_reach(Set, Es, Out) :-
     findall(P, ( member(P-Q, Es), memberchk(Q, Set), \+ memberchk(P, Set) ), New0), sort(New0, New),
     ( New == [] -> Out = Set ; append(Set, New, Set1), gain_reach(Set1, Es, Out) ).

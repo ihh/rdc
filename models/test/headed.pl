@@ -4,9 +4,9 @@
 % own kind, h(me, D), with no such reaction; one key moves it the way it faces,
 % since crawling exists only in that direction (tests/test_game.mjs).
 cell(empty). cell(h(W, D)) :- member(W, [npc, me]), direction(D).
-action(crawl, D, h(W, D), empty, empty, h(W, D), follow) :- member(W, [npc, me]), direction(D).
+action(crawl, D, h(W, D), empty, empty, h(W, D)) :- member(W, [npc, me]), direction(D), move(player).
 dir(h(npc, D), D, 1). dir(h(npc, _), _, 0).
-r(A, B, C, D, 1.0) :- A = h(npc, _), action(crawl, _, A, B, C, D, _).
+r(A, B, C, D, 1.0) :- A = h(npc, _), action(crawl, _, A, B, C, D).
 key(t, crawl, D, pressed) :- direction(D).        % crawling exists only along the heading
 cursor(player, at(5, 5)).
 color(empty, '#000000'). color(h(_, _), '#ffffff').

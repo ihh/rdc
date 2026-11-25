@@ -8,27 +8,23 @@ law of the simulation are unchanged. An NPC is a state whose own reactions
 make the same rewrites as the player's actions (rd_actions); the player is a
 state without such reactions. runtime/rd_game.mjs runs the tick loop.
 
-action(Name, Dir, A, B, C, D, Move).  the cursor's cell A and its neighbour B in
-                                      direction Dir become C and D; Move: stay or
-                                      follow (the cursor moves to B's site)
+action(Name, Dir, A, B, C, D).        the cursor's cell A and its neighbour B in
+                                      direction Dir become C and D
 key(Key, Name, Dir, Guard).           the player's cursor applies Name when Guard
 key(Cursor, Key, Name, Dir, Guard).   holds; Guard: pressed, released, held,
                                       repeat(DelayMs, IntervalMs), latest(Keys),
                                       cooldown(Ms), all(Gs), any(Gs), not(G)
 key_code(Key, Code).                  browser key name (default: see default_code/2)
 cursor(Id, Start).                    Start: at(X, Y) or first(Pattern)
-follows(Id, Pattern).                 after each slice, if the state under the
-                                      cursor does not match, move to the one
-                                      matching site within one step, if unique
 meter(Name, Spec).                    stock(Initial, Min, Max), count(Pattern),
                                       supply(Particle)
 show(Meter, Style, Label, Corner).    number(Digits), bar(Max, Color), pips(Max, Color)
-over(Result, Condition, Message).     win or lose; Condition: under(Cursor, Pattern),
-                                      lost(Cursor), meter(M, Op, N) (Op: le, ge, eq),
-                                      after(Ms), all(Cs), any(Cs), not(C)
+over(Condition, Message).             the game ends, showing Message, when Condition
+                                      holds: under(Cursor, Pattern), offscreen(Cursor),
+                                      meter(M, Op, N) (Op: le, ge, eq), after(Ms),
+                                      all(Cs), any(Cs), not(C)
 level(Rows).  legend(Char, State).    the initial board, one atom per row; or
 level_size(W, H).  level_cell(X, Y, State).   a generated one (first clause wins)
-tick_rate(PerSecond).  sim_rate(PerSecond).   defaults 60 and 1.0
 input_key(Input, Key).                input(Input, V) in a rate is 1 while Key is held
 transparent(Pattern).                 cells that sight passes (default: all)
 sight(Id, Radius).  remember(Id).     draw only what the cursor can see; remember: and,
@@ -42,21 +38,26 @@ rotate(Pattern, Dir, Degrees).        Degrees turns art that faces elsewhere
 gain(Meter, N)                        a goal, anywhere in the proof of a reaction or an
                                       action: when that outcome fires (or the action
                                       changes the board), N is added to the meter;
-                                      outcomes with different gains are different
-                                      events (rd_load:with_gains/2). An action is
+                                      outcomes with different effects are different
+                                      events (rd_load:with_effects/2). An action is
                                       refused if a stock meter would go below its minimum
+move(Cursor)                          a goal, anywhere likewise: when that outcome
+                                      fires on the cursor's site, the cursor moves to
+                                      the other site of the two
 refill(Meter, Rate).                  a stock meter gains Rate per unit of simulated time
 respawn(Id, Pattern, Residue, Spawn, Site).  when the state under the cursor matches
-                                      Pattern: write Residue there (it may share
-                                      Pattern's variables), Spawn at Site (at(X, Y)
-                                      or start), and move the cursor there
-lives(Id, Meter).                     each respawn takes one from Meter; none at 0
+                                      Pattern and the game goes on: write Residue
+                                      there (it may share Pattern's variables), Spawn
+                                      at Site (at(X, Y) or start), and move the cursor
 view(Id, Radius).                     show only the (2R+1)^2 window around the cursor
 icon(Pattern, Icon).  icon(Pattern, Icon, Color).   draw cells as an SVG icon:
                                       'lorc/ghost' (game-icons.net, CC BY 3.0) or
                                       url(Address); first matching clause wins
 
-Clause order matters as in Prolog: actions and over/3 take the first clause
+Time: a rate of 1 is once a second of real time; the game ticks 60 times a
+second. Rescaling a game's speed is ordinary Prolog: multiply its rates.
+
+Clause order matters as in Prolog: actions and over/2 take the first clause
 that answers; key/4,5 bindings fire in clause order within a tick.
 */
 
@@ -76,17 +77,13 @@ compile_game(Model, CT, Json) :-
 game_json(Model, CT, HCs, J) :-
     model_module(Model, M),
     model_degree(Model, Deg),
-    one(Model, HCs, tick_rate, 60, TickRate),
-    one(Model, HCs, sim_rate, 1.0, SimRate),
-    ( number(TickRate), TickRate > 0, number(SimRate), SimRate > 0 -> true
-    ; rd_error(bad_game_rates, tick(TickRate)-sim(SimRate)) ),
-    Ctx = ctx(Model, CT, TickRate),
+    Ctx = ctx(Model, CT, 60),                  % ticks per second (runtime/rd_game.mjs TICKS)
     % actions
     findall(H-B, member(hc(H,B,_), HCs), All),
-    include([H-_]>>functor(H, action, 7), All, ActCs),
+    include([H-_]>>functor(H, action, 6), All, ActCs),
     action_table(M, ActCs, Deg, Table),
     maplist(action_json(Ctx), Table, Actions),
-    findall(N, member(a(N,_,_,_,_,_,_,_), Table), Ns0), sort(Ns0, Names),
+    findall(N, member(a(N,_,_,_,_,_,_), Table), Ns0), sort(Ns0, Names),
     % refills of stock meters
     answers(Model, HCs, refill(_, _), RfT),
     findall(_{ meter: MS, rate: Rt }, ( member(refill(Me, Rt), RfT),
@@ -101,19 +98,16 @@ game_json(Model, CT, HCs, J) :-
     maplist(key_json(Ctx, KCs, Names), KeysT, Keys),
     % cursors
     answers_open(Model, HCs, cursor(_, _), Cs),
-    answers_open(Model, HCs, follows(_, _), Fs),
-    maplist(cursor_json(Ctx, Fs), Cs, Cursors),
+    maplist(cursor_json(Ctx), Cs, Cursors),
     % meters, display, endings
     answers_open(Model, HCs, meter(_, _), Ms),
     maplist(meter_json(Ctx), Ms, Meters),
     answers(Model, HCs, show(_, _, _, _), Ss),
     maplist(show_json, Ss, Shows),
-    answers_open(Model, HCs, over(_, _, _), Os),
+    answers_open(Model, HCs, over(_, _), Os),
     maplist(over_json(Ctx), Os, Overs),
     answers_open(Model, HCs, respawn(_, _, _, _, _), Rsp),
     maplist(respawn_json(Ctx, M), Rsp, Respawns),
-    answers(Model, HCs, lives(_, _), Lvs),
-    findall(_{ cursor: IS, meter: MS }, ( member(lives(I, Me), Lvs), str(I, IS), str(Me, MS) ), Lives),
     answers(Model, HCs, input_key(_, _), IKs),
     findall(_{ input: IS, code: Code }, ( member(input_key(I, K), IKs), str(I, IS), key_code_of(KCs, K, Code) ), InputKeys),
     answers_open(Model, HCs, transparent(_), Trs),
@@ -143,9 +137,8 @@ game_json(Model, CT, HCs, J) :-
                                                      arg(1, H1, Pat1), Pat1 = Pat, M:B1 )) ), CS0), clocked_states),
     sort(CS0, CSs), findall(C, ( member(S1, CSs), code(CT, S1, C) ), Clocked),
     level_json(Model, CT, HCs, Level),
-    J = _{ tick_rate: TickRate, sim_rate: SimRate,
-           actions: Actions, refills: Refills,
-           keys: Keys, respawns: Respawns, lives: Lives, views: Views,
+    J = _{ actions: Actions, refills: Refills,
+           keys: Keys, respawns: Respawns, views: Views,
            input_keys: InputKeys,
            transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,
            scroll: Scroll, strip: Strip,
@@ -193,10 +186,11 @@ ticks(TickRate, Ms, T) :-
 
 %% actions
 
-action_json(ctx(_, CT, _), a(N, Dir, A, B, C, D, Mv, Gs),
-            _{ name: NS, dir: Dir, a: As, b: Bs, c: Cs, d: Ds, move: MvS, gains: GJ }) :-
-    str(N, NS), maplist(code(CT), [A, B, C, D], [As, Bs, Cs, Ds]), atom_string(Mv, MvS),
-    findall([MS, G], ( member(Me-G, Gs), str(Me, MS) ), GJ).
+action_json(ctx(_, CT, _), a(N, Dir, A, B, C, D, Es),
+            _{ name: NS, dir: Dir, a: As, b: Bs, c: Cs, d: Ds, gains: GJ, moves: MJ }) :-
+    str(N, NS), maplist(code(CT), [A, B, C, D], [As, Bs, Cs, Ds]),
+    findall([MS, G], ( member(gain(Me, G), Es), str(Me, MS) ), GJ),
+    findall(CS, ( member(move(Cu), Es), str(Cu, CS) ), MJ).
 
 %% keys
 
@@ -235,12 +229,11 @@ guard_json(_, _, G, _) :- rd_error(bad_key_guard, G).
 
 %% cursors
 
-cursor_json(Ctx, Fs, cursor(Id, Start), _{ id: IdS, start: SJ, follows: FJ }) :-
+cursor_json(Ctx, cursor(Id, Start), _{ id: IdS, start: SJ }) :-
     ( atomic(Id) -> str(Id, IdS) ; rd_error(bad_cursor_id, Id) ),
     (   Start = at(X, Y), integer(X), integer(Y) -> SJ = _{ at: [X, Y] }
     ;   Start = first(P) -> cases(Ctx, P, Cs), SJ = _{ first: Cs }
-    ;   rd_error(bad_cursor_start, cursor(Id, Start)) ),
-    (   member(follows(Id1, P2), Fs), Id1 == Id -> cases(Ctx, P2, FJ) ; FJ = null ).
+    ;   rd_error(bad_cursor_start, cursor(Id, Start)) ).
 
 %% meters
 
@@ -265,12 +258,10 @@ show_json(show(Me, Style, Label, Corner), _{ meter: MS, style: SJ, label: LS, co
 
 %% endings
 
-over_json(Ctx, over(R, Cond, Msg), _{ result: RS, message: MS, condition: CJ }) :-
-    ( memberchk(R, [win, lose]) -> str(R, RS) ; rd_error(bad_over_result, R) ),
+over_json(Ctx, over(Cond, Msg), _{ message: MS, condition: CJ }) :-
     str(Msg, MS), cond_json(Ctx, Cond, CJ).
 
 cond_json(Ctx, under(C, P), _{ kind: "under", cursor: CS, cases: Cs }) :- !, str(C, CS), cases(Ctx, P, Cs).
-cond_json(_, lost(C), _{ kind: "lost", cursor: CS }) :- !, str(C, CS).
 cond_json(_, offscreen(C), _{ kind: "offscreen", cursor: CS }) :- !, str(C, CS).
 cond_json(_, meter(M, Op, N), _{ kind: "meter", meter: MS, op: OS, n: N }) :- !,
     ( memberchk(Op, [le, ge, eq]), number(N) -> true ; rd_error(bad_meter_condition, meter(M, Op, N)) ),

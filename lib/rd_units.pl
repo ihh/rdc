@@ -74,16 +74,17 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     Stats = _{ dispatch: Mode, groups: NG, cases: NC, units: NU, max_units_per_group: MaxU,
                table_entries: Entries, analyser_bound: IRBound, group_bound: GB }.
 
-% An outcome's gains (gain/2) ride in its program as gain(Meter, N) entries,
-% which copying ignores and the code that fires the outcome turns into counter
-% updates: one program per distinct gain list in the case.
+% An outcome's side effects ride in its program as gain(Meter, N) and
+% move(Cursor) entries, which copying ignores and the code that fires
+% the outcome turns into counter and cursor-slot updates: one program per
+% distinct list of effects in the case.
 case_unit(case(Id,_,_,tests(MA,VA,MB,VB),KCs,Rows,Copies,_),
           u(t(MA,VA,MB,VB), Comps, Size, Rows1, Progs, [Id])) :-
     maplist([kc(S,O,W,R,St), k(S,O,W,R,St,id)]>>true, KCs, Comps),
     foldl([k(_,_,_,R,_,_),P0,P1]>>(P1 is P0*R), Comps, 1, Size),
     findall(G, ( member(_-Os, Rows), member(o(_,_,_,G), Os) ), Gs0),
     ( Gs0 == [] -> GainLists = [[]] ; sort(Gs0, GainLists) ),   % (a case may have no outcomes: a basis channel)
-    findall(P, ( member(G, GainLists), findall(gain(M, N), member(M-N, G), GE), append(Copies, GE, P) ), Progs),
+    findall(P, ( member(G, GainLists), append(Copies, G, P) ), Progs),
     maplist({GainLists}/[K-Os, K-Os1]>>maplist({GainLists}/[o(R,C,D,G), o(R,C,D,I)]>>nth0(I, GainLists, G), Os, Os1),
             Rows, Rows1).
 

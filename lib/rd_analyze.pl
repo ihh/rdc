@@ -253,7 +253,7 @@ tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I
     catch(run_bounded(Model,
               findall(Key-Outs,
                       ( enum_keys(KeyRecs, KCs, 0, Key),
-                        findall(o(PVs, PA, PB, PC, PD, PR-TVs, Gs), with_gains(M:Body, Gs), Outs) ),
+                        findall(o(PVs, PA, PB, PC, PD, PR-TVs, Gs), with_effects(M:Body, Gs), Outs) ),
                       Raw),
               clause(I, Line)),
           error(instantiation_error, _),
@@ -275,9 +275,10 @@ enum_keys([R|Rs], [kc(_,_,_,_,St)|Ks], K0, Key) :-
 
 % Rows0: Key-[o(Rate,CBits,DBits,Gains)], deduplicated (set semantics per
 % clause): a clause defines a set of answers, and each distinct answer, with
-% its rate and its gains, is an event. Proofs reaching the same (C, D) at
-% different rates or with different gains are different events: the board sees
-% the sum of their rates, and a firing commits to one, with its gains.
+% its rate and its effects (gain/2, move/1), is an event. Proofs reaching the
+% same (C, D) at different rates or with different effects are different
+% events: the board sees the sum of their rates, and a firing commits to one,
+% with its effects.
 process_rows([], _, _, _, [], [], []).
 process_rows([Key-Outs|T], CT, PassRecs, Where, [Key-Os|Rows], CopySets, Demote) :-
     foldl(process_outcome(CT, PassRecs, Where), Outs, []-([]-[]), Os0-(CS0-D0)),

@@ -232,6 +232,15 @@ export class Simulation {
     gm.meters.forEach((m, k) => { if (f[k]) out[m] = f[k]; f[k] = 0; });
     return out;
   }
+  // The site of cursor `id` as reactions with move(Cursor) see it: a slot in
+  // module memory that such a firing on the cursor's site moves to the other
+  // site. -1: no site. Null if no reaction moves the cursor.
+  cursorSlot(id) {
+    const mm = this.meta.moves, k = mm ? mm.cursors.indexOf(id) : -1;
+    return k < 0 ? null : new Int32Array(this.x.memory.buffer, mm.offset + 4 * k, 1);
+  }
+  setCursor(id, site) { const s = this.cursorSlot(id); if (s) s[0] = site; }
+  getCursor(id) { const s = this.cursorSlot(id); return s ? s[0] : null; }
   // The time of site i's next clock event under the clocked kernel (its leaf
   // in the event tree), building the tree if need be; null when the clocked
   // kernel is not the one running (a switching module on another kernel, or a

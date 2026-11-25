@@ -3,15 +3,16 @@
 // enters the kernel. No DOM: the viewer feeds it key events and draws it.
 import { prepareCases, matches } from './rd_tools.mjs';
 
+export const TICKS = 60;              // game ticks per second of real time
+
 export class Game {
   constructor(sim, meta, box) {
     const g = meta.game;
     this.sim = sim; this.meta = meta; this.box = box; this.g = g;
-    this.dt = g.sim_rate / g.tick_rate;           // simulated time per tick
+    this.dt = 1 / TICKS;                          // simulated time per tick: a rate of 1 is once a second
     this.actions = new Map(g.actions.map(a => [`${a.name}|${a.dir}|${a.a}|${a.b}`,
-      { c: BigInt(a.c), d: BigInt(a.d), move: a.move, gains: a.gains }]));
+      { c: BigInt(a.c), d: BigInt(a.d), gains: a.gains, moves: a.moves }]));
     this.respawnSpecs = g.respawns.map(r => ({ ...r, residue: new Map(r.residue.map(([a, b]) => [BigInt(a), BigInt(b)])), spawn: BigInt(r.spawn) }));
-    this.livesOf = new Map(g.lives.map(l => [l.cursor, l.meter]));
     this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
     this.clocked = new Set((g.clocked || []).map(BigInt));   // states with clock/2,3
     this.transparent = g.transparent && prepareCases(g.transparent);
@@ -60,7 +61,7 @@ export class Game {
     this.pressed = new Set(); this.released = new Set(); this.queue = [];
     this.lastChange = new Map();      // binding -> tick it last changed the board
     this.cursors = this.g.cursors.map(c => {
-      const cur = { id: c.id, site: 0, lost: false, follows: c.follows && prepareCases(c.follows) };
+      const cur = { id: c.id, site: 0, lost: false };
       if (c.start.at) cur.site = this.siteAt(c.start.at[0], c.start.at[1]);
       else {
         const cs = prepareCases(c.start.first), i = grid.findIndex(x => matches(cs, x));
@@ -125,25 +126,26 @@ export class Game {
     }
     // 3. simulate a tick's span; with turns(Id), not while Id's cursor is ready
     // to act, and never past its next update
+    // the cursors' sites, where reactions with move/1 find and move them
+    for (const c of this.cursors) this.sim.setCursor(c.id, c.lost ? -1 : c.site);
     const before = this.sim.time(), tc = this.turnOf && this.byId.get(this.turnOf);
     if (!tc) this.sim.runUntil(this.t0 + (k + 1) * this.dt);
     else if (tc.unpaced) this.sim.runUntil(this.sim.time() + this.dt);   // nothing to pace by
     else if (tc.ready) { /* the world waits for the player */ }
     else this.sim.runUntil(Math.min(this.sim.time() + this.dt, tc.readyAt));
+    for (const c of this.cursors) { const s = this.sim.getCursor(c.id); if (s !== null && s >= 0) c.site = s; }
     for (const c of this.cursors) this.wake(c);
     const advanced = Number.isFinite(this.sim.time()) ? this.sim.time() - before : 0;
     if (this.scroll) this.moveCamera(advanced);
-    // 4. follow, then respawn a cursor whose state calls for it
-    for (const c of this.cursors) if (c.follows) this.follow(c);
-    for (const r of this.respawnSpecs) this.respawn(r);
-    // 5. what reactions scored (gain/2, counted by the kernel), refills
+    // 4. what reactions scored (gain/2, counted by the kernel), refills
     for (const [meter, n] of Object.entries(this.sim.takeGains())) this.add(meter, n);
     if (this.box) this.box.advance(advanced);
     for (const r of this.g.refills) this.add(r.meter, r.rate * advanced);   // refill/2
-    // 6. meters, 7. endings
+    // 5. meters, 6. endings, 7. respawns, if the game goes on
     this.updateMeters();
     this.k = k + 1;
-    for (const o of this.overs) if (this.cond(o.condition)) { this.over = { result: o.result, message: o.message }; break; }
+    for (const o of this.overs) if (this.cond(o.condition)) { this.over = { message: o.message }; break; }
+    if (!this.over) for (const r of this.respawnSpecs) this.respawn(r);
     return !this.over;
   }
 
@@ -157,8 +159,6 @@ export class Game {
     return ((y % H + H) % H) * W + ((x % W + W) % W);
   }
   cursorAt(i) { return this.cursors.some(c => c.site === i); }
-  // a site's control bit says whether a cursor is bound to it
-  moveCursor(c, to) { c.site = to; }
 
   // Apply action `name` in direction `dir` at the cursor. True if the board or
   // the cursor changed.
@@ -168,11 +168,12 @@ export class Game {
     const j = this.neighbour(i, dir), b = g[j];
     const act = this.actions.get(`${name}|${dir}|${a}|${b}`);
     if (!act) return false;
-    const changed = act.c !== a || act.d !== b || act.move === 'follow';
+    const changed = act.c !== a || act.d !== b || act.moves.length > 0;
     // gain/2 in the action: refused if a stock meter would go below its minimum
     if (changed && act.gains.some(([m, n]) => n < 0 && !this.affords(m, -n))) return false;
     g[i] = act.c; g[j] = act.d;
-    if (act.move === 'follow') c.site = j;
+    // move/1 in the action: a named cursor on one of the two sites moves to the other
+    for (const id of act.moves) { const m = this.byId.get(id); if (m && !m.lost) m.site = m.site === i ? j : m.site === j ? i : m.site; }
     this.sim.touch(i); this.sim.touch(j);
     if (changed) for (const [m, n] of act.gains) this.add(m, n);
     return changed;
@@ -313,36 +314,19 @@ export class Game {
     return null;
   }
 
-  // If the state under the cursor no longer matches, move to the one matching
-  // site within one step in x and y, if there is exactly one.
-  follow(c) {
-    const g = this.sim.grid();
-    if (matches(c.follows, g[c.site])) { c.lost = false; return; }
-    const W = this.sim.w, x = c.site % W, y = Math.floor(c.site / W), found = new Set();
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const s = this.siteAt(x + dx, y + dy);
-      if (matches(c.follows, g[s])) found.add(s);
-    }
-    if (found.size === 1) { this.moveCursor(c, [...found][0]); c.lost = false; }
-    else c.lost = true;
-  }
-
   // The state under the cursor calls for a respawn: write the residue there,
   // the spawn state at the site (if the painting rules allow it now; else try
-  // again next tick), move the cursor, and take a life.
+  // again next tick), and move the cursor.
   respawn(r) {
     const c = this.byId.get(r.cursor); if (!c) return;
     const g = this.sim.grid(), under = g[c.site];
     if (!r.residue.has(under)) return;
-    const meter = this.livesOf.get(r.cursor);
-    if (meter !== undefined && this.meters.get(meter) <= 0) return;
     const to = r.site === 'start' ? c.start : this.siteAt(r.site[0], r.site[1]);
     const p = this.box && this.box.particles.find(q => q.code === r.spawn);
     if (to !== c.site && p && p.over && !this.box.mayReplace(p, g[to])) return;
     g[c.site] = r.residue.get(under); g[to] = r.spawn;
     this.sim.touch(c.site); this.sim.touch(to);
-    const from = c.site; c.site = to; c.lost = false;
-    if (meter !== undefined) this.add(meter, -1);
+    c.site = to; c.lost = false;
   }
 
   affords(meter, n) {
@@ -391,7 +375,6 @@ export class Game {
   cond(C) {
     switch (C.kind) {
       case 'under': { const c = this.byId.get(C.cursor); return !!c && matches(C.cases, this.sim.grid()[c.site]); }
-      case 'lost': { const c = this.byId.get(C.cursor); return !!c && c.lost; }
       case 'offscreen': { const c = this.byId.get(C.cursor); return !!c && this.offscreen(c); }
       case 'meter': { const v = this.meters.get(C.meter); return C.op === 'le' ? v <= C.n : C.op === 'ge' ? v >= C.n : v === C.n; }
       case 'after': return this.k >= C.ticks;

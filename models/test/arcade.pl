@@ -7,7 +7,7 @@ cell(raft). cell(water).
 r(raft, water, water, raft, 5.0 * W) :- input(wind, W).     % drifts only in the wind
 input_key(wind, g).
 
-action(zap, D, me, empty, me, spark, stay) :- direction(D), gain(ammo, -1).
+action(zap, D, me, empty, me, spark) :- direction(D), gain(ammo, -1).
 key(f, zap, 0, pressed).
 key(z, zap, 2, pressed).                      % westward, no target needed
 meter(ammo, stock(2, 0, 2)).

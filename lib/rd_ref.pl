@@ -34,8 +34,9 @@ ref_cells(Model, Cells) :-
 
 %!  ref_clause_outcomes(+Model, +RClause, +A, +B, -Outs) is det.
 %   Outs: sorted list of o(C,D,Rate) for one clause, including identities.
-%   Each distinct answer (C, D, rate, gains of gain/2) is an event: proofs
-%   reaching (C, D) at different rates or with different gains add.
+%   Each distinct answer (C, D, rate, effects of gain/2 and move/1) is an
+%   event: proofs reaching (C, D) at different rates or with different
+%   effects add.
 ref_clause_outcomes(Model, rc(I,H,Body,Line,_), A, B, Outs) :-
     model_module(Model, M),
     copy_term(H-Body, r(A1,B1,C,D,R)-Body0),
@@ -43,7 +44,7 @@ ref_clause_outcomes(Model, rc(I,H,Body,Line,_), A, B, Outs) :-
     ( nb_current(rd_time, Now) -> true ; Now = 0.0 ),
     bind_time(Body0, Now, Body1),
     ( A1 = A, B1 = B ->
-        run_bounded(Model, findall(o(C,D,R)-G, with_gains(M:Body1, G), Raw), clause(I,Line))
+        run_bounded(Model, findall(o(C,D,R)-G, with_effects(M:Body1, G), Raw), clause(I,Line))
     ; Raw = [] ),
     maplist([O-G, O1-G]>>check_outcome(Model, I, Line, A, B, O, O1), Raw, Checked),
     sort(Checked, Outs0),             % one event per distinct answer (set semantics)

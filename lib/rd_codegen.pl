@@ -137,7 +137,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                   member(P, Progs), member(gain(Me, _), P) ), Ms0),
     sort(Ms0, GainMeters), nb_setval(rd_gain_meters, GainMeters),
     length(GainMeters, NGain), GainOff is (ZigEnd + 7) // 8 * 8, nb_setval(rd_gain_off, GainOff),
-    End is GainOff + 8 * NGain,
+    % move(Cursor) slots: one i32 per cursor, the cursor's site (the game layer
+    % writes it before a slice and reads it after; -1: no site)
+    findall(Cu, ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)),
+                  member(P, Progs), member(move(Cu), P) ), Cus0),
+    sort(Cus0, MoveCursors), nb_setval(rd_move_cursors, MoveCursors),
+    length(MoveCursors, NMove), MoveOff is GainOff + 8 * NGain, nb_setval(rd_move_off, MoveOff),
+    End is MoveOff + 4 * NMove,
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -302,7 +308,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 % 35: stop time of the event-driven kernels (set_stop)
                 global(f64, true, f64_const(inf)),
                 % 36: base of the direct kernel's bond totals
-                global(i32, true, i32_const(0)) ],
+                global(i32, true, i32_const(0)) | MoveGlobals ],
+    % 37, 38: the sites of the attempt being fired (only with move/1)
+    ( MoveCursors == [] -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -365,6 +373,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( nb_current(rd_input_names, INs) -> true ; INs = [] ),
     findall(S, ( member(N, INs), atom_string(N, S) ), InputsJ),
     findall(S, ( member(N, GainMeters), atom_string(N, S) ), GainMetersJ),
+    nb_getval(rd_move_cursors, MoveCursors), nb_getval(rd_move_off, MoveOff),
+    findall(S, ( member(N, MoveCursors), atom_string(N, S) ), MoveCursorsJ),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
     ( nb_getval(rd_epochs, batch(_)) -> EpochsJ = batch ; nb_getval(rd_epochs, EpochsJ) ),
@@ -374,7 +384,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode, inputs: InputsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
+              time_mode: TMode, inputs: InputsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, moves: _{ offset: MoveOff, cursors: MoveCursorsJ }, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds, kernel: KernelJ,
               certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -693,10 +703,34 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
 
 fire_attempt(Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
-    gain_instrs(Copies, GI),
+    gain_instrs(Copies, GI), move_instrs(Copies, MI),
     append([ [i32_const(0), local_get(4), i64_load(8)], CC,
              [i64_store(0), i32_const(0), local_get(4), i64_load(16)], CD,
-             [i64_store(8)], GI, [i32_const(1), return] ], Body).
+             [i64_store(8)], GI, MI, [i32_const(1), return] ], Body).
+
+% With move/1, each kernel's call of the attempt function (call(1)) first
+% records the two sites in globals 37 and 38, where the fired program finds
+% them; without it the kernels are unchanged.
+fire_calls(Is0, Is) :-
+    ( nb_getval(rd_move_cursors, []) -> Is = Is0 ; maplist(fire_call, Is0, Iss), append(Iss, Is) ).
+fire_call(call(1), [local_get(2), global_set(37), local_get(4), global_set(38), call(1)]) :- !.
+fire_call(block(B), [block(B1)]) :- !, fire_calls(B, B1).
+fire_call(block(T, B), [block(T, B1)]) :- !, fire_calls(B, B1).
+fire_call(loop(B), [loop(B1)]) :- !, fire_calls(B, B1).
+fire_call(if(T), [if(T1)]) :- !, fire_calls(T, T1).
+fire_call(if(T, E), [if(T1, E1)]) :- !, fire_calls(T, T1), fire_calls(E, E1).
+fire_call(I, [I]).
+
+% For each move(Cursor) the outcome carries (Cursor is cursor k): if the
+% cursor is on one of the two sites, it moves to the other
+move_instrs(Copies, Is) :-
+    findall(I, ( member(move(Cu), Copies), nb_getval(rd_move_cursors, Cs), nth0(K, Cs, Cu),
+                 nb_getval(rd_move_off, Off), A is Off + 4 * K,
+                 I = [i32_const(A), i32_load(0), global_get(37), i32_eq,
+                      if([i32_const(A), global_get(38), i32_store(0)],
+                         [i32_const(A), i32_load(0), global_get(38), i32_eq,
+                          if([i32_const(A), global_get(37), i32_store(0)])])] ), Iss),
+    append(Iss, Is).
 
 % counter[k] += N for each gain(Meter, N) the outcome carries (Meter is meter k)
 gain_instrs(Copies, Is) :-
@@ -787,6 +821,9 @@ next_instrs([ global_get(0), i64_const(0x9E3779B97F4A7C15), i64_add, global_set(
 % run locals: 0 n, 1 i, 2 site, 3 dir, 4 j, 5 cells, 6 a, 7 b, 8 ev, 9 r, 10 x, 11 y,
 % 12 dbase, 13 scratch
 run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
+    run_body0(GridOff, Bound, Profile, ProfOff, DirMode, Body0, StepPlain0),
+    fire_calls(Body0, Body), fire_calls(StepPlain0, StepPlain).
+run_body0(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     dirs_base(DB),
     Scale is Bound * 2.0 ** -53,
     Exit = [ local_get(1), local_get(0), i32_ge_u, br_if(1) ],
@@ -2073,7 +2110,10 @@ neighbour_code(Is) :-
 % run(n) for clocked models: n events.
 % locals: 0 n, 1 e, 2 i, 3 dir, 4 j, 5 -, 6 a, 7 b, 8 ev, 9 r, 10 x, 11 y,
 %         12 dbase, 13 scratch, 14 j changed, 15 lam
-event_run_body(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, StepPlain) :-
+event_run_body(GridOff, Profile, ProfOff, DirMode, CP, Body, StepPlain) :-
+    event_run_body0(GridOff, Profile, ProfOff, DirMode, CP, Body0, StepPlain0),
+    fire_calls(Body0, Body), fire_calls(StepPlain0, StepPlain).
+event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, StepPlain) :-
     neighbour_code(Nb),
     grid_load(2, GridOff, GA), grid_load(4, GridOff, GB),
     resample(2, GridOff, RI), resample(4, GridOff, RJ),
@@ -2337,7 +2377,10 @@ sum_init_body(GridOff, cp(ClsBase, _, _, _, _), Is) :-
            global_get(7), local_set(0), block([loop(L3)]) ].
 
 % run_sum(n): n events (attempts). Locals as the clocked kernel's; 16 is L.
-sum_run_body(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, StepPlain) :-
+sum_run_body(GridOff, Profile, ProfOff, DirMode, CP, Body, StepPlain) :-
+    sum_run_body0(GridOff, Profile, ProfOff, DirMode, CP, Body0, StepPlain0),
+    fire_calls(Body0, Body), fire_calls(StepPlain0, StepPlain).
+sum_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, StepPlain) :-
     neighbour_code(Nb),
     grid_load(2, GridOff, GA), grid_load(4, GridOff, GB),
     sum_leaf(2, GridOff, ClsBase, LeafI), sum_leaf(4, GridOff, ClsBase, LeafJ),
@@ -2483,6 +2526,9 @@ direct_init_body(GridOff, Is) :-
 % run_direct(n): n events. locals as the clocked kernel's, and 15 u (within
 % the cell), 16 L, 17 scratch, 18 the bond's total
 direct_run_body(GridOff, Body, StepPlain) :-
+    direct_run_body0(GridOff, Body0, StepPlain0),
+    fire_calls(Body0, Body), fire_calls(StepPlain0, StepPlain).
+direct_run_body0(GridOff, Body, StepPlain) :-
     grid_load(2, GridOff, GA), grid_load(4, GridOff, GB), taddr(2, TI), bond_addr(2, 3, BA),
     Fire = [ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
              local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),

@@ -1,6 +1,7 @@
-// The game layer: keys and guards, actions and the cursor, a bound NPC that
-// takes no random actions, timers, receipts, meters, endings, the push with
-// follows/2, and the compile-time rejections. tests/test_game.mjs OUT_GAME OUT_PUSHER
+// The game layer: keys and guards, actions and the cursor, NPCs in plain
+// Prolog, gain/2 and move/1 (counted and tracked by every kernel), meters, endings, the
+// push whose reaction moves the cursor, respawn, and the compile-time
+// rejections. tests/test_game.mjs OUT_GAME OUT_PUSHER
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -64,15 +65,15 @@ const R = 'ArrowRight', U = 'ArrowUp';
   let k = 0;
   while (game.tick() && k < 60 * 600) k++;
   assert.ok(game.over, 'the game ended');
-  if (game.over.result === 'win') {
+  if (game.over.message === 'All coins eaten') {
     assert.equal(game.meters.get('coins'), 0);
     assert.equal(game.meters.get('score'), 20, 'two coins, 10 each, counted once');
-    assert.equal(game.over.message, 'All coins eaten');
   } else assert.equal(game.over.message, 'Out of time');
-  console.log(`game: ${game.over.result} after ${k + 1} ticks, score ${game.meters.get('score')}`);
+  console.log(`game: "${game.over.message}" after ${k + 1} ticks, score ${game.meters.get('score')}`);
 }
 
-// --- the push: an impulse moves the box, follows/2 moves the cursor after it
+// --- the push: an impulse moves the box, and the reaction that brings the
+// player after it moves the cursor (move/1)
 {
   const { sim, game, N, term } = await setup(pusherDir, 11);
   // keep the wanderers away from this test: walls where they stand
@@ -97,11 +98,13 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(term(me.site), 'c(plain,player)', 'back from waiting');
 }
 
-// --- an action with a cost (cost/3, refill/2); respawn and lives
+// --- an action with a cost (gain/2, refill/2); respawn, with lives a meter
+// that the catching reaction takes from
 {
   const { sim, game, N, term } = await setup(pusherDir, 5);
   const g = sim.grid(), wall = g[0];
-  for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { g[i] = wall; sim.touch(i); }
+  let walker = null;
+  for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { walker = g[i]; g[i] = wall; sim.touch(i); }
   const me = game.byId.get('player'), start = me.site;
   const tap = k => { game.keyDown(k); game.tick(); game.keyUp(k); game.tick(); };
   assert.equal(Math.floor(game.meters.get('blocks')), 3);
@@ -110,7 +113,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(me.site, start + 2, 'two steps right, next to a box');
   tap('w');                                         // drop a block above the player
   assert.equal(term(me.site - N), 'c(plain,block)');
-  assert.equal(Math.floor(game.meters.get('blocks')), 2, 'a drop takes one from the stock (cost/3)');
+  assert.equal(Math.floor(game.meters.get('blocks')), 2, 'a drop takes one from the stock (gain/2)');
   tap('w');                                         // occupied now: overwrites/2 refuses
   assert.equal(Math.floor(game.meters.get('blocks')), 2, 'a drop that cannot happen costs nothing');
   tap('s'); tap('a');
@@ -118,23 +121,29 @@ const R = 'ArrowRight', U = 'ArrowUp';
   g[me.site - N] = g[start]; sim.touch(me.site - N);   // clear it (the start cell is empty floor)
   tap('w');
   assert.equal(term(me.site - N), 'c(plain,none)', 'no stock: nothing placed');
-  for (let life = 2; life >= 0; life--) {
-    const caught = BigInt(sim.meta.game.respawns[0].residue.find(([a]) => decode(sim.meta.cell_type, BigInt(a)) === 'c(plain,caught)')[0]);
-    if (life < 2) {                                   // step off the start again first
-      game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();
+  // a wanderer beside the player catches them: the reaction takes a life,
+  // and the player respawns at the start while lives remain
+  const catchMe = () => {
+    const lives = game.meters.get('lives');
+    for (let k = 0; k < 6000 && game.meters.get('lives') === lives && !game.over; k++) {
+      const nb = [0, 1, 2, 3].map(d => game.neighbour(me.site, d));
+      if (!nb.some(j => term(j).includes('walker'))) {
+        const j = nb.find(j => /none/.test(term(j))); if (j !== undefined) { g[j] = walker; sim.touch(j); }
+      }
+      game.tick();
     }
-    g[me.site] = caught;
-    sim.touch(me.site); game.tick();
-    {
-      assert.equal(me.site, start, 'respawned at the start');
-      assert.equal(term(start), 'c(plain,player)');
-      assert.equal(game.meters.get('lives'), life, 'one life taken');
-    }
+  };
+  for (let life = 2; life >= 1; life--) {
+    game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();   // off the start
+    catchMe();
+    assert.equal(game.meters.get('lives'), life, 'the catch took one life');
+    assert.equal(me.site, start, 'respawned at the start');
+    assert.equal(term(start), 'c(plain,player)');
   }
+  catchMe();
   assert.equal(game.meters.get('lives'), 0);
-  const caught = BigInt(sim.meta.game.respawns[0].residue.find(([a]) => decode(sim.meta.cell_type, BigInt(a)) === 'c(plain,caught)')[0]);
-  g[me.site] = caught; sim.touch(me.site); game.tick();
-  assert.ok(game.over && game.over.result === 'lose', 'no lives left: caught for good');
+  assert.ok(game.over && game.over.message === 'Caught by a wanderer, with no lives left', 'no lives left: the game is over');
+  assert.equal(term(me.site), 'c(plain,caught)', 'and no respawn after the end');
 }
 
 // --- NPC bugs crawl along their heading (a reaction calling their action, with
@@ -285,7 +294,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
     if (want === 'rock') { rock++; if (term(v * N + col) === want) agree++; }
   }
   assert.ok(rock > 0 && agree === rock, `the seam line came from the strip (${agree}/${rock} rock cells)`);
-  assert.ok(game.over && game.over.result === 'lose', 'the player who did not move was left behind (or caught)');
+  assert.ok(game.over, 'the player who did not move was left behind (or caught)');
 }
 
 // --- a hex world: line of sight along hex lines, and rotation angles
@@ -335,8 +344,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-walk-'));
   fs.writeFileSync(`${tmp}/walk.pl`, [
     'cell(empty). cell(walker).',
-    'action(step, D, walker, empty, empty, walker, follow) :- direction(D).',
-    'r(A, B, C, D, 0.5) :- A = walker, action(step, _, A, B, C, D, _).', ''].join('\n'));
+    'action(step, D, walker, empty, empty, walker) :- direction(D).',
+    'r(A, B, C, D, 0.5) :- A = walker, action(step, _, A, B, C, D).', ''].join('\n'));
   const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/walk.pl`, `${tmp}/walk`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const meta = JSON.parse(fs.readFileSync(`${tmp}/walk/model.json`));
@@ -372,6 +381,36 @@ const R = 'ArrowRight', U = 'ArrowUp';
     for (let t = 1; t <= 40; t++) { sim.runUntil(t); total += sim.takeGains().decays || 0; }
     assert.equal(total, 256, `${k}: one gain per decay, 256 cells`);
     assert.deepEqual(sim.takeGains(), {}, `${k}: the counters were cleared`);
+  }
+  fs.rmSync(tmp, { recursive: true });
+}
+
+// --- move/1 in a reaction is tracked exactly by every kernel: a cursor set
+// on the walker stays on it through every hop, and one on a rock it cannot
+// enter stays put
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-move-'));
+  fs.writeFileSync(`${tmp}/m.pl`, 'cell(empty). cell(walker). cell(rock).\nr(walker, empty, empty, walker, 1.0) :- move(player), move(other).\n');
+  const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/m.pl`, `${tmp}/m`], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`));
+  assert.deepEqual(meta.moves.cursors, ['other', 'player']);
+  const code = t => { for (let c = 0n; c < 4n; c++) if (decode(meta.cell_type, c) === t) return c; };
+  const E = code('empty'), Wk = code('walker'), Rk = code('rock');
+  for (const k of ['uniformized', 'clocked', 'sum', 'direct']) {
+    const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
+    sim.configure(16, 16); sim.seed(3); sim.setKernel(k);
+    const g = sim.grid(); g.fill(E); g[100] = Wk; g[7] = Rk; sim.touch(100);
+    sim.setCursor('player', 100); sim.setCursor('other', 7);
+    let hops = 0, last = 100;
+    for (let t = 1; t <= 40; t++) {
+      sim.runUntil(t * 0.5);
+      const at = sim.grid().findIndex(c => c === Wk);
+      if (at !== last) hops++; last = at;
+      assert.equal(sim.getCursor('player'), at, `${k}: the cursor is on the walker`);
+    }
+    assert.ok(hops > 20, `${k}: the walker moved in most slices (${hops})`);
+    assert.equal(sim.getCursor('other'), 7, `${k}: a cursor on no site the walker fires on never moved`);
   }
   fs.rmSync(tmp, { recursive: true });
 }
@@ -422,14 +461,16 @@ const R = 'ArrowRight', U = 'ArrowUp';
     assert.ok(r.status !== 0 && r.stderr.includes(kind), `${name}: expected ${kind}, got ${r.stderr.slice(0, 200)}`);
   };
   const base = 'cell(a). cell(b(D)) :- direction(D). r(a, a, a, a, 1.0).\n';
-  reject('undef', base + 'action(go, D, a, a, a, a, stay) :- direction(D).\nkey(x, jump, 0, pressed).\ncursor(player, at(0, 0)).\n',
+  reject('undef', base + 'action(go, D, a, a, a, a) :- direction(D).\nkey(x, jump, 0, pressed).\ncursor(player, at(0, 0)).\n',
          'game_action_undefined');
-  reject('guard', base + 'action(go, D, a, a, a, a, stay) :- direction(D).\nkey(x, go, 0, soon).\n', 'bad_key_guard');
+  reject('guard', base + 'action(go, D, a, a, a, a) :- direction(D).\nkey(x, go, 0, soon).\n', 'bad_key_guard');
   reject('legend', base + "level(['aq']). legend(a, a).\n", 'level_char_without_legend');
   reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
   reject('input', base + 'q(X) :- input(w, X).\n', 'input_outside_reaction');
   reject('gainnum', base + 'r(a, b(0), a, a, 1.0) :- gain(m, lots).\n', 'gain_needs_a_meter_and_a_number');
   reject('gaindef', base + 'gain(x, 1).\n', 'reserved_predicate');
+  reject('movearg', base + 'r(a, b(0), a, a, 1.0) :- move(3).\n', 'move_needs_a_cursor');
+  reject('movedef', base + 'move(x).\n', 'reserved_predicate');
   reject('scroll', base + 'scroll(0, 1.0).\n', 'scroll_needs_a_view');
   reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });

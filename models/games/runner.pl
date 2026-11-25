@@ -34,11 +34,11 @@ rotate(shot(D), D, -135) :- direction(D).
 scroll(0, 2.0).                         % east, two cells per unit of time
 view(player, 7).
 
-action(go(D), D, ship, empty, empty, ship, follow) :- direction(D).
-action(go(D), D, ship, gem, empty, ship, follow) :- direction(D), gain(gems, 1).
-action(fly, D, drone(D), empty, empty, drone(D), follow) :- direction(D).
-r(A, B, C, D, 0.75) :- A = drone(_), action(fly, _, A, B, C, D, _).   % 3 a unit, toward the heading
-action(fire, 0, ship, empty, ship, shot(0), stay) :- gain(shots, -1).
+action(go(D), D, ship, empty, empty, ship) :- direction(D), move(player).
+action(go(D), D, ship, gem, empty, ship) :- direction(D), gain(gems, 1), move(player).
+action(fly, D, drone(D), empty, empty, drone(D)) :- direction(D).
+r(A, B, C, D, 0.75) :- A = drone(_), action(fly, _, A, B, C, D).   % 3 a unit, toward the heading
+action(fire, 0, ship, empty, ship, shot(0)) :- gain(shots, -1).
 palette(_) :- fail.
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
@@ -53,8 +53,8 @@ refill(shots, 1.0).
 show(gems, number(3), 'GEMS', top_left).
 show(score, number(4), 'SCORE', top_right).
 show(shots, pips(4, '#fff2a8'), 'SHOTS', bottom_right).
-over(lose, under(player, wreck), 'A drone got you').
-over(lose, offscreen(player), 'Left behind by the camera').
+over(under(player, wreck), 'A drone got you').
+over(offscreen(player), 'Left behind by the camera').
 
 % --- the cave -----------------------------------------------------------
 % A ceiling and a floor that wander every four columns, with gems and drones

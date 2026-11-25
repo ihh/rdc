@@ -1,7 +1,8 @@
 % Pusher: push every box onto a goal while wanderers roam the floor.
 % The game layer (lib/rd_game.pl) binds the player's cursor to the arrow keys;
 % a push is an impulse given to the box, which then moves if the cell beyond
-% it is free, and the player follows into the vacated cell. Wanderers take the
+% it is free, and the player follows into the vacated cell (a reaction that
+% moves the cursor with move/2). Wanderers take the
 % player's own kind of walking action at random; one that bumps into the
 % player catches them. Three lives; WASD drops a block, from a small stock,
 % to fence the wanderers out.
@@ -23,11 +24,11 @@ r(c(G, imp(_)), c(H, none), c(G, none), c(H, box), 12.5).
 r(c(G, imp(_)), X, c(G, box), X, 12.5) :- blocks(X).
 
 % the player follows into the vacated cell, or stays if the box did not move
-r(c(G, wait(_)), c(H, none), c(G, none), c(H, player), 12.5).
+r(c(G, wait(_)), c(H, none), c(G, none), c(H, player), 12.5) :- move(player).
 r(c(G, wait(_)), X, c(G, player), X, 12.5) :- settled(X).
 
 % a wanderer next to the player catches them
-r(c(G, walker), c(H, player), c(G, walker), c(H, caught), 1.0).
+r(c(G, walker), c(H, player), c(G, walker), c(H, caught), 1.0) :- gain(lives, -1).
 
 blocks(wall).
 blocks(c(T, O)) :- tile(T), obj(O), O \== none.
@@ -70,17 +71,17 @@ overwrites(wall, c(_, none)).
 overwrites(c(G, _), c(G, none)).                % objects go on empty floor of their tile
 
 % blocks, dropped by the player from a stock of three that refills slowly
-action(drop(D), D, c(G, player), c(plain, none), c(G, player), c(plain, block), stay) :-
+action(drop(D), D, c(G, player), c(plain, none), c(G, player), c(plain, block)) :-
     tile(G), direction(D), gain(blocks, -1).
 
 % walking (by key; every move counts), and wandering (by a reaction, below)
-action(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player), follow) :-
+action(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player)) :-
+    tile(G), tile(H), direction(D), gain(moves, 1), move(player).
+action(go(D), D, c(G, player), c(H, box), c(G, wait(D)), c(H, imp(D))) :-
     tile(G), tile(H), direction(D), gain(moves, 1).
-action(go(D), D, c(G, player), c(H, box), c(G, wait(D)), c(H, imp(D)), stay) :-
-    tile(G), tile(H), direction(D), gain(moves, 1).
-action(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker), follow) :-
+action(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker)) :-
     tile(G), tile(H), direction(D).
-r(A, B, C, D, 0.5) :- A = c(_, walker), action(wander, _, A, B, C, D, _).   % wanderers take it at random
+r(A, B, C, D, 0.5) :- A = c(_, walker), action(wander, _, A, B, C, D).   % wanderers take it at random
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 key(K, go(D), D, all([latest([up, down, left, right]), repeat(180, 90)])) :- key_dir(K, D).
@@ -88,7 +89,6 @@ drop_key(d, 0). drop_key(s, 1). drop_key(a, 2). drop_key(w, 3).
 key(K, drop(D), D, pressed) :- drop_key(K, D).
 
 cursor(player, first(c(_, player))).
-follows(player, c(_, player)).      % after a push, the player is one cell on
 
 meter(boxes, count(c(plain, box))).
 meter(moves, stock(0, 0, 99999)).
@@ -97,13 +97,12 @@ show(moves, number(4), 'MOVES', top_right).
 meter(lives, stock(3, 0, 3)).
 meter(blocks, stock(3, 0, 3)).
 refill(blocks, 0.1).
-lives(player, lives).
 respawn(player, c(G, caught), c(G, none), c(plain, player), start).
 show(lives, pips(3, '#5fd3e8'), 'LIVES', bottom_left).
 show(blocks, pips(3, '#c9b99a'), 'BLOCKS', bottom_right).
 
-over(lose, under(player, c(_, caught)), 'Caught by a wanderer, with no lives left').
-over(win, meter(boxes, eq, 0), 'Every box is on a goal').
+over(meter(lives, eq, 0), 'Caught by a wanderer, with no lives left').
+over(meter(boxes, eq, 0), 'Every box is on a goal').
 
 level(['################',
        '#      #       #',
