@@ -17,6 +17,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_game).
 :- use_module(lib/rd_repl).
 :- use_module(lib/rd_play).
+:- use_module(lib/rd_site).
 :- use_module(lib/rd_dir).
 :- use_module(lib/rd_clock).
 :- use_module(lib/rd_mf).
@@ -61,12 +62,21 @@ compile(Model, Out, Opts) :-
     kernel_option(Opts, Kernel),
     mf_timed(IR, Timed),
     compile_clocks(M, CT, [], OwnClocks),
-    (   Kernel == clocked -> ForceClk = true, KOpts = []
+    % site reactions (lib/rd_site.pl) run on the uniformized kernel, for now
+    % with constant rates, no clocks and no direction weights
+    site_tables(M, CT, Site),
+    (   Site == none -> true
+    ;   Timed == true -> rd_error(site_reactions_with_time, 'site reactions need constant rates (for now)')
+    ;   OwnClocks \== none -> rd_error(site_reactions_with_clocks, 'site reactions run on the uniformized kernel (for now)')
+    ;   model_directional(M) -> rd_error(site_reactions_with_directions, 'site reactions need a model without direction weights (for now)')
+    ;   true ),
+    (   Site \== none -> ForceClk = false, KOpts = []
+    ;   Kernel == clocked -> ForceClk = true, KOpts = []
     ;   Kernel == auto, Timed == false, OwnClocks == none, \+ uniformized_only(Opts)
     ->  ForceClk = true, KOpts = [kernel(auto)]
     ;   ForceClk = false, KOpts = [] ),
     compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, [force(ForceClk)], ClockSpec),
-    COpts = [dirs(DirSpec), clocks(ClockSpec), world(World)|COpts0],
+    COpts = [dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site)|COpts0],
     append(COpts, KOpts, COpts2),
     ir_wasm(IR, COpts2, Bytes, Meta0),
     make_directory_path(Out),
@@ -79,7 +89,9 @@ compile(Model, Out, Opts) :-
     compile_colors(M, CT, Colors), compile_init(M, CT, Init),
     compile_tools(M, CT, Tools), compile_game(M, CT, Game), compile_icons(M, CT, Icons),
     ( model_directional(M) -> Dirl = true ; Dirl = false ), _ = WName,
-    mf_class_ir(Dirl, ClockSpec, IR, MF),
+    mf_class_ir(Dirl, ClockSpec, IR, MF0),
+    % (the mean-field closures read the pair generator; site reactions are not in them yet)
+    ( Site == none -> MF = MF0 ; MF = MF0.put(summary, "mean field: not yet for site reactions (tally/2)") ),
     Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: Game, icons: Icons, directional: Dirl,
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),

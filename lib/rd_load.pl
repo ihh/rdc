@@ -21,6 +21,8 @@
                      '$rd_locate'/3,        % locate/3 (a cursor's site, in a trigger)
                      '$rd_measure'/2,       % measure/2 (a meter, in a trigger)
                      '$rd_count'/2,         % count_type/2 (sites in matching states, in a trigger)
+                     '$rd_tally'/2,         % tally/2 (in a site reaction)
+                     model_site_clauses/2,  % +Model, -[sc(r(A, C, Rate), Body, Line)]
                      '$rd_defer'/1,         % (the rest of a reaction, run when it fires)
                      game_effect/1,         % ?Effect: an effect only a trigger may have
                      no_game_effects/2,     % +Effects, +Where
@@ -60,6 +62,7 @@ model_cclauses(model(_, _, C, _, _), C).
 model_hclauses(model(_, _, _, _, H), H).
 
 model_option(model(_,_,_,Opts,_), Opt, Default) :- option_default(Opt, Opts, Default).
+model_site_clauses(Model, SCs) :- model_option(Model, site_clauses(SCs), []).
 
 model_world(Model, W) :- model_option(Model, world(W), none), W \== none.
 model_topology(Model, Name) :- model_world(Model, world(Name, _, _, _)).
@@ -211,11 +214,11 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     % directional: dir/3 defined, or a world predicate called anywhere
     % (game-layer clauses run outside the simulation and do not count)
     (   \+ \+ ( member(t(H1,_,_,_), Terms0), functor(H1, dir, 3)
-              ; member(t(H1,B1,_,_), Terms0), \+ ( functor(H1, F1, A1), game_pred(F1/A1) ),
+              ; member(t(H1,B1,_,_), Terms0), \+ ( functor(H1, F1, A1), ( game_pred(F1/A1) ; F1/A1 == r/3 ) ),
                 body_call(B1, pos, Q1, _), memberchk(Q1, WorldPreds) )
     ->  Dirl = true ; Dirl = false ),
     exclude([O]>>(O = directional(_) ; O = world(_) ; O = topology(_)), Options, Options1),
-    Opts = [directional(Dirl), world(World)|Options1],
+    Opts = [directional(Dirl), world(World), site_clauses(SiteClauses)|Options1],
     findall(t(C, true, 0, []), member(C, WFacts), BuiltinTerms0),
     % offset(D, d(DX, DY)): each direction's offset, for game code (act/3);
     % not counted above as a sign that the reactions use directions
@@ -223,8 +226,14 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     findall(t(offset(D, O), true, 0, []), nth0(D, WOffs, O), OffTerms),
     append(BuiltinTerms0, OffTerms, BuiltinTerms),
     append(Terms0, BuiltinTerms, Terms),
-    partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms, Other0),
-    ( RTerms == [] -> rd_error(no_reactions, File) ; true ),
+    partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms0, Other1),
+    % r(A, C, Rate): a single-site reaction (lib/rd_site.pl), whose body may
+    % tally the neighbours in a state
+    partition([t(H,_,_,_)]>>functor(H,r,3), Other1, SiteTerms, Other0),
+    ( RTerms0 == [], SiteTerms == [] -> rd_error(no_reactions, File) ; true ),
+    % (a model of site reactions only gets one pair clause that never fires)
+    ( RTerms0 == [] -> RTerms = [t(r(X0, X0, X0, X0, 0.0), cell(X0), 0, [])] ; RTerms = RTerms0 ),
+    findall(sc(r(A3, C3, R3), B3, L3), ( member(t(r(A3, C3, R3), B30, L3, _), SiteTerms), wrap_negation(B30, B3) ), SiteClauses),
     % gain(Meter, N) and move(Cursor) record side effects of the proof
     % they are called in: the effects of each proof travel with its outcome
     % (with_effects/2), so outcomes that differ only in their effects are
@@ -362,7 +371,7 @@ install_module(M, Terms, Defined, Untabled) :-
     ( current_module(M) -> true
     ; tmp_file_stream(text, Tmp, S),
       format(S, ':- module(~q, []).~n', [M]),
-      forall(member(I, ['$rd_gain'/2, '$rd_move'/1, '$rd_effect'/1, '$rd_read'/3, '$rd_locate'/3, '$rd_measure'/2, '$rd_count'/2, '$rd_defer'/1]),
+      forall(member(I, ['$rd_gain'/2, '$rd_move'/1, '$rd_effect'/1, '$rd_read'/3, '$rd_locate'/3, '$rd_measure'/2, '$rd_count'/2, '$rd_tally'/2, '$rd_defer'/1]),
              format(S, ':- import(rd_load:(~q)).~n', [I])),
       forall(member(P, Defined),
              ( memberchk(P, Untabled) -> format(S, ':- discontiguous ~q.~n', [P])
@@ -459,11 +468,12 @@ builtin_clause(read(X, Y, S), '$rd_read'(X, Y, S)).
 builtin_clause(locate(Id, X, Y), '$rd_locate'(Id, X, Y)).
 builtin_clause(measure(M, V), '$rd_measure'(M, V)).
 builtin_clause(count_type(P, N), '$rd_count'(P, N)).
+builtin_clause(tally(P, N), '$rd_tally'(P, N)).      % (in a site reaction: neighbours in a state)
 builtin_clause('$cells'(X, Y, X2, Y2), b_setval('$rd_pair', p(X, Y, X2, Y2))).   % (act/3: the two cells move/1 refers to)
 builtin_clause('$defer'(T), '$rd_defer'(T)).        % (a reaction's rest, run when it fires)
 builtin_goal(F/A) :- builtin_clause(G, _), functor(G, F, A).
 % the goals that read or change the game (gain/2 and move/1 do neither)
-game_goal(F/A) :- builtin_goal(F/A), \+ memberchk(F/A, [gain/2, move/1, '$defer'/1]).
+game_goal(F/A) :- builtin_goal(F/A), \+ memberchk(F/A, [gain/2, move/1, '$defer'/1, tally/2]).
 game_effect(write(_, _, _)). game_effect(place(_, _, _)).
 game_effect(say(_)). game_effect(pause(_)). game_effect(finish(_)).
 
@@ -489,6 +499,12 @@ no_game_effects(Es, Where) :-
 '$rd_locate'(Id, X, Y) :- game_hook(locate(Id, X, Y), H), H:board_locate(Id, X, Y).
 '$rd_measure'(M, V) :- game_hook(measure(M, V), H), H:board_measure(M, V).
 '$rd_count'(P, N) :- game_hook(count_type(P, N), H), H:board_count(P, N).
+
+% tally(Pattern, N) in a site reaction, while lib/rd_site.pl tabulates it for
+% one count: N is that count, and the pattern is recorded
+'$rd_tally'(P, N) :-
+    (   nb_current('$rd_tally', tally(N0, _)) -> N = N0, b_setval('$rd_tally', tally(N0, P))
+    ;   rd_error(tally_outside_a_site_reaction, tally(P, N)) ).
 game_hook(G, H) :- ( board_hook(H) -> true ; rd_error(game_read_outside_a_trigger, G) ).
 
 %!  with_effects(:Goal, -Effects)

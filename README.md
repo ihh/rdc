@@ -100,6 +100,37 @@ outcomes are null events. Every oriented bond is a proposal site, so a rule that
 ignores `B` (for example `r(A, B, empty, B, 0.02)`) fires at 0.02 per bond, and a
 site of degree k loses its occupant at 0.02k.
 
+### Site reactions
+
+`r(A, C, Rate) :- Body` changes a single cell from A to C. Its body may call
+`tally(Pattern, N)`: N is the number of the cell's neighbours whose state
+matches Pattern, so the rate can be any function of the cell's state and that
+count. Asynchronous Life (`models/test/life.pl`, Moore world) and the Ising
+ferromagnet under Glauber dynamics (`models/test/ising.pl`):
+
+```prolog
+r(dead, alive, 1.0) :- tally(alive, 3).
+r(alive, dead, 1.0) :- tally(alive, N), ( N < 2 ; N > 3 ).
+
+r(up, down, R) :- tally(up, U), num_dirs(K), beta(B), H is 2 * U - K, R is 1 / (1 + exp(2 * B * H)).
+r(down, up, R) :- tally(up, U), num_dirs(K), beta(B), H is 2 * U - K, R is 1 / (1 + exp(-2 * B * H)).
+```
+
+A count runs from 0 to k, so the compiler tabulates each site reaction over
+every legal state and every count (`lib/rd_site.pl`). The uniformized kernel
+runs them: each bond's attempts also carry its site's, at Ms / k (Ms the
+largest row total), and a draw past the pair bound is a site attempt, which
+counts the neighbours through a byte per state (unrolled, so the
+certificate counts it: 744 instructions per attempt for Life, 492 for Ising)
+and walks the row for that state and count. `tests/test_tally.mjs` checks the
+kernel against an independent Gillespie simulation of asynchronous Life, and
+Ising ordered at beta 0.7 (magnetisation 0.98) and disordered at beta 0.25.
+For now a model tallies one pattern; site reactions have no effects, constant
+rates, no clocks or direction weights, and states of at most 16 bits; the
+event-driven kernels and the mean-field export do not handle them yet.
+Synchronous updates (classic Life) are outside the law, which is
+asynchronous.
+
 ### Modules
 
 A model may be split across files with `include('file.pl').` facts (paths

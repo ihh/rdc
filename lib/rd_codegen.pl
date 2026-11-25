@@ -93,7 +93,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  pl_envelope(Groups, Ms, Bound), nb_setval(rd_pl_env, Ms)
     ;   BMode \== none
     ->  basis_mean_rate(Chans, Bound)
-    ;   Bound = Bound0 ),
+    ;   Bound1 = Bound0 ),
+    ( var(Bound1) -> Bound1 = Bound ; true ),
+    % site reactions (lib/rd_site.pl): each bond's attempts also carry its
+    % site's, at Ms / k, so the uniformized bound grows by that much; an
+    % attempt whose draw falls past the pair bound is a site attempt
+    (   memberchk(sites(Site), Opts), Site = site(_, SK, _, _, _, SMs)
+    ->  nb_setval(rd_site, Site-Bound1), Bound is Bound1 + SMs / SK
+    ;   nb_setval(rd_site, none), ( var(Bound) -> Bound = Bound1 ; true ) ),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
     % time-dependent rates: distinct expressions get indices 1.. (0 = constant)
     findall(E, ( member(G, Groups), member(u(_,_,_,Rows,_,_), G), member(_-Os, Rows),
@@ -150,7 +157,26 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                   member(P, Progs), member(callback(Tx), P) ), Tx0),
     sort(Tx0, Callbacks), nb_setval(rd_callbacks, Callbacks),
     CallOff is MoveOff + 4 * NMove, nb_setval(rd_call_off, CallOff),
-    ( Callbacks == [] -> End = CallOff ; End is CallOff + 12 ),
+    ( Callbacks == [] -> End1 = CallOff ; End1 is CallOff + 12 ),
+    % site reactions: a byte per state code (does it match the tallied
+    % pattern?), then rows of Omax (f64 rate, i64 new state) per (code, count)
+    (   nb_getval(rd_site, site(_, SK1, SMatch, SRows, SOmax, _)-_)
+    ->  CT = ct(SW, _, _), NCodes is 1 << SW, SK2 is SK1 + 1,
+        SiteBits is (End1 + 7) // 8 * 8, SiteRows is (SiteBits + NCodes + 7) // 8 * 8,
+        RowBytesN is NCodes * SK2 * SOmax * 16,
+        ( RowBytesN =< 8 << 20 -> true ; rd_error(site_table_over_budget, RowBytesN) ),
+        End is SiteRows + RowBytesN,
+        findall(B, ( between(0, NCodes, C0), C0 < NCodes, ( memberchk(C0, SMatch) -> B = 1 ; B = 0 ) ), SBitBytes),
+        findall(Bs, ( between(0, NCodes, C0), C0 < NCodes, between(0, SK1, N0),
+                      ( memberchk(row(C0, N0, Os), SRows) -> true ; Os = [] ),
+                      length(Os, NO), Pad is SOmax - NO,
+                      findall(EB, ( member(Cc-R, Os), RF is float(R), f64_bytes(RF, RB), u64_bytes(Cc, CB), append(RB, CB, EB) ), EBs),
+                      length(Zs, Pad), maplist([Z]>>( length(Z, 16), maplist(=(0), Z) ), Zs),
+                      append(EBs, Zs, EBs1), append(EBs1, Bs) ), SRowBytes0),
+        append(SRowBytes0, SRowBytes),
+        nb_setval(rd_site_layout, sl(SiteBits, SiteRows, SK2, SOmax)),
+        SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes)]
+    ;   End = End1, SiteData = [], nb_setval(rd_site_layout, none) ),
     ( Callbacks \== [], Switch \== true, ClockSpec1 == none
     -> rd_error(callback_needs_an_event_kernel, 'a reaction that reads or changes the game when it fires needs the event-driven kernels: rates may not depend on time')
     ; true ),
@@ -335,7 +361,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
     append(Data2, [data(MathOff, MathBytes)], Data3),
     ( SegBytes == [] -> Data4 = Data3 ; append(Data3, [data(SegOff, SegBytes)], Data4) ),
-    append(Data4, [data(ZigOff, ZigBytes)], Data),
+    append([Data4, [data(ZigOff, ZigBytes)], SiteData], Data),
     wasm_module_bytes(module(Types, Funcs, mem(Pages), Globals, Exports, Data), Bytes),
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
     (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost),
@@ -732,6 +758,38 @@ callback_instrs(Copies, Is) :-
               global_get(9), global_set(35)]
     ;   Is = [] ).
 
+% Site reactions (lib/rd_site.pl): u past the pair bound P is a site attempt
+% at site i (local 2, state in local 6): count the neighbours whose state
+% matches (the byte table), and walk the row for (state, count) with
+% u' = (u - P) k, writing the new state at i if one is chosen. Locals: 3 the
+% direction, 4 the neighbour, 14 the count, 12 the row, 30 u.
+site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
+    (   nb_getval(rd_site_layout, sl(BitsOff, RowsOff, K1, Omax)), nb_getval(rd_site, _-P)
+    ->  PF is float(P), O16 is Omax * 16,
+        % (unrolled over the k directions, so the certificate's static count is exact)
+        nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1,
+        findall(Is, ( between(0, Deg1, D),
+                      append([ [ i32_const(D), local_set(3) ], NbIs,
+                               [ local_get(14), local_get(4), i32_const(3), i32_shl, i64_load(GridOff), i32_wrap_i64,
+                                 i32_load8_u(BitsOff), i32_add, local_set(14) ] ], Is) ), Iss),
+        append(Iss, Count),
+        findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
+                     E = [ local_get(30), local_get(12), f64_load(O), f64_sub, local_tee(30), f64_const(0.0), f64_lt,
+                           if([ local_get(2), i32_const(3), i32_shl, local_get(12), i64_load(O8), i64_store(GridOff),
+                                local_get(8), i32_const(1), i32_add, local_set(8), br(1) ]) ] ), Walks),
+        append(Walks, Walk),
+        append([ [ i32_const(0), local_set(14) ], Count, [
+                   local_get(6), i32_wrap_i64, i32_const(K1), i32_mul, local_get(14), i32_add,
+                   i32_const(O16), i32_mul, local_set(12),
+                   local_get(30), f64_const(PF), f64_sub, global_get(3), f64_convert_i32_u, f64_mul, local_set(30),
+                   block(Walk) ] ], Site),
+        PairFire = [_, _ | PairRest],
+        Fire = [ local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(Scale), f64_mul,
+                 local_tee(30), f64_const(PF), f64_lt,
+                 if([ local_get(6), local_get(7), local_get(30) | PairCall ], Site) ],
+        PairRest = [_, _, _, _, _, _ | PairCall]
+    ;   Fire = PairFire ).
+
 % With move/1, each kernel's call of the attempt function (call(1)) first
 % records the two sites in globals 37 and 38, where the fired program finds
 % them; without it the kernels are unchanged.
@@ -910,16 +968,18 @@ run_body0(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
              local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
              i32_add, local_set(4) ]
     ;   NbIs = Neighbour ),
-    append(NbIs, [
-             local_get(2), i32_const(3), i32_shl, i64_load(GridOff), local_set(6),
-             local_get(4), i32_const(3), i32_shl, i64_load(GridOff), local_set(7),
-             local_get(6), local_get(7),
+    PairFire = [ local_get(6), local_get(7),
              local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(Scale), f64_mul,
              call(1),
              if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
                   local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
-                  local_get(8), i32_const(1), i32_add, local_set(8) ]),
-             local_get(1), i32_const(1), i32_add, local_set(1) ], Nb),
+                  local_get(8), i32_const(1), i32_add, local_set(8) ]) ],
+    site_fire(GridOff, Scale, NbIs, PairFire, AttemptFire),
+    append([NbIs, [
+             local_get(2), i32_const(3), i32_shl, i64_load(GridOff), local_set(6),
+             local_get(4), i32_const(3), i32_shl, i64_load(GridOff), local_set(7) ],
+             AttemptFire,
+             [ local_get(1), i32_const(1), i32_add, local_set(1) ]], Nb),
     % Time-dependent rates: global 9 (now) advances by global 15 = 1/(cells
     % deg M) before each attempt, so the thinning step evaluates r(t) at the
     % attempt's own time; run() starts from now (local 16) and ends exactly at
