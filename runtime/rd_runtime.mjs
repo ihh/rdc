@@ -46,7 +46,9 @@ export class Simulation {
     // the direct kernel's bond totals follow the leaves: 8 deg bytes per cell
     const bonds = this.switching && this.x.run_direct ? 8 * this.meta.world.degree * w * h + 64 + (this.sites ? 8 * w * h : 0) : 0;   // (and the site rates)
     const trees = this.clocked || (this.switching && this.canClock);   // (site models start uniformized)
-    const need = this.x.grid_ptr() + 8 * w * h + (trees ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 + bonds : 0);
+    let need = this.x.grid_ptr() + 8 * w * h + (trees ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 + bonds : 0);
+    // sweep/1,2: the next board is built in scratch memory after everything else
+    if (this.meta.sweep) { this.sweepPtr = Math.ceil(need / 8) * 8; need = this.sweepPtr + 8 * w * h; }
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
     this.x.configure(w, h, 0);
@@ -128,7 +130,29 @@ export class Simulation {
   // T, the grid is the state at T, and the law does not depend on where the
   // slices fall. Otherwise slices are sized from the current attempt rate and
   // may overshoot by part of one. Returns the events.
+  // With sweep/1,2 the site reactions apply to every cell at once at each
+  // multiple of the period (on the old board); between sweeps the rest runs.
   runUntil(T) {
+    if (!this.meta.sweep) return this.runEvents(T);
+    const P = this.meta.sweep.period, w = this.meta.sweep.weight ?? Infinity;
+    let e = 0;
+    for (;;) {
+      const next = (Math.floor(this.time() / P + 1e-9) + 1) * P;
+      if (next > T) return e + this.runEvents(T);
+      e += this.runEvents(next);
+      if (!this.clocked && !this.timed) { this.tBase = next; this.aBase = this.attempts; }   // (exactly at the sweep)
+      e += this.sweep(w);
+    }
+  }
+  // One sweep now: the number of cells that changed. Event-driven kernels
+  // rebuild their trees from the new board.
+  sweep(w = this.meta.sweep.weight ?? Infinity) {
+    const n = this.x.sweep(this.sweepPtr, w);
+    this.clocksReady = false; this.tree = null;
+    if (this.clocked && !this.switching) this.initClocks();
+    this.events += n; return n;
+  }
+  runEvents(T) {
     let e = 0;
     const cells = this.w * this.h;
     if (this.x.set_stop) this.x.set_stop(T);

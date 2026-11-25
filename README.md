@@ -141,8 +141,18 @@ and a rate linear in the count gives the pair rule's mean field
 For now site reactions have no effects, constant rates, no clocks or
 direction weights, and states of at most 16 bits, and the clocked and sum
 kernels do not run them.
-Synchronous updates (classic Life) are outside the law, which is
-asynchronous.
+`sweep(Period)` makes the site reactions synchronous instead: every Period
+time units they apply to every cell at once, on the old board, and they are
+not asynchronous events in between (pair reactions still are). With
+`sweep(1)`, `models/test/life_sync.pl` is classic Life, identical generation
+by generation to a plain implementation (`tests/test_tally.mjs`).
+`sweep(Period, Weight)` changes a cell with probability 1 - exp(-Weight R),
+R its row's total, to an outcome chosen in proportion to its rate: a
+synchronous probabilistic cellular automaton, and classic Life the limit of
+infinite weight (the default). The kernel builds the next board in scratch
+memory (`sweep`, exported by modules that declare one), and the runtime calls
+it at each multiple of the period; event-driven kernels then rebuild their
+trees. The mean field leaves sweeps out.
 
 ### Modules
 

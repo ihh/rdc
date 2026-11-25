@@ -62,7 +62,10 @@ export(File, Out, Opts) :-
               nth0(I, Cells, S), nth0(I, Names, Nm) ), Init),
     % site reactions (tally/2): the rows, by state index and counts, and each
     % state's pattern mask (bit j: it matches tallied pattern j)
-    infer_cell_type(M, CT), site_tables(M, CT, Site),
+    infer_cell_type(M, CT), site_tables(M, CT, Site0),
+    % (site reactions applied by sweep/1,2 are synchronous: not in the closure)
+    model_module(M, Mod1),
+    ( ( current_predicate(Mod1:sweep/1) ; current_predicate(Mod1:sweep/2) ) -> Site = none, Swept = true ; Site = Site0, Swept = false ),
     (   Site == none -> SiteJ = null
     ;   Site = site(Pats, _, _, Rows, _, _),
         findall(Mask, ( member(S, Cells),
@@ -73,8 +76,12 @@ export(File, Out, Opts) :-
                   member(Cc-R, Os), decode(CT, Cc, C), nth0(IC, Cells, C), RF is float(R) ), SRows),
         length(Pats, NPats),
         SiteJ = _{patterns: NPats, masks: Masks, rows: SRows} ),
-    ( Site == none -> Class = Class0 ; Class = Class0.put(_{pair: none, summary: Sum}),
-      format(string(Sum), "~w; site reactions by binomial counts; pair approximation: not for site reactions", [Class0.mean_field]) ),
+    (   Swept == true
+    ->  format(string(Sum), "mean field: ~w for the asynchronous reactions; synchronous sweeps are not in it", [Class0.mean_field]),
+        Class = Class0.put(_{pair: none, summary: Sum})
+    ;   Site == none -> Class = Class0
+    ;   Class = Class0.put(_{pair: none, summary: Sum}),
+        format(string(Sum), "~w; site reactions by binomial counts; pair approximation: not for site reactions", [Class0.mean_field]) ),
     length(Terms, NT),
     file_base_name(File, Base),
     setup_call_cleanup(open(Out, write, St),

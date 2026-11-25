@@ -77,7 +77,7 @@ async function selectModel(i) {
   useBuild();
   if (meta.game) await loadPlay(entrySource(entry));
   $('initmode').value = meta.init.length ? 'init' : 'uniform';
-  $('pace').value = entry.pace || 'sweeps'; speedLabel();
+  $('pace').value = entry.pace || (meta.sweep ? 'time' : 'sweeps'); speedLabel();   // (sweep/1,2 run by time)
   if (entry.size) $('size').value = entry.size;
   reset();
   loadEditorSource();

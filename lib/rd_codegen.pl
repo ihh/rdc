@@ -98,7 +98,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % site reactions (lib/rd_site.pl): each bond's attempts also carry its
     % site's, at Ms / k, so the uniformized bound grows by that much; an
     % attempt whose draw falls past the pair bound is a site attempt
-    (   memberchk(sites(Site), Opts), Site = site(_, SK, _, _, _, SMs)
+    ( memberchk(sweep(Sweep), Opts) -> true ; Sweep = none ), nb_setval(rd_sweep, Sweep),
+    (   memberchk(sites(Site), Opts), Site = site(_, _, _, _, _, _), Sweep \== none
+    ->  nb_setval(rd_site, Site-Bound1), ( var(Bound) -> Bound = Bound1 ; true )   % (synchronous: not in the bound)
+    ;   memberchk(sites(Site), Opts), Site = site(_, SK, _, _, _, SMs)
     ->  nb_setval(rd_site, Site-Bound1), Bound is Bound1 + SMs / SK
     ;   nb_setval(rd_site, none), ( var(Bound) -> Bound = Bound1 ; true ) ),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
@@ -176,9 +179,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                       length(Zs, Pad), maplist([Z]>>( length(Z, 16), maplist(=(0), Z) ), Zs),
                       append(EBs, Zs, EBs1), append(EBs1, Bs) ), SRowBytes0),
         append(SRowBytes0, SRowBytes),
-        nb_setval(rd_site_layout, sl(SiteBits, SiteRows, SK2, SOmax)),
+        % (asynchronous site reactions use the layout in the kernels; a sweep
+        % in its own function)
+        (   nb_getval(rd_sweep, none)
+        ->  nb_setval(rd_site_layout, sl(SiteBits, SiteRows, SK2, SOmax)), nb_setval(rd_sweep_layout, none)
+        ;   nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, sl(SiteBits, SiteRows, SK2, SOmax)) ),
         SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes)]
-    ;   End = End1, SiteData = [], nb_setval(rd_site_layout, none) ),
+    ;   End = End1, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none) ),
     ( Callbacks \== [], Switch \== true, ClockSpec1 == none
     -> rd_error(callback_needs_an_event_kernel, 'a reaction that reads or changes the game when it fires needs the event-driven kernels: rates may not depend on time')
     ; true ),
@@ -312,7 +319,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                                         fn(13, [f64, f64, i32], EpochBatch),
                                         % basis mode: chan_advance(k), chan_init(t)
                                         fn(12, [i64, i32, f64, f64, f64, i32], ChanAdv),
-                                        fn(15, [i32, f64, f64], ChanInit) ], SwitchFns], MoreFns),
+                                        fn(15, [i32, f64, f64], ChanInit) ], SwitchFns, SweepFns], MoreFns),
+    % sweep(scratch, weight) (synchronous site reactions), after the others
+    (   sweep_body(GridOff, SweepBody)
+    ->  SweepFns = [fn(14, [i32, i32, i32, i32, i32, i32, f64, f64, i32, i32, i32, i32, i64], SweepBody)],
+        length(SwitchFns, NSF), SweepIdx is 31 + NSF, SweepExports = [export(sweep, func, SweepIdx)]
+    ;   SweepFns = [], SweepExports = [] ),
     zig_slow_body(ZigSlow), exp1_body(Exp1Body),
     Globals = [ global(i64, true, i64_const(0x853C49E6748FEA9B)),
                 global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
@@ -360,7 +372,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 export(clock_init, func, 16), export(touch, func, 17), export(now, func, 18),
                 export(clock_params_ptr, func, 19), export(exp, func, 20), export(sin, func, 21),
                 export(cos, func, 22), export(eval_rate, func, 23), export(set_now, func, 24),
-                export(exp1, func, 27), export(epoch_batch, func, 28) | SwitchExports ],
+                export(exp1, func, 27), export(epoch_batch, func, 28) | SwitchExports1x ],
+    append(SwitchExports, SweepExports, SwitchExports1x),
     Data0 = [ data(DB, DirBytes), data(TB, TableBytes) ],
     ( DirBytes0 == [] -> Data1 = Data0 ; append(Data0, [data(DirOff, DirBytes0)], Data1) ),
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
@@ -416,7 +429,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(S, ( member(N, GainMeters), atom_string(N, S) ), GainMetersJ),
     nb_getval(rd_move_cursors, MoveCursors), nb_getval(rd_move_off, MoveOff),
     nb_getval(rd_callbacks, CallbacksJ0), nb_getval(rd_call_off, CallOffJ),
-    ( nb_getval(rd_site, none) -> SiteJ = false ; SiteJ = true ),
+    ( nb_getval(rd_site_layout, none) -> SiteJ = false ; SiteJ = true ),
+    ( nb_getval(rd_sweep, sweep(SwP, SwW)) -> ( SwW == inf -> SwWJ = null ; SwWJ = SwW ), SweepJ = _{ period: SwP, weight: SwWJ } ; SweepJ = null ),
     findall(S, ( member(N, CallbacksJ0), atom_string(N, S) ), CallbacksJ),
     findall(S, ( member(N, MoveCursors), atom_string(N, S) ), MoveCursorsJ),
     format(string(WNameS), '~w', [WName]),
@@ -428,7 +442,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode, inputs: InputsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, moves: _{ offset: MoveOff, cursors: MoveCursorsJ }, callbacks: _{ offset: CallOffJ, texts: CallbacksJ }, site_reactions: SiteJ, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
+              time_mode: TMode, inputs: InputsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, moves: _{ offset: MoveOff, cursors: MoveCursorsJ }, callbacks: _{ offset: CallOffJ, texts: CallbacksJ }, site_reactions: SiteJ, sweep: SweepJ, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds, kernel: KernelJ,
               certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -2559,6 +2573,55 @@ site_direct_fns(GridOff, [fn(3, [i32], RowBody), fn(12, [i32], StoreBody)]) :-
     findall([local_get(1), f64_load(O), f64_add], ( between(1, Omax, E), O is RowsOff + 16 * (E - 1) ), Adds0),
     append(Adds0, Adds),
     append([ SA, [ local_get(0), call(43), local_set(1), f64_const(0.0) ], Adds, [ f64_store(0) ] ], StoreBody).
+
+%% Synchronous sweep (sweep/1,2): sweep(scratch, w) applies the site
+%% reactions to every cell at once on the old board. For each cell, its row
+%% (state and counts, as a site attempt finds it) and the row's total R;
+%% with w = inf a cell with R > 0 changes, to an outcome chosen in proportion
+%% to its rate; otherwise it changes with probability 1 - exp(-w R). The new
+%% states go to scratch (8 bytes a cell, from the runtime), then back to the
+%% grid. Returns the number of cells that changed. Locals: 0 scratch, 1 w,
+%% 2 cell, 3 direction, 4 neighbour, 5 shear, 6 count, 7 row, 8 total, 9 u,
+%% 10 x, 11 y, 12 13 scratch, 14 the new state.
+sweep_body(GridOff, Body) :-
+    nb_getval(rd_sweep_layout, sl(BitsOff, RowsOff, K1, Omax)),
+    nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1, O16 is Omax * 16,
+    neighbour_code(NbIs),
+    findall(Is, ( between(0, Deg1, D),
+                  append([ [ i32_const(D), local_set(3) ], NbIs,
+                           [ local_get(6), local_get(4), i32_const(3), i32_shl, i64_load(GridOff), i32_wrap_i64,
+                             i32_const(2), i32_shl, i32_load(BitsOff), i32_add, local_set(6) ] ], Is) ), Iss),
+    append(Iss, Count),
+    findall([local_get(7), f64_load(O), f64_add], ( between(1, Omax, E), O is RowsOff + 16 * (E - 1) ), Adds0),
+    append(Adds0, Adds),
+    findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
+                 E = [ local_get(9), local_get(7), f64_load(O), f64_sub, local_tee(9), f64_const(0.0), f64_lt,
+                       if([ local_get(7), i64_load(O8), local_set(14), br(1) ]) ] ), Walks),
+    append(Walks, Walk),
+    Uniform = [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul ],
+    append([ Uniform, [ local_get(8), f64_mul, local_set(9), block(Walk) ] ], Choose),
+    append([ Uniform, [ f64_const(1.0), f64_const(0.0), local_get(1), local_get(8), f64_mul, f64_sub, call(20), f64_sub,
+                        f64_lt, if(Choose) ] ], Maybe),
+    append([ [ local_get(2), global_get(10), i32_ge_u, br_if(1),
+               local_get(2), global_get(1), i32_rem_u, local_set(10),
+               local_get(2), global_get(1), i32_div_u, local_set(11),
+               i32_const(0), local_set(6) ], Count,
+             [ local_get(2), i32_const(3), i32_shl, i64_load(GridOff), local_tee(14),
+               i32_wrap_i64, i32_const(K1), i32_mul, local_get(6), i32_add, i32_const(O16), i32_mul, local_set(7),
+               f64_const(0.0) ], Adds,
+             [ local_tee(8), f64_const(0.0), f64_gt,
+               if([ local_get(1), f64_const(inf), f64_eq, if(Choose, Maybe) ]),
+               local_get(0), local_get(2), i32_const(3), i32_shl, i32_add, local_get(14), i64_store(0),
+               local_get(2), i32_const(1), i32_add, local_set(2), br(0) ] ], Pass),
+    Copy = [ local_get(2), global_get(10), i32_ge_u, br_if(1),
+             local_get(0), local_get(2), i32_const(3), i32_shl, i32_add, i64_load(0), local_tee(14),
+             local_get(2), i32_const(3), i32_shl, i64_load(GridOff), i64_ne,
+             if([ local_get(8), f64_const(1.0), f64_add, local_set(8) ]),
+             local_get(2), i32_const(3), i32_shl, local_get(14), i64_store(GridOff),
+             local_get(2), i32_const(1), i32_add, local_set(2), br(0) ],
+    Body = [ i32_const(0), local_set(2), block([loop(Pass)]),
+             f64_const(0.0), local_set(8), i32_const(0), local_set(2), block([loop(Copy)]),
+             local_get(8) ].
 
 %% Direct kernel: the direct method over cells, with exact rates.
 %

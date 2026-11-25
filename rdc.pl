@@ -65,21 +65,27 @@ compile(Model, Out, Opts) :-
     % site reactions (lib/rd_site.pl) run on the uniformized kernel, for now
     % with constant rates, no clocks and no direction weights
     site_tables(M, CT, Site),
+    % sweep(Period) or sweep(Period, Weight): the site reactions are applied to
+    % every cell at once, every Period, on the old board (synchronous); they
+    % are not asynchronous events then
+    sweep_spec(M, Sweep),
+    ( Sweep \== none, Site == none -> rd_error(sweep_without_site_reactions, Sweep) ; true ),
     (   Site == none -> true
+    ;   Sweep \== none -> true
     ;   Timed == true -> rd_error(site_reactions_with_time, 'site reactions need constant rates (for now)')
     ;   OwnClocks \== none -> rd_error(site_reactions_with_clocks, 'site reactions run on the uniformized kernel (for now)')
     ;   model_directional(M) -> rd_error(site_reactions_with_directions, 'site reactions need a model without direction weights (for now)')
     ;   true ),
     % (a switching module: the runtime keeps site models to the uniformized
     % and direct kernels)
-    (   Site \== none, ( Kernel == uniformized ; uniformized_only(Opts) ) -> ForceClk = false, KOpts = []
-    ;   Site \== none -> ForceClk = true, KOpts = [kernel(auto)]
+    (   Site \== none, Sweep == none, ( Kernel == uniformized ; uniformized_only(Opts) ) -> ForceClk = false, KOpts = []
+    ;   Site \== none, Sweep == none -> ForceClk = true, KOpts = [kernel(auto)]
     ;   Kernel == clocked -> ForceClk = true, KOpts = []
     ;   Kernel == auto, Timed == false, OwnClocks == none, \+ uniformized_only(Opts)
     ->  ForceClk = true, KOpts = [kernel(auto)]
     ;   ForceClk = false, KOpts = [] ),
     compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, [force(ForceClk)], ClockSpec),
-    COpts = [dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site)|COpts0],
+    COpts = [dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site), sweep(Sweep)|COpts0],
     append(COpts, KOpts, COpts2),
     ir_wasm(IR, COpts2, Bytes, Meta0),
     make_directory_path(Out),
@@ -95,6 +101,9 @@ compile(Model, Out, Opts) :-
     mf_class_ir(Dirl, ClockSpec, IR, MF0),
     % (the mean-field closures read the pair generator; site reactions are not in them yet)
     (   Site == none -> MF = MF0
+    ;   Sweep \== none
+    ->  format(string(Sum), "mean field: ~w for the asynchronous reactions; synchronous sweeps are not in it", [MF0.mean_field]),
+        MF = MF0.put(_{pair: none, summary: Sum})
     ;   format(string(Sum), "mean field: ~w; site reactions by binomial counts; pair approximation: not for site reactions", [MF0.mean_field]),
         MF = MF0.put(_{pair: none, summary: Sum}) ),
     Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: Game, icons: Icons, directional: Dirl,
@@ -107,7 +116,8 @@ compile(Model, Out, Opts) :-
     format("compiled ~w: ~D states in ~w bits, ~w cases -> ~w units in ~w groups (~w dispatch), ~D table bytes, M = ~4g, worst case ~w instrs/attempt~n",
            [MB, Meta.states, Meta.state_bits, Meta.cases, Plan.units, Plan.groups, Plan.dispatch,
             Meta.table_bytes, Meta.bound, Cert.total_worst_case_per_attempt]),
-    ( Site == none -> print_kernel(Meta.kernel) ; print_site_kernel(Meta.kernel) ),
+    ( Site == none ; Sweep \== none -> print_kernel(Meta.kernel) ; print_site_kernel(Meta.kernel) ),
+    ( Sweep = sweep(SP, SW) -> format("  sweep: the site reactions every ~w time units, synchronously (weight ~w)~n", [SP, SW]) ; true ),
     format("  ~s~n", [MF.summary]),
     ( memberchk(check(true), Opts) -> self_check(M, IR) ; true ),
     ( memberchk(vectors(V), Opts) -> write_vectors(M, IR, CT, V, Out) ; true ),
@@ -129,6 +139,16 @@ print_kernel(K) :-
         format("  kernels (the runtime chooses): uniformized ~w instrs/attempt, clocked ~w, sum tree ~w, direct ~w~n",
                [K.uniformized_worst_case, K.clocked_worst_case, K.sum_tree_worst_case, D])
     ;   format("  kernel: ~w~n", [K.kind]) ).
+
+sweep_spec(M, Sweep) :-
+    model_module(M, Mod),
+    findall(sweep(P, inf), ( current_predicate(Mod:sweep/1), run_bounded(M, Mod:sweep(P), sweep) ), S1),
+    findall(sweep(P, W), ( current_predicate(Mod:sweep/2), run_bounded(M, Mod:sweep(P, W), sweep) ), S2),
+    append(S1, S2, Ss),
+    (   Ss == [] -> Sweep = none
+    ;   Ss = [Sweep|_], Sweep = sweep(P, W),
+        ( number(P), P > 0, ( W == inf ; number(W), W > 0 ) -> true
+        ; rd_error(bad_sweep, Sweep-'sweep(Period) or sweep(Period, Weight): Period > 0, Weight > 0 or inf') ) ).
 
 print_site_kernel(K) :-
     (   K.kind == "switching"

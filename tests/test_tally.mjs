@@ -2,12 +2,14 @@
 // site attempts against an independent Gillespie simulation of asynchronous
 // Life and of a model tallying two patterns, and the Ising ferromagnet
 // ordered below its critical point and disordered above it.
-// tests/test_tally.mjs OUT_LIFE OUT_ISING_COLD OUT_ISING_HOT OUT_TALLY2
+// Synchronous sweeps: Life generation by generation against a plain
+// implementation, and a finite weight's probability.
+// tests/test_tally.mjs OUT_LIFE OUT_ISING_COLD OUT_ISING_HOT OUT_TALLY2 OUT_LIFE_SYNC OUT_SWEEP_WEIGHT
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { instantiate, decode } from '../runtime/rd_runtime.mjs';
 
-const [lifeDir, coldDir, hotDir, twoDir] = process.argv.slice(2);
+const [lifeDir, coldDir, hotDir, twoDir, syncDir, weightDir] = process.argv.slice(2);
 const load = async dir => { const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`)); return { meta, bytes: fs.readFileSync(`${dir}/model.wasm`) }; };
 const codeOf = (meta, t) => { for (let c = 0n; c < 4n; c++) if (decode(meta.cell_type, c) === t) return c; };
 function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296; }
@@ -124,5 +126,38 @@ for (const [dir, cold] of [[coldDir, true], [hotDir, false]]) {
   if (cold) assert.ok(m > 0.9, `Ising at beta 0.7 stays ordered (m = ${m.toFixed(3)})`);
   else assert.ok(Math.abs(m) < 0.25, `Ising at beta 0.25 disorders (m = ${m.toFixed(3)})`);
   console.log(`tally: Ising at beta ${cold ? 0.7 : 0.25}, magnetisation ${m.toFixed(3)} after 30 units`);
+}
+// --- sweep/1: synchronous Life equals generation-by-generation Life exactly
+{
+  const { meta, bytes } = await load(syncDir);
+  const N = 24, A = codeOf(meta, 'alive'), D = codeOf(meta, 'dead');
+  const sim = await instantiate(bytes, meta);
+  sim.configure(N, N); sim.seed(1);
+  const r = lcg(21); let s = Array.from({ length: N * N }, () => r() < 0.35 ? 1 : 0);
+  const g = sim.grid(); s.forEach((v, i) => { g[i] = v ? A : D; });
+  for (let gen = 1; gen <= 12; gen++) {
+    s = s.map((v, i) => { const x = i % N, y = Math.floor(i / N); let n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) n += s[((y + dy + N) % N) * N + (x + dx + N) % N];
+      return v ? (n === 2 || n === 3 ? 1 : 0) : (n === 3 ? 1 : 0); });
+    sim.runUntil(gen + 0.5);
+    const k = [...sim.grid()].map(c => c === A ? 1 : 0);
+    assert.deepEqual(k, s, `synchronous Life, generation ${gen}`);
+  }
+  console.log('tally: sweep(1) gives classic Life, 12 generations on 24 x 24 identical');
+}
+
+// --- sweep/2: a finite weight W changes a cell with probability 1 - exp(-W R)
+{
+  const { meta, bytes } = await load(weightDir);
+  const N = 64, Aa = codeOf(meta, 'a'), B = codeOf(meta, 'b');
+  const sim = await instantiate(bytes, meta);
+  sim.configure(N, N); sim.seed(9); sim.grid().fill(Aa);
+  sim.runUntil(1.5);
+  const f1 = [...sim.grid()].filter(c => c === B).length / (N * N);
+  sim.runUntil(2.5);
+  const f2 = [...sim.grid()].filter(c => c === B).length / (N * N);
+  assert.ok(Math.abs(f1 - (1 - Math.exp(-0.5))) < 0.03 && Math.abs(f2 - (1 - Math.exp(-1))) < 0.03,
+            `weight 0.5: after one sweep ${f1.toFixed(3)} (expected 0.393), after two ${f2.toFixed(3)} (0.632)`);
+  console.log(`tally: sweep(1, 0.5): b fraction ${f1.toFixed(3)} after one sweep, ${f2.toFixed(3)} after two`);
 }
 console.log('tally: all checks passed');
