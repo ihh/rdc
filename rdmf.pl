@@ -63,11 +63,11 @@ export(File, Out, Opts) :-
     % site reactions (tally/2): the rows, by state index and counts, and each
     % state's pattern mask (bit j: it matches tallied pattern j)
     infer_cell_type(M, CT), site_tables(M, CT, Site0),
-    % (site reactions applied by sweep/1,2 are synchronous: not in the closure)
-    model_module(M, Mod1),
-    ( ( current_predicate(Mod1:sweep/1) ; current_predicate(Mod1:sweep/2) ) -> Site = none, Swept = true ; Site = Site0, Swept = false ),
+    % (coefficients on a spike basis act synchronously: not in the closure)
+    (   Site0 = site(_, _, _, _, _, _, spike(_, _, _)) -> Swept = true ; Swept = false ),
+    (   Site0 = site(_, _, _, [], _, _, _) -> Site = none ; Site = Site0 ),
     (   Site == none -> SiteJ = null
-    ;   Site = site(Pats, _, _, Rows, _, _),
+    ;   Site = site(Pats, _, _, Rows, _, _, _),
         findall(Mask, ( member(S, Cells),
                         foldl([P, J0-B0, J1-B1]>>( J1 is J0 + 1, ( \+ S \= P -> B1 is B0 \/ (1 << J0) ; B1 = B0 ) ),
                               Pats, 0-0, _-Mask) ), Masks),
@@ -77,7 +77,7 @@ export(File, Out, Opts) :-
         length(Pats, NPats),
         SiteJ = _{patterns: NPats, masks: Masks, rows: SRows} ),
     (   Swept == true
-    ->  format(string(Sum), "mean field: ~w for the asynchronous reactions; synchronous sweeps are not in it", [Class0.mean_field]),
+    ->  format(string(Sum), "mean field: ~w for the asynchronous reactions; synchronous spikes are not in it", [Class0.mean_field]),
         Class = Class0.put(_{pair: none, summary: Sum})
     ;   Site == none -> Class = Class0
     ;   Class = Class0.put(_{pair: none, summary: Sum}),

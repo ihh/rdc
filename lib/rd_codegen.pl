@@ -98,10 +98,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % site reactions (lib/rd_site.pl): each bond's attempts also carry its
     % site's, at Ms / k, so the uniformized bound grows by that much; an
     % attempt whose draw falls past the pair bound is a site attempt
-    ( memberchk(sweep(Sweep), Opts) -> true ; Sweep = none ), nb_setval(rd_sweep, Sweep),
-    (   memberchk(sites(Site), Opts), Site = site(_, _, _, _, _, _), Sweep \== none
-    ->  nb_setval(rd_site, Site-Bound1), ( var(Bound) -> Bound = Bound1 ; true )   % (synchronous: not in the bound)
-    ;   memberchk(sites(Site), Opts), Site = site(_, SK, _, _, _, SMs)
+    % (rates on a spike basis act at the spikes, in sweep/2: not in the bound)
+    (   memberchk(sites(Site), Opts), Site = site(_, _, _, [], _, _, _)
+    ->  nb_setval(rd_site, Site-Bound1), ( var(Bound) -> Bound = Bound1 ; true )
+    ;   memberchk(sites(Site), Opts), Site = site(_, SK, _, _, _, SMs, _)
     ->  nb_setval(rd_site, Site-Bound1), Bound is Bound1 + SMs / SK
     ;   nb_setval(rd_site, none), ( var(Bound) -> Bound = Bound1 ; true ) ),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
@@ -163,28 +163,21 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( Callbacks == [] -> End1 = CallOff ; End1 is CallOff + 12 ),
     % site reactions: an i32 per state code (its increment of a row index:
     % rd_site), then rows of Omax (f64 rate, i64 new state) per (code, counts)
-    (   nb_getval(rd_site, site(SPats, SK1, SIncs, SRows, SOmax, _)-_)
+    % and, for coefficients on a spike basis, rows of them likewise (sweep/2)
+    (   nb_getval(rd_site, site(SPats, SK1, SIncs, SRows, SOmax, _, SSpike)-_)
     ->  CT = ct(SW, _, _), NCodes is 1 << SW, length(SPats, SNP), SK2 is (SK1 + 1) ** SNP,
         SiteBits is (End1 + 7) // 8 * 8, SiteRows is (SiteBits + 4 * NCodes + 7) // 8 * 8,
-        RowBytesN is NCodes * SK2 * SOmax * 16,
-        ( RowBytesN =< 8 << 20 -> true ; rd_error(site_table_over_budget, RowBytesN) ),
-        End is SiteRows + RowBytesN,
         findall(B, ( between(0, NCodes, C0), C0 < NCodes, ( memberchk(C0-Inc, SIncs) -> true ; Inc = 0 ),
                      u32_le(Inc, Bs4), member(B, Bs4) ), SBitBytes),
-        findall(Bs, ( between(0, NCodes, C0), C0 < NCodes, length(Ns0, SNP),
-                      maplist({SK1}/[N]>>between(0, SK1, N), Ns0),
-                      ( memberchk(row(C0, Ns0, Os), SRows) -> true ; Os = [] ),
-                      length(Os, NO), Pad is SOmax - NO,
-                      findall(EB, ( member(Cc-R, Os), RF is float(R), f64_bytes(RF, RB), u64_bytes(Cc, CB), append(RB, CB, EB) ), EBs),
-                      length(Zs, Pad), maplist([Z]>>( length(Z, 16), maplist(=(0), Z) ), Zs),
-                      append(EBs, Zs, EBs1), append(EBs1, Bs) ), SRowBytes0),
-        append(SRowBytes0, SRowBytes),
-        % (asynchronous site reactions use the layout in the kernels; a sweep
-        % in its own function)
-        (   nb_getval(rd_sweep, none)
-        ->  nb_setval(rd_site_layout, sl(SiteBits, SiteRows, SK2, SOmax)), nb_setval(rd_sweep_layout, none)
-        ;   nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, sl(SiteBits, SiteRows, SK2, SOmax)) ),
-        SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes)]
+        site_rows_bytes(NCodes, SK1, SNP, SRows, SOmax, SRowBytes), length(SRowBytes, NR1),
+        SpikeRows is (SiteRows + NR1 + 7) // 8 * 8,
+        (   SSpike = spike(_, PRows, POmax) -> site_rows_bytes(NCodes, SK1, SNP, PRows, POmax, PRowBytes)
+        ;   PRowBytes = [] ),
+        length(PRowBytes, NR2), End is SpikeRows + NR2,
+        ( NR1 + NR2 =< 8 << 20 -> true ; rd_error(site_table_over_budget, NR1 + NR2) ),
+        ( SRows == [] -> nb_setval(rd_site_layout, none) ; nb_setval(rd_site_layout, sl(SiteBits, SiteRows, SK2, SOmax)) ),
+        ( SSpike = spike(_, _, POmax1) -> nb_setval(rd_sweep_layout, sl(SiteBits, SpikeRows, SK2, POmax1)) ; nb_setval(rd_sweep_layout, none) ),
+        SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes), data(SpikeRows, PRowBytes)]
     ;   End = End1, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none) ),
     ( Callbacks \== [], Switch \== true, ClockSpec1 == none
     -> rd_error(callback_needs_an_event_kernel, 'a reaction that reads or changes the game when it fires needs the event-driven kernels: rates may not depend on time')
@@ -430,7 +423,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     nb_getval(rd_move_cursors, MoveCursors), nb_getval(rd_move_off, MoveOff),
     nb_getval(rd_callbacks, CallbacksJ0), nb_getval(rd_call_off, CallOffJ),
     ( nb_getval(rd_site_layout, none) -> SiteJ = false ; SiteJ = true ),
-    ( nb_getval(rd_sweep, sweep(SwP, SwW)) -> ( SwW == inf -> SwWJ = null ; SwWJ = SwW ), SweepJ = _{ period: SwP, weight: SwWJ } ; SweepJ = null ),
+    ( nb_getval(rd_site, site(_, _, _, _, _, _, spike(SwP, _, _))-_) -> SweepJ = _{ period: SwP } ; SweepJ = null ),
     findall(S, ( member(N, CallbacksJ0), atom_string(N, S) ), CallbacksJ),
     findall(S, ( member(N, MoveCursors), atom_string(N, S) ), MoveCursorsJ),
     format(string(WNameS), '~w', [WName]),
@@ -783,6 +776,17 @@ callback_instrs(Copies, Is) :-
 % matches (the increment table), and walk the row for (state, counts) with
 % u' = (u - P) k, writing the new state at i if one is chosen. Locals: 3 the
 % direction, 4 the neighbour, 14 the count, 12 the row, 30 u.
+% rows of Omax (f64 rate, i64 new state) per (code, counts), padded
+site_rows_bytes(NCodes, K, NP, Rows, Omax, Bytes) :-
+    findall(Bs, ( between(0, NCodes, C0), C0 < NCodes, length(Ns0, NP),
+                  maplist({K}/[N]>>between(0, K, N), Ns0),
+                  ( memberchk(row(C0, Ns0, Os), Rows) -> true ; Os = [] ),
+                  length(Os, NO), Pad is Omax - NO,
+                  findall(EB, ( member(Cc-R, Os), ( float(R), R > 1.0e308 -> RF = inf ; RF is float(R) ), f64_bytes(RF, RB), u64_bytes(Cc, CB), append(RB, CB, EB) ), EBs),
+                  length(Zs, Pad), maplist([Z]>>( length(Z, 16), maplist(=(0), Z) ), Zs),
+                  append(EBs, Zs, EBs1), append(EBs1, Bs) ), Bss),
+    append(Bss, Bytes).
+
 u32_le(X, [B0, B1, B2, B3]) :- B0 is X /\ 255, B1 is (X >> 8) /\ 255, B2 is (X >> 16) /\ 255, B3 is (X >> 24) /\ 255.
 
 site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
@@ -2574,11 +2578,12 @@ site_direct_fns(GridOff, [fn(3, [i32], RowBody), fn(12, [i32], StoreBody)]) :-
     append(Adds0, Adds),
     append([ SA, [ local_get(0), call(43), local_set(1), f64_const(0.0) ], Adds, [ f64_store(0) ] ], StoreBody).
 
-%% Synchronous sweep (sweep/1,2): sweep(scratch, w) applies the site
-%% reactions to every cell at once on the old board. For each cell, its row
-%% (state and counts, as a site attempt finds it) and the row's total R;
-%% with w = inf a cell with R > 0 changes, to an outcome chosen in proportion
-%% to its rate; otherwise it changes with probability 1 - exp(-w R). The new
+%% A spike of the site reactions' spike basis: sweep(scratch, _) applies their
+%% coefficients to every cell at once on the old board. For each cell, its
+%% row of coefficients (state and counts, as a site attempt finds them) and
+%% their total S: with S = inf the cell changes to its first outcome with an
+%% infinite coefficient; otherwise with probability 1 - exp(-S), to an
+%% outcome chosen in proportion to its coefficient. The new
 %% states go to scratch (8 bytes a cell, from the runtime), then back to the
 %% grid. Returns the number of cells that changed. Locals: 0 scratch, 1 w,
 %% 2 cell, 3 direction, 4 neighbour, 5 shear, 6 count, 7 row, 8 total, 9 u,
@@ -2600,8 +2605,12 @@ sweep_body(GridOff, Body) :-
     append(Walks, Walk),
     Uniform = [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul ],
     append([ Uniform, [ local_get(8), f64_mul, local_set(9), block(Walk) ] ], Choose),
-    append([ Uniform, [ f64_const(1.0), f64_const(0.0), local_get(1), local_get(8), f64_mul, f64_sub, call(20), f64_sub,
+    append([ Uniform, [ f64_const(1.0), f64_const(0.0), local_get(8), f64_sub, call(20), f64_sub,
                         f64_lt, if(Choose) ] ], Maybe),
+    findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
+                 E = [ local_get(7), f64_load(O), f64_const(inf), f64_eq,
+                       if([ local_get(7), i64_load(O8), local_set(14), br(1) ]) ] ), Sures),
+    append(Sures, Sure),
     append([ [ local_get(2), global_get(10), i32_ge_u, br_if(1),
                local_get(2), global_get(1), i32_rem_u, local_set(10),
                local_get(2), global_get(1), i32_div_u, local_set(11),
@@ -2610,7 +2619,7 @@ sweep_body(GridOff, Body) :-
                i32_wrap_i64, i32_const(K1), i32_mul, local_get(6), i32_add, i32_const(O16), i32_mul, local_set(7),
                f64_const(0.0) ], Adds,
              [ local_tee(8), f64_const(0.0), f64_gt,
-               if([ local_get(1), f64_const(inf), f64_eq, if(Choose, Maybe) ]),
+               if([ local_get(8), f64_const(inf), f64_eq, if([block(Sure)], Maybe) ]),
                local_get(0), local_get(2), i32_const(3), i32_shl, i32_add, local_get(14), i64_store(0),
                local_get(2), i32_const(1), i32_add, local_set(2), br(0) ] ], Pass),
     Copy = [ local_get(2), global_get(10), i32_ge_u, br_if(1),

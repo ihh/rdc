@@ -2,8 +2,8 @@
 // site attempts against an independent Gillespie simulation of asynchronous
 // Life and of a model tallying two patterns, and the Ising ferromagnet
 // ordered below its critical point and disordered above it.
-// Synchronous sweeps: Life generation by generation against a plain
-// implementation, and a finite weight's probability.
+// Rates on a spike basis (synchronous): Life generation by generation
+// against a plain implementation, and a rate mixing both kinds.
 // tests/test_tally.mjs OUT_LIFE OUT_ISING_COLD OUT_ISING_HOT OUT_TALLY2 OUT_LIFE_SYNC OUT_SWEEP_WEIGHT
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -127,7 +127,8 @@ for (const [dir, cold] of [[coldDir, true], [hotDir, false]]) {
   else assert.ok(Math.abs(m) < 0.25, `Ising at beta 0.25 disorders (m = ${m.toFixed(3)})`);
   console.log(`tally: Ising at beta ${cold ? 0.7 : 0.25}, magnetisation ${m.toFixed(3)} after 30 units`);
 }
-// --- sweep/1: synchronous Life equals generation-by-generation Life exactly
+// --- a spike basis with infinite coefficients: synchronous Life equals
+// generation-by-generation Life exactly
 {
   const { meta, bytes } = await load(syncDir);
   const N = 24, A = codeOf(meta, 'alive'), D = codeOf(meta, 'dead');
@@ -143,10 +144,10 @@ for (const [dir, cold] of [[coldDir, true], [hotDir, false]]) {
     const k = [...sim.grid()].map(c => c === A ? 1 : 0);
     assert.deepEqual(k, s, `synchronous Life, generation ${gen}`);
   }
-  console.log('tally: sweep(1) gives classic Life, 12 generations on 24 x 24 identical');
+  console.log('tally: spike(1) with infinite coefficients gives classic Life, 12 generations on 24 x 24 identical');
 }
 
-// --- sweep/2: a finite weight W changes a cell with probability 1 - exp(-W R)
+// --- a rate A + C G on a spike basis G: A at any time, C at each spike
 {
   const { meta, bytes } = await load(weightDir);
   const N = 64, Aa = codeOf(meta, 'a'), B = codeOf(meta, 'b');
@@ -156,8 +157,9 @@ for (const [dir, cold] of [[coldDir, true], [hotDir, false]]) {
   const f1 = [...sim.grid()].filter(c => c === B).length / (N * N);
   sim.runUntil(2.5);
   const f2 = [...sim.grid()].filter(c => c === B).length / (N * N);
-  assert.ok(Math.abs(f1 - (1 - Math.exp(-0.5))) < 0.03 && Math.abs(f2 - (1 - Math.exp(-1))) < 0.03,
-            `weight 0.5: after one sweep ${f1.toFixed(3)} (expected 0.393), after two ${f2.toFixed(3)} (0.632)`);
-  console.log(`tally: sweep(1, 0.5): b fraction ${f1.toFixed(3)} after one sweep, ${f2.toFixed(3)} after two`);
+  const e1 = 1 - Math.exp(-0.15 - 0.5), e2 = 1 - Math.exp(-0.25 - 1.0);
+  assert.ok(Math.abs(f1 - e1) < 0.03 && Math.abs(f2 - e2) < 0.03,
+            `0.1 + 0.5 G: at t = 1.5 ${f1.toFixed(3)} (expected ${e1.toFixed(3)}), at t = 2.5 ${f2.toFixed(3)} (${e2.toFixed(3)})`);
+  console.log(`tally: rate 0.1 + 0.5 G (spike basis): b fraction ${f1.toFixed(3)} at t = 1.5 (expected ${e1.toFixed(3)}), ${f2.toFixed(3)} at t = 2.5 (${e2.toFixed(3)})`);
 }
 console.log('tally: all checks passed');

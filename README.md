@@ -141,18 +141,32 @@ and a rate linear in the count gives the pair rule's mean field
 For now site reactions have no effects, constant rates, no clocks or
 direction weights, and states of at most 16 bits, and the clocked and sum
 kernels do not run them.
-`sweep(Period)` makes the site reactions synchronous instead: every Period
-time units they apply to every cell at once, on the old board, and they are
-not asynchronous events in between (pair reactions still are). With
-`sweep(1)`, `models/test/life_sync.pl` is classic Life, identical generation
-by generation to a plain implementation (`tests/test_tally.mjs`).
-`sweep(Period, Weight)` changes a cell with probability 1 - exp(-Weight R),
-R its row's total, to an outcome chosen in proportion to its rate: a
-synchronous probabilistic cellular automaton, and classic Life the limit of
-infinite weight (the default). The kernel builds the next board in scratch
-memory (`sweep`, exported by modules that declare one), and the runtime calls
-it at each multiple of the period; event-driven kernels then rebuild their
-trees. The mean field leaves sweeps out.
+Synchronous updates use the time-basis notation. A spike basis,
+`time_basis(Name, T, spike(Period))`, is a train of unit spikes at the
+multiples of Period, and a site reaction's rate may be linear in it:
+`R = A + C * G` with `basis(Name, G)`. A acts at any time, as usual; C acts
+at each spike, on every cell at once, from the board as it was just before
+the spike. A cell whose coefficients total S moves with probability
+1 - exp(-S), to an outcome chosen in proportion to its coefficient, and an
+infinite coefficient makes the move certain. A spike is defined this way
+rather than as the limit of ever narrower pulses, which would let cells that
+fire late in the pulse see neighbours that fired early; it applies to site
+reactions only, since each writes just its own cell. Asynchronous Life with
+`R = inf * G` is classic Life (`models/test/life_sync.pl`, identical
+generation by generation to a plain implementation), finite coefficients give
+synchronous probabilistic automata, and a rate such as `0.1 + 0.5 * G` mixes
+the two (`models/test/spike_mix.pl`; both in `tests/test_tally.mjs`):
+
+```prolog
+time_basis(generation, _, spike(1)).
+r(dead, alive, R) :- tally(alive, 3), basis(generation, G), R = inf * G.
+r(alive, dead, R) :- tally(alive, N), ( N < 2 ; N > 3 ), basis(generation, G), R = inf * G.
+```
+
+The kernel builds the next board in scratch memory (`sweep`, exported by
+modules with a spike basis), and the runtime calls it at each spike;
+event-driven kernels then rebuild their trees. The mean field leaves spikes
+out.
 
 ### Modules
 

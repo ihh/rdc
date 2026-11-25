@@ -16,12 +16,20 @@ reactions have no effects and constant rates, and states have at most 16
 bits; the uniformized kernel runs them (rd_codegen: an attempt whose draw
 falls past the pair bound is a site attempt).
 
-Site = site(Pats, K, Incs, Rows, Omax, Ms): Pats, the tallied patterns;
+A rate may be linear in a spike time basis, time_basis(Name, T, spike(P)):
+R = A + C G with basis(Name, G). A is an asynchronous rate; C acts at each
+spike, at times n P, on the board as it was just before it: a site whose
+coefficients total S moves with probability 1 - exp(-S), to an outcome
+chosen in proportion to its coefficient (C = inf: it moves surely). That is
+synchronous: every site reads the old board, and each writes only itself.
+
+Site = site(Pats, K, Incs, Rows, Omax, Ms, Spike): Pats, the tallied patterns;
 Incs, Code-Inc for each state that matches one, Inc = sum over the patterns
 j it matches of (K+1)^(m-1-j), so that a row's index is
 Code (K+1)^m + the sum of its neighbours' Incs; Rows, row(Code, Ns, [C-Rate])
 for the rows with outcomes, Ns the counts in pattern order; Omax, the most
-outcomes in a row; Ms, the largest row total.
+outcomes in a row; Ms, the largest row total (Rows: the asynchronous rates);
+Spike, none or spike(Period, SRows, SOmax), the coefficients likewise.
 */
 
 :- use_module(rd_load).
@@ -30,13 +38,24 @@ outcomes in a row; Ms, the largest row total.
 :- use_module(library(apply)).
 
 site_tables(Model, CT, Site) :-
+    % (an infinite coefficient: arithmetic may yield inf while tabulating)
+    current_prolog_flag(float_overflow, F0),
+    setup_call_cleanup(set_prolog_flag(float_overflow, infinity),
+                       site_tables1(Model, CT, Site),
+                       set_prolog_flag(float_overflow, F0)).
+site_tables1(Model, CT, Site) :-
     model_site_clauses(Model, SCs),
     (   SCs == [] -> Site = none
     ;   model_module(Model, M), model_degree(Model, K),
         CT = ct(W, _, _),
         ( W =< 16 -> true ; rd_error(site_reactions_need_at_most_16_state_bits, W) ),
         run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
-        site_fixpoint(Model, M, CT, SCs, Ss, K, [], Pats, Rows),
+        site_fixpoint(Model, M, CT, SCs, Ss, K, [], Pats, Rows0),
+        findall(row(C, Ns, As), ( member(row(C, Ns, Os), Rows0), findall(X-R, member(X-R-_, Os), As0),
+                                  exclude([_-R]>>(R =:= 0), As0, As), As \== [] ), Rows),
+        findall(row(C, Ns, Bs), ( member(row(C, Ns, Os), Rows0), findall(X-Q, member(X-_-Q, Os), Bs0),
+                                  exclude([_-Q]>>(Q =:= 0), Bs0, Bs), Bs \== [] ), SRows),
+        spike_basis(Model, M, SCs, SRows, Spike0),
         length(Pats, NP),
         findall(C-Inc, ( member(S, Ss), encode(CT, S, C),
                          foldl([P, J0-I0, J1-I1]>>( J1 is J0 + 1,
@@ -45,7 +64,22 @@ site_tables(Model, CT, Site) :-
                          Inc is integer(Inc0), Inc > 0 ), Incs),
         max_or(L, ( member(row(_, _, Os), Rows), length(Os, L) ), 0, Omax),
         max_or(T, ( member(row(_, _, Os), Rows), foldl([_-X, A0, A1]>>(A1 is A0 + X), Os, 0, T) ), 0, Ms),
-        Site = site(Pats, K, Incs, Rows, Omax, Ms) ).
+        (   Spike0 = period(Per)
+        ->  max_or(L2, ( member(row(_, _, Os), SRows), length(Os, L2) ), 0, SOmax), Spike = spike(Per, SRows, SOmax)
+        ;   Spike = none ),
+        Site = site(Pats, K, Incs, Rows, Omax, Ms, Spike) ).
+
+% The spike basis the site reactions use (at most one), and its period.
+spike_basis(Model, M, SCs, SRows, Spike) :-
+    findall(N, ( member(sc(_, B, _), SCs), sub_term(X, B), compound(X), X = basis(N, _), atom(N) ), Ns0),
+    findall(N, ( member(sc(r(_, _, R), _, _), SCs), sub_term(X, R), compound(X), X = '$basis'(N) ), Ns1),
+    append(Ns0, Ns1, Ns2), sort(Ns2, Ns),
+    (   SRows == [] -> Spike = none
+    ;   Ns = [N] -> model_time_bases(Model, Defs),
+        (   memberchk(N-spike(P), Defs), number(P), P > 0 -> Spike = period(P)
+        ;   rd_error(site_basis_not_a_spike, N-'a site reaction may use a basis time_basis(Name, T, spike(Period))') )
+    ;   rd_error(site_reactions_one_spike_basis, Ns) ),
+    _ = M.
 
 % Tabulate with the patterns known so far; a body that tallies a new one
 % counts it 0, and the tabulation is run again with it.
@@ -69,7 +103,7 @@ max_or(X, G, Default, Max) :-
 % distinct answers adding per C, identities and zero rates left out; New,
 % patterns tallied that are not among Pats.
 site_row(Model, M, CT, SCs, S, Pats, Ns, Outs, New) :-
-    findall(C-R-New1,
+    findall(C-RA-RC-New1,
             ( member(sc(H, B, L), SCs), copy_term(H-B, r(A, C, R)-B1), A = S,
               run_bounded(Model,
                   findall(C-R-New0, ( b_setval('$rd_tally', tally(Pats, Ns, [])), with_effects(M:B1, Es),
@@ -78,13 +112,29 @@ site_row(Model, M, CT, SCs, S, Pats, Ns, Outs, New) :-
                   site(L)),
               member(C-R-New1, As),
               ( ground(C), catch(encode(CT, C, _), _, fail) -> true ; rd_error(site_output_not_a_state, line(L, C)) ),
-              ( number(R), R >= 0, R =:= R -> true ; rd_error(site_rate_not_a_number, line(L, R)) ) ),
+              ( lin(R, RA, RC), RA >= 0, RC >= 0 -> true ; rd_error(site_rate_not_a_number, line(L, R)) ) ),
             Raw0),
-    findall(P, ( member(_-_-Nw, Raw0), member(P, Nw) ), New),
-    findall(C-R, member(C-R-_, Raw0), Raw1), sort(Raw1, Raw),    % one event per distinct answer
-    findall(C, ( member(C-R, Raw), C \== S, R > 0 ), Cs0), sort(Cs0, Cs),
-    findall(Cc-Sum, ( member(C, Cs), findall(R, member(C-R, Raw), Rs), sum_list(Rs, Sum),
-                      encode(CT, C, Cc) ), Outs).
+    findall(P, ( member(_-_-_-Nw, Raw0), member(P, Nw) ), New),
+    findall(C-RA-RC, member(C-RA-RC-_, Raw0), Raw1), sort(Raw1, Raw),    % one event per distinct answer
+    findall(C, ( member(C-RA-RC, Raw), C \== S, ( RA > 0 ; RC > 0 ) ), Cs0), sort(Cs0, Cs),
+    findall(Cc-SA-SC, ( member(C, Cs), findall(RA, member(C-RA-_, Raw), RAs), sum_list(RAs, SA),
+                        findall(RC, member(C-_-RC, Raw), RCs), sum_list(RCs, SC),
+                        encode(CT, C, Cc) ), Outs).
+
+% A rate as A + C G, G the spike basis ('$basis'(_)): A and C numbers (C may
+% be inf).
+lin(X, X, 0) :- number(X), !.
+lin(inf, inf, 0) :- !.
+lin('$basis'(_), 0, 1) :- !.
+lin(X + Y, A, C) :- !, lin(X, A1, C1), lin(Y, A2, C2), A is A1 + A2, C is C1 + C2.
+lin(X - Y, A, C) :- !, lin(X, A1, C1), lin(Y, A2, C2), A is A1 - A2, C is C1 - C2.
+lin(X * Y, A, C) :- !, lin(X, A1, C1), lin(Y, A2, C2),
+    (   C1 =:= 0 -> mul(A1, A2, A), mul(A1, C2, C)
+    ;   C2 =:= 0 -> mul(A1, A2, A), mul(C1, A2, C)
+    ;   fail ).
+lin(X / Y, A, C) :- !, lin(X, A1, C1), lin(Y, A2, 0), A2 =\= 0, A is A1 / A2, C is C1 / A2.
 
 variants([], []).
 variants([P|Ps], [P|Vs]) :- exclude(=@=(P), Ps, Rest), variants(Rest, Vs).
+
+mul(X, Y, Z) :- ( ( X =:= 0 ; Y =:= 0 ) -> Z = 0 ; Z is X * Y ).     % (0 inf is 0 here)
