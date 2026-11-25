@@ -74,7 +74,9 @@ a tick.
 
 compile_game(Model, CT, Json) :-
     model_hclauses(Model, hclauses(HCs, _)),
-    (   \+ ( member(hc(H,_,_), HCs), functor(H, F, A), game_pred(F/A) )
+    % a game: a game predicate, or a reaction whose rest runs when it fires
+    (   \+ ( member(hc(H,_,_), HCs), functor(H, F, A), game_pred(F/A) ),
+        \+ ( model_rclauses(Model, RCs), member(RC, RCs), sub_term(X, RC), compound(X), X = '$defer'(_) )
     ->  Json = null
     ;   game_json(Model, CT, HCs, Json) ).
 

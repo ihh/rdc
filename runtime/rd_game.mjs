@@ -57,6 +57,14 @@ export class Game {
     // read from the clocked kernel, to which a switching module is held.
     this.turnOf = this.g.turns;
     if (this.turnOf && sim.switching && sim.canClock) sim.setKernel('clocked');
+    // reactions whose rest runs in Prolog when they fire: an event-driven
+    // kernel stops at each such event, and the rest runs on the board then
+    else if (sim.meta.callbacks && sim.meta.callbacks.texts.length && sim.switching) sim.setKernel(sim.canClock ? 'clocked' : 'sum');
+    sim.onCallback = (text, i, j) => {
+      const W = sim.w;
+      this.updateMeters();
+      this.applyEffects(this.runReact(text, i % W, Math.floor(i / W), j % W, Math.floor(j / W)));
+    };
     this.seen = new Map();            // remember/1: site -> the code last seen there
     this.down = new Map();            // code -> tick it went down
     this.order = [];                  // codes in press order, latest last
@@ -76,13 +84,17 @@ export class Game {
   // A trigger's run in Prolog, with the board, cursors and meters as they are now.
   run(kind, i) {
     const g = this.sim.grid(), W = this.sim.w;
+    this.bindBoard(g, W);
+    return this.play.run(kind, i);
+  }
+  bindBoard(g, W) {
     globalThis.rdCell = (x, y) => String(g[this.siteAt(x, y)]);
     globalThis.rdSites = c => { const v = BigInt(c), out = []; for (let i = 0; i < g.length; i++) if (g[i] === v) out.push([i % W, Math.floor(i / W)]); return out; };
     globalThis.rdCells = () => Array.from(g, (v, i) => [i % W, Math.floor(i / W), String(v)]);
     globalThis.rdLocate = id => { const c = this.byId.get(id); return c && !c.lost ? [c.site % W, Math.floor(c.site / W)] : []; };
     globalThis.rdMeasure = m => this.meters.has(m) ? this.meters.get(m) : 'none';
-    return this.play.run(kind, i);
   }
+  runReact(text, x1, y1, x2, y2) { this.bindBoard(this.sim.grid(), this.sim.w); return this.play.react(text, x1, y1, x2, y2); }
   // A trigger's effects, in order, all or none: none if a stock meter would
   // go below its minimum. True if they applied.
   applyEffects(es) {

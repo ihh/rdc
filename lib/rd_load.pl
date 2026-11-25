@@ -20,6 +20,7 @@
                      '$rd_read'/3,          % read/3 (the board, in a trigger)
                      '$rd_locate'/3,        % locate/3 (a cursor's site, in a trigger)
                      '$rd_measure'/2,       % measure/2 (a meter, in a trigger)
+                     '$rd_defer'/1,         % (the rest of a reaction, run when it fires)
                      game_effect/1,         % ?Effect: an effect only a trigger may have
                      no_game_effects/2,     % +Effects, +Where
                      builtin_goal/1         % ?Name/Arity: the goals load_model injects
@@ -242,7 +243,11 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     % a tabled predicate's answers are reused without running its body again
     gain_callers(Other, Defined, Untabled),
     install_module(M, Other, Defined, Untabled),
-    desugar_rates(RTerms, Defined, RClauses0),
+    % the predicates that (perhaps through others) read or change the game
+    findall(P-Q, ( member(t(H8,B8,_,_), Other), functor(H8, F8, A8), P = F8/A8,
+                   body_call(B8, _, Q, _), memberchk(Q, Defined) ), Es8),
+    sort(Es8, GEs), findall(G9, game_goal(G9), GameGoals), gain_reach(GameGoals, GEs, GameReach),
+    desugar_rates(RTerms, Defined-GameReach, RClauses0),
     numbered(RClauses0, 1, RClauses),
     include([t(H,_,_,_)]>>functor(H,cell,1), Other, CTerms),
     findall(cc(H,B,L), member(t(H,B,L,_), CTerms), CClauses),
@@ -356,7 +361,7 @@ install_module(M, Terms, Defined, Untabled) :-
     ( current_module(M) -> true
     ; tmp_file_stream(text, Tmp, S),
       format(S, ':- module(~q, []).~n', [M]),
-      forall(member(I, ['$rd_gain'/2, '$rd_move'/1, '$rd_effect'/1, '$rd_read'/3, '$rd_locate'/3, '$rd_measure'/2]),
+      forall(member(I, ['$rd_gain'/2, '$rd_move'/1, '$rd_effect'/1, '$rd_read'/3, '$rd_locate'/3, '$rd_measure'/2, '$rd_defer'/1]),
              format(S, ':- import(rd_load:(~q)).~n', [I])),
       forall(member(P, Defined),
              ( memberchk(P, Untabled) -> format(S, ':- discontiguous ~q.~n', [P])
@@ -375,13 +380,34 @@ wrap_negation(G, G1) :- control(G), !, G =.. [F|As], maplist(wrap_negation, As, 
 wrap_negation(G, G).
 
 desugar_rates([], _, []).
-desugar_rates([t(r(A,B,C,D,R),Body0,Line,Names)|T], Defined, [rc(r(A,B,C,D,R1),Body1,Line,Names)|T2]) :-
+desugar_rates([t(r(A,B,C,D,R),Body0,Line,Names)|T], Defined-GameReach, [rc(r(A,B,C1,D1,R1),Body2,Line,Names)|T2]) :-
     wrap_negation(Body0, Body),
     ( atom(R) ->
         ( memberchk(rate/2, Defined) -> true ; rd_error(named_rate_without_rate_2, line(Line, R)) ),
         Body1 = (Body, rate(R, R1))
     ; R1 = R, Body1 = Body ),
-    desugar_rates(T, Defined, T2).
+    deferred_body(Body1, GameReach, A, B, C, D, C1, D1, Body2),
+    desugar_rates(T, Defined-GameReach, T2).
+
+% A reaction whose body reads or changes the game is split at the first
+% top-level goal that does: the goals before it are tabulated as usual and
+% must fix the rate; the rest runs in Prolog when the outcome fires (rd_play),
+% on the board as it is then, and writes C and D at the two sites. In the
+% table the outcome changes nothing; its effect callback(Text) carries the
+% rest, with the bindings of the goals before it.
+deferred_body(Body, GameReach, A, B, C, D, C1, D1, Body1) :-
+    conj_list(Body, Gs),
+    (   append(Pre, [G|Post], Gs), reaches_game(G, GameReach)
+    ->  list_conj(Pre, Local), list_conj([G|Post], Rest),
+        C1 = A, D1 = B,
+        Body1 = (Local, '$defer'(cb(C, D, Rest)))
+    ;   C1 = C, D1 = D, Body1 = Body ).
+conj_list((X, Y), L) :- !, conj_list(X, L1), conj_list(Y, L2), append(L1, L2, L).
+conj_list(X, [X]).
+list_conj([], true).
+list_conj([X], X) :- !.
+list_conj([X|Xs], (X, Y)) :- list_conj(Xs, Y).
+reaches_game(G, GameReach) :- body_call(G, _, Q, _), memberchk(Q, GameReach), !.
 
 %!  model_time_bases(+Model, -Defs) is det.
 %   The model's time_basis/3 declarations as Name-Expr, Expr over '$t'
@@ -432,12 +458,22 @@ builtin_clause(read(X, Y, S), '$rd_read'(X, Y, S)).
 builtin_clause(locate(Id, X, Y), '$rd_locate'(Id, X, Y)).
 builtin_clause(measure(M, V), '$rd_measure'(M, V)).
 builtin_clause('$cells'(X, Y, X2, Y2), b_setval('$rd_pair', p(X, Y, X2, Y2))).   % (act/3: the two cells move/1 refers to)
+builtin_clause('$defer'(T), '$rd_defer'(T)).        % (a reaction's rest, run when it fires)
 builtin_goal(F/A) :- builtin_clause(G, _), functor(G, F, A).
-
+% the goals that read or change the game (gain/2 and move/1 do neither)
+game_goal(F/A) :- builtin_goal(F/A), \+ memberchk(F/A, [gain/2, move/1, '$defer'/1]).
 game_effect(write(_, _, _)). game_effect(place(_, _, _)).
 game_effect(say(_)). game_effect(pause(_)). game_effect(finish(_)).
 
 '$rd_effect'(E) :- rd_effect(E).
+
+% The rest of a reaction, with the bindings so far, as text (rd_play reads it
+% back when the outcome fires): an effect, so outcomes with different rests
+% are different events.
+'$rd_defer'(T) :-
+    copy_term(T, T1), numbervars(T1, 0, _),
+    format(atom(A), '~W', [T1, [quoted(true), numbervars(true), ignore_ops(true)]]),
+    rd_effect(callback(A)).
 
 % Reactions are tabulated before the game runs, so their effects are gain/2
 % and move/1 only.
@@ -465,7 +501,7 @@ with_effects(Goal, Effects) :-
     findall(M-N, member(gain(M, N), E1), G0), msort(G0, G1), sum_gains(G1, Gains),
     findall(move(C), member(move(C), E1), Ms),
     findall(gain(M, N), member(M-N, Gains), GEs),
-    include(game_effect, E1, Gs),
+    include([E]>>( game_effect(E) ; E = callback(_) ), E1, Gs),
     append([GEs, Ms, Gs], E2), sort(E2, Effects).
 sum_gains([], []).
 sum_gains([M-N|T], Out) :-

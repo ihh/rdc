@@ -143,7 +143,17 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                   member(P, Progs), member(move(Cu), P) ), Cus0),
     sort(Cus0, MoveCursors), nb_setval(rd_move_cursors, MoveCursors),
     length(MoveCursors, NMove), MoveOff is GainOff + 8 * NGain, nb_setval(rd_move_off, MoveOff),
-    End is MoveOff + 4 * NMove,
+    % callback(Text) (a reaction whose rest runs when it fires): one id per
+    % text; the slot holds id + 1 and the two sites (0: none since the game
+    % layer last read it), and the event kernel stops there
+    findall(Tx, ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)),
+                  member(P, Progs), member(callback(Tx), P) ), Tx0),
+    sort(Tx0, Callbacks), nb_setval(rd_callbacks, Callbacks),
+    CallOff is MoveOff + 4 * NMove, nb_setval(rd_call_off, CallOff),
+    ( Callbacks == [] -> End = CallOff ; End is CallOff + 12 ),
+    ( Callbacks \== [], Switch \== true, ClockSpec1 == none
+    -> rd_error(callback_needs_an_event_kernel, 'a reaction that reads or changes the game when it fires needs the event-driven kernels: rates may not depend on time')
+    ; true ),
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -310,7 +320,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 % 36: base of the direct kernel's bond totals
                 global(i32, true, i32_const(0)) | MoveGlobals ],
     % 37, 38: the sites of the attempt being fired (only with move/1)
-    ( MoveCursors == [] -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
+    ( MoveCursors == [], Callbacks == [] -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -374,6 +384,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(S, ( member(N, INs), atom_string(N, S) ), InputsJ),
     findall(S, ( member(N, GainMeters), atom_string(N, S) ), GainMetersJ),
     nb_getval(rd_move_cursors, MoveCursors), nb_getval(rd_move_off, MoveOff),
+    nb_getval(rd_callbacks, CallbacksJ0), nb_getval(rd_call_off, CallOffJ),
+    findall(S, ( member(N, CallbacksJ0), atom_string(N, S) ), CallbacksJ),
     findall(S, ( member(N, MoveCursors), atom_string(N, S) ), MoveCursorsJ),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
@@ -384,7 +396,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode, inputs: InputsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, moves: _{ offset: MoveOff, cursors: MoveCursorsJ }, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
+              time_mode: TMode, inputs: InputsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, moves: _{ offset: MoveOff, cursors: MoveCursorsJ }, callbacks: _{ offset: CallOffJ, texts: CallbacksJ }, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds, kernel: KernelJ,
               certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -703,16 +715,29 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
 
 fire_attempt(Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
-    gain_instrs(Copies, GI), move_instrs(Copies, MI),
+    gain_instrs(Copies, GI), move_instrs(Copies, MI), callback_instrs(Copies, KI),
     append([ [i32_const(0), local_get(4), i64_load(8)], CC,
              [i64_store(0), i32_const(0), local_get(4), i64_load(16)], CD,
-             [i64_store(8)], GI, MI, [i32_const(1), return] ], Body).
+             [i64_store(8)], GI, MI, KI, [i32_const(1), return] ], Body).
+
+% callback(Text): record id + 1 and the two sites, and stop the event kernel
+% at this event (stop time := now)
+callback_instrs(Copies, Is) :-
+    (   member(callback(Tx), Copies)
+    ->  nb_getval(rd_callbacks, Ts), nth0(K, Ts, Tx), Id is K + 1,
+        nb_getval(rd_call_off, Off), O4 is Off + 4, O8 is Off + 8,
+        Is = [i32_const(Off), i32_const(Id), i32_store(0),
+              i32_const(O4), global_get(37), i32_store(0),
+              i32_const(O8), global_get(38), i32_store(0),
+              global_get(9), global_set(35)]
+    ;   Is = [] ).
 
 % With move/1, each kernel's call of the attempt function (call(1)) first
 % records the two sites in globals 37 and 38, where the fired program finds
 % them; without it the kernels are unchanged.
 fire_calls(Is0, Is) :-
-    ( nb_getval(rd_move_cursors, []) -> Is = Is0 ; maplist(fire_call, Is0, Iss), append(Iss, Is) ).
+    (   nb_getval(rd_move_cursors, []), nb_getval(rd_callbacks, []) -> Is = Is0
+    ;   maplist(fire_call, Is0, Iss), append(Iss, Is) ).
 fire_call(call(1), [local_get(2), global_set(37), local_get(4), global_set(38), call(1)]) :- !.
 fire_call(block(B), [block(B1)]) :- !, fire_calls(B, B1).
 fire_call(block(T, B), [block(T, B1)]) :- !, fire_calls(B, B1).

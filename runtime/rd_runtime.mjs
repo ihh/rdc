@@ -139,6 +139,9 @@ export class Simulation {
         const n = this.x.set_stop && this.clocked ? cells
                 : Math.max(1, Math.min(cells, Math.round((T - this.time()) * rate)));
         e += this.run(n);
+        // a reaction whose rest runs when it fires stopped the kernel there:
+        // hand it to the game layer, then go on to T
+        if (this.takeCallback()) this.x.set_stop(T);
       }
     } finally { if (this.x.set_stop) this.x.set_stop(Infinity); }
     if (!Number.isFinite(this.time()) && Number.isFinite(T)) this.idleFrom = T;  // nothing happened after T
@@ -231,6 +234,18 @@ export class Simulation {
     const f = new Float64Array(this.x.memory.buffer, gm.offset, gm.meters.length);
     gm.meters.forEach((m, k) => { if (f[k]) out[m] = f[k]; f[k] = 0; });
     return out;
+  }
+  // A pending callback (an outcome whose rest runs in Prolog when it fires):
+  // onCallback(text, i, j) runs it; the slot is cleared. True if there was one.
+  takeCallback() {
+    const cb = this.meta.callbacks;
+    if (!cb || !cb.texts.length) return false;
+    const s = new Int32Array(this.x.memory.buffer, cb.offset, 3);
+    if (!s[0]) return false;
+    const text = cb.texts[s[0] - 1], i = s[1], j = s[2];
+    s[0] = 0;
+    if (this.onCallback) this.onCallback(text, i, j);
+    return true;
   }
   // The site of cursor `id` as reactions with move(Cursor) see it: a slot in
   // module memory that such a firing on the cursor's site moves to the other

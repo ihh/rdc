@@ -1,6 +1,7 @@
 {
   "alt_bounds": [0.0, 12.5 ],
   "bound":12.5,
+  "callbacks": {"offset":10052, "texts": []},
   "case_info": [
     {
       "clause":"1",

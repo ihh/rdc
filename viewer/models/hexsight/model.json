@@ -1,6 +1,7 @@
 {
   "alt_bounds": [0.0, 0.0, 0.0 ],
   "bound":0.0,
+  "callbacks": {"offset":8496, "texts": []},
   "case_info": [],
   "cases":0,
   "cell_type": {

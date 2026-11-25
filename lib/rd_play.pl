@@ -1,6 +1,7 @@
 :- module(rd_play, [ play_load/2,     % +File, -Counts (begin, happen and key)
                      play_seed/1,     % +Seed
-                     play_run/3       % +begin|happen, +Index, -Json
+                     play_run/3,      % +begin|happen|key, +Index, -Json
+                     play_react/6     % +Text, +X1, +Y1, +X2, +Y2, -Json
                    ]).
 
 /** <module> Running a game's triggers while it is played.
@@ -55,6 +56,20 @@ play_run(Kind, I, Json) :-
     ;   nth0(I, Hs, Body0) ),
     copy_term(Body0, Body),                 % (bindings of a cut query outlive it)
     catch(( run_body(M, Body, Es), maplist(effect_json(CT), Es, J0), exclude(==(none), J0, J) ),
+          Err, error_json(Err, J)),
+    with_output_to(string(Json), json_write(current_output, J, [width(0)])).
+
+%!  play_react(+Text, +X1, +Y1, +X2, +Y2, -Json)
+%   The rest of a reaction that has just fired on sites (X1, Y1) and (X2, Y2):
+%   Text is cb(C, D, Rest) (rd_load:deferred_body/9). If Rest succeeds, C and
+%   D are written at the two sites, with Rest's effects; move/1 in Rest moves
+%   a cursor from one site to the other. If it fails, nothing happens.
+play_react(Text, X1, Y1, X2, Y2, Json) :-
+    nb_getval(rd_play, play(M, CT, _, _)),
+    catch(( term_to_atom(cb(C, D, Rest), Text),
+            Body = ( '$cells'(X1, Y1, X2, Y2), Rest,
+                     ( ground(C) -> write(X1, Y1, C) ; true ), ( ground(D) -> write(X2, Y2, D) ; true ) ),
+            run_body(M, Body, Es), maplist(effect_json(CT), Es, J0), exclude(==(none), J0, J) ),
           Err, error_json(Err, J)),
     with_output_to(string(Json), json_write(current_output, J, [width(0)])).
 

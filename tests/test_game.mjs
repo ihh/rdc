@@ -451,6 +451,30 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.rmSync(tmp, { recursive: true });
 }
 
+// --- a reaction whose rest runs in Prolog when it fires: each event kernel
+// stops at the event, the rest reads the meter and writes far away; while it
+// fails nothing happens, so exactly five of ten seeds go
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-react-'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/react.pl', `${tmp}/m`], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`));
+  assert.equal(meta.callbacks.texts.length, 3);
+  rdc.play.load('models/test/react.pl');
+  for (const k of ['clocked', 'sum', 'direct']) {
+    const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
+    const game = new Game(sim, meta, null, rdc.play);
+    const N = game.levelSize(); sim.configure(N, N); sim.seed(4); game.seed = 4; game.start();
+    sim.setKernel(k);
+    for (let t = 0; t < 600; t++) game.tick();
+    const g = sim.grid(), seeds = [...g].filter(c => decode(meta.cell_type, c) === 'seed').length;
+    assert.equal(game.meters.get('score'), 5, `${k}: five scored`);
+    assert.equal(seeds, 5, `${k}: five seeds left (the rest failed for them)`);
+    assert.equal(decode(meta.cell_type, g[0]), 'flower', `${k}: the rest wrote far away`);
+  }
+  fs.rmSync(tmp, { recursive: true });
+}
+
 // --- rejections
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-game-'));
@@ -463,8 +487,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('undef', base + 'key(x, pressed, jump(1)).\n', 'key_goal_undefined');
   reject('guard', base + 'go :- true.\nkey(x, soon, go).\n', 'bad_key_guard');
   reject('happen', base + 'happen(inf, x, R) :- R = 1.\n', 'happen_head_not_a_clock');
-  reject('writereact', base + 'r(a, b(0), a, a, 1.0) :- write(0, 0, a).\n', 'game_effect_outside_a_trigger');
-  reject('readreact', base + 'r(a, b(0), a, a, 1.0) :- read(0, 0, a).\n', 'game_read_outside_a_trigger');
+  reject('rateread', base + 'r(a, b(0), a, a, R) :- measure(m, R).\n', 'rate_not_numeric');
   reject('writedef', base + 'write(1, 2, 3).\n', 'reserved_predicate');
   reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
   reject('input', base + 'q(X) :- input(w, X).\n', 'input_outside_reaction');

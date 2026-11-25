@@ -70,7 +70,14 @@
       if (!Array.isArray(out)) throw new Error(`${kind} ${i}: ${out.error}`);
       return out;
     }
-    const play = { load: playLoad, seed: playSeed, run: playRun, counts: { begin: 0, happen: 0 } };
+    function playReact(text, x1, y1, x2, y2) {
+      const r = swipl.prolog.query('rd_play:play_react(T, X1, Y1, X2, Y2, J)', { T: text, X1: x1, Y1: y1, X2: x2, Y2: y2 }).once();
+      if (!r.success) throw new Error('reaction failed: ' + log.slice(-3).join(' '));
+      const out = JSON.parse(String(r.J));
+      if (!Array.isArray(out)) throw new Error('reaction: ' + out.error);
+      return out;
+    }
+    const play = { load: playLoad, seed: playSeed, run: playRun, react: playReact, counts: { begin: 0, happen: 0, key: 0 } };
     return { compile, query, play };
   }
   const api = { create };
