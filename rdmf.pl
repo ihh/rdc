@@ -22,6 +22,8 @@ A are dropped.
 :- use_module(lib/rd_dir).
 :- use_module(lib/rd_clock).
 :- use_module(lib/rd_mf).
+:- use_module(lib/rd_type).
+:- use_module(lib/rd_site).
 :- use_module(library(http/json)).
 :- use_module(library(main)).
 
@@ -54,15 +56,30 @@ export(File, Out, Opts) :-
                 Terms),
         nb_setval(rd_time, 0.0)),
     ( member(T, Terms), get_dict(expr, T, _) -> Timed = true ; Timed = false ),
-    mf_class(Dir, Shapes, Timed, Class),
+    mf_class(Dir, Shapes, Timed, Class0),
     findall(_{state: Nm, weight: W},
             ( current_predicate(Mod:init/2), Mod:init(S, W0), W is float(W0),
               nth0(I, Cells, S), nth0(I, Names, Nm) ), Init),
+    % site reactions (tally/2): the rows, by state index and counts, and each
+    % state's pattern mask (bit j: it matches tallied pattern j)
+    infer_cell_type(M, CT), site_tables(M, CT, Site),
+    (   Site == none -> SiteJ = null
+    ;   Site = site(Pats, _, _, Rows, _, _),
+        findall(Mask, ( member(S, Cells),
+                        foldl([P, J0-B0, J1-B1]>>( J1 is J0 + 1, ( \+ S \= P -> B1 is B0 \/ (1 << J0) ; B1 = B0 ) ),
+                              Pats, 0-0, _-Mask) ), Masks),
+        findall(_{a: IA, n: Ns, c: IC, rate: RF},
+                ( member(row(Ac, Ns, Os), Rows), decode(CT, Ac, A), nth0(IA, Cells, A),
+                  member(Cc-R, Os), decode(CT, Cc, C), nth0(IC, Cells, C), RF is float(R) ), SRows),
+        length(Pats, NPats),
+        SiteJ = _{patterns: NPats, masks: Masks, rows: SRows} ),
+    ( Site == none -> Class = Class0 ; Class = Class0.put(_{pair: none, summary: Sum}),
+      format(string(Sum), "~w; site reactions by binomial counts; pair approximation: not for site reactions", [Class0.mean_field]) ),
     length(Terms, NT),
     file_base_name(File, Base),
     setup_call_cleanup(open(Out, write, St),
                        json_write_dict(St, _{model: Base, degree: K, states: Names, init: Init,
-                                             terms: Terms, class: Class}),
+                                             terms: Terms, site: SiteJ, class: Class}),
                        close(St)),
     format("~w: ~w states, ~w channels, degree ~w -> ~w~n  ~s~n", [Base, NS, NT, K, Out, Class.summary]).
 

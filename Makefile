@@ -156,7 +156,8 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/life.pl out/test_life > /dev/null
 	$(SWIPL) rdc.pl -- models/test/ising.pl out/test_ising > /dev/null
 	$(SWIPL) rdc.pl -- models/test/ising_hot.pl out/test_ising_hot > /dev/null
-	node tests/test_tally.mjs out/test_life out/test_ising out/test_ising_hot
+	$(SWIPL) rdc.pl -- models/test/tally2.pl out/test_tally2 > /dev/null
+	node tests/test_tally.mjs out/test_life out/test_ising out/test_ising_hot out/test_tally2
 	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_turns out/test_hexsight out/test_paced
 	$(SWIPL) rdc.pl -- models/test/inert.pl out/test_inert > /dev/null
 	node tests/test_stop.mjs out/excitable out/ticker out/clocks_mixed out/decay_clock out/test_inert

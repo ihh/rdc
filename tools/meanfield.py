@@ -12,6 +12,17 @@ oriented bond, and each cell has k of them), the mean-field equations are
 The fractions sum to one, so the analysis uses reduced coordinates: every
 state except a reference state (default: 'empty' if present, else the last).
 
+Site reactions (tally/2: one cell changes, at a rate set by the counts of
+its neighbours matching up to three patterns) add, for each row
+(state A, counts n) -> C at rate R,
+
+    dp_C/dt += R p_A P(n),   dp_A/dt -= R p_A P(n),
+
+where P(n) is the chance that k independent neighbours, each in state s
+with probability p_s, give the counts n: a sum over the multinomial
+distribution of the neighbours' pattern masks. The pair approximation does
+not include them yet.
+
 Rates are constants, or (channels with "expr") Python expressions over t
 written by rdmf.pl from the model's time-dependent rates. With time-dependent
 rates the equations are non-autonomous: fixed points and stability are not
@@ -120,6 +131,46 @@ def make_f(S, a, b, r, delta):
         return J
     return f, jac
 
+def site_terms(m, S, f, jac):
+    """Add the site reactions (rdmf.pl "site") to f, and their derivative,
+    by central differences, to jac."""
+    st = m.get('site')
+    if not st:
+        return f, jac
+    k, masks, P = m['degree'], st['masks'], st['patterns']
+    rows = st['rows']
+    A = np.array([r['a'] for r in rows], dtype=int); C = np.array([r['c'] for r in rows], dtype=int)
+    R = np.array([r['rate'] for r in rows]); keys = [tuple(r['n']) for r in rows]
+    bits = {mk: tuple((mk >> j) & 1 for j in range(P)) for mk in set(masks)}
+    def counts(p):
+        # P(n): k independent neighbours, each contributing its state's mask
+        pi = {}
+        for s_, mk in enumerate(masks): pi[mk] = pi.get(mk, 0.0) + p[s_]
+        dist = {tuple([0] * P): 1.0}
+        for _ in range(k):
+            new = {}
+            for n, w in dist.items():
+                for mk, q in pi.items():
+                    if q == 0.0: continue
+                    nn = tuple(x + y for x, y in zip(n, bits[mk]))
+                    new[nn] = new.get(nn, 0.0) + w * q
+            dist = new
+        return dist
+    def fs(p):
+        dist = counts(p)
+        flux = R * p[A] * np.array([dist.get(n, 0.0) for n in keys])
+        out = np.zeros(S); np.add.at(out, C, flux); np.add.at(out, A, -flux)
+        return out
+    def f2(p, *rest):
+        return f(p, *rest) + fs(p)
+    def jac2(p):
+        J = jac(p).copy(); h = 1e-7
+        for s_ in range(S):
+            e = np.zeros(S); e[s_] = h
+            J[:, s_] += (fs(p + e) - fs(p - e)) / (2 * h)
+        return J
+    return f2, jac2
+
 def reduced(S, ref, f, jac):
     idx = [s for s in range(S) if s != ref]
     def full(x):
@@ -138,6 +189,7 @@ def main():
     names = m['states']
     ref = names.index(opts['ref']) if 'ref' in opts else (names.index('empty') if 'empty' in names else S - 1)
     f, jac = make_f(S, a, b, r, delta)
+    f, jac = site_terms(m, S, f, jac)
     idx, full, g, gj = reduced(S, ref, f, jac)
     n = len(idx)
     rng = np.random.default_rng(1)
@@ -158,6 +210,8 @@ def main():
         # layer values (no fox anywhere, say); it counts only if no channel can
         # recreate an absent value from states that are present.
         term_out = list(zip(a, b, np.array([t['c'] for t in m['terms']]), np.array([t['d'] for t in m['terms']])))
+        # a site reaction recreates C wherever A is (whatever the neighbours)
+        term_out += [(r_['a'], r_['a'], r_['c'], r_['a']) for r_ in (m.get('site') or {}).get('rows', [])]
         faces, seen = [], set()
         for q in range(L + 1):
             for absent in itertools.combinations(range(L), q):
@@ -221,7 +275,9 @@ def main():
         print("  still moving at the end: oscillating or slow (run longer with --t=)")
 
     pair = None
-    if 'pair' in sys.argv[1:] or '--pair' in sys.argv:
+    if ('pair' in sys.argv[1:] or '--pair' in sys.argv) and m.get('site'):
+        print("\npair approximation: not for site reactions (tally/2) yet")
+    elif 'pair' in sys.argv[1:] or '--pair' in sys.argv:
         rate = (lambda t: r / m['degree']) if rt is None else (lambda t: rt(t) / m['degree'])
         pair = pair_approx(m, S, a, b, rate, names, ref, p0, float(opts.get('t', 200)))
 

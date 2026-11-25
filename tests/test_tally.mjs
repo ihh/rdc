@@ -1,12 +1,13 @@
 // Site reactions with tally/2 (lib/rd_site.pl): the uniformized kernel's
 // site attempts against an independent Gillespie simulation of asynchronous
-// Life, and the Ising ferromagnet ordered below its critical point and
-// disordered above it. tests/test_tally.mjs OUT_LIFE OUT_ISING_COLD OUT_ISING_HOT
+// Life and of a model tallying two patterns, and the Ising ferromagnet
+// ordered below its critical point and disordered above it.
+// tests/test_tally.mjs OUT_LIFE OUT_ISING_COLD OUT_ISING_HOT OUT_TALLY2
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { instantiate, decode } from '../runtime/rd_runtime.mjs';
 
-const [lifeDir, coldDir, hotDir] = process.argv.slice(2);
+const [lifeDir, coldDir, hotDir, twoDir] = process.argv.slice(2);
 const load = async dir => { const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`)); return { meta, bytes: fs.readFileSync(`${dir}/model.wasm`) }; };
 const codeOf = (meta, t) => { for (let c = 0n; c < 4n; c++) if (decode(meta.cell_type, c) === t) return c; };
 function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296; }
@@ -47,6 +48,40 @@ function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525
   const se = Math.sqrt((sumK2 / runs - mK * mK + sumG2 / runs - mG * mG) / runs);
   assert.ok(Math.abs(mK - mG) < 4 * se, `Life: kernel ${mK.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${se.toFixed(2)})`);
   console.log(`tally: asynchronous Life, mean live cells at t = ${T}: kernel ${mK.toFixed(2)}, Gillespie ${mG.toFixed(2)}`);
+}
+
+// --- two tallied patterns on an 8 x 8 von Neumann torus: mean b count at t = 1
+{
+  const { meta, bytes } = await load(twoDir);
+  const N = 8, T = 1.0, runs = 600, code = ['a', 'b', 'c'].map(t => codeOf(meta, t));
+  const r0 = lcg(11), start = Array.from({ length: N * N }, () => Math.floor(r0() * 3));
+  const NB = Array.from({ length: N * N }, (_, i) => { const x = i % N, y = Math.floor(i / N);
+    return [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([dx, dy]) => ((y + dy + N) % N) * N + (x + dx + N) % N); });
+  const rates = s => s.map((v, i) => { const nb = NB[i].filter(j => s[j] === 1).length, nc = NB[i].filter(j => s[j] === 2).length;
+    return v === 0 ? [nc < 2 ? nb * nb / 4 : 0, 1] : v === 1 ? [nc >= 1 ? 0.5 : 0, 2] : [0.3, 0]; });
+  let sumK = 0, sumK2 = 0;
+  for (let k = 0; k < runs; k++) {
+    const sim = await instantiate(bytes, meta);
+    sim.configure(N, N); sim.seed(k + 1);
+    const g = sim.grid(); start.forEach((v, i) => { g[i] = code[v]; });
+    sim.run(Math.round(T * N * N * meta.world.degree * meta.bound));
+    const nb = [...sim.grid()].filter(c => c === code[1]).length; sumK += nb; sumK2 += nb * nb;
+  }
+  let sumG = 0, sumG2 = 0; const rnd = lcg(5);
+  for (let k = 0; k < runs; k++) {
+    const s = start.slice(); let t = 0;
+    for (;;) {
+      const rs = rates(s), tot = rs.reduce((a, [r]) => a + r, 0); if (!tot) break;
+      t += -Math.log(1 - rnd()) / tot; if (t > T) break;
+      let u = rnd() * tot, i = 0; while (u >= rs[i][0]) u -= rs[i++][0];
+      s[i] = rs[i][1];
+    }
+    const nb = s.filter(v => v === 1).length; sumG += nb; sumG2 += nb * nb;
+  }
+  const mK = sumK / runs, mG = sumG / runs;
+  const se = Math.sqrt((sumK2 / runs - mK * mK + sumG2 / runs - mG * mG) / runs);
+  assert.ok(Math.abs(mK - mG) < 4 * se, `two patterns: kernel ${mK.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${se.toFixed(2)})`);
+  console.log(`tally: two patterns, mean b cells at t = ${T}: kernel ${mK.toFixed(2)}, Gillespie ${mG.toFixed(2)}`);
 }
 
 // --- Ising: from all up, magnetisation stays near 1 at beta 0.7 and falls

@@ -120,14 +120,21 @@ A count runs from 0 to k, so the compiler tabulates each site reaction over
 every legal state and every count (`lib/rd_site.pl`). The uniformized kernel
 runs them: each bond's attempts also carry its site's, at Ms / k (Ms the
 largest row total), and a draw past the pair bound is a site attempt, which
-counts the neighbours through a byte per state (unrolled, so the
-certificate counts it: 744 instructions per attempt for Life, 492 for Ising)
-and walks the row for that state and count. `tests/test_tally.mjs` checks the
-kernel against an independent Gillespie simulation of asynchronous Life, and
-Ising ordered at beta 0.7 (magnetisation 0.98) and disordered at beta 0.25.
-For now a model tallies one pattern; site reactions have no effects, constant
-rates, no clocks or direction weights, and states of at most 16 bits; the
-event-driven kernels and the mean-field export do not handle them yet.
+counts the neighbours through a table of increments per state (unrolled, so
+the certificate counts it: 744 instructions per attempt for Life, 492 for
+Ising) and walks the row for that state and its counts. A model may tally up
+to three patterns (`models/test/tally2.pl` tallies two), so a row is a state
+and a count for each. `tests/test_tally.mjs` checks the
+kernel against independent Gillespie simulations of asynchronous Life and of
+the two-pattern model, and Ising ordered at beta 0.7 (magnetisation 0.98)
+and disordered at beta 0.25. The mean-field export (`rdmf.pl`,
+`tools/meanfield.py`) includes them: a row (A, counts n) -> C at rate R adds
+R p_A P(n), with P(n) the multinomial chance that k independent neighbours
+give those counts; Ising's stable fixed point matches the binomial balance,
+and a rate linear in the count gives the pair rule's mean field
+(`tests/test_meanfield.py`). The pair approximation does not include them.
+For now site reactions have no effects, constant rates, no clocks or
+direction weights, and states of at most 16 bits.
 Synchronous updates (classic Life) are outside the law, which is
 asynchronous.
 

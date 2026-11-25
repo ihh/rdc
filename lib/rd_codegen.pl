@@ -158,17 +158,19 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     sort(Tx0, Callbacks), nb_setval(rd_callbacks, Callbacks),
     CallOff is MoveOff + 4 * NMove, nb_setval(rd_call_off, CallOff),
     ( Callbacks == [] -> End1 = CallOff ; End1 is CallOff + 12 ),
-    % site reactions: a byte per state code (does it match the tallied
-    % pattern?), then rows of Omax (f64 rate, i64 new state) per (code, count)
-    (   nb_getval(rd_site, site(_, SK1, SMatch, SRows, SOmax, _)-_)
-    ->  CT = ct(SW, _, _), NCodes is 1 << SW, SK2 is SK1 + 1,
-        SiteBits is (End1 + 7) // 8 * 8, SiteRows is (SiteBits + NCodes + 7) // 8 * 8,
+    % site reactions: an i32 per state code (its increment of a row index:
+    % rd_site), then rows of Omax (f64 rate, i64 new state) per (code, counts)
+    (   nb_getval(rd_site, site(SPats, SK1, SIncs, SRows, SOmax, _)-_)
+    ->  CT = ct(SW, _, _), NCodes is 1 << SW, length(SPats, SNP), SK2 is (SK1 + 1) ** SNP,
+        SiteBits is (End1 + 7) // 8 * 8, SiteRows is (SiteBits + 4 * NCodes + 7) // 8 * 8,
         RowBytesN is NCodes * SK2 * SOmax * 16,
         ( RowBytesN =< 8 << 20 -> true ; rd_error(site_table_over_budget, RowBytesN) ),
         End is SiteRows + RowBytesN,
-        findall(B, ( between(0, NCodes, C0), C0 < NCodes, ( memberchk(C0, SMatch) -> B = 1 ; B = 0 ) ), SBitBytes),
-        findall(Bs, ( between(0, NCodes, C0), C0 < NCodes, between(0, SK1, N0),
-                      ( memberchk(row(C0, N0, Os), SRows) -> true ; Os = [] ),
+        findall(B, ( between(0, NCodes, C0), C0 < NCodes, ( memberchk(C0-Inc, SIncs) -> true ; Inc = 0 ),
+                     u32_le(Inc, Bs4), member(B, Bs4) ), SBitBytes),
+        findall(Bs, ( between(0, NCodes, C0), C0 < NCodes, length(Ns0, SNP),
+                      maplist({SK1}/[N]>>between(0, SK1, N), Ns0),
+                      ( memberchk(row(C0, Ns0, Os), SRows) -> true ; Os = [] ),
                       length(Os, NO), Pad is SOmax - NO,
                       findall(EB, ( member(Cc-R, Os), RF is float(R), f64_bytes(RF, RB), u64_bytes(Cc, CB), append(RB, CB, EB) ), EBs),
                       length(Zs, Pad), maplist([Z]>>( length(Z, 16), maplist(=(0), Z) ), Zs),
@@ -760,9 +762,11 @@ callback_instrs(Copies, Is) :-
 
 % Site reactions (lib/rd_site.pl): u past the pair bound P is a site attempt
 % at site i (local 2, state in local 6): count the neighbours whose state
-% matches (the byte table), and walk the row for (state, count) with
+% matches (the increment table), and walk the row for (state, counts) with
 % u' = (u - P) k, writing the new state at i if one is chosen. Locals: 3 the
 % direction, 4 the neighbour, 14 the count, 12 the row, 30 u.
+u32_le(X, [B0, B1, B2, B3]) :- B0 is X /\ 255, B1 is (X >> 8) /\ 255, B2 is (X >> 16) /\ 255, B3 is (X >> 24) /\ 255.
+
 site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
     (   nb_getval(rd_site_layout, sl(BitsOff, RowsOff, K1, Omax)), nb_getval(rd_site, _-P)
     ->  PF is float(P), O16 is Omax * 16,
@@ -771,7 +775,7 @@ site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
         findall(Is, ( between(0, Deg1, D),
                       append([ [ i32_const(D), local_set(3) ], NbIs,
                                [ local_get(14), local_get(4), i32_const(3), i32_shl, i64_load(GridOff), i32_wrap_i64,
-                                 i32_load8_u(BitsOff), i32_add, local_set(14) ] ], Is) ), Iss),
+                                 i32_const(2), i32_shl, i32_load(BitsOff), i32_add, local_set(14) ] ], Is) ), Iss),
         append(Iss, Count),
         findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
                      E = [ local_get(30), local_get(12), f64_load(O), f64_sub, local_tee(30), f64_const(0.0), f64_lt,

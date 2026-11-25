@@ -102,5 +102,28 @@ pa_, pb_ = r['trajectory_end'][st.index('a')], r['trajectory_end'][st.index('b')
 check(abs(pa_ - 0.25) < 1e-9 and abs(pb_ / (0.25 * math.exp(-4 * 0.5)) - 1) < 1e-5,
       f"mute_dir: p_a {pa_:.6f} (constant 0.25), p_b {pb_:.6f} (exact {0.25 * math.exp(-2):.6f})")
 
+# site reactions (tally/2): a rate linear in the count has the pair rule's
+# mean field; Ising's stable fixed point solves the binomial balance
+_, js_s = export('models/test/spread_site.pl'); _, js_p = export('models/test/spread_pair.pl')
+rs_, rp_ = analyze(js_s, 30), analyze(js_p, 30)
+bs_, bp_ = rs_['trajectory_end'][rs_['states'].index('b')], rp_['trajectory_end'][rp_['states'].index('b')]
+check(abs(bs_ - bp_) < 1e-6, f"spread: site reaction {bs_:.6f} against pair reaction {bp_:.6f}")
+name, js = export('models/test/ising.pl')
+check(json.load(open(js))['class']['pair'] == 'none', "ising: no pair approximation for site reactions")
+r = analyze(js, 30)
+up = max(fp['p'][r['states'].index('up')] for fp in r['fixed_points'] if fp['stable'])
+def balance(q, beta=0.7, k=4):
+    s_ = 0.0
+    for u in range(k + 1):
+        w = math.comb(k, u) * q ** u * (1 - q) ** (k - u); h = 2 * u - k
+        s_ += w * ((1 - q) / (1 + math.exp(-2 * beta * h)) - q / (1 + math.exp(2 * beta * h)))
+    return s_
+lo, hi = 0.9, 1 - 1e-12
+for _ in range(200):
+    mid = (lo + hi) / 2
+    if balance(lo) * balance(mid) <= 0: hi = mid
+    else: lo = mid
+check(abs(up - lo) < 1e-6, f"ising: stable fixed point, up {up:.6f}; binomial balance {lo:.6f}")
+
 print(f"{fails} failure(s)")
 sys.exit(1 if fails else 0)

@@ -501,9 +501,12 @@ no_game_effects(Es, Where) :-
 '$rd_count'(P, N) :- game_hook(count_type(P, N), H), H:board_count(P, N).
 
 % tally(Pattern, N) in a site reaction, while lib/rd_site.pl tabulates it for
-% one count: N is that count, and the pattern is recorded
+% one count per known pattern: N is the count of the pattern (a variant of
+% it); a pattern not yet known counts 0 and is recorded
 '$rd_tally'(P, N) :-
-    (   nb_current('$rd_tally', tally(N0, _)) -> N = N0, b_setval('$rd_tally', tally(N0, P))
+    (   nb_current('$rd_tally', tally(Pats, Ns, New))
+    ->  (   nth0(I, Pats, Q), Q =@= P -> nth0(I, Ns, N)
+        ;   N = 0, copy_term(P, P1), b_setval('$rd_tally', tally(Pats, Ns, [P1|New])) )
     ;   rd_error(tally_outside_a_site_reaction, tally(P, N)) ).
 game_hook(G, H) :- ( board_hook(H) -> true ; rd_error(game_read_outside_a_trigger, G) ).
 

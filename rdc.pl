@@ -91,7 +91,9 @@ compile(Model, Out, Opts) :-
     ( model_directional(M) -> Dirl = true ; Dirl = false ), _ = WName,
     mf_class_ir(Dirl, ClockSpec, IR, MF0),
     % (the mean-field closures read the pair generator; site reactions are not in them yet)
-    ( Site == none -> MF = MF0 ; MF = MF0.put(summary, "mean field: not yet for site reactions (tally/2)") ),
+    (   Site == none -> MF = MF0
+    ;   format(string(Sum), "mean field: ~w; site reactions by binomial counts; pair approximation: not for site reactions", [MF0.mean_field]),
+        MF = MF0.put(_{pair: none, summary: Sum}) ),
     Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: Game, icons: Icons, directional: Dirl,
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
