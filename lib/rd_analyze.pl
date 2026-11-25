@@ -146,23 +146,9 @@ clause_case(Model, Opts, CT, rc(I, H, Body, Line, Names), Case) :-
     Rows \== [],
     maplist(rec_name(N1), FinalKeys, KeyNames),
     maplist(rec_name(N1), Demoted, DemotedNames),
-    % the clause's gain(Meter, N) goals (rd_load) travel with its copies, as
-    % gain(MeterIndex, N) entries: the code that fires an outcome adds N to the
-    % meter's counter (rd_codegen); copying ignores them
-    clause_gains(I, GainEntries), append(Copies, GainEntries, Copies1),
-    Case = case(_, I, Line, tests(MA, VA, MB, VB), KeyComps, Rows, Copies1,
+    Case = case(_, I, Line, tests(MA, VA, MB, VB), KeyComps, Rows, Copies,
                 info(Desc, KeyNames, DemotedNames)).
 
-% gains by clause number; an unfolded branch ('3.2') has its clause's
-clause_gains(I, Entries) :-
-    ( nb_current(rd_clause_gains, CGs), nb_current(rd_gain_meters, Ms) -> true ; CGs = [], Ms = [] ),
-    root_clause(I, I0),
-    (   integer(I0), nth1(I0, CGs, Gs)
-    ->  findall(gain(K, N), ( member(M-N, Gs), nth0(K, Ms, M) ), Entries)
-    ;   Entries = [] ).
-root_clause(I, I) :- integer(I), !.
-root_clause(I, I0) :- atom(I), atomic_list_concat([A|_], '.', I), atom_number(A, I0), !.
-root_clause(_, none).
 
 %% Estimated cost of a clause: sum over its cases of (product of key-field
 %% ranges + a fixed per-case overhead standing for the case's tests and
@@ -267,7 +253,7 @@ tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I
     catch(run_bounded(Model,
               findall(Key-Outs,
                       ( enum_keys(KeyRecs, KCs, 0, Key),
-                        findall(o(PVs, PA, PB, PC, PD, PR-TVs), M:Body, Outs) ),
+                        findall(o(PVs, PA, PB, PC, PD, PR-TVs, Gs), with_gains(M:Body, Gs), Outs) ),
                       Raw),
               clause(I, Line)),
           error(instantiation_error, _),
@@ -287,18 +273,21 @@ enum_keys([R|Rs], [kc(_,_,_,_,St)|Ks], K0, Key) :-
     K1 is K0 + Code*St,
     enum_keys(Rs, Ks, K1, Key).
 
-% Rows0: Key-[o(Rate,CBits,DBits)], deduplicated (set semantics per clause).
+% Rows0: Key-[o(Rate,CBits,DBits,Gains)], deduplicated (set semantics per
+% clause). An outcome's identity includes its gains: proofs that reach the same
+% (C, D) with different gains are different events, each with its own rate, so
+% the board sees their sum and a firing commits to one, with its gains.
 process_rows([], _, _, _, [], [], []).
 process_rows([Key-Outs|T], CT, PassRecs, Where, [Key-Os|Rows], CopySets, Demote) :-
     foldl(process_outcome(CT, PassRecs, Where), Outs, []-([]-[]), Os0-(CS0-D0)),
     sort(Os0, Os1),
     functional_row(Os1, Where),
-    exclude([o(_,_,R)]>>(rate_ub(R, U), U =:= 0), Os1, Os2),
-    maplist([o(C,D,R),o(R,C,D)]>>true, Os2, Os),
+    exclude([o(_,_,R,_)]>>(rate_ub(R, U), U =:= 0), Os1, Os2),
+    maplist([o(C,D,R,G),o(R,C,D,G)]>>true, Os2, Os),
     process_rows(T, CT, PassRecs, Where, Rows, CS1, D1),
     append(CS0, CS1, CopySets), append(D0, D1, Demote).
 
-process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs), Os-(CS-Dm), [o(Cb,Db,Rate)|Os]-(CS2-Dm2)) :-
+process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs), Os-(CS-Dm), [o(Cb,Db,Rate,Gs)|Os]-(CS2-Dm2)) :-
     (   maplist(=('$t'), TVs) -> true
     ;   rd_error(time_variable_bound_in_body, clause(I, Line, Desc)) ),
     (   ( sub_term(X, PC-PD), X == '$t' ) -> rd_error(time_in_output, clause(I, Line, Desc)) ; true ),
@@ -344,7 +333,7 @@ rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
     ; rd_error(rate_not_finite_nonnegative, clause(I, Line, Desc, inputs(PA,PB), Rate)) ).
 
 functional_row([], _).
-functional_row([o(C,D,R1),o(C2,D2,R2)|_], I-Line-Desc) :- C == C2, D == D2, !,
+functional_row([o(C,D,R1,G),o(C2,D2,R2,G2)|_], I-Line-Desc) :- C == C2, D == D2, G == G2, !,
     rd_error(nonfunctional_rate, clause(I, Line, Desc, rates(R1, R2))).
 functional_row([_|T], W) :- functional_row(T, W).
 
@@ -457,7 +446,7 @@ case_top_profile(case(_,_,_,tests(MA,VA,MB,VB),KCs,Rows,_,_), Profile) :-
             ( member(Key-Os, Rows),
               top_alt(a, MA, VA, KCs, Key, IA),
               top_alt(b, MB, VB, KCs, Key, IB),
-              aggregate_all(sum(U), (member(o(R,_,_), Os), rate_ub(R, U)), T) ),
+              aggregate_all(sum(U), (member(o(R,_,_,_), Os), rate_ub(R, U)), T) ),
             Ps0),
     msort(Ps0, Ps1), max_per_pair(Ps1, Profile).
 
@@ -489,7 +478,7 @@ ir_outcomes(ir(CT, _, Cases, _, _), A, B, Channels) :-
               A /\ MA =:= VA, B /\ MB =:= VB,
               foldl({A,B}/[kc(S,O,W,_,St),K0,K1]>>(src(S,A,B,X), K1 is K0 + ((X >> O) /\ ((1<<W)-1))*St), KCs, 0, Key),
               memberchk(Key-Os, Rows),
-              member(o(R0, Cb, Db), Os),
+              member(o(R0, Cb, Db, _), Os),
               ( nb_current(rd_time, Tnow) -> true ; Tnow = 0.0 ), rate_at(R0, Tnow, R), R > 0,
               apply_copies(Copies, c, A, B, Cb, Cc),
               apply_copies(Copies, d, A, B, Db, Dc),

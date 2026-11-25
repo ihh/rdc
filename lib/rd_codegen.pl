@@ -132,7 +132,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     zig_table_bytes(ZigBytes), length(ZigBytes, NZig), ZigEnd is ZigOff + NZig,
     % gain(Meter, N) counters: one f64 per meter, added to when an outcome of
     % a clause with gains fires; the game layer reads and clears them
-    ( nb_current(rd_gain_meters, GainMeters) -> true ; GainMeters = [] ),
+    % the meters named by the outcomes' gains, in order: counter k is meter k
+    findall(Me, ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)),
+                  member(P, Progs), member(gain(Me, _), P) ), Ms0),
+    sort(Ms0, GainMeters), nb_setval(rd_gain_meters, GainMeters),
     length(GainMeters, NGain), GainOff is (ZigEnd + 7) // 8 * 8, nb_setval(rd_gain_off, GainOff),
     End is GainOff + 8 * NGain,
     (   Profile == true
@@ -695,9 +698,10 @@ fire_attempt(Copies, Body) :-
              [i64_store(0), i32_const(0), local_get(4), i64_load(16)], CD,
              [i64_store(8)], GI, [i32_const(1), return] ], Body).
 
-% counter[k] += N for each gain(k, N) the outcome's clause carries
+% counter[k] += N for each gain(Meter, N) the outcome carries (Meter is meter k)
 gain_instrs(Copies, Is) :-
-    findall(I, ( member(gain(K, N), Copies), nb_getval(rd_gain_off, Off), A is Off + 8 * K, F is float(N),
+    findall(I, ( member(gain(Me, N), Copies), nb_getval(rd_gain_meters, Ms), nth0(K, Ms, Me),
+                 nb_getval(rd_gain_off, Off), A is Off + 8 * K, F is float(N),
                  I = [i32_const(A), i32_const(A), f64_load(0), f64_const(F), f64_add, f64_store(0)] ), Iss),
     append(Iss, Is).
 
@@ -1327,7 +1331,7 @@ basis_plan(IR, Opts, basis(ETs, Ps, Fams), Chans, PlanStats) :-
 
 channel_case(ETs, Phi-Fam, case(Id,I,L,T,K,Rows,Cp,Inf), case(Id,I,L,T,K,Rows1,Cp,Inf)) :-
     maplist({ETs, Phi, Fam}/[Key-Os, Key-Os1]>>(
-                findall(o(V1,C,D), ( member(o(R,C,D), Os), channel_rate(R, ETs, Phi, V), V > 0,
+                findall(o(V1,C,D,G), ( member(o(R,C,D,G), Os), channel_rate(R, ETs, Phi, V), V > 0,
                                      ( Fam = thin(S) -> U is V * S, V1 = x(U, V * Phi) ; V1 = V ) ), Os1) ),
             Rows, Rows1).
 

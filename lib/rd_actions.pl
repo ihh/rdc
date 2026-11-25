@@ -39,14 +39,15 @@ game_pred(scroll/2). game_pred(strip_size/1). game_pred(strip_cell/3).
 %
 % Clauses: [H-Body, ...] for action/7, in source order, bodies ready to call
 % in Module. The table holds a(Name, Dir, A, B, C, D, Move, Gains), ground, one entry
+% (Gains: the proof's gain/2 calls, as Meter-N; rd_load:with_gains/2)
 % per (Name, Dir, A, B): the first clause that answers for it.
 
 action_table(M, Clauses, K, Table) :-
     K1 is K - 1,
     foldl([H-Body, R0, R1]>>(
               copy_term(H-Body, action(N, Dir, A, B, C, D, Mv)-B1),
-              body_gains(B1, Gs),
-              call_with_inference_limit(findall(a(N, Dir, A, B, C, D, Mv, Gs), M:B1, As0), 50_000_000, Res),
+              call_with_inference_limit(findall(a(N, Dir, A, B, C, D, Mv, Gs), rd_load:with_gains(M:B1, Gs), As0),
+                                        50_000_000, Res),
               sort(As0, As),                % tabled answers come in no fixed order
               ( Res == inference_limit_exceeded -> throw(rd(compile_budget_exceeded, action/7)) ; true ),
               append(R0, As, R1)),
@@ -69,16 +70,3 @@ first_per_key(Raw, Table) :-
     reverse(Rev, Table).
 
 memberchk_variant(X, L) :- member(Y, L), Y =@= X, !.
-
-% The gain(Meter, N) goals at the top of an action's body (Meter an atom, N a
-% number written in the clause): applied by the game layer when the action
-% changes the board, and refused if one would take a stock meter below its
-% minimum. In the body itself gain/2 is a no-op.
-body_gains(B, Gs) :-
-    conj(B, Goals),
-    findall(M-N, ( member(G, Goals), nonvar(G), G = gain(M, N) ), Gs),
-    forall(member(M-N, Gs), ( atom(M), number(N) -> true ; throw(rd(gain_needs_a_meter_and_a_number, gain(M, N))) )).
-conj(V, [V]) :- var(V), !.
-conj((A, B), Gs) :- !, conj(A, G1), conj(B, G2), append(G1, G2, Gs).
-conj(G, [G]).
-

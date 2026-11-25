@@ -34,6 +34,8 @@ ref_cells(Model, Cells) :-
 
 %!  ref_clause_outcomes(+Model, +RClause, +A, +B, -Outs) is det.
 %   Outs: sorted list of o(C,D,Rate) for one clause, including identities.
+%   Proofs that reach (C, D) with different gains (gain/2) are different
+%   events: each must have one rate, and their rates add.
 ref_clause_outcomes(Model, rc(I,H,Body,Line,_), A, B, Outs) :-
     model_module(Model, M),
     copy_term(H-Body, r(A1,B1,C,D,R)-Body0),
@@ -41,12 +43,15 @@ ref_clause_outcomes(Model, rc(I,H,Body,Line,_), A, B, Outs) :-
     ( nb_current(rd_time, Now) -> true ; Now = 0.0 ),
     bind_time(Body0, Now, Body1),
     ( A1 = A, B1 = B ->
-        run_bounded(Model, findall(o(C,D,R), M:Body1, Raw), clause(I,Line))
+        run_bounded(Model, findall(o(C,D,R)-G, with_gains(M:Body1, G), Raw), clause(I,Line))
     ; Raw = [] ),
-    maplist(check_outcome(Model, I, Line, A, B), Raw, Checked),
+    maplist([O-G, O1-G]>>check_outcome(Model, I, Line, A, B, O, O1), Raw, Checked),
     sort(Checked, Outs0),
     functional(Outs0, I, Line, A, B),
-    exclude([o(_,_,Rt)]>>(number(Rt), Rt =:= 0), Outs0, Outs).
+    findall(C1-D1, member(o(C1,D1,_)-_, Outs0), CDs0), sort(CDs0, CDs),
+    findall(o(C1,D1,Sum), ( member(C1-D1, CDs),
+                            findall(Rt, member(o(C1,D1,Rt)-_, Outs0), Rts), sum_rates(Rts, Sum) ), Outs1),
+    exclude([o(_,_,Rt)]>>(number(Rt), Rt =:= 0), Outs1, Outs).
 
 check_outcome(Model, I, Line, A, B, o(C,D,R), o(C,D,V)) :-
     nb_current(rd_time, '$t'), \+ number(R), !,
@@ -72,8 +77,8 @@ check_outcome(Model, I, Line, A, B, o(C,D,R), o(C,D,V)) :-
     ( M:cell(C), M:cell(D) -> true ; rd_error(illegal_output_state, clause(I,Line,A,B,C,D)) ).
 
 functional([], _, _, _, _).
-functional([o(C,D,R1),o(C2,D2,R2)|_], I, Line, A, B) :-
-    C == C2, D == D2, !,
+functional([o(C,D,R1)-G,o(C2,D2,R2)-G2|_], I, Line, A, B) :-
+    C == C2, D == D2, G == G2, !,
     rd_error(nonfunctional_rate, clause(I,Line,A,B,C,D,[R1,R2])).
 functional([_|T], I, Line, A, B) :- functional(T, I, Line, A, B).
 

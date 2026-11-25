@@ -39,11 +39,12 @@ turns(Id).                            the world waits for a key at each update o
                                       state without one is not waited for
 rotate(Pattern, Dir).                 turn a state's icon toward Dir (icons face up);
 rotate(Pattern, Dir, Degrees).        Degrees turns art that faces elsewhere
-gain(Meter, N)                        in the body of a reaction or an action: each firing
-                                      of the reaction, or each use of the action that
-                                      changes the board, adds N (a number written in
-                                      the clause) to the meter; an action is refused if
-                                      it would take a stock meter below its minimum
+gain(Meter, N)                        a goal, anywhere in the proof of a reaction or an
+                                      action: when that outcome fires (or the action
+                                      changes the board), N is added to the meter;
+                                      outcomes with different gains are different
+                                      events (rd_load:with_gains/2). An action is
+                                      refused if a stock meter would go below its minimum
 refill(Meter, Rate).                  a stock meter gains Rate per unit of simulated time
 respawn(Id, Pattern, Residue, Spawn, Site).  when the state under the cursor matches
                                       Pattern: write Residue there (it may share

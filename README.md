@@ -902,13 +902,18 @@ its own kind (`walker(me)` beside `walker(npc)`) without them, written in
 ordinary Prolog. `runtime/rd_game.mjs` runs the tick loop (input, actions, simulation
 to the tick's end, `follows/2`, gains, meters, endings) and has no DOM code.
 
-Scoring is written where it happens: `gain(Meter, N)` in the body of a reaction
-or an action. `r(bolt(_), wolf(_), floor, floor, 30.0) :- gain(score, 10).`
-scores each kill; the kernel adds N to a counter when such an outcome fires (6
-instructions, only for those outcomes; models without `gain/2` compile to the
-same bytes as before), and the game layer collects the counters after each
-slice. In an action, `gain(bolts, -1)` spends a bolt, and the action is refused
-when the stock is empty.
+Scoring is written where it happens: `gain(Meter, N)` is an ordinary goal,
+callable anywhere in a reaction's or action's proof, helper predicates
+included. `r(bolt(_), V, floor, floor, 30.0) :- prey(V, P), gain(score, P).`
+scores each kill by the prey's value. An outcome's identity includes the gains
+of its proof, so proofs that reach the same new states with different gains
+are different events: their rates add, and a firing commits to one of them,
+with its gains (`( gain(m, 1) ; gain(m, 2) )` scores 1 or 2 at random). The
+kernel adds the gains to counters when such an outcome fires (6 instructions
+per gain, only for those outcomes; models without `gain/2` compile to the same
+bytes as before), and the game layer collects them after each slice. In an
+action, `gain(bolts, -1)` spends a bolt, and the action is refused when the
+stock is empty.
 
 ## Pure Prolog simulator
 

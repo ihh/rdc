@@ -376,6 +376,43 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.rmSync(tmp, { recursive: true });
 }
 
+// --- gain/2 anywhere a goal can go: proofs that reach one outcome with
+// different gains are different events (their rates add; a firing takes one,
+// with its gains), and a helper predicate can score
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-gain2-'));
+  fs.writeFileSync(`${tmp}/g.pl`, [
+    'cell(a). cell(b). cell(v(K)) :- member(K, [small, big]).',
+    'points(small, 1). points(big, 5).',
+    'score_of(V) :- points(V, P), gain(score, P).',
+    'r(a, X, b, X, 0.15) :- cell(X), ( gain(m, 1) ; gain(m, 2) ).',
+    'r(v(K), X, b, X, 0.3) :- cell(X), score_of(K).', ''].join('\n'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/g.pl`, `${tmp}/g`, '--check'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(/IR vs reference: \d+ pairs, 0 mismatches/.test(r.stdout), 'the IR matches the reference');
+  const meta = JSON.parse(fs.readFileSync(`${tmp}/g/model.json`));
+  assert.deepEqual(meta.gains.meters, ['m', 'score']);
+  const code = t => { for (let c = 0n; c < 16n; c++) if (decode(meta.cell_type, c) === t) return c; };
+  const A = code('a'), VS = code('v(small)'), VB = code('v(big)');
+  for (const k of ['uniformized', 'clocked', 'sum', 'direct']) {
+    const sim = await instantiate(fs.readFileSync(`${tmp}/g/model.wasm`), meta);
+    sim.configure(16, 16); sim.seed(9); sim.setKernel(k);
+    const g = sim.grid();
+    for (let i = 0; i < 256; i++) g[i] = i < 128 ? A : i < 192 ? VS : VB;
+    let m = 0, score = 0, half = null;
+    for (let t = 1; t <= 60; t++) {
+      sim.runUntil(t * 0.25); const x = sim.takeGains(); m += x.m || 0; score += x.score || 0;
+      if (t === 4) half = sim.grid().slice(0, 128).filter(c => c === A).length;
+    }
+    assert.equal(score, 64 * 1 + 64 * 5, `${k}: each v cell scored its points once (helper predicate)`);
+    assert.ok(Math.abs(m - 128 * 1.5) < 30, `${k}: each a cell scored 1 or 2 at random (${m}, expected about 192)`);
+    // both events count toward the rate: an a cell decays at 2 x 0.15 per bond, so
+    // after t = 1 about exp(-4 * 0.3) = 30% are left
+    assert.ok(Math.abs(half / 128 - Math.exp(-1.2)) < 0.12, `${k}: the two events' rates add (${half} of 128 left)`);
+  }
+  fs.rmSync(tmp, { recursive: true });
+}
+
 // --- rejections
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-game-'));
@@ -391,8 +428,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('legend', base + "level(['aq']). legend(a, a).\n", 'level_char_without_legend');
   reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
   reject('input', base + 'q(X) :- input(w, X).\n', 'input_outside_reaction');
-  reject('gainout', base + 'q(X) :- gain(m, X).\n', 'gain_outside_reaction_or_action');
-  reject('gainnum', base + 'r(a, b(0), a, a, 1.0) :- N = 2, gain(m, N).\n', 'gain_needs_a_meter_and_a_number');
+  reject('gainnum', base + 'r(a, b(0), a, a, 1.0) :- gain(m, lots).\n', 'gain_needs_a_meter_and_a_number');
+  reject('gaindef', base + 'gain(x, 1).\n', 'reserved_predicate');
   reject('scroll', base + 'scroll(0, 1.0).\n', 'scroll_needs_a_view');
   reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });

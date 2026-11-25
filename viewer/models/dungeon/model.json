@@ -16,7 +16,7 @@
       "table_size":1
     },
     {
-      "clause":"2",
+      "clause":"2.1",
       "copies":0,
       "demoted": [],
       "head":"r(bolt(_),wolf(_),floor,floor,30.0)",
@@ -2837,7 +2837,6 @@
 	"start": {"first": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"3"} ]}
       }
     ],
-    "headings": [ ["3", 0 ],  ["11", 1 ],  ["19", 2 ],  ["27", 3 ] ],
     "input_keys": [],
     "keys": [
       {
@@ -2900,14 +2899,32 @@
 	"action":"fire",
 	"code":" ",
 	"cursor":"player",
-	"dir":"own",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"kind":"pressed"},
-	    {"cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"5"} ], "kind":"ray", "range":12}
-	  ]
-	},
+	"dir":0,
+	"guard": {"kind":"pressed"},
+	"key":"space"
+      },
+      {
+	"action":"fire",
+	"code":" ",
+	"cursor":"player",
+	"dir":1,
+	"guard": {"kind":"pressed"},
+	"key":"space"
+      },
+      {
+	"action":"fire",
+	"code":" ",
+	"cursor":"player",
+	"dir":2,
+	"guard": {"kind":"pressed"},
+	"key":"space"
+      },
+      {
+	"action":"fire",
+	"code":" ",
+	"cursor":"player",
+	"dir":3,
+	"guard": {"kind":"pressed"},
 	"key":"space"
       }
     ],
@@ -4372,6 +4389,9 @@
   "time_mode":null,
   "time_rates": [],
   "tools": {"explicit_palette":true, "particles": []},
-  "unfolding": ["clause 6 (line 55): unfolded action/7 into 1 branch(es), est. table 993 -> 36" ],
+  "unfolding": [
+    "clause 2 (line 22): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 6 (line 55): unfolded action/7 into 1 branch(es), est. table 993 -> 36"
+  ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

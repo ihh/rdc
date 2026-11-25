@@ -16,7 +16,7 @@
       "table_size":1
     },
     {
-      "clause":"2",
+      "clause":"2.1",
       "copies":0,
       "demoted": [],
       "head":"r(shot(_),drone(_),empty,empty,6.0)",
@@ -291,7 +291,6 @@
 	"start": {"first": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"3"} ]}
       }
     ],
-    "headings": [],
     "input_keys": [],
     "keys": [
       {
@@ -3384,6 +3383,9 @@
   "time_mode":null,
   "time_rates": [],
   "tools": {"explicit_palette":true, "particles": []},
-  "unfolding": ["clause 5 (line 40): unfolded action/7 into 1 branch(es), est. table 993 -> 36" ],
+  "unfolding": [
+    "clause 2 (line 15): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 5 (line 40): unfolded action/7 into 1 branch(es), est. table 993 -> 36"
+  ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }
