@@ -103,7 +103,7 @@ mf_class_ir(Dir, ClockSpec, IR, MF) :-
     mf_class(Dir, Shapes, Timed, MF).
 
 mf_timed(ir(_, _, Cases, _, _), Timed) :-
-    ( member(case(_,_,_,_,_,Rows,_,_), Cases), member(_-Os, Rows), member(o(x(_,_),_,_), Os) -> Timed = true ; Timed = false ).
+    ( member(case(_,_,_,_,_,Rows,_,_), Cases), member(_-Os, Rows), member(o(x(_,_),_,_,_), Os) -> Timed = true ; Timed = false ).
 
 print_kernel(K) :-
     (   K.kind == "switching"
@@ -153,7 +153,7 @@ write_vector_file(M, IR, CT, Pairs, Out, Name) :-
     IR = ir(_, _, _, Bound, _),
     % time-dependent models: channels at several times as well (key "at")
     IR = ir(_, _, Cases, _, _),
-    ( member(case(_,_,_,_,_,Rows,_,_), Cases), member(_-Os, Rows), member(o(x(_,_),_,_), Os) -> Times = [0.0, 0.7, 2.5, 9.1] ; Times = [] ),
+    ( member(case(_,_,_,_,_,Rows,_,_), Cases), member(_-Os, Rows), member(o(x(_,_),_,_,_), Os) -> Times = [0.0, 0.7, 2.5, 9.1] ; Times = [] ),
     findall(T-TV, ( member(T, Times), nb_setval(rd_time, T),
                     findall(_{a:As, b:Bs, ch:Chs},
                             ( member(A-B, Pairs), ref_channels(M, A, B, Ch),

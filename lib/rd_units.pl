@@ -81,7 +81,8 @@ case_unit(case(Id,_,_,tests(MA,VA,MB,VB),KCs,Rows,Copies,_),
           u(t(MA,VA,MB,VB), Comps, Size, Rows1, Progs, [Id])) :-
     maplist([kc(S,O,W,R,St), k(S,O,W,R,St,id)]>>true, KCs, Comps),
     foldl([k(_,_,_,R,_,_),P0,P1]>>(P1 is P0*R), Comps, 1, Size),
-    findall(G, ( member(_-Os, Rows), member(o(_,_,_,G), Os) ), Gs0), sort(Gs0, GainLists),
+    findall(G, ( member(_-Os, Rows), member(o(_,_,_,G), Os) ), Gs0),
+    ( Gs0 == [] -> GainLists = [[]] ; sort(Gs0, GainLists) ),   % (a case may have no outcomes: a basis channel)
     findall(P, ( member(G, GainLists), findall(gain(M, N), member(M-N, G), GE), append(Copies, GE, P) ), Progs),
     maplist({GainLists}/[K-Os, K-Os1]>>maplist({GainLists}/[o(R,C,D,G), o(R,C,D,I)]>>nth0(I, GainLists, G), Os, Os1),
             Rows, Rows1).

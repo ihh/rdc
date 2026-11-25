@@ -54,7 +54,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % harmonic mode is decided first: it lets plan_units bound M by the peak
     % of each row's summed (A, B, C) vector
     findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases), member(_-COs, CRows),
-                 member(o(x(_, E),_,_), COs) ), CEs0),
+                 member(o(x(_, E),_,_,_), COs) ), CEs0),
     % Gaps between board-level attempts (see epoch_gap/2): batches of B
     % attempts with Gamma(B) durations; B = 1 is Exp(1) gaps, B = 0 the mean.
     % Constant-rate models default to mean steps, which keep the tighter
