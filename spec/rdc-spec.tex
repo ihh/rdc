@@ -165,6 +165,7 @@ A viewer lets a person edit the board between simulation slices. Six optional pr
 \end{itemize}
 
 For \p{tool\_radius}, \p{tool\_rate} and \p{supply} the first clause that matches a particle applies, as for \p{color/2}; \p{tool/2} and \p{palette/1} collect all answers. A placement at site $i$ of particle $p$ happens when $p\ne x_i$, \p{overwrites} permits $(p,x_i)$, and the stock $s_p\ge1$; it then sets $x_i\leftarrow p$ and $s_p\leftarrow s_p-1$. Re-placing the state a site already holds is no placement and costs no stock. Between placements $\dot s_p=G$ up to $C$, so pausing stops the refill and a faster simulation refills sooner in wall-clock time. The defaults permit every placement, which is the behaviour of a model that declares none of these predicates.
+\p{overwrites/2} and \p{supply/3} are primitives. The same rules, and more, can be a trigger (\S H): \p{paint(X,Y,S) :- B} runs for each placement of $S$ at $(X,Y)$ in place of both, with the effects and reads of a trigger, all or none. A model with \p{paint/3} is a game, and each placement costs a run of Prolog.
 
 A clause naming a state outside \p{cell/1}, a range violating the inequalities above, an unknown tool, or a negative capacity or refill is a compile-time rejection.
 

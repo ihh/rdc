@@ -172,6 +172,7 @@
       {"initial":3, "kind":"stock", "max":3, "min":0, "name":"lives"},
       {"initial":3, "kind":"stock", "max":3, "min":0, "name":"stones"}
     ],
+    "paint":false,
     "rotations":null,
     "show": [
       {

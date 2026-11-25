@@ -183,7 +183,13 @@ export class Game {
       this.log.push(ev === 'paint' ? [k, ev, code, pcode] : ev === 'ok' ? [k, ev] : [k, ev, code]);
       if (ev === 'ok') { this.messages.shift(); continue; }
       if (ev === 'down' && this.modal) continue;          // no play until the message is acknowledged
-      if (ev === 'paint') { const p = this.box && this.box.particles.find(q => q.code === BigInt(pcode)); if (p) this.box.place(this.sim, code, p); continue; }
+      if (ev === 'paint') {             // paint/3, if the model has it; else the tools' own rules
+        if (this.g.paint && this.play) {
+          const W = this.sim.w; this.bindBoard(this.sim.grid(), W); this.updateMeters();
+          this.applyEffects(this.play.paint(code % W, Math.floor(code / W), pcode));
+        } else { const p = this.box && this.box.particles.find(q => q.code === BigInt(pcode)); if (p) this.box.place(this.sim, code, p); }
+        continue;
+      }
       if (ev === 'down' && !this.down.has(code)) {
         this.down.set(code, k); this.pressed.add(code);
         this.order = this.order.filter(c => c !== code); this.order.push(code);

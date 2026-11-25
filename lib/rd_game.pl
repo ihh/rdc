@@ -17,6 +17,8 @@ begin :- Body.                        when the game starts, each clause in order
 happen(Shape, Owner, Rate) :- Body.   a clock for Owner with gamma waits of shape
                                       Shape (inf: regular; 1: exponential) and mean
                                       1/Rate; clauses ringing together run in order
+paint(X, Y, State) :- Body.           a placement of State at (X, Y) with the painting
+                                      tools, in place of overwrites/2 and supply/3
 key(Key, Guard, Goal).                Goal runs when Guard holds; the answers of key/3
                                       are found at compile time. Guard: pressed,
                                       released, held, repeat(DelayMs, IntervalMs),
@@ -91,6 +93,7 @@ game_json(Model, CT, HCs, J) :-
     % triggers: begin/0, and happen(Shape, Owner, Rate), whose heads give each
     % clock's law (they run in rd_play while the game is played)
     ( memberchk(hc(begin, _, _), HCs) -> Begin = true ; Begin = false ),
+    ( member(hc(H3, _, _), HCs), functor(H3, paint, 3) -> Paint = true ; Paint = false ),
     findall(T, ( member(hc(H, _, L), HCs), functor(H, happen, 3), trigger_json(H, L, T) ), Triggers),
     % meters and display
     answers_open(Model, HCs, meter(_, _), Ms),
@@ -132,7 +135,7 @@ game_json(Model, CT, HCs, J) :-
     % (the first answer of the first cell/1 clause: tabled answers come in no fixed order)
     once(( member(hc(cell(S2), B2, _), HCs), run_bounded(Model, findall(S2, M:B2, [Blank0|_]), blank) )),
     code(CT, Blank0, Blank),
-    J = _{ begin: Begin, triggers: Triggers,
+    J = _{ begin: Begin, paint: Paint, triggers: Triggers,
            keys: Keys, views: Views,
            input_keys: InputKeys,
            transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,

@@ -253,6 +253,7 @@
       {"initial":3, "kind":"stock", "max":3, "min":0, "name":"lives"},
       {"initial":5, "kind":"stock", "max":5, "min":0, "name":"bolts"}
     ],
+    "paint":false,
     "rotations": [
       ["6", 0, -135 ],
       ["14", 1, -135 ],
