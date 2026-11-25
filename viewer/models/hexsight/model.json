@@ -60,6 +60,7 @@
     "actions": [],
     "clocked": [],
     "control_mask":"0",
+    "costs": [],
     "cursors": [
       {
 	"follows":null,
@@ -336,18 +337,15 @@
     "lives": [],
     "meters": [],
     "over": [],
-    "places": [],
     "receipts": [],
+    "refills": [],
     "respawns": [],
     "rotations": [ ["2", 0, 0 ],  ["6", 1, 0 ],  ["10", 2, 0 ],  ["14", 3, 0 ],  ["18", 4, 0 ],  ["22", 5, 0 ] ],
     "scroll":null,
-    "shifts": [],
     "show": [],
     "sights": [ {"cursor":"player", "radius":4, "remember":false} ],
     "sim_rate":1.0,
-    "stamps": [],
     "strip":null,
-    "sweeps": [],
     "tick_rate":60,
     "timers": [],
     "transparent": [

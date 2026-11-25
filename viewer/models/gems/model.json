@@ -350,10 +350,20 @@
       {"a":"7", "b":"1", "c":"1", "d":"7", "dir":0, "move":"follow", "name":"crawl"},
       {"a":"23", "b":"1", "c":"1", "d":"23", "dir":1, "move":"follow", "name":"crawl"},
       {"a":"39", "b":"1", "c":"1", "d":"39", "dir":2, "move":"follow", "name":"crawl"},
-      {"a":"55", "b":"1", "c":"1", "d":"55", "dir":3, "move":"follow", "name":"crawl"}
+      {"a":"55", "b":"1", "c":"1", "d":"55", "dir":3, "move":"follow", "name":"crawl"},
+      {"a":"4", "b":"1", "c":"4", "d":"3", "dir":0, "move":"stay", "name":"drop(0)"},
+      {"a":"4", "b":"1", "c":"4", "d":"3", "dir":1, "move":"stay", "name":"drop(1)"},
+      {"a":"4", "b":"1", "c":"4", "d":"3", "dir":2, "move":"stay", "name":"drop(2)"},
+      {"a":"4", "b":"1", "c":"4", "d":"3", "dir":3, "move":"stay", "name":"drop(3)"}
     ],
     "clocked": [],
     "control_mask":"8",
+    "costs": [
+      {"action":"drop(0)", "meter":"stones", "n":1},
+      {"action":"drop(1)", "meter":"stones", "n":1},
+      {"action":"drop(2)", "meter":"stones", "n":1},
+      {"action":"drop(3)", "meter":"stones", "n":1}
+    ],
     "cursors": [
       {
 	"follows":null,
@@ -2065,7 +2075,7 @@
       {"initial":0, "kind":"stock", "max":999, "min":0, "name":"gems"},
       {"cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"2"} ], "kind":"count", "name":"left"},
       {"initial":3, "kind":"stock", "max":3, "min":0, "name":"lives"},
-      {"kind":"supply", "name":"stones", "particle":"3"}
+      {"initial":3, "kind":"stock", "max":3, "min":0, "name":"stones"}
     ],
     "over": [
       {
@@ -2083,17 +2093,11 @@
 	"result":"win"
       }
     ],
-    "places": [
-      {"dir":0, "name":"drop(0)", "particle":"3"},
-      {"dir":1, "name":"drop(1)", "particle":"3"},
-      {"dir":2, "name":"drop(2)", "particle":"3"},
-      {"dir":3, "name":"drop(3)", "particle":"3"}
-    ],
     "receipts": [ {"map": [ ["5", "4" ] ], "meter":"gems", "n":1} ],
+    "refills": [ {"meter":"stones", "rate":0.25} ],
     "respawns": [ {"cursor":"player", "residue": [ ["6", "1" ] ], "site":"start", "spawn":"4"} ],
     "rotations":null,
     "scroll":null,
-    "shifts": [],
     "show": [
       {
 	"corner":"top_left",
@@ -2122,9 +2126,7 @@
     ],
     "sights": [],
     "sim_rate":1.0,
-    "stamps": [],
     "strip":null,
-    "sweeps": [],
     "tick_rate":60,
     "timers": [],
     "transparent":null,
@@ -2214,21 +2216,7 @@
   "table_bytes":12208,
   "time_mode":null,
   "time_rates": [],
-  "tools": {
-    "explicit_palette":true,
-    "particles": [
-      {
-	"code":"3",
-	"overwrites": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"1"} ],
-	"paint":false,
-	"radius":null,
-	"rate":null,
-	"supply": {"capacity":3, "refill":0.25},
-	"term":"k(0,stone)",
-	"tools": ["brush", "spray" ]
-      }
-    ]
-  },
+  "tools": {"explicit_palette":true, "particles": []},
   "unfolding": [],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

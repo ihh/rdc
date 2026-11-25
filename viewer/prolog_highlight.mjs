@@ -4,9 +4,9 @@
 const RESERVED = new Set(`r cell species color init dir faces clock time input world include rate
   time_basis basis direction num_dirs is_next_dir is_opposite offset
   palette tool tool_radius tool_rate overwrites supply icon
-  action place npc_rate npc_under_cursor key key_code timer heading cursor follows respawn lives
+  action npc_rate npc_under_cursor key key_code timer heading cursor follows respawn lives
   meter gain receipt show over level legend level_size level_cell tick_rate sim_rate view
-  input_key stamp sweep shift transparent sight remember turns rotate strip_size strip_cell scroll`.split(/\s+/));
+  input_key cost refill transparent sight remember turns rotate strip_size strip_cell scroll`.split(/\s+/));
 const TOKENS = [
   ['comment', /%[^\n]*|\/\*[\s\S]*?(\*\/|$)/y],
   ['string', /'(?:[^'\\\n]|\\.|'')*'?|"(?:[^"\\\n]|\\.)*"?/y],

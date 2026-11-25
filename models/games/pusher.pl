@@ -69,9 +69,10 @@ overwrites(c(_, none), X) :- X \== wall.       % clear anything but walls
 overwrites(wall, c(_, none)).
 overwrites(c(G, _), c(G, none)).                % objects go on empty floor of their tile
 
-% blocks, dropped by the player (place/3) from a stock of three
-place(drop(D), D, c(plain, block)) :- direction(D).
-supply(c(plain, block), 3, 0.1).
+% blocks, dropped by the player from a stock of three that refills slowly
+action(drop(D), D, c(G, player), c(plain, none), c(G, player), c(plain, block), stay) :-
+    tile(G), direction(D).
+cost(drop(_), blocks, 1).
 
 % walking: the same action for the player (by key) and for wanderers (at random)
 action(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player), follow) :-
@@ -96,7 +97,8 @@ gain(go(_), moves, 1).
 show(boxes, number(2), 'BOXES LEFT', top_left).
 show(moves, number(4), 'MOVES', top_right).
 meter(lives, stock(3, 0, 3)).
-meter(blocks, supply(c(plain, block))).
+meter(blocks, stock(3, 0, 3)).
+refill(blocks, 0.1).
 lives(player, lives).
 respawn(player, c(G, caught), c(G, none), c(plain, player), start).
 show(lives, pips(3, '#5fd3e8'), 'LIVES', bottom_left).

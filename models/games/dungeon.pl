@@ -58,9 +58,8 @@ action(go(D), D, me(E), X, me(D), X, stay) :- direction(D), direction(E), cell(X
 action(prowl, D, wolf(D), floor, floor, wolf(D), follow) :- direction(D).
 npc_rate(prowl, wolf(_), 1.5).
 
-place(fire, D, bolt(D)) :- direction(D).
-supply(bolt(_), 5, 0.05).
-overwrites(bolt(_), floor).
+action(fire, D, me(D), floor, me(D), bolt(D), stay) :- direction(D).
+cost(fire, bolts, 1).
 palette(_) :- fail.
 heading(me(D), D) :- direction(D).
 
@@ -79,7 +78,8 @@ meter(gold, stock(0, 0, 999)).
 meter(left, count(coin)).
 meter(score, stock(0, 0, 99999)).
 meter(lives, stock(3, 0, 3)).
-meter(bolts, supply(bolt(0))).
+meter(bolts, stock(5, 0, 5)).
+refill(bolts, 0.05).
 receipt(got(D), gold, 1, me(D)).
 receipt(kill, score, 10, floor).
 lives(player, lives).

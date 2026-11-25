@@ -591,9 +591,9 @@ function renderHud() {
   hud.hidden = false;
   const corners = { top_left: [], top_right: [], bottom_left: [], bottom_right: [] };
   for (const sh of game.g.show) {
-    const v = game.meters.get(sh.meter) ?? 0, st = sh.style;
+    const v = Math.floor((game.meters.get(sh.meter) ?? 0) + 1e-9), st = sh.style;   // a refilling stock shows whole units
     let body;
-    if (st.kind === 'number') body = `<b>${String(Math.round(v)).padStart(st.digits, '0')}</b>`;
+    if (st.kind === 'number') body = `<b>${String(v).padStart(st.digits, '0')}</b>`;
     else if (st.kind === 'bar') body = `<span class="bar"><i style="width:${Math.max(0, Math.min(100, 100 * v / st.max))}%;background:${st.color}"></i></span>`;
     else body = `<span class="pips">${Array.from({ length: st.max }, (_, k) => `<i style="background:${k < v ? st.color : 'transparent'}"></i>`).join('')}</span>`;
     corners[sh.corner].push(`<div>${esc(sh.label)} ${body}</div>`);

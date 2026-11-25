@@ -36,19 +36,10 @@ tool_pred(tool_rate, 4). tool_pred(overwrites, 2). tool_pred(supply, 3).
 
 compile_tools(Model, CT, Json) :-
     model_hclauses(Model, hclauses(HCs, _)),
-    (   \+ ( member(hc(H,_,_), HCs), functor(H, F, A), ( tool_pred(F, A) ; F/A == place/3 ) )
+    (   \+ ( member(hc(H,_,_), HCs), functor(H, F, A), tool_pred(F, A) )
     ->  Json = null
-    ;   particles(Model, CT, HCs, Explicit, Cells0),
-        % particles that only the game places (place/3): stock and overwrite
-        % rules apply, but they are not offered for painting
-        clauses_of(HCs, place, 3, PlCs), answers(Model, PlCs, place(_, _, _), Pls),
-        model_option(Model, control(W), false),          % states carry the control bit (rd_npc)
-        findall(P, ( member(place(_, _, P0), Pls), ( W == true -> P = k(0, P0) ; P = P0 ),
-                     \+ memberchk(P, Cells0) ), Extra0), dedupe(Extra0, Extra),
-        append(Cells0, Extra, Cells),
-        maplist(particle(Model, CT, HCs), Cells, Ps0),
-        maplist({Extra}/[C, J0, J]>>( memberchk(C, Extra) -> put_dict(paint, J0, false, J) ; put_dict(paint, J0, true, J) ),
-                Cells, Ps0, Ps),
+    ;   particles(Model, CT, HCs, Explicit, Cells),
+        maplist(particle(Model, CT, HCs), Cells, Ps),
         Json = _{ explicit_palette: Explicit, particles: Ps } ).
 
 % Clauses of F/A, in source order.

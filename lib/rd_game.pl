@@ -34,13 +34,6 @@ level_size(W, H).  level_cell(X, Y, State).   a generated one (first clause wins
 tick_rate(PerSecond).  sim_rate(PerSecond).   defaults 60 and 1.0
 npc_under_cursor(Name).               the npc_rate presses of Name go on under a cursor
 input_key(Input, Key).                input(Input, V) in a rate is 1 while Key is held
-stamp(Name, Dir, Cells, Move).        all or nothing: each c(DX, DY, From, To) in Cells,
-                                      relative to the cursor, matches From and becomes
-                                      To (which may use From's variables); Move: stay
-                                      or to(DX, DY)
-sweep(Name, Dir).                     apply action Name to every site at once, against
-                                      the board as it was; writes to the neighbour win
-shift(Name, Row, Dir).                rotate row Row one cell east or west, cursors too
 ray(Range, Pattern)                   a key guard: Pattern lies within Range in the
                                       binding's direction, with only transparent cells
                                       before it
@@ -54,8 +47,10 @@ turns(Id).                            the world waits for a key at each update o
                                       would update; with neither, the world does not wait
 rotate(Pattern, Dir).                 turn a state's icon toward Dir (icons face up);
 rotate(Pattern, Dir, Degrees).        Degrees turns art that faces elsewhere
-place(Name, Dir, Particle).           a placement into the cursor's neighbour, as the
-                                      painting tools place: overwrites/2 and supply/3
+cost(Action, Meter, N).               a player's Action needs N in the stock Meter and
+                                      takes it when it changes the board (NPCs have
+                                      no meters: npc_rate ignores costs)
+refill(Meter, Rate).                  a stock meter gains Rate per unit of simulated time
 heading(State, Dir).                  the direction a key with Dir = own uses
                                       (default: the one direction an action has for
                                       the state under the cursor)
@@ -100,21 +95,7 @@ game_json(Model, CT, HCs, J) :-
     include([H-_]>>functor(H, action, 7), All, ActCs),
     action_table(M, ActCs, Deg, Table),
     maplist(action_json(Ctx), Table, Actions),
-    answers(Model, HCs, place(_, _, _), Pls),
-    findall(_{ name: NS, dir: Dr, particle: PC },
-            ( member(place(N, Dr, P), Pls), str(N, NS), code(CT, Wrapped, P, PC),
-              ( integer(Dr) -> true ; rd_error(place_direction_not_an_index, place(N, Dr, P)) ) ), Places),
-    answers_open(Model, HCs, stamp(_, _, _, _), Sts),
-    maplist(stamp_json(Ctx, M), Sts, Stamps),
-    answers(Model, HCs, sweep(_, _), Sws),
-    findall(_{ name: NS, dir: D }, ( member(sweep(N, D), Sws), str(N, NS),
-                                    ( memberchk(a(N,_,_,_,_,_,_), Table) -> true ; rd_error(sweep_action_undefined, N) ) ), Sweeps),
-    answers(Model, HCs, shift(_, _, _), Shs),
-    findall(_{ name: NS, row: Y, dir: D }, ( member(shift(N, Y, D), Shs), str(N, NS), integer(Y),
-                                            ( model_world(Model, world(_, _, Offs, _)), nth0(D, Offs, d(DX, 0)), abs(DX) =:= 1 -> true
-                                            ; rd_error(shift_direction_not_horizontal, shift(N, Y, D)) ) ), Shifts),
-    findall(N, ( member(a(N,_,_,_,_,_,_), Table) ; member(place(N,_,_), Pls) ; member(stamp(N,_,_,_), Sts)
-               ; member(sweep(N,_), Sws) ; member(shift(N,_,_), Shs) ), Ns0), sort(Ns0, Names),
+    findall(N, member(a(N,_,_,_,_,_,_), Table), Ns0), sort(Ns0, Names),
     answers(Model, HCs, heading(_, _), Hds),
     findall([C, D], ( member(heading(S, D), Hds), code(CT, Wrapped, S, C) ), Headings),
     % gains, per action name
@@ -122,6 +103,14 @@ game_json(Model, CT, HCs, J) :-
     findall(_{ action: NS, meter: MS, n: G },
             ( member(N, Names), member(gain(P, Me, G), Gs), \+ P \= N,
               number(G), str(N, NS), str(Me, MS) ), Gains),
+    % costs (per action name) and refills of stock meters
+    answers_open(Model, HCs, cost(_, _, _), CsT),
+    findall(_{ action: NS, meter: MS, n: G },
+            ( member(N, Names), member(cost(P, Me, G), CsT), \+ P \= N,
+              ( number(G), G >= 0 -> true ; rd_error(bad_cost, cost(P, Me, G)) ), str(N, NS), str(Me, MS) ), Costs),
+    answers(Model, HCs, refill(_, _), RfT),
+    findall(_{ meter: MS, rate: Rt }, ( member(refill(Me, Rt), RfT),
+                                       ( number(Rt), Rt >= 0 -> true ; rd_error(bad_refill, refill(Me, Rt)) ), str(Me, MS) ), Refills),
     % keys and timers
     answers(Model, HCs, key_code(_, _), KCs),
     % (a guard's ray pattern may hold variables; everything else is ground)
@@ -188,9 +177,9 @@ game_json(Model, CT, HCs, J) :-
     level_json(Model, CT, HCs, Wrapped, Level),
     control_mask(CT, Wrapped, Table, Mask),
     J = _{ tick_rate: TickRate, sim_rate: SimRate, control_mask: Mask,
-           actions: Actions, places: Places, headings: Headings, gains: Gains,
+           actions: Actions, headings: Headings, gains: Gains, costs: Costs, refills: Refills,
            keys: Keys, timers: Timers, respawns: Respawns, lives: Lives, views: Views,
-           stamps: Stamps, sweeps: Sweeps, shifts: Shifts, input_keys: InputKeys,
+           input_keys: InputKeys,
            transparent: TranspJ, sights: Sights, turns: TurnsJ, update_rates: UpdateRates, clocked: Clocked, rotations: Rotations,
            scroll: Scroll, strip: Strip,
            cursors: Cursors, meters: Meters, receipts: Receipts,
@@ -348,29 +337,6 @@ cond_json(Ctx, all(Cs), _{ kind: "all", of: Js }) :- !, maplist(cond_json(Ctx), 
 cond_json(Ctx, any(Cs), _{ kind: "any", of: Js }) :- !, maplist(cond_json(Ctx), Cs, Js).
 cond_json(Ctx, not(C), _{ kind: "not", of: J }) :- !, cond_json(Ctx, C, J).
 cond_json(_, C, _) :- rd_error(bad_over_condition, C).
-
-%% stamps
-
-% Each template cell maps the base states its From pattern admits to To,
-% tabulated over the states (To may use From's variables).
-stamp_json(ctx(Model, CT, W, _), M, stamp(N, D, Cells, Move), _{ name: NS, dir: D, cells: CJ, move: MJ }) :-
-    str(N, NS),
-    ( integer(D) -> true ; rd_error(stamp_direction_not_an_index, stamp(N, D)) ),
-    ( is_list(Cells), Cells \== [] -> true ; rd_error(bad_stamp_cells, stamp(N, Cells)) ),
-    maplist(stamp_cell(Model, M, CT, W, N), Cells, CJ),
-    (   Move == stay -> MJ = "stay"
-    ;   Move = to(DX, DY), integer(DX), integer(DY) -> MJ = [DX, DY]
-    ;   rd_error(bad_stamp_move, stamp(N, Move)) ).
-
-stamp_cell(Model, M, CT, W, N, c(DX, DY, From, To), _{ dx: DX, dy: DY, map: Pairs }) :- !,
-    ( integer(DX), integer(DY) -> true ; rd_error(bad_stamp_offset, stamp(N, DX-DY)) ),
-    ( W == true -> CellG = base_cell(From) ; CellG = cell(From) ),
-    run_bounded(Model, findall(From-To, ( M:CellG, ground(To) ), FT0), stamp),
-    sort(FT0, FT), length(FT, NF),
-    ( NF =< 65536 -> true ; rd_error(stamp_table_over_budget, stamp(N)) ),
-    ( FT == [] -> rd_error(stamp_cell_matches_no_state, stamp(N, c(DX, DY, From, To))) ; true ),
-    findall([FC, TC], ( member(F1-T1, FT), code(CT, W, F1, FC), code(CT, W, T1, TC) ), Pairs).
-stamp_cell(_, _, _, _, N, C, _) :- rd_error(bad_stamp_cell, stamp(N, C)).
 
 %% scrolling
 

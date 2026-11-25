@@ -396,10 +396,12 @@
       {"a":"7", "b":"0", "c":"0", "d":"7", "dir":0, "move":"follow", "name":"fly"},
       {"a":"39", "b":"0", "c":"0", "d":"39", "dir":1, "move":"follow", "name":"fly"},
       {"a":"71", "b":"0", "c":"0", "d":"71", "dir":2, "move":"follow", "name":"fly"},
-      {"a":"103", "b":"0", "c":"0", "d":"103", "dir":3, "move":"follow", "name":"fly"}
+      {"a":"103", "b":"0", "c":"0", "d":"103", "dir":3, "move":"follow", "name":"fly"},
+      {"a":"3", "b":"0", "c":"3", "d":"8", "dir":0, "move":"stay", "name":"fire"}
     ],
     "clocked": [],
     "control_mask":"16",
+    "costs": [ {"action":"fire", "meter":"shots", "n":1} ],
     "cursors": [
       {
 	"follows":null,
@@ -1062,7 +1064,7 @@
     "meters": [
       {"initial":0, "kind":"stock", "max":999, "min":0, "name":"gems"},
       {"initial":0, "kind":"stock", "max":99999, "min":0, "name":"score"},
-      {"kind":"supply", "name":"shots", "particle":"8"}
+      {"initial":4, "kind":"stock", "max":4, "min":0, "name":"shots"}
     ],
     "over": [
       {
@@ -1080,11 +1082,11 @@
 	"result":"lose"
       }
     ],
-    "places": [ {"dir":0, "name":"fire", "particle":"8"} ],
     "receipts": [
       {"map": [ ["4", "3" ] ], "meter":"gems", "n":1},
       {"map": [ ["6", "0" ] ], "meter":"score", "n":10}
     ],
+    "refills": [ {"meter":"shots", "rate":1.0} ],
     "respawns": [],
     "rotations": [
       ["4", 0, -135 ],
@@ -1095,7 +1097,6 @@
       ["104", 3, -135 ]
     ],
     "scroll": {"dir":0, "speed":2.0},
-    "shifts": [],
     "show": [
       {
 	"corner":"top_left",
@@ -1118,7 +1119,6 @@
     ],
     "sights": [],
     "sim_rate":1.0,
-    "stamps": [],
     "strip": {
       "across":24,
       "cells": [
@@ -3429,7 +3429,6 @@
       ],
       "length":96
     },
-    "sweeps": [],
     "tick_rate":60,
     "timers": [],
     "transparent":null,
@@ -3532,21 +3531,7 @@
   "table_bytes":9104,
   "time_mode":null,
   "time_rates": [],
-  "tools": {
-    "explicit_palette":true,
-    "particles": [
-      {
-	"code":"8",
-	"overwrites": [ {"keys": [], "ma":"15", "rows": [0 ], "va":"0"} ],
-	"paint":false,
-	"radius":null,
-	"rate":null,
-	"supply": {"capacity":4, "refill":1.0},
-	"term":"k(0,shot(0))",
-	"tools": ["brush", "spray" ]
-      }
-    ]
-  },
+  "tools": {"explicit_palette":true, "particles": []},
   "unfolding": [],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

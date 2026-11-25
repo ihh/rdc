@@ -1,17 +1,19 @@
 # A game layer for rdc: design study
 
-Status (2026-11-24): implemented, in `lib/rd_npc.pl`, `lib/rd_game.pl`,
-`runtime/rd_game.mjs` and spec section H: everything in section 2, the
-control bit with `npc_under_cursor/1`, `respawn/5` (a trigger pattern, unlike
-the four arguments of section 3.5) with `lives/2`, replay, and the extensions
-of section 7.5 except scrolling by a moving seam: `stamp/4`, `sweep/2`,
-`shift/3`, the `ray/2` guard with `transparent/1`, `sight/2` with
-`remember/1`, `view/2` as the camera, `icon/2,3` with `rotate/2,3`,
-and `input/2` rates (section 2.10) with `input_key/2`, run by thinning; `turns(Id)`,
-which waits at each of Id's updates (its clock, or an exponential wait at its
-state's NPC action rate);
-scrolling with `scroll/2` and a streamed seam (`strip_size/1`, `strip_cell/3`,
-`offscreen/1`); hex tiles, hex sight and hex rotation.
+Status (2026-11-25): implemented, in `lib/rd_npc.pl`, `lib/rd_game.pl`,
+`runtime/rd_game.mjs` and spec section H, with these changes from the study.
+A player's only edits are actions (rule-shaped: two-cell rewrites the kernel
+could make itself), so `place/3` became an ordinary action with `cost/3`
+against a stock meter (`refill/2`), and `stamp`, `sweep` and `shift`
+(synchronous, multi-cell edits no rule can make) were removed; a multi-cell
+pattern may return as a painting tool. `respawn/5` takes a trigger pattern.
+`turns(Id)` waits at each of Id's updates (its clock, or an exponential wait
+at its state's NPC action rate). Also implemented: the control bit with
+`npc_under_cursor/1`, replay, the `ray/2` guard with `transparent/1`,
+`sight/2` with `remember/1`, `view/2`, scrolling (`scroll/2`, `strip_size/1`,
+`strip_cell/3`, `offscreen/1`), `icon/2,3` with `rotate/2,3`, hex geometry,
+and `input/2` rates with `input_key/2`. Sections 2 and 7 below are the
+study as written, and still describe `place/3`, `stamp`, `sweep` and `shift`.
 
 ## 1. Summary
 

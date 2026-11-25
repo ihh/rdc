@@ -865,9 +865,9 @@ over(win, meter(boxes, eq, 0), 'Every box is on a goal').
 with icons (`icon(gem, 'lorc/cut-diamond', '#7fd4ff')`, from game-icons.net
 under CC BY 3.0, fetched from a fixed commit of their repository); hunters
 that crawl along their heading (`npc_rate` on an action with one direction per
-state, which generates `dir/3` weights); stones dropped with WASD by
-`place/3`, which uses the painting tools' `supply/3` and `overwrites/2`; and
-three lives with `respawn/5`. Replay plays a game again from its seed and its
+state, which generates `dir/3` weights); stones dropped with WASD,
+an ordinary action with a cost (`cost(drop(_), stones, 1)` against a stock
+meter that refills, `refill(stones, 0.25)`); and three lives with `respawn/5`. Replay plays a game again from its seed and its
 log of keys and painting; Save replay writes that log as JSON.
 
 `models/games/dungeon.pl` is turn-based: `turns(player)` makes the world wait
@@ -878,10 +878,10 @@ attempt its actions (from `npc_rate`), with exponential waits, so a player and
 an NPC of the same kind update alike. It is drawn with line of sight
 (`sight/2`, `transparent/1`, `remember/1`) and icons that turn with their
 heading (`rotate/3`). Space fires a bolt only with a wolf in a clear line
-(the `ray(12, wolf(_))` guard). Other layer primitives: `stamp/4` (an
-all-or-nothing multi-cell rewrite, for rigid pieces), `sweep/2` (an action
-applied to the whole board at once, for lockstep formations), `shift/3`
-(rotate a row and the cursors on it), `npc_under_cursor/1`, and game inputs:
+(the `ray(12, wolf(_))` guard). A player's only edits are actions, two-cell
+rewrites the kernel could make itself, so an NPC of the same kind can do
+anything a player can; NPCs ignore costs, having no meters. Also:
+`npc_under_cursor/1`, and game inputs:
 `input(wind, W)` in a rate with `input_key(wind, g)` makes a rate follow a
 held key (thinning, exact because inputs change only between ticks).
 `models/test/arcade.pl` and `models/test/turns.pl` exercise each one.

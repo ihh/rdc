@@ -39,9 +39,8 @@ action(go(D), D, ship, empty, empty, ship, follow) :- direction(D).
 action(go(D), D, ship, gem, empty, got, follow) :- direction(D).
 action(fly, D, drone(D), empty, empty, drone(D), follow) :- direction(D).
 npc_rate(fly, drone(_), 3.0).
-place(fire, 0, shot(0)).
-supply(shot(_), 4, 1.0).
-overwrites(shot(_), empty).
+action(fire, 0, ship, empty, ship, shot(0), stay).
+cost(fire, shots, 1).
 palette(_) :- fail.
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
@@ -51,7 +50,8 @@ key(space, fire, 0, pressed).
 cursor(player, first(ship)).
 meter(gems, stock(0, 0, 999)).
 meter(score, stock(0, 0, 99999)).
-meter(shots, supply(shot(0))).
+meter(shots, stock(4, 0, 4)).
+refill(shots, 1.0).
 receipt(got, gems, 1, ship).
 receipt(boom, score, 10, empty).
 show(gems, number(3), 'GEMS', top_left).

@@ -30,11 +30,11 @@ game_pred(action/7). game_pred(key/4). game_pred(key/5). game_pred(key_code/2).
 game_pred(timer/4). game_pred(cursor/2). game_pred(follows/2). game_pred(meter/2).
 game_pred(gain/3). game_pred(receipt/4). game_pred(show/4). game_pred(over/3).
 game_pred(level/1). game_pred(legend/2). game_pred(tick_rate/1). game_pred(sim_rate/1).
-game_pred(place/3). game_pred(heading/2). game_pred(respawn/5). game_pred(lives/2).
+game_pred(heading/2). game_pred(respawn/5). game_pred(lives/2).
 game_pred(view/2). game_pred(icon/2). game_pred(icon/3).
 game_pred(level_size/2). game_pred(level_cell/3).
-game_pred(npc_under_cursor/1). game_pred(input_key/2). game_pred(stamp/4). game_pred(sweep/2).
-game_pred(shift/3). game_pred(transparent/1). game_pred(sight/2). game_pred(remember/1).
+game_pred(npc_under_cursor/1). game_pred(input_key/2). game_pred(cost/3). game_pred(refill/2).
+game_pred(transparent/1). game_pred(sight/2). game_pred(remember/1).
 game_pred(turns/1). game_pred(rotate/2). game_pred(rotate/3).
 game_pred(scroll/2). game_pred(strip_size/1). game_pred(strip_cell/3).
 

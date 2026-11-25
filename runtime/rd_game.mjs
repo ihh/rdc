@@ -11,7 +11,6 @@ export class Game {
     this.dt = g.sim_rate / g.tick_rate;           // simulated time per tick
     this.actions = new Map(g.actions.map(a => [`${a.name}|${a.dir}|${a.a}|${a.b}`,
       { c: BigInt(a.c), d: BigInt(a.d), move: a.move }]));
-    this.places = new Map(g.places.map(p => [`${p.name}|${p.dir}`, BigInt(p.particle)]));
     // Dir = own: the state's heading/2, or the one direction an action has for it
     this.headings = new Map(g.headings.map(([c, d]) => [BigInt(c), d]));
     this.actionDirs = new Map();
@@ -25,10 +24,8 @@ export class Game {
     this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
     this.updateRate = new Map((g.update_rates || []).map(([c, r]) => [BigInt(c), r]));
     this.clocked = new Set((g.clocked || []).map(BigInt));   // states with clock/2,3
-    this.stamps = new Map(g.stamps.map(st => [`${st.name}|${st.dir}`, { ...st,
-      cells: st.cells.map(c => ({ dx: c.dx, dy: c.dy, map: new Map(c.map.map(([a, b]) => [BigInt(a), BigInt(b)])) })) }]));
-    this.sweeps = new Map(g.sweeps.map(w => [w.name, w]));
-    this.shifts = new Map(g.shifts.map(h => [h.name, h]));
+    this.costs = new Map();             // action -> [{meter, n}]: what it takes from stock meters
+    for (const x of g.costs) { if (!this.costs.has(x.action)) this.costs.set(x.action, []); this.costs.get(x.action).push(x); }
     this.transparent = g.transparent && prepareCases(g.transparent);
     this.sights = new Map(g.sights.map(x => [x.cursor, x]));
     // rotate/2,3: state -> the angle to draw its icon at (icons face up)
@@ -146,7 +143,7 @@ export class Game {
     let acted = false;
     for (const b of this.bindings) {
       const c = this.byId.get(b.cursor);
-      if (c && !c.ready && !this.sweeps.has(b.action) && !this.shifts.has(b.action)) continue;   // waiting for its update
+      if (c && !c.ready) continue;   // waiting for its update (turns)
       if (this.guard(b.guard, b, k) && this.apply(b.cursor, b.action, b.dir)) { this.lastChange.set(b.n, k); acted = true; this.spent(c); }
     }
     for (const t of this.g.timers) if ((k + 1) % t.ticks === 0) this.apply(t.cursor, t.action, t.dir);
@@ -166,6 +163,7 @@ export class Game {
     // 5. harvest receipts, refill supplies
     if (this.receipts.length) this.harvest();
     if (this.box) this.box.advance(advanced);
+    for (const r of this.g.refills) this.add(r.meter, r.rate * advanced);   // refill/2
     // 6. meters, 7. endings
     this.updateMeters();
     this.k = k + 1;
@@ -201,25 +199,18 @@ export class Game {
   // Apply action `name` in direction `dir` at the cursor. True if the board or
   // the cursor changed.
   apply(cursorId, name, dir0) {
-    if (this.sweeps.has(name)) return this.sweep(this.sweeps.get(name));      // not tied to a cursor
-    if (this.shifts.has(name)) return this.shift(this.shifts.get(name));
     const c = this.byId.get(cursorId); if (!c || c.lost) return false;
     const g = this.sim.grid(), i = c.site, a = g[i] & ~this.mask;
     const dir = dir0 === 'own' ? this.ownDir(name, a) : dir0;
     if (dir === null || dir === undefined) return false;
     const j = this.neighbour(i, dir), b = g[j] & ~this.mask;
-    const st = this.stamps.get(`${name}|${dir}`);
-    if (st) return this.stamp(c, st);
-    const pl = this.places.get(`${name}|${dir}`);
-    if (pl !== undefined) {                       // a placement, by the painting tools' rules
-      const p = this.box && this.box.particles.find(q => q.code === pl);
-      if (!p || !this.box.place(this.sim, j, p)) return false;
-      for (const x of this.gains.get(name) || []) this.add(x.meter, x.n);
-      return true;
-    }
     const act = this.actions.get(`${name}|${dir}|${a}|${b}`);
     if (!act) return false;
     const changed = act.c !== a || act.d !== b || act.move === 'follow';
+    // cost/3: the action needs its costs in stock, and takes them if it changes the board
+    const costs = this.costs.get(name) || [];
+    if (changed && costs.some(x => (this.meters.get(x.meter) ?? 0) < x.n)) return false;
+    if (changed) for (const x of costs) this.add(x.meter, -x.n);
     g[i] = act.c; g[j] = act.d;
     if (act.move === 'follow') c.site = j;
     this.writeBit(i); this.writeBit(j);
@@ -234,50 +225,6 @@ export class Game {
     let x = i % W + dx, y = Math.floor(i / W) + dy;
     if (S > 1) { while (y >= H) { y -= H; x += H / S; } while (y < 0) { y += H; x -= H / S; } }
     return ((y % H + H) % H) * W + ((x % W + W) % W);
-  }
-
-  // A stamp: every template cell must match, then all are written at once.
-  stamp(c, st) {
-    const g = this.sim.grid(), sites = st.cells.map(t => this.offsetSite(c.site, t.dx, t.dy));
-    const outs = st.cells.map((t, n) => t.map.get(g[sites[n]] & ~this.mask));
-    if (outs.some(o => o === undefined) || new Set(sites).size !== sites.length) return false;
-    sites.forEach((i, n) => { g[i] = outs[n]; });
-    if (st.move !== 'stay') c.site = this.offsetSite(c.site, st.move[0], st.move[1]);
-    for (const i of sites) { this.writeBit(i); this.sim.touch(i); }
-    this.writeBit(c.site);
-    for (const x of this.gains.get(st.name) || []) this.add(x.meter, x.n);
-    return true;
-  }
-
-  // A sweep: the action at every site, read from a copy of the board; all
-  // writes to the initiating sites first, then all writes to the neighbours,
-  // which win, so a group of cells translates in lockstep.
-  sweep(w) {
-    const g = this.sim.grid(), old = g.slice(), C = [], D = [], moved = [];
-    for (let i = 0; i < old.length; i++) {
-      const j = this.neighbour(i, w.dir);
-      const act = this.actions.get(`${w.name}|${w.dir}|${old[i] & ~this.mask}|${old[j] & ~this.mask}`);
-      if (!act) continue;
-      C.push([i, act.c]); D.push([j, act.d]);
-      if (act.move === 'follow') for (const c of this.cursors) if (c.site === i) moved.push([c, j]);
-    }
-    if (!C.length) return false;
-    for (const [i, v] of C) g[i] = v;
-    for (const [j, v] of D) g[j] = v;
-    for (const [c, j] of moved) c.site = j;
-    for (const [i] of C) { this.writeBit(i); this.sim.touch(i); }
-    for (const [j] of D) { this.writeBit(j); this.sim.touch(j); }
-    return true;
-  }
-
-  // A shift: row `row` rotates one cell east or west; cursors in it move along.
-  shift(h) {
-    const g = this.sim.grid(), W = this.sim.w, dx = this.meta.world.neighbours[h.dir][0], y = h.row;
-    const old = g.slice(y * W, y * W + W);
-    for (let x = 0; x < W; x++) g[y * W + ((x + dx) % W + W) % W] = old[x];
-    for (const c of this.cursors) if (Math.floor(c.site / W) === y) c.site = y * W + ((c.site % W + dx) % W + W) % W;
-    for (let x = 0; x < W; x++) this.sim.touch(y * W + x);
-    return true;
   }
 
   // ---------------------------------------------------------------- turns

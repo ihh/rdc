@@ -286,6 +286,14 @@
   "format":"rd-wasm-v3",
   "game": {
     "actions": [
+      {"a":"41", "b":"37", "c":"41", "d":"5", "dir":0, "move":"stay", "name":"drop(0)"},
+      {"a":"45", "b":"37", "c":"45", "d":"5", "dir":0, "move":"stay", "name":"drop(0)"},
+      {"a":"41", "b":"37", "c":"41", "d":"5", "dir":1, "move":"stay", "name":"drop(1)"},
+      {"a":"45", "b":"37", "c":"45", "d":"5", "dir":1, "move":"stay", "name":"drop(1)"},
+      {"a":"41", "b":"37", "c":"41", "d":"5", "dir":2, "move":"stay", "name":"drop(2)"},
+      {"a":"45", "b":"37", "c":"45", "d":"5", "dir":2, "move":"stay", "name":"drop(2)"},
+      {"a":"41", "b":"37", "c":"41", "d":"5", "dir":3, "move":"stay", "name":"drop(3)"},
+      {"a":"45", "b":"37", "c":"45", "d":"5", "dir":3, "move":"stay", "name":"drop(3)"},
       {"a":"41", "b":"33", "c":"33", "d":"41", "dir":0, "move":"follow", "name":"go(0)"},
       {"a":"41", "b":"37", "c":"33", "d":"45", "dir":0, "move":"follow", "name":"go(0)"},
       {"a":"45", "b":"33", "c":"37", "d":"41", "dir":0, "move":"follow", "name":"go(0)"},
@@ -337,6 +345,12 @@
     ],
     "clocked": [],
     "control_mask":"2",
+    "costs": [
+      {"action":"drop(0)", "meter":"blocks", "n":1},
+      {"action":"drop(1)", "meter":"blocks", "n":1},
+      {"action":"drop(2)", "meter":"blocks", "n":1},
+      {"action":"drop(3)", "meter":"blocks", "n":1}
+    ],
     "cursors": [
       {
 	"follows": [ {"keys": [], "ma":"57", "rows": [0 ], "va":"41"} ],
@@ -713,7 +727,7 @@
       },
       {"initial":0, "kind":"stock", "max":99999, "min":0, "name":"moves"},
       {"initial":3, "kind":"stock", "max":3, "min":0, "name":"lives"},
-      {"kind":"supply", "name":"blocks", "particle":"5"}
+      {"initial":3, "kind":"stock", "max":3, "min":0, "name":"blocks"}
     ],
     "over": [
       {
@@ -731,17 +745,11 @@
 	"result":"win"
       }
     ],
-    "places": [
-      {"dir":0, "name":"drop(0)", "particle":"5"},
-      {"dir":1, "name":"drop(1)", "particle":"5"},
-      {"dir":2, "name":"drop(2)", "particle":"5"},
-      {"dir":3, "name":"drop(3)", "particle":"5"}
-    ],
     "receipts": [],
+    "refills": [ {"meter":"blocks", "rate":0.1} ],
     "respawns": [ {"cursor":"player", "residue": [ ["17", "33" ],  ["21", "37" ] ], "site":"start", "spawn":"45"} ],
     "rotations":null,
     "scroll":null,
-    "shifts": [],
     "show": [
       {
 	"corner":"top_left",
@@ -770,9 +778,7 @@
     ],
     "sights": [],
     "sim_rate":1.0,
-    "stamps": [],
     "strip":null,
-    "sweeps": [],
     "tick_rate":60,
     "timers": [],
     "transparent":null,
@@ -882,7 +888,6 @@
       {
 	"code":"0",
 	"overwrites": [ {"keys": [], "ma":"57", "rows": [0 ], "va":"33"} ],
-	"paint":true,
 	"radius": {"default":0, "max":2, "min":0},
 	"rate":null,
 	"supply":null,
@@ -892,7 +897,6 @@
       {
 	"code":"13",
 	"overwrites": [ {"keys": [], "ma":"61", "rows": [0 ], "va":"37"} ],
-	"paint":true,
 	"radius": {"default":0, "max":2, "min":0},
 	"rate":null,
 	"supply":null,
@@ -902,7 +906,6 @@
       {
 	"code":"61",
 	"overwrites": [ {"keys": [], "ma":"61", "rows": [0 ], "va":"37"} ],
-	"paint":true,
 	"radius": {"default":0, "max":2, "min":0},
 	"rate":null,
 	"supply":null,
@@ -952,21 +955,10 @@
 	  },
 	  {"keys": [], "ma":"61", "rows": [0 ], "va":"37"}
 	],
-	"paint":true,
 	"radius": {"default":0, "max":2, "min":0},
 	"rate":null,
 	"supply":null,
 	"term":"k(0,c(plain,none))",
-	"tools": ["brush" ]
-      },
-      {
-	"code":"5",
-	"overwrites": [ {"keys": [], "ma":"61", "rows": [0 ], "va":"37"} ],
-	"paint":false,
-	"radius": {"default":0, "max":2, "min":0},
-	"rate":null,
-	"supply": {"capacity":3, "refill":0.1},
-	"term":"k(0,c(plain,block))",
 	"tools": ["brush" ]
       }
     ]

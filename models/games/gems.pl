@@ -30,9 +30,8 @@ action(go(D), D, player, gem, floor, got, follow) :- direction(D).
 action(crawl, D, h(D), floor, floor, h(D), follow) :- direction(D).
 npc_rate(crawl, h(_), 2.0).                    % one direction per state: a heading
 
-place(drop(D), D, stone) :- direction(D).
-supply(stone, 3, 0.25).
-overwrites(stone, floor).
+action(drop(D), D, player, floor, player, stone, stay) :- direction(D).
+cost(drop(_), stones, 1).
 palette(_) :- fail.                             % no free painting
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
@@ -46,7 +45,8 @@ view(player, 7).
 meter(gems, stock(0, 0, 999)).
 meter(left, count(gem)).
 meter(lives, stock(3, 0, 3)).
-meter(stones, supply(stone)).
+meter(stones, stock(3, 0, 3)).
+refill(stones, 0.25).
 receipt(got, gems, 1, player).
 lives(player, lives).
 respawn(player, hurt, floor, player, start).

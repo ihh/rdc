@@ -106,24 +106,24 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(term(me.site), 'k(1,c(plain,player))', 'back from waiting');
 }
 
-// --- place/3 through the painting tools' rules; respawn and lives
+// --- an action with a cost (cost/3, refill/2); respawn and lives
 {
   const { sim, game, N, term } = await setup(pusherDir, 5);
   const g = sim.grid(), wall = g[0];
   for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { g[i] = wall; sim.touch(i); }
   const me = game.byId.get('player'), start = me.site;
   const tap = k => { game.keyDown(k); game.tick(); game.keyUp(k); game.tick(); };
-  assert.equal(game.meters.get('blocks'), 3);
+  assert.equal(Math.floor(game.meters.get('blocks')), 3);
   game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();
   game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();
   assert.equal(me.site, start + 2, 'two steps right, next to a box');
   tap('w');                                         // drop a block above the player
   assert.equal(term(me.site - N), 'k(0,c(plain,block))');
-  assert.equal(game.meters.get('blocks'), 2, 'a placement takes one from the stock');
+  assert.equal(Math.floor(game.meters.get('blocks')), 2, 'a drop takes one from the stock (cost/3)');
   tap('w');                                         // occupied now: overwrites/2 refuses
-  assert.equal(game.meters.get('blocks'), 2, 'a refused placement costs nothing');
+  assert.equal(Math.floor(game.meters.get('blocks')), 2, 'a drop that cannot happen costs nothing');
   tap('s'); tap('a');
-  assert.equal(game.meters.get('blocks'), 0);
+  assert.equal(Math.floor(game.meters.get('blocks')), 0);
   g[me.site - N] = g[start]; sim.touch(me.site - N);   // clear it (the start cell is empty floor)
   tap('w');
   assert.equal(term(me.site - N), 'k(0,c(plain,none))', 'no stock: nothing placed');
@@ -209,25 +209,10 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(meta.icons[0].src, 'game-icons:delapouite/person');
 }
 
-// --- sweep, shift, stamp, the ray guard, sight, and an input key
+// --- the ray guard, a cost with a refill, sight, and an input key
 {
   const { sim, game, N, term } = await setup(arcadeDir, 4);
-  const row = (y, x0, x1) => Array.from({ length: x1 - x0 }, (_, k) => term(y * N + x0 + k).replace(/^k\(\d,|\)$/g, ''));
   const tap = k => { game.keyDown(k); game.tick(); game.keyUp(k); game.tick(); };
-  assert.deepEqual(row(2, 2, 7), ['empty', 'inv', 'inv', 'inv', 'empty']);
-  tap('m');
-  assert.deepEqual(row(2, 2, 8), ['empty', 'empty', 'inv', 'inv', 'inv', 'empty'], 'the formation marched one cell, in lockstep');
-  const rider = game.byId.get('rider');
-  assert.equal(rider.site, 4 * N + 3);
-  tap('k');
-  assert.deepEqual(row(4, 2, 8), ['empty', 'empty', 'p', 'p', 'p', 'empty'], 'the row rotated east');
-  assert.equal(rider.site, 4 * N + 4, 'and carried its cursor');
-  const piece = game.byId.get('piece');
-  tap('j');
-  assert.equal(piece.site, 7 * N + 15, 'the piece fell one cell');
-  assert.deepEqual([term(6 * N + 15), term(7 * N + 15), term(8 * N + 15)], ['empty', 'p', 'p']);
-  for (let k = 0; k < 5; k++) tap('j');
-  assert.equal(piece.site, 9 * N + 15, 'it stopped on the water: all or nothing');
   // the ray: a wall between the player and the target blocks the shot
   const me = game.byId.get('player');
   tap('f');
@@ -237,6 +222,18 @@ const R = 'ArrowRight', U = 'ArrowUp';
   sim.grid()[8 * N + 8] = sim.grid()[8 * N + 7]; sim.touch(8 * N + 8);
   tap('f');
   assert.equal(term(me.site + 1), 'spark', 'a clear line: the shot fires');
+  assert.equal(game.meters.get('ammo') < 1.1, true, 'the shot cost one round');
+  tap('z');                                       // the last round, westward
+  assert.equal(term(me.site - 1), 'spark');
+  const ammo = game.meters.get('ammo');
+  assert.ok(ammo < 1, `out of ammunition (${ammo.toFixed(3)})`);
+  sim.grid()[me.site - 1] = sim.grid()[me.site + 2]; sim.touch(me.site - 1);   // clear the west cell
+  tap('z');
+  assert.equal(term(me.site - 1), 'empty', 'no round: no shot');
+  for (let k = 0; k < 120; k++) game.tick();       // two units of time at 0.5 a unit
+  assert.ok(game.meters.get('ammo') >= 1, 'the stock refilled');
+  tap('z');
+  assert.equal(term(me.site - 1), 'spark', 'and the shot fires again');
   // input: the raft moves only while g is held
   const raft = () => sim.grid().findIndex((c, i) => term(i).includes('raft'));
   const r0 = raft();
@@ -361,7 +358,6 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('turns', base + 'action(t, D, a, a, b(D), a, stay) :- direction(D).\nnpc_rate(t, a, 1.0).\n', 'npc_action_depends_on_direction');
   reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
   reject('input', base + 'q(X) :- input(w, X).\n', 'input_outside_reaction');
-  reject('shift', base + 'shift(s, 0, 1).\n', 'shift_direction_not_horizontal');
   reject('scroll', base + 'scroll(0, 1.0).\n', 'scroll_needs_a_view');
   reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });

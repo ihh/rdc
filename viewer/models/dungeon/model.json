@@ -870,10 +870,15 @@
       {"a":"6", "b":"1", "c":"1", "d":"6", "dir":0, "move":"follow", "name":"prowl"},
       {"a":"38", "b":"1", "c":"1", "d":"38", "dir":1, "move":"follow", "name":"prowl"},
       {"a":"70", "b":"1", "c":"1", "d":"70", "dir":2, "move":"follow", "name":"prowl"},
-      {"a":"102", "b":"1", "c":"1", "d":"102", "dir":3, "move":"follow", "name":"prowl"}
+      {"a":"102", "b":"1", "c":"1", "d":"102", "dir":3, "move":"follow", "name":"prowl"},
+      {"a":"3", "b":"1", "c":"3", "d":"7", "dir":0, "move":"stay", "name":"fire"},
+      {"a":"35", "b":"1", "c":"35", "d":"39", "dir":1, "move":"stay", "name":"fire"},
+      {"a":"67", "b":"1", "c":"67", "d":"71", "dir":2, "move":"stay", "name":"fire"},
+      {"a":"99", "b":"1", "c":"99", "d":"103", "dir":3, "move":"stay", "name":"fire"}
     ],
     "clocked": ["3", "35", "67", "99" ],
     "control_mask":"16",
+    "costs": [ {"action":"fire", "meter":"bolts", "n":1} ],
     "cursors": [
       {
 	"follows":null,
@@ -2268,7 +2273,7 @@
       {"cases": [ {"keys": [], "ma":"15", "rows": [0 ], "va":"2"} ], "kind":"count", "name":"left"},
       {"initial":0, "kind":"stock", "max":99999, "min":0, "name":"score"},
       {"initial":3, "kind":"stock", "max":3, "min":0, "name":"lives"},
-      {"kind":"supply", "name":"bolts", "particle":"7"}
+      {"initial":5, "kind":"stock", "max":5, "min":0, "name":"bolts"}
     ],
     "over": [
       {
@@ -2286,16 +2291,11 @@
 	"result":"win"
       }
     ],
-    "places": [
-      {"dir":0, "name":"fire", "particle":"7"},
-      {"dir":1, "name":"fire", "particle":"39"},
-      {"dir":2, "name":"fire", "particle":"71"},
-      {"dir":3, "name":"fire", "particle":"103"}
-    ],
     "receipts": [
       {"map": [ ["4", "3" ],  ["36", "35" ],  ["68", "67" ],  ["100", "99" ] ], "meter":"gold", "n":1},
       {"map": [ ["8", "1" ] ], "meter":"score", "n":10}
     ],
+    "refills": [ {"meter":"bolts", "rate":0.05} ],
     "respawns": [ {"cursor":"player", "residue": [ ["5", "1" ] ], "site":"start", "spawn":"3"} ],
     "rotations": [
       ["7", 0, -135 ],
@@ -2316,7 +2316,6 @@
       ["102", 3, -90 ]
     ],
     "scroll":null,
-    "shifts": [],
     "show": [
       {
 	"corner":"top_left",
@@ -2345,9 +2344,7 @@
     ],
     "sights": [ {"cursor":"player", "radius":8, "remember":true} ],
     "sim_rate":0.2,
-    "stamps": [],
     "strip":null,
-    "sweeps": [],
     "tick_rate":60,
     "timers": [],
     "transparent": [
@@ -2462,51 +2459,7 @@
   "table_bytes":60336,
   "time_mode":null,
   "time_rates": [],
-  "tools": {
-    "explicit_palette":true,
-    "particles": [
-      {
-	"code":"7",
-	"overwrites": [ {"keys": [], "ma":"15", "rows": [0 ], "va":"1"} ],
-	"paint":false,
-	"radius":null,
-	"rate":null,
-	"supply": {"capacity":5, "refill":0.05},
-	"term":"k(0,bolt(0))",
-	"tools": ["brush", "spray" ]
-      },
-      {
-	"code":"39",
-	"overwrites": [ {"keys": [], "ma":"15", "rows": [0 ], "va":"1"} ],
-	"paint":false,
-	"radius":null,
-	"rate":null,
-	"supply": {"capacity":5, "refill":0.05},
-	"term":"k(0,bolt(1))",
-	"tools": ["brush", "spray" ]
-      },
-      {
-	"code":"71",
-	"overwrites": [ {"keys": [], "ma":"15", "rows": [0 ], "va":"1"} ],
-	"paint":false,
-	"radius":null,
-	"rate":null,
-	"supply": {"capacity":5, "refill":0.05},
-	"term":"k(0,bolt(2))",
-	"tools": ["brush", "spray" ]
-      },
-      {
-	"code":"103",
-	"overwrites": [ {"keys": [], "ma":"15", "rows": [0 ], "va":"1"} ],
-	"paint":false,
-	"radius":null,
-	"rate":null,
-	"supply": {"capacity":5, "refill":0.05},
-	"term":"k(0,bolt(3))",
-	"tools": ["brush", "spray" ]
-      }
-    ]
-  },
+  "tools": {"explicit_palette":true, "particles": []},
   "unfolding": [],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }
