@@ -285,8 +285,18 @@ function iconFor(code) {
   iconOf.set(code, res);
   return res;
 }
-// The view's camera: the game's (it follows scroll/2), else the cursor with
-// the view; no view: the whole board.
+// The view's camera follows the cursor with the view, easing toward it (a
+// jump of more than four cells, such as a respawn, is a cut); no view: the
+// whole board.
+let cam = null;                           // {base, fq, fr, t}: the eased camera
+function follow(target, now) {
+  if (!cam || cam.game !== game) return (cam = { game, base: target, fq: 0, fr: 0, t: now });
+  let [dq, dr] = game.relDelta(cam.base, target); dq -= cam.fq; dr -= cam.fr;
+  const dt = Math.min(now - cam.t, 100); cam.t = now;
+  if (Math.hypot(dq, dr) > 4 || Math.hypot(dq, dr) < 0.01) return Object.assign(cam, { base: target, fq: 0, fr: 0 });
+  const k = 1 - Math.exp(-dt / 70), q = cam.fq + dq * k, r = cam.fr + dr * k, iq = Math.floor(q), ir = Math.floor(r);
+  return Object.assign(cam, { base: game.offsetSite(cam.base, iq, ir), fq: q - iq, fr: r - ir });
+}
 const SQ3 = Math.sqrt(3);
 const screenVec = (dq, dr) => hexTiles ? [dq + dr / 2, dr * SQ3 / 2] : [dq, dr];
 function offsetSiteV(i, dq, dr) {        // as Game.offsetSite, without a game
@@ -377,9 +387,8 @@ function drawTiles() {
   };
   if (V !== N || (game && game.views.size)) {
     // a view: cells around the camera, at their screen offsets from it
-    let base, fq = 0, fr = 0;
-    if (game && game.scroll) ({ base, fq, fr } = game.cameraView());
-    else { const c = game && (game.cursors.find(c => game.views.has(c.id)) || game.cursors[0]); base = c ? c.site : 0; }
+    const c = game && (game.cursors.find(c => game.views.has(c.id)) || game.cursors[0]);
+    const { base, fq, fr } = c ? follow(c.site, now) : { base: 0, fq: 0, fr: 0 };
     const [cx0, cy0] = screenVec(fq, fr), h = V / 2, cx = canvas.width / 2, cy = canvas.height / 2;
     tileView = { base, fq, fr, cx, cy };
     const rows = Math.ceil((h + 1) / (hexTiles ? SQ3 / 2 : 1)) + 1;

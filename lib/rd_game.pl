@@ -20,7 +20,7 @@ meter(Name, Spec).                    stock(Initial, Min, Max), count(Pattern),
                                       supply(Particle)
 show(Meter, Style, Label, Corner).    number(Digits), bar(Max, Color), pips(Max, Color)
 over(Condition, Message).             the game ends, showing Message, when Condition
-                                      holds: under(Cursor, Pattern), offscreen(Cursor),
+                                      holds: under(Cursor, Pattern),
                                       meter(M, Op, N) (Op: le, ge, eq), after(Ms),
                                       all(Cs), any(Cs), not(C)
 level(Rows).  legend(Char, State).    the initial board, one atom per row; or
@@ -128,7 +128,6 @@ game_json(Model, CT, HCs, J) :-
     findall(rotate(P, D, 0), member(rotate(P, D), Rots2), Rots2a), append(Rots2a, Rots3, Rots),
     rotate_json(Ctx, M, Rots, Rotations),
     answers(Model, HCs, view(_, _), Vws),
-    scroll_json(Model, HCs, CT, Vws, Scroll, Strip),
     findall(_{ cursor: IS, radius: Rd }, ( member(view(I, Rd), Vws), integer(Rd), Rd >= 1, str(I, IS) ), Views),
     % with turns/1: the states with a declared clock (clock/2,3), whose clock it is
     CellG = cell(S0), Pat = S0,
@@ -141,7 +140,6 @@ game_json(Model, CT, HCs, J) :-
            keys: Keys, respawns: Respawns, views: Views,
            input_keys: InputKeys,
            transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,
-           scroll: Scroll, strip: Strip,
            cursors: Cursors, meters: Meters,
            show: Shows, over: Overs, level: Level }.
 
@@ -262,7 +260,6 @@ over_json(Ctx, over(Cond, Msg), _{ message: MS, condition: CJ }) :-
     str(Msg, MS), cond_json(Ctx, Cond, CJ).
 
 cond_json(Ctx, under(C, P), _{ kind: "under", cursor: CS, cases: Cs }) :- !, str(C, CS), cases(Ctx, P, Cs).
-cond_json(_, offscreen(C), _{ kind: "offscreen", cursor: CS }) :- !, str(C, CS).
 cond_json(_, meter(M, Op, N), _{ kind: "meter", meter: MS, op: OS, n: N }) :- !,
     ( memberchk(Op, [le, ge, eq]), number(N) -> true ; rd_error(bad_meter_condition, meter(M, Op, N)) ),
     str(M, MS), str(Op, OS).
@@ -271,45 +268,6 @@ cond_json(Ctx, all(Cs), _{ kind: "all", of: Js }) :- !, maplist(cond_json(Ctx), 
 cond_json(Ctx, any(Cs), _{ kind: "any", of: Js }) :- !, maplist(cond_json(Ctx), Cs, Js).
 cond_json(Ctx, not(C), _{ kind: "not", of: J }) :- !, cond_json(Ctx, C, J).
 cond_json(_, C, _) :- rd_error(bad_over_condition, C).
-
-%% scrolling
-
-scroll_json(Model, HCs, CT, Vws, Scroll, Strip) :-
-    answers(Model, HCs, scroll(_, _), Scs),
-    (   Scs == [] -> Scroll = null, Strip = null
-    ;   Scs = [scroll(D, Sp)|_],
-        ( Vws \== [] -> true ; rd_error(scroll_needs_a_view, scroll(D, Sp)) ),
-        model_world(Model, world(_, _, Offs, _)),
-        ( integer(D), nth0(D, Offs, d(DX, DY)), ( DY =:= 0, abs(DX) =:= 1 ; DX =:= 0, abs(DY) =:= 1 ) -> true
-        ; rd_error(scroll_direction_not_along_an_axis, D) ),
-        ( number(Sp), Sp > 0 -> true ; rd_error(bad_scroll_speed, Sp) ),
-        Scroll = _{ dir: D, speed: Sp },
-        answers(Model, HCs, strip_size(_), SSz),
-        (   SSz == [] -> Strip = null
-        ;   SSz = [strip_size(L)|_],
-            ( model_world(Model, world(_, _, _, facts(_, _, sheared(_)))) -> rd_error(strip_on_a_sheared_world, L) ; true ),
-            ( integer(L), L >= 1 -> true ; rd_error(bad_strip_size, L) ),
-            answers(Model, HCs, level_size(_, _), LS), answers(Model, HCs, level(_), Lv),
-            board_side(LS, Lv, N),
-            Vws = [view(_, R)|_],
-            ( N >= 2 * R + 5 -> true ; rd_error(board_too_small_for_strip, board(N)-view(R)) ),
-            model_module(Model, M),
-            findall(B-Bd, ( member(hc(Hd, Bd, _), HCs), functor(Hd, strip_cell, 3), B = Hd ), SCs),
-            findall(C, ( between(1, L, U1), U is U1 - 1, between(1, N, V1), V is V1 - 1,
-                         ( first_strip_cell(Model, M, SCs, U, V, S) -> true ; rd_error(strip_cell_missing, U-V) ),
-                         code(CT, S, C) ), Cells),
-            Strip = _{ length: L, across: N, cells: Cells } ) ).
-
-% the board's side (levels are padded to a square)
-board_side([level_size(Wd, H)|_], _, N) :- !, N is max(3, max(Wd, H)).
-board_side(_, [level(Rows)|_], N) :- !, length(Rows, H),
-    foldl([R, M0, M1]>>( atom_length(R, Len), M1 is max(M0, Len) ), Rows, 0, Wd), N is max(3, max(Wd, H)).
-board_side(_, _, _) :- rd_error(strip_needs_a_level, none).
-
-first_strip_cell(Model, M, SCs, U, V, S) :-
-    member(strip_cell(U1, V1, S1)-B, SCs), copy_term(strip_cell(U1, V1, S1)-B, strip_cell(U, V, S)-B1),
-    run_bounded(Model, findall(S, once(M:B1), [S]), strip_cell), !,
-    ( ground(S) -> true ; rd_error(strip_cell_not_ground, U-V) ).
 
 %% rotation of icons
 

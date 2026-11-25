@@ -18,7 +18,7 @@ async function setup(dir, seed = 1) {
   game.loadLevel(); game.seed = seed; game.start();
   return { sim, game, meta, N, term: i => decode(meta.cell_type, sim.grid()[i]) };
 }
-const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, turnsDir, runnerDir, hexDir, pacedDir] = process.argv.slice(2);
+const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, turnsDir, hexDir, pacedDir] = process.argv.slice(2);
 const R = 'ArrowRight', U = 'ArrowUp';
 
 // --- keys, guards and the cursor
@@ -276,27 +276,6 @@ const R = 'ArrowRight', U = 'ArrowUp';
             'east is a quarter turn clockwise from up');
 }
 
-// --- scrolling: the camera moves, the strip writes the world ahead, the
-// player left behind loses
-{
-  const { sim, game, N, term } = await setup(runnerDir, 6);
-  const meta = sim.meta, strip = meta.game.strip;
-  assert.equal(game.camera.q, 6);
-  for (let k = 0; k < 60; k++) game.tick();
-  assert.ok(Math.abs(game.camera.q - 8) < 1e-9, `two cells in one unit of time (${game.camera.q})`);
-  assert.equal(game.seam, 8 + 7 + 2, 'the seam is R + 2 ahead of the camera');
-  for (let k = 0; k < 60 * 14 && !game.over; k++) game.tick();   // camera to about 36: past the board's width
-  // a line the camera has wrapped round to holds the strip's line for it
-  const a = game.seam, u = a % strip.length, col = a % N;
-  let rock = 0, agree = 0;
-  for (let v = 0; v < N; v++) {
-    const want = decode(meta.cell_type, BigInt(strip.cells[u * N + v]));
-    if (want === 'rock') { rock++; if (term(v * N + col) === want) agree++; }
-  }
-  assert.ok(rock > 0 && agree === rock, `the seam line came from the strip (${agree}/${rock} rock cells)`);
-  assert.ok(game.over, 'the player who did not move was left behind (or caught)');
-}
-
 // --- a hex world: line of sight along hex lines, and rotation angles
 {
   const { sim, game } = await setup(hexDir, 1);
@@ -471,7 +450,6 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('gaindef', base + 'gain(x, 1).\n', 'reserved_predicate');
   reject('movearg', base + 'r(a, b(0), a, a, 1.0) :- move(3).\n', 'move_needs_a_cursor');
   reject('movedef', base + 'move(x).\n', 'reserved_predicate');
-  reject('scroll', base + 'scroll(0, 1.0).\n', 'scroll_needs_a_view');
   reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });
 }

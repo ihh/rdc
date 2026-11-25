@@ -33,7 +33,6 @@ game_pred(level_size/2). game_pred(level_cell/3).
 game_pred(input_key/2). game_pred(refill/2).
 game_pred(transparent/1). game_pred(sight/2). game_pred(remember/1).
 game_pred(turns/1). game_pred(rotate/2). game_pred(rotate/3).
-game_pred(scroll/2). game_pred(strip_size/1). game_pred(strip_cell/3).
 
 %% ---------------------------------------------------------------------------
 %% Action table

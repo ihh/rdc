@@ -897,12 +897,10 @@ Game inputs:
 held key (thinning, exact because inputs change only between ticks).
 `models/test/arcade.pl` and `models/test/turns.pl` exercise each one.
 
-`models/games/runner.pl` scrolls: `scroll(0, 2.0)` moves the camera east two
-cells per unit of simulated time, and `strip_size(96)` with `strip_cell/3`
-rewrites each line just before it comes into view, so the cave never repeats
-within 96 columns and never ends; `over(offscreen(player), ...)` ends
-the game when the camera leaves you behind. On hex worlds the viewer draws
-hexagonal tiles, and sight and icon rotation follow the hex geometry.
+With `view/2` the camera follows the cursor, easing toward it as it moves.
+The camera is not part of the game: nothing in a model reads or moves it. On
+hex worlds the viewer draws hexagonal tiles, and sight and icon rotation
+follow the hex geometry.
 
 A cursor is a site held by the layer, independent of the state there. It
 moves when an outcome whose proof called `move(Cursor)` happens on its site,

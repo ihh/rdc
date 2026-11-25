@@ -25,8 +25,6 @@ export class Game {
       const [sx, sy] = this.screenVec(...meta.world.neighbours[d]);
       return [BigInt(c), Math.atan2(sy, sx) + Math.PI / 2 + deg * Math.PI / 180];
     }));
-    this.scroll = g.scroll;              // {dir, speed} or null
-    this.strip = g.strip && { ...g.strip, cells: g.strip.cells.map(BigInt) };
     this.bindings = g.keys.map((b, n) => ({ ...b, n }));
     this.meterSpecs = g.meters.map(m => ({ ...m, cases: m.cases && prepareCases(m.cases) }));
     this.overs = g.over.map(o => ({ ...o, condition: prepCond(o.condition) }));
@@ -71,14 +69,6 @@ export class Game {
       return cur;
     });
     this.byId = new Map(this.cursors.map(c => [c.id, c]));
-    // the camera: a lattice position, unwrapped; it starts on the cursor with
-    // a view and moves with scroll/2; seam: the last line written ahead of it
-    {
-      const vc = this.cursors.find(c => this.views.has(c.id)) || this.cursors[0], W = sim.w;
-      this.camera = vc ? { q: vc.site % W, r: Math.floor(vc.site / W) } : { q: 0, r: 0 };
-      this.viewR = this.views.size ? Math.min(...this.views.values()) : null;
-      if (this.scroll) { const [dx, dy] = this.meta.world.neighbours[this.scroll.dir]; this.seam = this.lead(dx, dy); }
-    }
     this.byId = new Map(this.cursors.map(c => [c.id, c]));
     this.meters = new Map(this.meterSpecs.map(m => [m.name, m.kind === 'stock' ? m.initial : 0]));
     this.updateMeters();
@@ -136,7 +126,6 @@ export class Game {
     for (const c of this.cursors) { const s = this.sim.getCursor(c.id); if (s !== null && s >= 0) c.site = s; }
     for (const c of this.cursors) this.wake(c);
     const advanced = Number.isFinite(this.sim.time()) ? this.sim.time() - before : 0;
-    if (this.scroll) this.moveCamera(advanced);
     // 4. what reactions scored (gain/2, counted by the kernel), refills
     for (const [meter, n] of Object.entries(this.sim.takeGains())) this.add(meter, n);
     if (this.box) this.box.advance(advanced);
@@ -224,42 +213,6 @@ export class Game {
       if (!best || d < best[2]) best = [dq, dr, d];
     }
     return [best[0], best[1]];
-  }
-
-  // ---------------------------------------------------------------- the camera
-  // scroll/2 moves it `speed` cells per unit of simulated time; with a strip,
-  // each line the camera comes within R + 2 of is rewritten from the strip
-  // first, so the world beyond the view keeps changing (the seam).
-  lead(dx, dy) {
-    const R = this.viewR ?? 0, x = dx ? this.camera.q : this.camera.r, s = dx || dy;
-    // (a camera summed from many small steps lands a rounding error short of a line)
-    return s > 0 ? Math.floor(x + 1e-9) + R + 2 : Math.ceil(x - 1e-9) - R - 2;
-  }
-  moveCamera(t) {
-    const [dx, dy] = this.meta.world.neighbours[this.scroll.dir], d = this.scroll.speed * t;
-    this.camera.q += dx * d; this.camera.r += dy * d;
-    if (!this.strip) return;
-    const to = this.lead(dx, dy), s = dx || dy;
-    while (this.seam !== to) { this.seam += s; this.writeLine(this.seam, !!dx); }
-  }
-  writeLine(a, horizontal) {
-    const g = this.sim.grid(), st = this.strip, L = st.length, u = ((a % L) + L) % L;
-    for (let v = 0; v < st.across; v++) {
-      const i = horizontal ? this.offsetSite(0, a, v) : this.offsetSite(0, v, a);
-      g[i] = st.cells[u * st.across + v]; this.sim.touch(i);
-    }
-  }
-  // For drawing: the site under the camera, and the fraction of a cell it is past it.
-  cameraView() {
-    const q = Math.floor(this.camera.q), r = Math.floor(this.camera.r);
-    return { base: this.offsetSite(0, q, r), fq: this.camera.q - q, fr: this.camera.r - r };
-  }
-  // A cursor outside the view's square (in screen units) around the camera.
-  offscreen(c) {
-    if (this.viewR === null) return false;
-    const { base, fq, fr } = this.cameraView(), [dq, dr] = this.relDelta(base, c.site);
-    const [sx, sy] = this.screenVec(dq - fq, dr - fr), h = this.viewR + 0.5;
-    return Math.abs(sx) > h || Math.abs(sy) > h;
   }
 
   isTransparent(code) { return !this.transparent || matches(this.transparent, code); }
@@ -375,7 +328,6 @@ export class Game {
   cond(C) {
     switch (C.kind) {
       case 'under': { const c = this.byId.get(C.cursor); return !!c && matches(C.cases, this.sim.grid()[c.site]); }
-      case 'offscreen': { const c = this.byId.get(C.cursor); return !!c && this.offscreen(c); }
       case 'meter': { const v = this.meters.get(C.meter); return C.op === 'le' ? v <= C.n : C.op === 'ge' ? v >= C.n : v === C.n; }
       case 'after': return this.k >= C.ticks;
       case 'all': return C.of.every(x => this.cond(x));
