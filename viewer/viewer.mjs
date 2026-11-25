@@ -89,6 +89,11 @@ function useBuild() {
   prepareColors(meta);
   colorCache = new Map(); iconOf.clear(); resetAnimation();
   box = new ToolBox(meta, { decode, randomState });
+  // tools written in Prolog (paint/3): palette entries beside the built-in ones
+  for (const name of (meta.game && meta.game.paint_tools) || [])
+    box.particles.push({ prolog: name, term: name, paint: true, tools: ['brush', 'spray'],
+                         radius: { min: 0, max: 32, value: 0 }, rate: { min: 1, max: 10000, value: 20 } });
+  if (!box.current) box.current = box.particles.find(p => p.paint) || null;
   renderSwatches(); renderInfo();
   // a module is compiled for one world (neighbours, directions)
   $('topo').innerHTML = `<option>${meta.world.name} (${meta.world.degree} neighbours)</option>`; $('topo').disabled = true;
@@ -146,7 +151,7 @@ function reset() {
   const g = sim.grid(), mode = $('initmode').value;
   if (mode === 'init' && meta.init.length) for (let i = 0; i < g.length; i++) g[i] = sampleInit();
   else if (mode === 'uniform') for (let i = 0; i < g.length; i++) g[i] = randomState(meta.cell_type);
-  else if (mode === 'fill') g.fill(box.current.code);
+  else if (mode === 'fill' && box.current && !box.current.prolog) g.fill(box.current.code);
   else { // clumped: Voronoi blobs of sampled states
     const pts = Array.from({ length: 8 }, () => [rnd() * N, rnd() * N, meta.init.length ? sampleInit() : randomState(meta.cell_type)]);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -500,8 +505,10 @@ function renderSwatches() {
   $('swatches').innerHTML = '';
   box.particles.filter(p => p.paint).forEach(p => {
     const b = document.createElement('button');
-    b.className = 'swatch' + (p === box.current ? ' on' : ''); b.style.background = css(rgbOf(p.code));
-    b.title = p.term; b.setAttribute('aria-label', 'Brush: ' + p.term);
+    b.className = 'swatch' + (p === box.current ? ' on' : '');
+    if (p.prolog) { b.textContent = p.term; b.style.width = 'auto'; b.style.padding = '0 6px'; }
+    else b.style.background = css(rgbOf(p.code));
+    b.title = p.term; b.setAttribute('aria-label', (p.prolog ? 'Tool: ' : 'Brush: ') + p.term);
     b.onclick = () => { box.current = p; renderSwatches(); };
     $('swatches').appendChild(b);
   });
@@ -556,7 +563,8 @@ function site(ev) {
 }
 let painting = false, spraying = false, sprayAt = null;
 // In a game, paint goes through the game's log so that replays include it.
-const placeAt = i => game ? game.paint(i, box.current.code) : box.place(sim, i);
+const placeAt = i => box.current.prolog ? game && game.paintWith(i, box.current.prolog)
+                   : game ? game.paint(i, box.current.code) : box.place(sim, i);
 const siteIndex = (x, y) => ((y % N + N) % N) * N + (x % N + N) % N;
 function paint(ev) {
   const s = site(ev); if (!s || !box.current) return;

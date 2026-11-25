@@ -2,7 +2,7 @@
                      play_seed/1,     % +Seed
                      play_run/3,      % +begin|happen|key, +Index, -Json
                      play_react/6,    % +Text, +X1, +Y1, +X2, +Y2, -Json
-                     play_paint/4     % +X, +Y, +Code, -Json
+                     play_paint/4     % +Tool, +X, +Y, -Json
                    ]).
 
 /** <module> Running a game's triggers while it is played.
@@ -74,13 +74,13 @@ play_react(Text, X1, Y1, X2, Y2, Json) :-
           Err, error_json(Err, J)),
     with_output_to(string(Json), json_write(current_output, J, [width(0)])).
 
-%!  play_paint(+X, +Y, +Code, -Json)
-%   A placement with the painting tools, by the model's paint/3: State is the
-%   state of Code. No proof: nothing is placed.
-play_paint(X, Y, Code, Json) :-
+%!  play_paint(+Tool, +X, +Y, -Json)
+%   A painting tool written in Prolog, used at (X, Y): the model's
+%   paint(Tool, X, Y), Tool given as text. No proof: nothing happens.
+play_paint(ToolText, X, Y, Json) :-
     nb_getval(rd_play, play(M, CT, _, _)),
-    catch(( code_of(Code, C), decode(CT, C, S),
-            run_body(M, paint(X, Y, S), Es), maplist(effect_json(CT), Es, J0), exclude(==(none), J0, J) ),
+    catch(( term_to_atom(Tool, ToolText),
+            run_body(M, paint(Tool, X, Y), Es), maplist(effect_json(CT), Es, J0), exclude(==(none), J0, J) ),
           Err, error_json(Err, J)),
     with_output_to(string(Json), json_write(current_output, J, [width(0)])).
 

@@ -163,6 +163,8 @@ export class Game {
   keyUp(code) { this.queue.push(['up', code]); }
   // A painting-tool placement, applied at the next tick so that it replays.
   paint(i, code) { this.queue.push(['paint', i, String(code)]); }
+  // A painting tool written in Prolog (paint/3), used at site i.
+  paintWith(i, tool) { this.queue.push(['tool', i, tool]); }
 
   // Replay: a seed and the log of key and paint events by tick reproduce the
   // game, given the same module and the same initial board.
@@ -180,14 +182,13 @@ export class Game {
     this.pressed.clear(); this.released.clear();
     const events = this.script ? (this.script.get(k) || []) : this.queue;
     for (const [ev, code, pcode] of events) {
-      this.log.push(ev === 'paint' ? [k, ev, code, pcode] : ev === 'ok' ? [k, ev] : [k, ev, code]);
+      this.log.push(ev === 'paint' || ev === 'tool' ? [k, ev, code, pcode] : ev === 'ok' ? [k, ev] : [k, ev, code]);
       if (ev === 'ok') { this.messages.shift(); continue; }
       if (ev === 'down' && this.modal) continue;          // no play until the message is acknowledged
-      if (ev === 'paint') {             // paint/3, if the model has it; else the tools' own rules
-        if (this.g.paint && this.play) {
-          const W = this.sim.w; this.bindBoard(this.sim.grid(), W); this.updateMeters();
-          this.applyEffects(this.play.paint(code % W, Math.floor(code / W), pcode));
-        } else { const p = this.box && this.box.particles.find(q => q.code === BigInt(pcode)); if (p) this.box.place(this.sim, code, p); }
+      if (ev === 'paint') { const p = this.box && this.box.particles.find(q => q.code === BigInt(pcode)); if (p) this.box.place(this.sim, code, p); continue; }
+      if (ev === 'tool') {              // a tool written in Prolog (paint/3)
+        const W = this.sim.w; this.bindBoard(this.sim.grid(), W); this.updateMeters();
+        this.applyEffects(this.play.paint(pcode, code % W, Math.floor(code / W)));
         continue;
       }
       if (ev === 'down' && !this.down.has(code)) {

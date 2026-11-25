@@ -77,8 +77,8 @@
       if (!Array.isArray(out)) throw new Error('reaction: ' + out.error);
       return out;
     }
-    function playPaint(x, y, code) {
-      const r = swipl.prolog.query('rd_play:play_paint(X, Y, C, J)', { X: x, Y: y, C: String(code) }).once();
+    function playPaint(tool, x, y) {
+      const r = swipl.prolog.query('rd_play:play_paint(T, X, Y, J)', { T: tool, X: x, Y: y }).once();
       if (!r.success) throw new Error('paint failed: ' + log.slice(-3).join(' '));
       const out = JSON.parse(String(r.J));
       if (!Array.isArray(out)) throw new Error('paint: ' + out.error);

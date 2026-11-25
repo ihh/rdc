@@ -475,30 +475,34 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.rmSync(tmp, { recursive: true });
 }
 
-// --- paint/3 in place of the painting primitives: a stamp tool that writes
-// a plus of five cells, spends from a stock, and refuses an occupied spot
+// --- a tool written in Prolog (paint/3) beside the built-in ones: it writes
+// a plus of five cells, spends from a stock, and refuses an occupied spot;
+// the built-in tool for block still places one cell
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-stamp-'));
   const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/stamp.pl', `${tmp}/m`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`));
-  assert.equal(meta.game.paint, true);
+  assert.deepEqual(meta.game.paint_tools, ['plus']);
   rdc.play.load('models/test/stamp.pl');
   const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
   const game = new Game(sim, meta, null, rdc.play);
   const N = game.levelSize(); sim.configure(N, N); sim.seed(1); game.seed = 1; game.start();
   const term = i => decode(meta.cell_type, sim.grid()[i]), block = [...Array(4).keys()].map(BigInt).find(c => decode(meta.cell_type, c) === 'block');
   const blocks = () => [...sim.grid()].filter(c => c === block).length;
-  game.paint(5 * N + 5, block); game.tick();
+  game.paintWith(5 * N + 5, 'plus'); game.tick();
   assert.equal(blocks(), 5, 'one stamp: five blocks');
   assert.equal(term(4 * N + 5), 'block'); assert.equal(term(5 * N + 6), 'block');
   assert.equal(game.meters.get('stamps'), 1, 'it spent one');
-  game.paint(6 * N + 5, block); game.tick();
+  game.paintWith(6 * N + 5, 'plus'); game.tick();
   assert.equal(blocks(), 5, 'an occupied spot: refused');
-  game.paint(10 * N + 10, block); game.tick();
+  game.paintWith(10 * N + 10, 'plus'); game.tick();
   assert.equal(blocks(), 10); assert.equal(game.meters.get('stamps'), 0);
-  game.paint(2 * N + 12, block); game.tick();
+  game.paintWith(2 * N + 12, 'plus'); game.tick();
   assert.equal(blocks(), 10, 'no stock: nothing stamped');
+  game.box = new ToolBox(meta, { decode, randomState });
+  game.paint(0, block); game.tick();
+  assert.equal(blocks(), 11, 'the built-in tool places one block');
   fs.rmSync(tmp, { recursive: true });
 }
 

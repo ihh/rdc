@@ -841,24 +841,24 @@ tools; radius 0 to 32 (3); rate 1 to 10,000 (100); a particle with no matching
 `overwrites/2` clause replaces anything; unlimited supply. The spec's section G
 gives the exact rules.
 
-`overwrites/2` and `supply/3` are fast primitives. The same rules can be
-written as a trigger instead: `paint(X, Y, State) :- Body` runs for each
-placement, reading the board and meters and writing whatever it likes, with
-its effects all or none. A model with `paint/3` is a game (it ticks in real
-time and runs its triggers in Prolog), and each placement costs a Prolog
-call (about 0.1 ms), so sprays are dearer. It allows more logic: in
-`models/test/stamp.pl` placing a block stamps a plus of five blocks, if all
-five cells are empty, and spends one from a stock meter:
+`palette/1` limits the built-in tools to the states it lists. Beside them, a
+model may write tools in Prolog: each name in `paint(Tool, X, Y) :- Body` is
+a palette entry, and its body runs at each site its brush or spray covers,
+with the reads and effects of a trigger (all or none). The built-in tools,
+with `overwrites/2` and `supply/3`, could themselves be written this way, at
+a cost: a model with `paint/3` is a game (it ticks in real time and runs its
+triggers in Prolog), and each site costs a Prolog call (about 0.1 ms). In
+`models/test/stamp.pl` a tool named `plus` stamps a plus of five blocks, if
+all five cells are empty, and spends one from a stock meter:
 
 ```prolog
-paint(X, Y, block) :-
+paint(plus, X, Y) :-
     forall(plus(DX, DY), ( X1 is X + DX, Y1 is Y + DY, read(X1, Y1, empty) )),
     gain(stamps, -1),
     forall(plus(DX, DY), ( X1 is X + DX, Y1 is Y + DY, write(X1, Y1, block) )).
 ```
 
-A brush or spray wider than one site calls `paint/3` at every site it covers,
-so a stamp is best placed with radius 0.
+A stamp is best used with brush radius 0, which runs it once per click.
 
 ### Games
 
