@@ -352,6 +352,7 @@
       {"a":"39", "b":"1", "c":"1", "d":"39", "dir":2, "move":"follow", "name":"crawl"},
       {"a":"55", "b":"1", "c":"1", "d":"55", "dir":3, "move":"follow", "name":"crawl"}
     ],
+    "clocked": [],
     "control_mask":"8",
     "cursors": [
       {
@@ -2127,8 +2128,8 @@
     "tick_rate":60,
     "timers": [],
     "transparent":null,
-    "turn_step":null,
     "turns":null,
+    "update_rates": [ ["7", 2.0 ],  ["23", 2.0 ],  ["39", 2.0 ],  ["55", 2.0 ] ],
     "views": [ {"cursor":"player", "radius":7} ]
   },
   "grid_offset":12464,
@@ -2193,7 +2194,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
   },
-  "module_bytes":21565,
+  "module_bytes":21591,
   "plan": {
     "analyser_bound":4.9,
     "cases":13,

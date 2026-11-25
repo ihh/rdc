@@ -151,7 +151,10 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/arcade.pl out/test_arcade > /dev/null
 	$(SWIPL) rdc.pl -- models/test/turns.pl out/test_turns > /dev/null
 	$(SWIPL) rdc.pl -- models/games/dungeon.pl out/dungeon > /dev/null
-	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_turns
+	$(SWIPL) rdc.pl -- models/games/runner.pl out/runner > /dev/null
+	$(SWIPL) rdc.pl -- models/test/hexsight.pl out/test_hexsight > /dev/null
+	$(SWIPL) rdc.pl -- models/test/paced.pl out/test_paced > /dev/null
+	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_turns out/runner out/test_hexsight out/test_paced
 	$(SWIPL) rdc.pl -- models/test/inert.pl out/test_inert > /dev/null
 	node tests/test_stop.mjs out/excitable out/ticker out/clocks_mixed out/decay_clock out/test_inert
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)

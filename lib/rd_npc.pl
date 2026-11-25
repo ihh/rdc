@@ -1,7 +1,8 @@
 :- module(rd_npc, [ control_wrap/3,     % +Terms, -Terms1, -Wrapped
                     action_table/4,     % +Module, +Clauses, +Degree, -Table
                     npc_rclauses/6,     % +Module, +Terms, +Table, +Degree, -RTerms, -DirClauses
-                    game_pred/1         % ?Name/Arity
+                    game_pred/1,        % ?Name/Arity
+                    npc_attempt_rates/5 % +Module, +NpcClauses, +Table, +Degree, -State-Rate pairs
                   ]).
 
 /** <module> Actions, NPC rates and the control bit (game layer, front end).
@@ -34,7 +35,7 @@ game_pred(view/2). game_pred(icon/2). game_pred(icon/3).
 game_pred(level_size/2). game_pred(level_cell/3).
 game_pred(npc_under_cursor/1). game_pred(input_key/2). game_pred(stamp/4). game_pred(sweep/2).
 game_pred(shift/3). game_pred(transparent/1). game_pred(sight/2). game_pred(remember/1).
-game_pred(turns/1). game_pred(turns/2). game_pred(rotate/2). game_pred(rotate/3).
+game_pred(turns/1). game_pred(rotate/2). game_pred(rotate/3).
 game_pred(scroll/2). game_pred(strip_size/1). game_pred(strip_cell/3).
 
 %% ---------------------------------------------------------------------------
@@ -184,3 +185,21 @@ free_outcome(Table, K, N, A, B, C, D) :-
     findall(Dir-(O1-O2), member(a(N, Dir, A, B, O1, O2, _), Table), DOs),
     findall(O, member(_-O, DOs), Os0), sort(Os0, [C-D]),
     length(DOs, K).
+
+%!  npc_attempt_rates(+M, +Npcs, +Table, +K, -Pairs)
+%   For each state, the rate at which an NPC in it attempts its actions: for
+%   each action with a positive npc rate, the rate times the number of
+%   directions the action has for the state (all of them for a direction-free
+%   action, one for a heading), summed over the actions. Where the rate
+%   depends on the neighbour (npc_rate/4), its largest value. With turns/1, a
+%   player in that state without a clock gets updates at this rate.
+%   Npcs: [Line-(Head-Body), ...] of the npc_rate/3,4 clauses.
+npc_attempt_rates(M, Npcs, Table, _K, Pairs) :-
+    findall(N-A, member(a(N, _, A, _, _, _, _), Table), NAs0), sort(NAs0, NAs),
+    findall(A-R, ( member(N-A, NAs),
+                   findall(Rt, ( member(a(N, _, A, B, _, _, _), Table), npc_rate_of(M, Npcs, N, A, B, Rt, _) ), Rts),
+                   Rts \== [], max_list(Rts, Rmax),
+                   findall(D, member(a(N, D, A, _, _, _, _), Table), Ds0), sort(Ds0, Ds), length(Ds, ND),
+                   R is Rmax * ND ), ARs),
+    findall(A, member(A-_, ARs), As0), sort(As0, As),
+    findall(A-Sum, ( member(A, As), aggregate_all(sum(R), member(A-R, ARs), Sum) ), Pairs).

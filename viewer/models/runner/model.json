@@ -398,6 +398,7 @@
       {"a":"71", "b":"0", "c":"0", "d":"71", "dir":2, "move":"follow", "name":"fly"},
       {"a":"103", "b":"0", "c":"0", "d":"103", "dir":3, "move":"follow", "name":"fly"}
     ],
+    "clocked": [],
     "control_mask":"16",
     "cursors": [
       {
@@ -3432,8 +3433,8 @@
     "tick_rate":60,
     "timers": [],
     "transparent":null,
-    "turn_step":null,
     "turns":null,
+    "update_rates": [ ["7", 3.0 ],  ["39", 3.0 ],  ["71", 3.0 ],  ["103", 3.0 ] ],
     "views": [ {"cursor":"player", "radius":7} ]
   },
   "grid_offset":9360,
@@ -3511,7 +3512,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
   },
-  "module_bytes":19475,
+  "module_bytes":19501,
   "plan": {
     "analyser_bound":8.0,
     "cases":14,

@@ -17,7 +17,7 @@ async function setup(dir, seed = 1) {
   game.loadLevel(); game.seed = seed; game.start();
   return { sim, game, meta, N, term: i => decode(meta.cell_type, sim.grid()[i]) };
 }
-const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, turnsDir] = process.argv.slice(2);
+const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, turnsDir, runnerDir, hexDir, pacedDir] = process.argv.slice(2);
 const R = 'ArrowRight', U = 'ArrowUp';
 
 // --- keys, guards and the cursor
@@ -255,16 +255,92 @@ const R = 'ArrowRight', U = 'ArrowUp';
   for (let k = 0; k < 120; k++) game.tick();
   assert.equal(sim.time(), t0, 'no action, no time');
   assert.equal(free(), f0, 'and nothing moved');
-  game.keyDown('ArrowRight'); game.tick(); game.keyUp('ArrowRight'); game.tick();
-  for (let k = 0; k < 60; k++) game.tick();
-  assert.equal(sim.time(), t0 + 0.5, 'one action: one turn of 0.5, played out over the next ticks');
-  for (let k = 0; k < 40; k++) { game.keyDown('ArrowRight'); game.tick(); game.keyUp('ArrowRight'); game.tick(); }
+  game.keyDown('ArrowRight'); game.tick(); game.keyUp('ArrowRight');
+  const me = game.byId.get('player');
+  assert.equal(me.ready, false, 'after acting, the player waits for its next update');
+  const due = me.readyAt;
+  assert.ok(due - t0 > 0.25 && due - t0 < 0.8, `the update comes after about the clock's mean, 0.5 (${due - t0})`);
+  for (let k = 0; k < 90; k++) game.tick();
+  assert.equal(sim.time(), due, 'the world ran exactly to the player\'s update');
+  assert.equal(me.ready, true);
+  for (let k = 0; k < 30; k++) game.tick();
+  assert.equal(sim.time(), due, 'and waits there for a key');
+  const turnsT = [];
+  for (let n = 0; n < 40; n++) {
+    const t = sim.time();
+    game.keyDown(n % 2 ? 'ArrowRight' : 'ArrowLeft'); game.tick(); game.keyUp(n % 2 ? 'ArrowRight' : 'ArrowLeft');
+    for (let k = 0; k < 90 && !me.ready; k++) game.tick();
+    turnsT.push(sim.time() - t);
+  }
+  const mean = turnsT.reduce((a, b) => a + b) / turnsT.length;
+  assert.ok(Math.abs(mean - 0.5) < 0.06, `turns last the clock's mean (${mean.toFixed(3)} over 40)`);
   assert.equal(term(10 * N + 10), 'k(1,empty)', 'npc_under_cursor: the bound bug crawled off (the cursor stays: NPC moves never move it)');
   const meta = JSON.parse(fs.readFileSync(`${turnsDir}/model.json`));
   const rot = new Map(meta.game.rotations.map(([c, d]) => [decode(meta.cell_type, BigInt(c)), d]));
   assert.equal(rot.get('k(0,h(3))'), 3); assert.equal(rot.get('k(0,h(0))'), 0);
   assert.ok(Math.abs(game.rotations.get(BigInt(meta.game.rotations.find(([c]) => decode(meta.cell_type, BigInt(c)) === 'k(0,h(0))')[0])) - Math.PI / 2) < 1e-12,
             'east is a quarter turn clockwise from up');
+}
+
+// --- scrolling: the camera moves, the strip writes the world ahead, the
+// player left behind loses
+{
+  const { sim, game, N, term } = await setup(runnerDir, 6);
+  const meta = sim.meta, strip = meta.game.strip;
+  assert.equal(game.camera.q, 6);
+  for (let k = 0; k < 60; k++) game.tick();
+  assert.ok(Math.abs(game.camera.q - 8) < 1e-9, `two cells in one unit of time (${game.camera.q})`);
+  assert.equal(game.seam, 8 + 7 + 2, 'the seam is R + 2 ahead of the camera');
+  for (let k = 0; k < 60 * 14 && !game.over; k++) game.tick();   // camera to about 36: past the board's width
+  // a line the camera has wrapped round to holds the strip's line for it
+  const a = game.seam, u = a % strip.length, col = a % N;
+  let rock = 0, agree = 0;
+  for (let v = 0; v < N; v++) {
+    const want = decode(meta.cell_type, BigInt(strip.cells[u * N + v]));
+    if (want.endsWith('rock)')) { rock++; if (term(v * N + col) === want) agree++; }
+  }
+  assert.ok(rock > 0 && agree === rock, `the seam line came from the strip (${agree}/${rock} rock cells)`);
+  assert.ok(game.over && game.over.result === 'lose', 'the player who did not move was left behind (or caught)');
+}
+
+// --- a hex world: line of sight along hex lines, and rotation angles
+{
+  const { sim, game } = await setup(hexDir, 1);
+  const me = game.byId.get('player'), at = (dq, dr) => game.offsetSite(me.site, dq, dr);
+  const vis = game.visible(me, 4);
+  assert.ok(vis.has(at(2, 0)), 'the wall is seen');
+  assert.ok(!vis.has(at(3, 0)) && !vis.has(at(4, 0)), 'what lies behind it along the row is not');
+  assert.ok(vis.has(at(0, 4)) && vis.has(at(-4, 4)) && vis.has(at(4, -4)), 'open cells at hex distance 4 are seen');
+  assert.ok(!vis.has(at(0, 5)) && !vis.has(at(3, 2)), 'hex distance 5 is out of range');
+  // behind the wall: the two along the row, and (4,-1) and (3,1), whose lines
+  // pass through the wall's hexagon 0.49 cell widths from its centre (inside its
+  // half-height of 0.58)
+  assert.ok(!vis.has(at(4, -1)) && !vis.has(at(3, 1)) && vis.has(at(4, -2)) && vis.has(at(2, 2)));
+  assert.equal(vis.size, 1 + 6 * (1 + 2 + 3 + 4) - 4, 'every other cell within distance 4 is seen');
+  const meta = sim.meta, ang = d => game.rotations.get(BigInt(meta.game.rotations.find(([c, dd]) => dd === d)[0]));
+  assert.ok(Math.abs(ang(0) - Math.PI / 2) < 1e-12, 'east: a quarter turn');
+  assert.ok(Math.abs(ang(1) - (Math.PI / 3 + Math.PI / 2)) < 1e-12, 'direction 1 (down and right) is 60 degrees below east');
+  assert.deepEqual(game.relDelta(me.site, at(-3, 5)), [-3, 5]);
+}
+
+// --- turns for a player without a clock: exponential waits at its state's
+// action-attempt rate (npc_rate 1.0 over 4 directions: 4 per unit of time)
+{
+  const { sim, game } = await setup(pacedDir, 2);
+  const me = game.byId.get('player');
+  for (let k = 0; k < 30; k++) game.tick();
+  assert.equal(sim.time(), 0, 'the world waits for the first key');
+  const waits = [];
+  for (let n = 0; n < 300; n++) {
+    const t = sim.time(), key = n % 2 ? 'ArrowRight' : 'ArrowLeft';
+    game.keyDown(key); game.tick(); game.keyUp(key);
+    for (let k = 0; k < 2000 && !me.ready; k++) game.tick();
+    waits.push(sim.time() - t);
+  }
+  const mean = waits.reduce((a, b) => a + b) / waits.length;
+  const sd = Math.sqrt(waits.reduce((a, b) => a + (b - mean) ** 2, 0) / waits.length);
+  assert.ok(Math.abs(mean - 0.25) < 0.04, `mean wait 1/4 (${mean.toFixed(3)} over 300 turns)`);
+  assert.ok(Math.abs(sd / mean - 1) < 0.2, `exponential: sd about the mean (${(sd / mean).toFixed(2)})`);
 }
 
 // --- rejections
@@ -286,6 +362,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
   reject('input', base + 'q(X) :- input(w, X).\n', 'input_outside_reaction');
   reject('shift', base + 'shift(s, 0, 1).\n', 'shift_direction_not_horizontal');
+  reject('scroll', base + 'scroll(0, 1.0).\n', 'scroll_needs_a_view');
+  reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });
 }
 console.log('game layer: all checks passed');

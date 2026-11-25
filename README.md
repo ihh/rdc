@@ -870,8 +870,12 @@ state, which generates `dir/3` weights); stones dropped with WASD by
 three lives with `respawn/5`. Replay plays a game again from its seed and its
 log of keys and painting; Save replay writes that log as JSON.
 
-`models/games/dungeon.pl` is turn-based (`turns(0.25)`: the world moves a
-quarter of a time unit each time you act), drawn with line of sight
+`models/games/dungeon.pl` is turn-based: `turns(player)` makes the world wait
+for your key at each update of your cell, which has a clock
+(`clock(me(_), 30, 0.25)`); between updates it plays out at `sim_rate(0.2)`. A
+player without a clock gets updates at the rate an NPC of its state would
+attempt its actions (from `npc_rate`), with exponential waits, so a player and
+an NPC of the same kind update alike. It is drawn with line of sight
 (`sight/2`, `transparent/1`, `remember/1`) and icons that turn with their
 heading (`rotate/3`). Space fires a bolt only with a wolf in a clear line
 (the `ray(12, wolf(_))` guard). Other layer primitives: `stamp/4` (an

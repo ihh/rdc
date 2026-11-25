@@ -6,8 +6,10 @@ control bit with `npc_under_cursor/1`, `respawn/5` (a trigger pattern, unlike
 the four arguments of section 3.5) with `lives/2`, replay, and the extensions
 of section 7.5 except scrolling by a moving seam: `stamp/4`, `sweep/2`,
 `shift/3`, the `ray/2` guard with `transparent/1`, `sight/2` with
-`remember/1`, `turns/1`, `view/2` as the camera, `icon/2,3` with `rotate/2,3`,
-and `input/2` rates (section 2.10) with `input_key/2`, run by thinning;
+`remember/1`, `view/2` as the camera, `icon/2,3` with `rotate/2,3`,
+and `input/2` rates (section 2.10) with `input_key/2`, run by thinning; `turns(Id)`,
+which waits at each of Id's updates (its clock, or an exponential wait at its
+state's NPC action rate);
 scrolling with `scroll/2` and a streamed seam (`strip_size/1`, `strip_cell/3`,
 `offscreen/1`); hex tiles, hex sight and hex rotation.
 

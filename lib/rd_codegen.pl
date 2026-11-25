@@ -162,7 +162,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         SwitchFns = [ fn(3, RunLocals, UniBody), fn(7, [i32, f64], LoadBody),
                       fn(3, RunLocals, SumBody), fn(16, [i32, i32, f64, f64, f64, i32], SumNext),
                       fn(12, [i32, i32], SumUpd), fn(13, [i32, i32, i32], SumInit) | DirectFns1 ],
-        append(DirectFns, [fn(15, [], [local_get(0), global_set(35)])], DirectFns1),
+        append(DirectFns, [fn(15, [], [local_get(0), global_set(35)]), fn(11, [], ClockAt)], DirectFns1),
         SwitchExports0 = [ export(run_uniform, func, 31), export(class_load, func, 32),
                            export(run_sum, func, 33), export(sum_init, func, 36) ],
         % the direct kernel: isotropic models (dir/3 would weight the bonds)
@@ -177,13 +177,15 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
             SwitchExports1 = [ export(pair_total, func, 37), export(run_direct, func, 41),
                                export(direct_init, func, 42) | SwitchExports0 ]
         ;   DirectFns = [], SwitchExports1 = SwitchExports0 ),
-        % set_stop(t) (global 35) follows the others
-        length(DirectFns, NDF), StopIdx is 37 + NDF,
-        SwitchExports = [ export(set_stop, func, StopIdx) | SwitchExports1 ]
+        % set_stop(t) (global 35) and clock_at(i) follow the others
+        length(DirectFns, NDF), StopIdx is 37 + NDF, AtIdx is StopIdx + 1,
+        SwitchExports = [ export(set_stop, func, StopIdx), export(clock_at, func, AtIdx) | SwitchExports1 ]
     ;   Clocked == true                  % clock/2,3: the event kernel stops at global 35 too
-    ->  SwitchFns = [ fn(15, [], [local_get(0), global_set(35)]) ],
-        SwitchExports = [ export(set_stop, func, 31) ]
+    ->  SwitchFns = [ fn(15, [], [local_get(0), global_set(35)]), fn(11, [], ClockAt) ],
+        SwitchExports = [ export(set_stop, func, 31), export(clock_at, func, 32) ]
     ;   SwitchFns = [], SwitchExports = [] ),
+    % clock_at(i): the time of site i's next clock event (the event tree's leaf)
+    taddr(0, ClockAtA), append(ClockAtA, [f64_load(0)], ClockAt),
     (   Profile == true -> instrument(DirPick0, DirPick),
                            maplist([fn(T,L,B), fn(T,L,B1)]>>instrument(B, B1), ClockFns0, ClockFns)
     ;   DirPick = DirPick0, ClockFns = ClockFns0 ),

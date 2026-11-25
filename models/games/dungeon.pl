@@ -1,5 +1,7 @@
-% Dungeon: a turn-based crawl. The world moves only when you do, and each
-% turn plays out over a second and a half so you can watch it (turns/2).
+% Dungeon: a turn-based crawl. Your cell has a clock (a quarter of a time unit,
+% nearly regular); at each of its updates the world waits for your key
+% (turns/1), and between them it plays out at a fifth of real speed (sim_rate/1),
+% so you can watch bolts fly.
 % You see what is in your line of sight (sight/2, transparent/1) and remember
 % what you have seen. Arrow keys move and turn you; space fires a bolt the
 % way you face, but only with a wolf in a clear line (a ray/2 guard), from a
@@ -46,7 +48,9 @@ rotate(bolt(D), D, -135) :- direction(D).
 
 % --- game layer ---------------------------------------------------------
 
-turns(0.25, 1500).                      % each move: a quarter of a time unit, shown over 1.5 s
+turns(player).                          % the world waits for you at each of your updates
+clock(me(_), 30, 0.25).                 % ... which come every quarter of a time unit or so
+sim_rate(0.2).                          % and the time between plays out at a fifth of real speed
 
 action(go(D), D, me(E), floor, floor, me(D), follow) :- direction(D), direction(E).
 action(go(D), D, me(E), coin, floor, got(D), follow) :- direction(D), direction(E).

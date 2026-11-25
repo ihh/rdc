@@ -47,16 +47,11 @@ ray(Range, Pattern)                   a key guard: Pattern lies within Range in 
 transparent(Pattern).                 cells that sight and rays pass (default: all)
 sight(Id, Radius).  remember(Id).     draw only what the cursor can see; remember: and,
                                       dimmed, what it has seen
-turns(Span).                          each player action that changes the board lets the
-                                      world run Span more, at sim_rate; else it waits
-turns(Span, Ms).                      the same, each turn shown over Ms of wall-clock time
-scroll(Dir, Speed).                   the camera moves Speed cells per unit of simulated
-                                      time in direction Dir (needs view/2; the world
-                                      wraps round, as the torus does)
-strip_size(L).  strip_cell(U, V, S).  with scroll: each line the camera comes within R + 2
-                                      of is first rewritten from the strip, U along the
-                                      scroll (line a gets U = a mod L), V across, so the
-                                      world ahead keeps changing (square worlds)
+turns(Id).                            the world waits for a key at each update of the
+                                      cursor's cell: its clock (clock/2,3), or else an
+                                      exponential wait at its state's action-attempt
+                                      rate (from npc_rate), as an NPC of that state
+                                      would update; with neither, the world does not wait
 rotate(Pattern, Dir).                 turn a state's icon toward Dir (icons face up);
 rotate(Pattern, Dir, Degrees).        Degrees turns art that faces elsewhere
 place(Name, Dir, Particle).           a placement into the cursor's neighbour, as the
@@ -168,13 +163,11 @@ game_json(Model, CT, HCs, J) :-
     findall(_{ cursor: IS, radius: Rd, remember: Mem },
             ( member(sight(I, Rd), Sgs), integer(Rd), Rd >= 1, str(I, IS),
               ( memberchk(remember(I), Rms) -> Mem = true ; Mem = false ) ), Sights),
+    % turns(Id): the world waits for the player at each update of Id's cell
     one(Model, HCs, turns, null, Turns),
-    ( Turns == null ; number(Turns), Turns > 0 -> true ; rd_error(bad_turns, Turns) ),
-    answers(Model, HCs, turns(_, _), T2s),
-    (   T2s = [turns(TS, TMs)|_]
-    ->  ( number(TS), TS > 0, number(TMs), TMs > 0, Turns == null -> true ; rd_error(bad_turns, turns(TS, TMs)) ),
-        TurnsJ = TS, TurnStep is TS / max(1, TMs * TickRate / 1000)
-    ;   TurnsJ = Turns, TurnStep = null ),
+    (   Turns == null -> TurnsJ = null
+    ;   atomic(Turns), \+ number(Turns), memberchk(cursor(Turns, _), Cs) -> str(Turns, TurnsJ)
+    ;   rd_error(turns_needs_a_cursor, turns(Turns)-'turns(Id) names a cursor; the length of a turn is the clock of its cell (clock/2,3)') ),
     answers_open(Model, HCs, rotate(_, _), Rots2),
     answers_open(Model, HCs, rotate(_, _, _), Rots3),
     findall(rotate(P, D, 0), member(rotate(P, D), Rots2), Rots2a), append(Rots2a, Rots3, Rots),
@@ -182,13 +175,23 @@ game_json(Model, CT, HCs, J) :-
     answers(Model, HCs, view(_, _), Vws),
     scroll_json(Model, HCs, Wrapped, CT, Vws, Scroll, Strip),
     findall(_{ cursor: IS, radius: Rd }, ( member(view(I, Rd), Vws), integer(Rd), Rd >= 1, str(I, IS) ), Views),
+    % with turns/1: the update rate of a player without a clock, by state
+    findall(L-(H-B), ( member(hc(H, B, L), HCs), ( functor(H, npc_rate, 3) ; functor(H, npc_rate, 4) ) ), Npcs),
+    npc_attempt_rates(M, Npcs, Table, Deg, ARs),
+    findall([C, R], ( member(A-R, ARs), code(CT, Wrapped, A, C) ), UpdateRates),
+    % ... and the states with a declared clock (clock/2,3), whose clock it is
+    ( Wrapped == true -> CellG = base_cell(S0), Pat = k(_, S0) ; CellG = cell(S0), Pat = S0 ),
+    findall(H-B, ( member(hc(H, B, _), HCs), ( functor(H, clock, 2) ; functor(H, clock, 3) ) ), ClkCs),
+    run_bounded(Model, findall(S0, ( M:CellG, once(( member(H-B, ClkCs), copy_term(H-B, H1-B1),
+                                                     arg(1, H1, Pat1), Pat1 = Pat, M:B1 )) ), CS0), clocked_states),
+    sort(CS0, CSs), findall(C, ( member(S1, CSs), code(CT, Wrapped, S1, C) ), Clocked),
     level_json(Model, CT, HCs, Wrapped, Level),
     control_mask(CT, Wrapped, Table, Mask),
     J = _{ tick_rate: TickRate, sim_rate: SimRate, control_mask: Mask,
            actions: Actions, places: Places, headings: Headings, gains: Gains,
            keys: Keys, timers: Timers, respawns: Respawns, lives: Lives, views: Views,
            stamps: Stamps, sweeps: Sweeps, shifts: Shifts, input_keys: InputKeys,
-           transparent: TranspJ, sights: Sights, turns: TurnsJ, turn_step: TurnStep, rotations: Rotations,
+           transparent: TranspJ, sights: Sights, turns: TurnsJ, update_rates: UpdateRates, clocked: Clocked, rotations: Rotations,
            scroll: Scroll, strip: Strip,
            cursors: Cursors, meters: Meters, receipts: Receipts,
            show: Shows, over: Overs, level: Level }.

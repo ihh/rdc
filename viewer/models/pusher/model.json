@@ -335,6 +335,7 @@
       {"a":"61", "b":"33", "c":"37", "d":"57", "dir":3, "move":"follow", "name":"wander"},
       {"a":"61", "b":"37", "c":"37", "d":"61", "dir":3, "move":"follow", "name":"wander"}
     ],
+    "clocked": [],
     "control_mask":"2",
     "cursors": [
       {
@@ -775,8 +776,8 @@
     "tick_rate":60,
     "timers": [],
     "transparent":null,
-    "turn_step":null,
     "turns":null,
+    "update_rates": [ ["57", 2.0 ],  ["61", 2.0 ] ],
     "views": []
   },
   "grid_offset":10168,
@@ -855,7 +856,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
   },
-  "module_bytes":16713,
+  "module_bytes":16739,
   "plan": {
     "analyser_bound":25.0,
     "cases":11,

@@ -23,6 +23,8 @@ export class Game {
     this.respawnSpecs = g.respawns.map(r => ({ ...r, residue: new Map(r.residue.map(([a, b]) => [BigInt(a), BigInt(b)])), spawn: BigInt(r.spawn) }));
     this.livesOf = new Map(g.lives.map(l => [l.cursor, l.meter]));
     this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
+    this.updateRate = new Map((g.update_rates || []).map(([c, r]) => [BigInt(c), r]));
+    this.clocked = new Set((g.clocked || []).map(BigInt));   // states with clock/2,3
     this.stamps = new Map(g.stamps.map(st => [`${st.name}|${st.dir}`, { ...st,
       cells: st.cells.map(c => ({ dx: c.dx, dy: c.dy, map: new Map(c.map.map(([a, b]) => [BigInt(a), BigInt(b)])) })) }]));
     this.sweeps = new Map(g.sweeps.map(w => [w.name, w]));
@@ -66,7 +68,17 @@ export class Game {
   start() {
     const sim = this.sim, grid = sim.grid();
     this.k = 0; this.t0 = sim.time(); this.over = null; this.log = []; this.script = null;
-    this.turnT = 0;                   // turns/1: simulated time used so far
+    // turns(Id): the world stops while Id's cursor is ready to act, and runs
+    // to the cursor's next update after each action. The update is its cell's
+    // clock event (read from the clocked kernel, to which a switching module is
+    // held), or else an exponential wait at its state's action-attempt rate,
+    // as an NPC of that state would update. A seeded generator draws the waits,
+    // so replays are exact.
+    this.turnOf = this.g.turns;
+    if (this.turnOf && sim.switching && sim.canClock) sim.setKernel('clocked');
+    let x = (this.seed ?? 1) >>> 0;     // mulberry32
+    this.rnd = () => { x = (x + 0x6D2B79F5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     this.seen = new Map();            // remember/1: site -> the code last seen there
     this.down = new Map();            // code -> tick it went down
     this.order = [];                  // codes in press order, latest last
@@ -79,7 +91,7 @@ export class Game {
         const cs = prepareCases(c.start.first), i = grid.findIndex(x => matches(cs, x));
         if (i >= 0) cur.site = i; else cur.lost = true;
       }
-      cur.start = cur.site;
+      cur.start = cur.site; cur.ready = true; cur.readyAt = null; cur.byRate = false; cur.unpaced = false;
       return cur;
     });
     this.byId = new Map(this.cursors.map(c => [c.id, c]));
@@ -132,27 +144,28 @@ export class Game {
     for (const ik of this.g.input_keys) this.sim.setInput(ik.input, this.down.has(ik.code) ? 1 : 0);
     // 2. act: bindings in clause order, each on the board the previous left
     let acted = false;
-    for (const b of this.bindings)
-      if (this.guard(b.guard, b, k) && this.apply(b.cursor, b.action, b.dir)) { this.lastChange.set(b.n, k); acted = true; }
-    for (const t of this.g.timers) if ((k + 1) % t.ticks === 0) this.apply(t.cursor, t.action, t.dir);
-    // 3. simulate: a tick's span, or with turns/1 a turn's span after a player's action
-    const before = this.sim.time();
-    if (this.g.turns === null) this.sim.runUntil(this.t0 + (k + 1) * this.dt);
-    else {                              // a turn plays out over the next ticks, at sim_rate
-      if (acted) this.turnT += this.g.turns;
-      const target = this.t0 + this.turnT;
-      // turns/2: each tick plays turn_step of it (Span over Ms of wall-clock time)
-      const step = this.g.turn_step ?? this.dt;
-      if (this.sim.time() < target) this.sim.runUntil(Math.min(target, this.sim.time() + step));
+    for (const b of this.bindings) {
+      const c = this.byId.get(b.cursor);
+      if (c && !c.ready && !this.sweeps.has(b.action) && !this.shifts.has(b.action)) continue;   // waiting for its update
+      if (this.guard(b.guard, b, k) && this.apply(b.cursor, b.action, b.dir)) { this.lastChange.set(b.n, k); acted = true; this.spent(c); }
     }
+    for (const t of this.g.timers) if ((k + 1) % t.ticks === 0) this.apply(t.cursor, t.action, t.dir);
+    // 3. simulate a tick's span; with turns(Id), not while Id's cursor is ready
+    // to act, and never past its next update
+    const before = this.sim.time(), tc = this.turnOf && this.byId.get(this.turnOf);
+    if (!tc) this.sim.runUntil(this.t0 + (k + 1) * this.dt);
+    else if (tc.unpaced) this.sim.runUntil(this.sim.time() + this.dt);   // nothing to pace by
+    else if (tc.ready) { /* the world waits for the player */ }
+    else this.sim.runUntil(Math.min(this.sim.time() + this.dt, tc.readyAt));
+    for (const c of this.cursors) this.wake(c);
     const advanced = Number.isFinite(this.sim.time()) ? this.sim.time() - before : 0;
-    if (this.scroll) this.moveCamera(this.g.turns === null ? this.dt : advanced);
+    if (this.scroll) this.moveCamera(advanced);
     // 4. follow, then respawn a cursor whose state calls for it
     for (const c of this.cursors) if (c.follows) this.follow(c);
     for (const r of this.respawnSpecs) this.respawn(r);
     // 5. harvest receipts, refill supplies
     if (this.receipts.length) this.harvest();
-    if (this.box) this.box.advance(this.g.turns === null ? this.dt : advanced);
+    if (this.box) this.box.advance(advanced);
     // 6. meters, 7. endings
     this.updateMeters();
     this.k = k + 1;
@@ -267,6 +280,30 @@ export class Game {
     return true;
   }
 
+  // ---------------------------------------------------------------- turns
+  // After the turn cursor acted: its next update is its cell's clock event,
+  // or an exponential wait at its state's update rate; with neither, the
+  // world runs on in real time.
+  spent(c) {
+    if (!c || c.id !== this.turnOf) return;
+    const base = this.sim.grid()[c.site] & ~this.mask;
+    const t = this.clocked.has(base) ? this.sim.clockAt(c.site) : null;   // a declared clock, not the kernel's default
+    if (t !== null && Number.isFinite(t)) { c.ready = false; c.readyAt = t; c.byRate = false; c.unpaced = false; return; }
+    const lam = this.updateRate.get(base) || 0;
+    if (lam > 0) {
+      c.ready = false; c.byRate = true; c.unpaced = false;
+      c.readyAt = this.sim.time() - Math.log(1 - this.rnd()) / lam;
+    } else c.unpaced = true;
+  }
+  // The update has come: the wait is over, or the cell's clock has fired (or
+  // been resampled by an event there).
+  wake(c) {
+    if (c.ready) return;
+    if (c.byRate) { if (this.sim.time() >= c.readyAt) c.ready = true; return; }
+    const t = this.sim.clockAt(c.site);
+    if (t === null || !Number.isFinite(t) || t !== c.readyAt || this.sim.time() >= c.readyAt) c.ready = true;
+  }
+
   // ---------------------------------------------------------------- geometry
   // A lattice offset as a screen vector, in cell widths.
   screenVec(dq, dr) { return this.hex ? [dq + dr / 2, dr * Math.sqrt(3) / 2] : [dq, dr]; }
@@ -293,7 +330,8 @@ export class Game {
   // first, so the world beyond the view keeps changing (the seam).
   lead(dx, dy) {
     const R = this.viewR ?? 0, x = dx ? this.camera.q : this.camera.r, s = dx || dy;
-    return s > 0 ? Math.floor(x) + R + 2 : Math.ceil(x) - R - 2;
+    // (a camera summed from many small steps lands a rounding error short of a line)
+    return s > 0 ? Math.floor(x + 1e-9) + R + 2 : Math.ceil(x - 1e-9) - R - 2;
   }
   moveCamera(t) {
     const [dx, dy] = this.meta.world.neighbours[this.scroll.dir], d = this.scroll.speed * t;

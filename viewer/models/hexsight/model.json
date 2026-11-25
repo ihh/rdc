@@ -58,6 +58,7 @@
   "format":"rd-wasm-v3",
   "game": {
     "actions": [],
+    "clocked": [],
     "control_mask":"0",
     "cursors": [
       {
@@ -353,8 +354,8 @@
       {"keys": [], "ma":"3", "rows": [0 ], "va":"0"},
       {"keys": [], "ma":"3", "rows": [0 ], "va":"2"}
     ],
-    "turn_step":null,
     "turns":null,
+    "update_rates": [],
     "views": []
   },
   "grid_offset":8496,
@@ -384,7 +385,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
   },
-  "module_bytes":14969,
+  "module_bytes":14995,
   "plan": {
     "analyser_bound":0.0,
     "cases":0,

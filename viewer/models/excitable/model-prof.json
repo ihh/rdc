@@ -154,7 +154,7 @@
     "pair":"isotropic",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure; both approximate (clock shapes [12.0] are not exponential)"
   },
-  "module_bytes":62199,
+  "module_bytes":62225,
   "plan": {
     "analyser_bound":1.25,
     "cases":5,

@@ -222,6 +222,18 @@ export class Simulation {
     for (let i = 0; i < n; i++) res.push([u[3 * i + 1], u[3 * i + 2], f[3 * i]]);
     return res;
   }
+  // The time of site i's next clock event under the clocked kernel (its leaf
+  // in the event tree), building the tree if need be; null when the clocked
+  // kernel is not the one running (a switching module on another kernel, or a
+  // module without one). Infinity: the cell's clock never fires.
+  clockAt(i) {
+    if (!this.x.clock_at) return null;
+    if (this.switching) {
+      if (this.active !== 'clocked') return null;
+      if (this.tree !== 'clocked') { this.x.clock_init(); this.tree = 'clocked'; }
+    } else if (!this.clocksReady) this.initClocks();
+    return this.x.clock_at(i);
+  }
   // Game inputs (input/2 in reaction bodies): values in [0, 1], read by the
   // kernel at f64 address 192 + 8 i. They should change only between runs.
   setInput(name, v) {

@@ -150,7 +150,7 @@
     "pair":"isotropic",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure"
   },
-  "module_bytes":18381,
+  "module_bytes":18407,
   "plan": {
     "analyser_bound":1.37,
     "cases":5,

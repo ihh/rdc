@@ -124,7 +124,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
   },
-  "module_bytes":15128,
+  "module_bytes":15154,
   "plan": {
     "analyser_bound":1.02,
     "cases":2,
