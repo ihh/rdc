@@ -47,8 +47,16 @@ ray(Range, Pattern)                   a key guard: Pattern lies within Range in 
 transparent(Pattern).                 cells that sight and rays pass (default: all)
 sight(Id, Radius).  remember(Id).     draw only what the cursor can see; remember: and,
                                       dimmed, what it has seen
-turns(Span).                          the world moves Span of simulated time per tick in
-                                      which a player's action changed the board, else not
+turns(Span).                          each player action that changes the board lets the
+                                      world run Span more, at sim_rate; else it waits
+turns(Span, Ms).                      the same, each turn shown over Ms of wall-clock time
+scroll(Dir, Speed).                   the camera moves Speed cells per unit of simulated
+                                      time in direction Dir (needs view/2; the world
+                                      wraps round, as the torus does)
+strip_size(L).  strip_cell(U, V, S).  with scroll: each line the camera comes within R + 2
+                                      of is first rewritten from the strip, U along the
+                                      scroll (line a gets U = a mod L), V across, so the
+                                      world ahead keeps changing (square worlds)
 rotate(Pattern, Dir).                 turn a state's icon toward Dir (icons face up);
 rotate(Pattern, Dir, Degrees).        Degrees turns art that faces elsewhere
 place(Name, Dir, Particle).           a placement into the cursor's neighbour, as the
@@ -162,11 +170,17 @@ game_json(Model, CT, HCs, J) :-
               ( memberchk(remember(I), Rms) -> Mem = true ; Mem = false ) ), Sights),
     one(Model, HCs, turns, null, Turns),
     ( Turns == null ; number(Turns), Turns > 0 -> true ; rd_error(bad_turns, Turns) ),
+    answers(Model, HCs, turns(_, _), T2s),
+    (   T2s = [turns(TS, TMs)|_]
+    ->  ( number(TS), TS > 0, number(TMs), TMs > 0, Turns == null -> true ; rd_error(bad_turns, turns(TS, TMs)) ),
+        TurnsJ = TS, TurnStep is TS / max(1, TMs * TickRate / 1000)
+    ;   TurnsJ = Turns, TurnStep = null ),
     answers_open(Model, HCs, rotate(_, _), Rots2),
     answers_open(Model, HCs, rotate(_, _, _), Rots3),
     findall(rotate(P, D, 0), member(rotate(P, D), Rots2), Rots2a), append(Rots2a, Rots3, Rots),
     rotate_json(Ctx, M, Rots, Rotations),
     answers(Model, HCs, view(_, _), Vws),
+    scroll_json(Model, HCs, Wrapped, CT, Vws, Scroll, Strip),
     findall(_{ cursor: IS, radius: Rd }, ( member(view(I, Rd), Vws), integer(Rd), Rd >= 1, str(I, IS) ), Views),
     level_json(Model, CT, HCs, Wrapped, Level),
     control_mask(CT, Wrapped, Table, Mask),
@@ -174,7 +188,8 @@ game_json(Model, CT, HCs, J) :-
            actions: Actions, places: Places, headings: Headings, gains: Gains,
            keys: Keys, timers: Timers, respawns: Respawns, lives: Lives, views: Views,
            stamps: Stamps, sweeps: Sweeps, shifts: Shifts, input_keys: InputKeys,
-           transparent: TranspJ, sights: Sights, turns: Turns, rotations: Rotations,
+           transparent: TranspJ, sights: Sights, turns: TurnsJ, turn_step: TurnStep, rotations: Rotations,
+           scroll: Scroll, strip: Strip,
            cursors: Cursors, meters: Meters, receipts: Receipts,
            show: Shows, over: Overs, level: Level }.
 
@@ -321,6 +336,7 @@ over_json(Ctx, over(R, Cond, Msg), _{ result: RS, message: MS, condition: CJ }) 
 
 cond_json(Ctx, under(C, P), _{ kind: "under", cursor: CS, cases: Cs }) :- !, str(C, CS), cases(Ctx, P, Cs).
 cond_json(_, lost(C), _{ kind: "lost", cursor: CS }) :- !, str(C, CS).
+cond_json(_, offscreen(C), _{ kind: "offscreen", cursor: CS }) :- !, str(C, CS).
 cond_json(_, meter(M, Op, N), _{ kind: "meter", meter: MS, op: OS, n: N }) :- !,
     ( memberchk(Op, [le, ge, eq]), number(N) -> true ; rd_error(bad_meter_condition, meter(M, Op, N)) ),
     str(M, MS), str(Op, OS).
@@ -352,6 +368,45 @@ stamp_cell(Model, M, CT, W, N, c(DX, DY, From, To), _{ dx: DX, dy: DY, map: Pair
     ( FT == [] -> rd_error(stamp_cell_matches_no_state, stamp(N, c(DX, DY, From, To))) ; true ),
     findall([FC, TC], ( member(F1-T1, FT), code(CT, W, F1, FC), code(CT, W, T1, TC) ), Pairs).
 stamp_cell(_, _, _, _, N, C, _) :- rd_error(bad_stamp_cell, stamp(N, C)).
+
+%% scrolling
+
+scroll_json(Model, HCs, W, CT, Vws, Scroll, Strip) :-
+    answers(Model, HCs, scroll(_, _), Scs),
+    (   Scs == [] -> Scroll = null, Strip = null
+    ;   Scs = [scroll(D, Sp)|_],
+        ( Vws \== [] -> true ; rd_error(scroll_needs_a_view, scroll(D, Sp)) ),
+        model_world(Model, world(_, _, Offs, _)),
+        ( integer(D), nth0(D, Offs, d(DX, DY)), ( DY =:= 0, abs(DX) =:= 1 ; DX =:= 0, abs(DY) =:= 1 ) -> true
+        ; rd_error(scroll_direction_not_along_an_axis, D) ),
+        ( number(Sp), Sp > 0 -> true ; rd_error(bad_scroll_speed, Sp) ),
+        Scroll = _{ dir: D, speed: Sp },
+        answers(Model, HCs, strip_size(_), SSz),
+        (   SSz == [] -> Strip = null
+        ;   SSz = [strip_size(L)|_],
+            ( model_world(Model, world(_, _, _, facts(_, _, sheared(_)))) -> rd_error(strip_on_a_sheared_world, L) ; true ),
+            ( integer(L), L >= 1 -> true ; rd_error(bad_strip_size, L) ),
+            answers(Model, HCs, level_size(_, _), LS), answers(Model, HCs, level(_), Lv),
+            board_side(LS, Lv, N),
+            Vws = [view(_, R)|_],
+            ( N >= 2 * R + 5 -> true ; rd_error(board_too_small_for_strip, board(N)-view(R)) ),
+            model_module(Model, M),
+            findall(B-Bd, ( member(hc(Hd, Bd, _), HCs), functor(Hd, strip_cell, 3), B = Hd ), SCs),
+            findall(C, ( between(1, L, U1), U is U1 - 1, between(1, N, V1), V is V1 - 1,
+                         ( first_strip_cell(Model, M, SCs, U, V, S) -> true ; rd_error(strip_cell_missing, U-V) ),
+                         code(CT, W, S, C) ), Cells),
+            Strip = _{ length: L, across: N, cells: Cells } ) ).
+
+% the board's side (levels are padded to a square)
+board_side([level_size(Wd, H)|_], _, N) :- !, N is max(3, max(Wd, H)).
+board_side(_, [level(Rows)|_], N) :- !, length(Rows, H),
+    foldl([R, M0, M1]>>( atom_length(R, Len), M1 is max(M0, Len) ), Rows, 0, Wd), N is max(3, max(Wd, H)).
+board_side(_, _, _) :- rd_error(strip_needs_a_level, none).
+
+first_strip_cell(Model, M, SCs, U, V, S) :-
+    member(strip_cell(U1, V1, S1)-B, SCs), copy_term(strip_cell(U1, V1, S1)-B, strip_cell(U, V, S)-B1),
+    run_bounded(Model, findall(S, once(M:B1), [S]), strip_cell), !,
+    ( ground(S) -> true ; rd_error(strip_cell_not_ground, U-V) ).
 
 %% rotation of icons
 

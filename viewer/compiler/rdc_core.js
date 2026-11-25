@@ -45,7 +45,12 @@
       const json = FS.readFile(OUT + '/model.json', { encoding: 'utf8' });
       return { status, wasm: wasm.slice(), json, seconds, log };
     }
-    return { compile };
+    // A query against the model the last compile loaded (lib/rd_repl.pl).
+    function query(text) {
+      const r = swipl.prolog.query(`( nb_current(rd_last_model, M) -> rd_repl:repl_text(M, T, S) ; S = "error: compile a model first" )`, { T: text }).once();
+      return r.success ? String(r.S) : 'error: ' + log.slice(-3).join(' ');
+    }
+    return { compile, query };
   }
   const api = { create };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

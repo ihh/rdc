@@ -1,4 +1,5 @@
-% Dungeon: a turn-based crawl. The world moves only when you do (turns/1).
+% Dungeon: a turn-based crawl. The world moves only when you do, and each
+% turn plays out over a second and a half so you can watch it (turns/2).
 % You see what is in your line of sight (sight/2, transparent/1) and remember
 % what you have seen. Arrow keys move and turn you; space fires a bolt the
 % way you face, but only with a wolf in a clear line (a ray/2 guard), from a
@@ -45,7 +46,7 @@ rotate(bolt(D), D, -135) :- direction(D).
 
 % --- game layer ---------------------------------------------------------
 
-turns(0.25).                            % each move: a quarter of a time unit
+turns(0.25, 1500).                      % each move: a quarter of a time unit, shown over 1.5 s
 
 action(go(D), D, me(E), floor, floor, me(D), follow) :- direction(D), direction(E).
 action(go(D), D, me(E), coin, floor, got(D), follow) :- direction(D), direction(E).

@@ -65,13 +65,11 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     length(Groups, NG),
     labels(Mode, TagW, NA, Keyed, UniqOs, NG, Labels),
     dispatch_term(Mode, TagW, Labels, Dispatch),
-    aggregate_all(max(S), (member(G, Groups), group_bound(G, S)), GB0),
-    ( var(GB0) -> GB = 0.0 ; GB = GB0 ),
+    ( aggregate_all(max(S), (member(G, Groups), group_bound(G, S)), GB0) -> GB = GB0 ; GB = 0.0 ),
     Bound is float(min(IRBound, GB)),
     length(Cases, NC),
     aggregate_all(sum(L), (member(G, Groups), length(G, L)), NU),
-    aggregate_all(max(L), (member(G, Groups), length(G, L)), MaxU0),
-    ( var(MaxU0) -> MaxU = 0 ; MaxU = MaxU0 ),
+    ( aggregate_all(max(L), (member(G, Groups), length(G, L)), MaxU0) -> MaxU = MaxU0 ; MaxU = 0 ),
     aggregate_all(sum(Z), (member(G, Groups), member(U, G), arg(3, U, Z)), Entries),
     Stats = _{ dispatch: Mode, groups: NG, cases: NC, units: NU, max_units_per_group: MaxU,
                table_entries: Entries, analyser_bound: IRBound, group_bound: GB }.
@@ -149,8 +147,7 @@ group_bound(Units, S) :-
     foldl([U,A0,A1]>>(unit_max_row(U, M), A1 is A0+M), Units, 0.0, S).
 
 unit_max_row(u(_,_,_,Rows,_,_), M) :-
-    aggregate_all(max(T), (member(_-Os, Rows), row_peak(Os, T)), M0),
-    ( var(M0) -> M = 0.0 ; M = M0 ).
+    ( aggregate_all(max(T), (member(_-Os, Rows), row_peak(Os, T)), M0) -> M = M0 ; M = 0.0 ).
 
 % A row's largest total hazard. In harmonic mode (see rd_codegen) the kernel
 % scores the row's summed vector (A, B, C) at the current time, so its peak is

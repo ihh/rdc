@@ -131,6 +131,8 @@ export class Simulation {
     try {
       while (this.time() < T) {
         if (this.switching) this.maybeChoose();       // size the slice for the kernel that will run it
+        // no rule can ever fire (bound 0): uniformized time would not advance
+        if (!this.clocked && !this.timed && !(this.M > 0)) { this.tBase = T; this.aBase = this.attempts; break; }
         const rate = !this.clocked ? cells * this.deg * this.M
                    : this.switching ? this.deg * this.x.class_load() : cells * this.deg * this.M;
         // an event kernel ends exactly at T, so one slice of any length will do

@@ -10,7 +10,7 @@
       "id":0,
       "key_components":0,
       "key_fields": [],
-      "line":19,
+      "line":20,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -23,7 +23,7 @@
       "id":1,
       "key_components":0,
       "key_fields": [],
-      "line":20,
+      "line":21,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -36,7 +36,7 @@
       "id":2,
       "key_components":0,
       "key_fields": [],
-      "line":21,
+      "line":22,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -49,7 +49,7 @@
       "id":3,
       "key_components":0,
       "key_fields": [],
-      "line":21,
+      "line":22,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -62,7 +62,7 @@
       "id":4,
       "key_components":1,
       "key_fields": ["b@5" ],
-      "line":21,
+      "line":22,
       "max_row":1,
       "nonempty_rows":4,
       "table_size":4
@@ -75,7 +75,7 @@
       "id":5,
       "key_components":1,
       "key_fields": ["b@5" ],
-      "line":21,
+      "line":22,
       "max_row":1,
       "nonempty_rows":4,
       "table_size":4
@@ -88,7 +88,7 @@
       "id":6,
       "key_components":0,
       "key_fields": [],
-      "line":21,
+      "line":22,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -101,7 +101,7 @@
       "id":7,
       "key_components":1,
       "key_fields": ["b@5" ],
-      "line":21,
+      "line":22,
       "max_row":1,
       "nonempty_rows":4,
       "table_size":4
@@ -114,7 +114,7 @@
       "id":8,
       "key_components":0,
       "key_fields": [],
-      "line":21,
+      "line":22,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -127,7 +127,7 @@
       "id":9,
       "key_components":1,
       "key_fields": ["D" ],
-      "line":24,
+      "line":25,
       "max_row":3,
       "nonempty_rows":4,
       "table_size":4
@@ -140,7 +140,7 @@
       "id":10,
       "key_components":1,
       "key_fields": ["D" ],
-      "line":24,
+      "line":25,
       "max_row":3,
       "nonempty_rows":4,
       "table_size":4
@@ -153,7 +153,7 @@
       "id":11,
       "key_components":1,
       "key_fields": ["D" ],
-      "line":24,
+      "line":25,
       "max_row":3,
       "nonempty_rows":4,
       "table_size":4
@@ -166,7 +166,7 @@
       "id":12,
       "key_components":2,
       "key_fields": ["D", "b@5" ],
-      "line":24,
+      "line":25,
       "max_row":3,
       "nonempty_rows":16,
       "table_size":16
@@ -179,7 +179,7 @@
       "id":13,
       "key_components":2,
       "key_fields": ["D", "b@5" ],
-      "line":24,
+      "line":25,
       "max_row":3,
       "nonempty_rows":16,
       "table_size":16
@@ -192,7 +192,7 @@
       "id":14,
       "key_components":1,
       "key_fields": ["D" ],
-      "line":24,
+      "line":25,
       "max_row":3,
       "nonempty_rows":4,
       "table_size":4
@@ -205,7 +205,7 @@
       "id":15,
       "key_components":2,
       "key_fields": ["D", "b@5" ],
-      "line":24,
+      "line":25,
       "max_row":3,
       "nonempty_rows":16,
       "table_size":16
@@ -218,7 +218,7 @@
       "id":16,
       "key_components":2,
       "key_fields": ["D", "b@5" ],
-      "line":24,
+      "line":25,
       "max_row":3,
       "nonempty_rows":16,
       "table_size":16
@@ -231,7 +231,7 @@
       "id":17,
       "key_components":1,
       "key_fields": ["D" ],
-      "line":24,
+      "line":25,
       "max_row":3,
       "nonempty_rows":4,
       "table_size":4
@@ -244,7 +244,7 @@
       "id":18,
       "key_components":0,
       "key_fields": [],
-      "line":25,
+      "line":26,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -512,15 +512,15 @@
     "valid":true
   },
   "colors": [
-    {"clause":1, "keys": [], "line":27, "ma":"15", "rows": [ [0, 4867136 ] ], "va":"0"},
-    {"clause":2, "keys": [], "line":27, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"1"},
-    {"clause":3, "keys": [], "line":27, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"2"},
-    {"clause":4, "keys": [], "line":28, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"3"},
-    {"clause":5, "keys": [], "line":28, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"4"},
-    {"clause":6, "keys": [], "line":28, "ma":"15", "rows": [ [0, 4853776 ] ], "va":"5"},
-    {"clause":7, "keys": [], "line":29, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"6"},
-    {"clause":8, "keys": [], "line":29, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"7"},
-    {"clause":9, "keys": [], "line":29, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"8"}
+    {"clause":1, "keys": [], "line":28, "ma":"15", "rows": [ [0, 4867136 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":28, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"1"},
+    {"clause":3, "keys": [], "line":28, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"2"},
+    {"clause":4, "keys": [], "line":29, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"3"},
+    {"clause":5, "keys": [], "line":29, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"4"},
+    {"clause":6, "keys": [], "line":29, "ma":"15", "rows": [ [0, 4853776 ] ], "va":"5"},
+    {"clause":7, "keys": [], "line":30, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"6"},
+    {"clause":8, "keys": [], "line":30, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"7"},
+    {"clause":9, "keys": [], "line":30, "ma":"15", "rows": [ [0, 1512463 ] ], "va":"8"}
   ],
   "directional":true,
   "directions": {"vn":"5 distribution classes"},
@@ -2313,6 +2313,7 @@
       ["70", 2, -90 ],
       ["102", 3, -90 ]
     ],
+    "scroll":null,
     "shifts": [],
     "show": [
       {
@@ -2343,6 +2344,7 @@
     "sights": [ {"cursor":"player", "radius":8, "remember":true} ],
     "sim_rate":1.0,
     "stamps": [],
+    "strip":null,
     "sweeps": [],
     "tick_rate":60,
     "timers": [],
@@ -2356,6 +2358,7 @@
       {"keys": [], "ma":"15", "rows": [0 ], "va":"8"},
       {"keys": [], "ma":"15", "rows": [0 ], "va":"5"}
     ],
+    "turn_step":0.002777777777777778,
     "turns":0.25,
     "views": [ {"cursor":"player", "radius":9} ]
   },

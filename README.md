@@ -795,6 +795,31 @@ ends a long compile. `make web-check` runs every model through the browser
 compiler and compares it with native `swipl`: `model.wasm` must be byte-identical
 and `model.json` equal up to how SWI-Prolog versions spell floats.
 
+### Animation
+
+When cells are drawn as tiles (icons, a view, or sight), the viewer animates
+what it can infer from one frame to the next, and nothing in the simulation
+changes for it: an icon that leaves a cell and appears in exactly one
+neighbouring cell slides there over 90 ms, and an icon whose `rotate/2,3`
+angle changes turns. "The same icon" means the same art and colour, so a move
+that also changes the state but keeps the icon still slides. Moves it cannot
+pair up (several hops between frames, crossings, a change of icon) jump as
+before. The "animate" box turns it off, as does the browser's reduced-motion
+setting.
+
+### Editor and REPL
+
+The source editor highlights Prolog (rdc's own words, such as `r`, `cell`,
+`action` and `key`, in their own colour) and numbers its lines. A compile that
+fails at a line (a syntax error, or a rejection naming a clause) marks the
+line in the gutter, selects it and scrolls to it; "go to line" in the message
+does the same. Below it, `?-` runs a query in the browser compiler against the
+model the last compile loaded, even one rejected later on (`lib/rd_repl.pl`):
+the model's own predicates, the builtins a model may use, and
+`channels(A, B, Ch)`, `r(A, B, C, D, R)` (the reactions as relations, summed
+over clauses), `cells(L)` and `bound(M)`. Up and down recall earlier queries;
+anything else (`halt`, file access) is refused.
+
 ### Painting tools
 
 These predicates are optional display and input metadata. They do not change
@@ -856,6 +881,13 @@ applied to the whole board at once, for lockstep formations), `shift/3`
 `input(wind, W)` in a rate with `input_key(wind, g)` makes a rate follow a
 held key (thinning, exact because inputs change only between ticks).
 `models/test/arcade.pl` and `models/test/turns.pl` exercise each one.
+
+`models/games/runner.pl` scrolls: `scroll(0, 2.0)` moves the camera east two
+cells per unit of simulated time, and `strip_size(96)` with `strip_cell/3`
+rewrites each line just before it comes into view, so the cave never repeats
+within 96 columns and never ends; `over(lose, offscreen(player), ...)` ends
+the game when the camera leaves you behind. On hex worlds the viewer draws
+hexagonal tiles, and sight and icon rotation follow the hex geometry.
 
 A cursor is a site held by the layer, independent of the state there, and
 only actions move it. `npc_rate` expands to ordinary reactions; in a model

@@ -15,6 +15,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_color).
 :- use_module(lib/rd_tools).
 :- use_module(lib/rd_game).
+:- use_module(lib/rd_repl).
 :- use_module(lib/rd_dir).
 :- use_module(lib/rd_clock).
 :- use_module(lib/rd_mf).
@@ -36,6 +37,7 @@ compile(Model, Out, Opts) :-
     nb_setval(rd_inferences, 0),
     findall(O, ( memberchk(world(Wn), Opts), O = world(Wn) ; memberchk(topology(Tn), Opts), O = world(Tn) ), WOpts),
     load_model(Model, WOpts, M),
+    nb_setval(rd_last_model, M),           % for queries (rd_repl), even if compiling fails later
     model_world(M, World), World = world(WName, _, _, _),
     infer_cell_type(M, CT),
     ( memberchk(unfold(false), Opts) -> model_rclauses(M, RCs), Log = []

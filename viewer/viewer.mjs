@@ -4,6 +4,7 @@
 import { instantiate, decode, randomState, readProfile, resetProfile } from '../runtime/rd_runtime.mjs';
 import { ToolBox, prepareCases, matches } from '../runtime/rd_tools.mjs';
 import { Game } from '../runtime/rd_game.mjs';
+import { highlight, errorLine } from './prolog_highlight.mjs';
 
 const $ = id => document.getElementById(id);
 const canvas = $('grid'), ctx = canvas.getContext('2d');
@@ -14,7 +15,10 @@ let game = null, gameWall = 0;          // the game layer (meta.game), and the w
 let pendingReplay = null;               // a record to play back after the next reset
 // Tile drawing (icons, or a window around a cursor): T pixels per cell, a
 // window of V x V cells whose top-left cell is (vx, vy).
-let tiles = false, T = 32, V = 0, vx = 0, vy = 0;
+let tiles = false, T = 32, V = 0, vx = 0, vy = 0, hexTiles = false;
+// where the last tile drawing put things: the camera base site and fraction,
+// for mapping the pointer back to a cell
+let tileView = null;
 let windowStart = performance.now(), windowAttempts = 0, windowEvents = 0, lastRate = 0;
 
 // ---------------------------------------------------------------- colours
@@ -82,7 +86,7 @@ function useBuild() {
   $('profile').disabled = !prof; $('profile').checked = false;
   sim = fast; meta = fast.meta;
   prepareColors(meta);
-  colorCache = new Map(); iconOf.clear();
+  colorCache = new Map(); iconOf.clear(); resetAnimation();
   box = new ToolBox(meta, { decode, randomState });
   renderSwatches(); renderInfo();
   // a module is compiled for one world (neighbours, directions)
@@ -108,13 +112,20 @@ function reset() {
   // plus (r mod S) pixels. For hex (S = 2) rows are sqrt(3)/2 apart.
   S = meta.world.shear || 1;
   canvas.width = S * N; canvas.height = N;
-  // icons and limited views draw cells as tiles (square worlds)
+  // icons, views and sight draw cells as tiles: squares, or hexagons on a hex
+  // world. A view is a square of 2R + 1 cell widths around the camera.
   const viewR = game && game.views.size ? Math.min(...game.views.values()) : 0;
   const sighted = !!(game && game.sights.size);
-  tiles = S === 1 && (viewR > 0 || sighted || (!!meta.icons && N <= 64));
-  V = viewR > 0 ? Math.min(N, 2 * viewR + 1) : N;
-  if (tiles) { T = Math.max(8, Math.min(48, Math.floor(1024 / V))); canvas.width = canvas.height = V * T; }
+  tiles = viewR > 0 || sighted || (!!meta.icons && N <= 64);
+  hexTiles = S === 2;
+  V = viewR > 0 ? 2 * viewR + 1 : N;
   canvas.style.aspectRatio = S === 2 ? `${N} / ${(N * Math.sqrt(3) / 2).toFixed(2)}` : '1';
+  if (tiles) {
+    T = Math.max(8, Math.min(48, Math.floor(1024 / V)));
+    const hU = viewR > 0 ? V : hexTiles ? (N - 1) * Math.sqrt(3) / 2 + 2 / Math.sqrt(3) : N;
+    canvas.width = Math.round(V * T + (hexTiles && !viewR ? T / 2 : 0)); canvas.height = Math.round(hU * T);
+    canvas.style.aspectRatio = `${canvas.width} / ${canvas.height}`;
+  }
   image = ctx.createImageData(S * N, N); pix = new Uint32Array(image.data.buffer);
   const g = sim.grid(), mode = $('initmode').value;
   if (mode === 'init' && meta.init.length) for (let i = 0; i < g.length; i++) g[i] = sampleInit();
@@ -140,7 +151,7 @@ function reset() {
                     .map(i => i.src.slice(11).split('/')[0]))].map(a => a[0].toUpperCase() + a.slice(1));
   $('icon-credit').hidden = !authors.length;
   if (authors.length) $('icon-credit').innerHTML = `Icons by ${esc(authors.join(' and '))}, <a href="https://game-icons.net">game-icons.net</a>, under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.`;
-  renderHud();
+  renderHud(); resetAnimation();
   if (sim === prof) resetProfile(prof);
   box.refillAll(); lastSimTime = 0; renderSupply();
   windowStart = performance.now(); windowAttempts = 0; windowEvents = 0;
@@ -274,35 +285,166 @@ function iconFor(code) {
   iconOf.set(code, res);
   return res;
 }
-// The window follows the first cursor that has a view.
-function drawTiles() {
-  if (V < N && game) {
-    const c = game.cursors.find(c => game.views.has(c.id)) || game.cursors[0];
-    if (c) { vx = c.site % N - (V >> 1); vy = Math.floor(c.site / N) - (V >> 1); }
-  } else { vx = 0; vy = 0; }
-  const g = sim.grid(), sight = game ? game.sightOf() : null, mask = game ? game.mask : 0n;
-  for (let wy = 0; wy < V; wy++) for (let wx = 0; wx < V; wx++) {
-    const i = siteIndex(vx + wx, vy + wy);
-    // sight/2: unseen cells are dark; with remember/1, cells seen before are
-    // drawn as they were last seen, dimmed
-    let code = g[i], dim = false;
-    if (sight && !sight.visible.has(i)) {
-      if (sight.seen && sight.seen.has(i)) { code = sight.seen.get(i); dim = true; }
-      else { ctx.fillStyle = '#000'; ctx.fillRect(wx * T, wy * T, T, T); continue; }
+// The view's camera: the game's (it follows scroll/2), else the cursor with
+// the view; no view: the whole board.
+const SQ3 = Math.sqrt(3);
+const screenVec = (dq, dr) => hexTiles ? [dq + dr / 2, dr * SQ3 / 2] : [dq, dr];
+function offsetSiteV(i, dq, dr) {        // as Game.offsetSite, without a game
+  let x = i % N + dq, y = Math.floor(i / N) + dr;
+  if (S > 1) { while (y >= N) { y -= N; x += N / S; } while (y < 0) { y += N; x -= N / S; } }
+  return ((y % N + N) % N) * N + ((x % N + N) % N);
+}
+function cellPath(px, py) {               // one cell, centred at (px, py)
+  ctx.beginPath();
+  if (!hexTiles) { ctx.rect(px - T / 2, py - T / 2, T, T); return; }
+  const rad = T / SQ3;                    // pointy-top hexagon, T across the flats
+  for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; ctx.lineTo(px + rad * Math.cos(a), py + rad * Math.sin(a)); }
+  ctx.closePath();
+}
+// ---------------------------------------------------------------- animation
+// Inferred from successive frames, never from the simulation: an icon that
+// leaves a cell and appears in exactly one neighbouring cell slides there, and
+// an icon whose rotate/2,3 angle changes turns. "The same icon" means the same
+// art and colour, so a move that changes the state but keeps the icon (a wolf
+// that turns as it steps) still slides. Anything else jumps.
+const ANIM_MS = 90;
+const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+let prevCodes = null;                   // site -> the code drawn there last frame
+const anims = new Map();                // destination site -> {fx, fy, a0, t0}
+function resetAnimation() { prevCodes = null; anims.clear(); }
+// for browser tests: the live animations and the game
+window.rdcDebug = { anims, get game() { return game; }, get sim() { return sim; } };
+const angleOf = code => game && game.rotations ? game.rotations.get(code & (game ? ~game.mask : ~0n)) : undefined;
+function animState(a, now) {            // where an animation's icon is now: [x, y, angle, done]
+  const p = Math.min(1, (now - a.t0) / ANIM_MS), e = p * (2 - p);   // ease out
+  return [a.fx + (a.tx - a.fx) * e, a.fy + (a.ty - a.fy) * e,
+          a.a0 === undefined || a.a1 === undefined ? a.a1 : a.a0 + (a.a1 - a.a0) * e, p >= 1];
+}
+// shortest turn from angle a to angle b
+const turnTo = (a, b) => a === undefined ? b : a + ((((b - a) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI);
+function detectMoves(placed, now) {
+  const animate = $('animate').checked && !reducedMotion;
+  if (!animate || !prevCodes) { anims.clear(); return; }
+  const nbrs = meta.world.neighbours;
+  for (const [i, [px, py, code]] of placed) {
+    const old = prevCodes.get(i);
+    if (old === undefined || old === code) continue;
+    const icOld = iconFor(old);
+    if (!icOld) continue;
+    const icNew = iconFor(code);
+    if (icNew === icOld) {               // same icon in place: a turn, if its angle changed
+      const a0 = angleOf(old), a1 = angleOf(code);
+      if (a0 !== undefined && a1 !== undefined && a0 !== a1 && !anims.has(i))
+        anims.set(i, { fx: px, fy: py, tx: px, ty: py, a0, a1: turnTo(a0, a1), t0: now });
+      continue;
     }
-    ctx.globalAlpha = dim ? 0.35 : 1;
-    ctx.fillStyle = css(rgbOf(code)); ctx.fillRect(wx * T, wy * T, T, T);
-    const ic = iconFor(code);
-    if (ic && ic.img) {
-      const a = game && game.rotations ? game.rotations.get(code & ~mask) : undefined;
-      if (a === undefined) ctx.drawImage(ic.img, wx * T + 2, wy * T + 2, T - 4, T - 4);
-      else {                            // rotate/2,3: turn the icon about the cell's centre
-        ctx.save(); ctx.translate(wx * T + T / 2, wy * T + T / 2); ctx.rotate(a);
-        ctx.drawImage(ic.img, -T / 2 + 2, -T / 2 + 2, T - 4, T - 4); ctx.restore();
-      }
+    // the icon left i: did it arrive in exactly one neighbour?
+    let dest = null, n = 0;
+    for (const [dq, dr] of nbrs) {
+      const j = offsetSiteV(i, dq, dr), pj = placed.get(j);
+      if (!pj) continue;
+      const oj = prevCodes.get(j);
+      if (iconFor(pj[2]) === icOld && (oj === undefined || iconFor(oj) !== icOld)) { dest = [j, pj]; n++; }
+    }
+    if (n !== 1 || Math.hypot(dest[1][0] - px, dest[1][1] - py) > 1.5 * T) continue;
+    // start from where the icon is drawn now, if it was still sliding into i
+    let fx = px, fy = py, a0 = angleOf(old);
+    const prev = anims.get(i);
+    if (prev) { const [x, y, a] = animState(prev, now); fx = x; fy = y; a0 = a; anims.delete(i); }
+    const a1 = angleOf(dest[1][2]);
+    anims.set(dest[0], { fx, fy, tx: dest[1][0], ty: dest[1][1], a0, a1: a0 === undefined ? a1 : turnTo(a0, a1), t0: now });
+  }
+}
+
+function drawTiles() {
+  const g = sim.grid(), sight = game ? game.sightOf() : null, now = performance.now();
+  const cursorSites = new Set(game && game.cursors ? game.cursors.map(c => c.site) : []);
+  const z = hexTiles ? T * 0.78 : T - 4;
+  const drawIcon = (img, x, y, a) => {
+    ctx.save(); ctx.translate(x, y); if (a !== undefined) ctx.rotate(a);   // rotate/2,3
+    ctx.drawImage(img, -z / 2, -z / 2, z, z); ctx.restore();
+  };
+  // 1. where each site is drawn and what it shows (sight/2: unseen cells are
+  // dark; with remember/1, cells seen before are drawn as last seen, dimmed)
+  const placed = new Map();
+  const place = (i, px, py) => {
+    if (placed.has(i)) return;
+    let code = g[i], dim = false, dark = false;
+    if (sight && !sight.visible.has(i)) {
+      if (sight.seen && sight.seen.has(i)) { code = sight.seen.get(i); dim = true; } else dark = true;
+    }
+    placed.set(i, [px, py, code, dim, dark]);
+  };
+  if (V !== N || (game && game.views.size)) {
+    // a view: cells around the camera, at their screen offsets from it
+    let base, fq = 0, fr = 0;
+    if (game && game.scroll) ({ base, fq, fr } = game.cameraView());
+    else { const c = game && (game.cursors.find(c => game.views.has(c.id)) || game.cursors[0]); base = c ? c.site : 0; }
+    const [cx0, cy0] = screenVec(fq, fr), h = V / 2, cx = canvas.width / 2, cy = canvas.height / 2;
+    tileView = { base, fq, fr, cx, cy };
+    const rows = Math.ceil((h + 1) / (hexTiles ? SQ3 / 2 : 1)) + 1;
+    for (let dr = -rows; dr <= rows; dr++) for (let dq = -rows - V; dq <= rows + V; dq++) {
+      const [sx, sy] = screenVec(dq, dr);
+      if (Math.abs(sx - cx0) > h + 1 || Math.abs(sy - cy0) > h + 1) continue;
+      place(offsetSiteV(base, dq, dr), cx + (sx - cx0) * T, cy + (sy - cy0) * T);
+    }
+  } else {
+    // the whole board: on a hex world row r is shifted r/2 cells, wrapping
+    tileView = null;
+    for (let i = 0; i < g.length; i++) {
+      const q = i % N, r = Math.floor(i / N);
+      const sx = hexTiles ? (q + r / 2) % N : q, sy = hexTiles ? r * SQ3 / 2 : r;
+      place(i, (sx + 0.5) * T, (sy + (hexTiles ? 1 / SQ3 : 0.5)) * T);
     }
   }
-  ctx.globalAlpha = 1;
+  // 2. moves and turns since the last frame
+  const visibleCodes = new Map();
+  for (const [i, p] of placed) if (!p[4] && !p[3]) visibleCodes.set(i, p[2]);
+  detectMoves(new Map([...placed].filter(([i, p]) => !p[4] && !p[3])), now);
+  prevCodes = visibleCodes;
+  // 3. cells, with the icons of cells an animation is arriving in left out
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (const [i, [px, py, code, dim, dark]] of placed) {
+    if (dark) { cellPath(px, py); ctx.fillStyle = '#000'; ctx.fill(); continue; }
+    ctx.globalAlpha = dim ? 0.35 : 1;
+    cellPath(px, py); ctx.fillStyle = css(rgbOf(code)); ctx.fill();
+    const ic = iconFor(code);
+    if (ic && ic.img && !anims.has(i)) drawIcon(ic.img, px, py, angleOf(code));
+    ctx.globalAlpha = 1;
+    if (cursorSites.has(i)) { cellPath(px, py); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+  }
+  // 4. the sliding and turning icons, on top
+  for (const [j, a] of anims) {
+    const p = placed.get(j), ic = p && iconFor(p[2]);
+    if (!p || !ic || !ic.img) { anims.delete(j); continue; }
+    a.tx = p[0]; a.ty = p[1];             // the destination may have scrolled
+    const [x, y, ang, done] = animState(a, now);
+    drawIcon(ic.img, x, y, ang);
+    if (done) anims.delete(j);
+  }
+}
+// The cell under canvas pixel (px, py) of a tile drawing, as [x, y].
+function tileCell(px, py) {
+  const round = (x, z) => {               // nearest hex (cube rounding)
+    const y = -x - z; let rx = Math.round(x), rz = Math.round(z), ry = Math.round(y);
+    const ex = Math.abs(rx - x), ez = Math.abs(rz - z), ey = Math.abs(ry - y);
+    if (ex > ey && ex > ez) rx = -ry - rz; else if (ez > ey) rz = -rx - ry;
+    return [rx, rz];
+  };
+  const toLattice = (sx, sy) => hexTiles ? round(sx - sy / SQ3, sy * 2 / SQ3) : [Math.round(sx), Math.round(sy)];
+  let i;
+  if (tileView) {
+    const { base, fq, fr, cx, cy } = tileView, [cx0, cy0] = screenVec(fq, fr);
+    const [dq, dr] = toLattice((px - cx) / T + cx0, (py - cy) / T + cy0);
+    i = offsetSiteV(base, dq, dr);
+  } else {
+    const sy = py / T - (hexTiles ? 1 / SQ3 : 0.5), sx = px / T - 0.5;
+    const r = Math.round(hexTiles ? sy * 2 / SQ3 : sy);
+    if (r < 0 || r >= N) return null;
+    const q = Math.round(hexTiles ? sx - r / 2 : sx);
+    i = ((r % N + N) % N) * N + ((q % N + N) % N);
+  }
+  return [i % N, Math.floor(i / N)];
 }
 
 function renderLegend(counts, total) {
@@ -379,11 +521,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 function site(ev) {
   const r = canvas.getBoundingClientRect();
-  if (tiles) {                          // a window of V x V tiles
-    const wx = Math.floor((ev.clientX - r.left) / r.width * V), wy = Math.floor((ev.clientY - r.top) / r.height * V);
-    if (wx < 0 || wy < 0 || wx >= V || wy >= V) return null;
-    return [((vx + wx) % N + N) % N, ((vy + wy) % N + N) % N];
-  }
+  if (tiles) return tileCell((ev.clientX - r.left) / r.width * canvas.width, (ev.clientY - r.top) / r.height * canvas.height);
   const px = Math.floor((ev.clientX - r.left) / r.width * S * N), y = Math.floor((ev.clientY - r.top) / r.height * N);
   if (px < 0 || y < 0 || px >= S * N || y >= N) return null;
   if (S === 1) return [px, y];          // unsheared worlds are drawn cell for pixel (draw())
@@ -462,7 +600,7 @@ function renderHud() {
   }
   for (const [c, items] of Object.entries(corners)) $('hud-' + c).innerHTML = items.join('');
   const r = canvas.getBoundingClientRect(), b = $('hud').getBoundingClientRect(), W = tiles ? V : N, cw = r.width / W, chh = r.height / W;
-  $('hud-cursors').innerHTML = S !== 1 ? '' : game.cursors.filter(c => !tiles || V === N || (
+  $('hud-cursors').innerHTML = S !== 1 || tiles ? '' : game.cursors.filter(c => !tiles || V === N || (
       ((c.site % N - vx) % N + N) % N < V && ((Math.floor(c.site / N) - vy) % N + N) % N < V)).map(c => {
     const x = tiles ? ((c.site % N - vx) % N + N) % N : c.site % N, y = tiles ? ((Math.floor(c.site / N) - vy) % N + N) % N : Math.floor(c.site / N);
     return `<i style="left:${r.left - b.left + x * cw - 1}px;top:${r.top - b.top + y * chh - 1}px;width:${cw}px;height:${chh}px${c.lost ? ';border-style:dashed' : ''}"></i>`;
@@ -510,6 +648,7 @@ function startWorker() {
     if (data.type === 'ready') { workerReady = true; $('ed-compile').disabled = false; edStatus('compiler ready'); }
     else if (data.type === 'fatal') edStatus('compiler failed to start: ' + data.detail, 'err');
     else if (data.type === 'result' && job === data.id) finishCompile(data);
+    else if (data.type === 'answer') replPrint(data.text.startsWith('error:') ? 'e' : 'a', data.text);
   };
   worker.onerror = e => { edStatus('compiler error: ' + e.message, 'err'); endJob(); };
 }
@@ -522,7 +661,7 @@ async function loadEditorSource() {
   let text = sources[editorPath];
   if (text === undefined && entry.sourceUrl) text = await (await fetch(entry.sourceUrl)).text();
   savedText = text ?? '';
-  $('ed-text').value = savedText;
+  $('ed-text').value = savedText; markError(null); renderEditor();
   $('ed-path').textContent = editorPath;
 }
 function compileEdit() {
@@ -533,7 +672,17 @@ function compileEdit() {
 }
 async function finishCompile(r) {
   endJob();
-  if (r.status !== 'ok') { edStatus((r.status === 'rejected' ? 'rejected: ' : 'error: ') + r.detail, 'err'); return; }
+  if (r.status !== 'ok') {
+    const line = errorLine(r.detail);
+    edStatus((r.status === 'rejected' ? 'rejected: ' : 'error: ') + r.detail, 'err');
+    if (line) {                         // point at the line the message names
+      const b = document.createElement('button'); b.className = 'ed-errlink'; b.textContent = `go to line ${line}`;
+      b.onclick = () => gotoLine(line); $('ed-status').append(' ', b);
+      markError(line); gotoLine(line);
+    }
+    return;
+  }
+  markError(null);
   try {
     const built = await instantiate(r.wasm.buffer, JSON.parse(r.json));
     const keep = JSON.stringify(built.meta.cell_type) === JSON.stringify(meta.cell_type)
@@ -553,10 +702,67 @@ async function finishCompile(r) {
 }
 $('editor').addEventListener('toggle', loadEditorSource);
 $('ed-compile').onclick = compileEdit;
-$('ed-revert').onclick = () => { $('ed-text').value = savedText; };
+$('ed-revert').onclick = () => { $('ed-text').value = savedText; markError(null); };
 $('ed-stop').onclick = () => { worker.terminate(); endJob(); $('ed-compile').disabled = true; edStatus('stopped; restarting compiler...'); startWorker(); };
 $('ed-text').addEventListener('keydown', ev => {
   if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') { ev.preventDefault(); compileEdit(); }
+  else if (ev.key === 'Tab' && !ev.shiftKey) {        // indent instead of leaving the editor
+    ev.preventDefault();
+    const t = ev.target, a = t.selectionStart;
+    t.setRangeText('    ', a, t.selectionEnd, 'end'); renderEditor();
+  }
+});
+
+// ---------------------------------------------------------------- editor display
+// The textarea holds the text; a highlighted copy under it shows the colours,
+// and the gutter the line numbers. All three scroll together.
+let errLine = null;
+const LINE_PX = 17.4;                    // 12px at line-height 1.45
+function renderEditor() {
+  const t = $('ed-text');
+  $('ed-hl').innerHTML = highlight(t.value);
+  const n = t.value.split('\n').length;
+  $('ed-gutter').innerHTML = Array.from({ length: n }, (_, k) => k + 1 === errLine ? `<span class="err">${k + 1}</span>` : k + 1).join('\n');
+  syncScroll();
+}
+function syncScroll() {
+  const t = $('ed-text');
+  $('ed-hl').scrollTop = t.scrollTop; $('ed-hl').scrollLeft = t.scrollLeft;
+  $('ed-gutter').scrollTop = t.scrollTop;
+  const band = $('ed-errband');
+  band.hidden = !errLine;
+  if (errLine) band.style.top = `${8 + (errLine - 1) * LINE_PX - t.scrollTop}px`;
+}
+function markError(line) { errLine = line; renderEditor(); }
+function gotoLine(line) {
+  const t = $('ed-text'), lines = t.value.split('\n');
+  const at = lines.slice(0, line - 1).reduce((a, l) => a + l.length + 1, 0);
+  t.focus(); t.setSelectionRange(at, at + (lines[line - 1] || '').length);
+  t.scrollTop = Math.max(0, (line - 1) * LINE_PX - t.clientHeight / 3);
+  syncScroll();
+}
+$('ed-text').addEventListener('input', () => { if (errLine) errLine = null; renderEditor(); });
+$('ed-text').addEventListener('scroll', syncScroll);
+
+// ---------------------------------------------------------------- REPL
+// Queries run in the compiler's worker against the model the last compile
+// loaded (lib/rd_repl.pl), even if that compile was rejected later on.
+const history = []; let histAt = 0, nextQuery = 0;
+const pendingQueries = new Map();
+function replPrint(cls, text) {
+  const d = document.createElement('div'); d.className = cls; d.textContent = text;
+  $('repl-out').append(d); $('repl-out').scrollTop = $('repl-out').scrollHeight;
+}
+$('repl-in').addEventListener('keydown', ev => {
+  const inp = ev.target;
+  if (ev.key === 'ArrowUp' && history.length) { histAt = Math.max(0, histAt - 1); inp.value = history[histAt]; ev.preventDefault(); return; }
+  if (ev.key === 'ArrowDown') { histAt = Math.min(history.length, histAt + 1); inp.value = history[histAt] ?? ''; ev.preventDefault(); return; }
+  if (ev.key !== 'Enter' || !inp.value.trim()) return;
+  if (!worker) { replPrint('e', 'open the editor and compile a model first'); return; }
+  const q = inp.value.trim(); history.push(q); histAt = history.length; inp.value = '';
+  replPrint('q', '?- ' + q);
+  const id = ++nextQuery; pendingQueries.set(id, true);
+  worker.postMessage({ id: 'q' + id, query: q });
 });
 
 loadCatalog().then(() => requestAnimationFrame(frame)).catch(e => {

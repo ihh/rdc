@@ -1,4 +1,6 @@
 [
+ {"name":"runner","title":"Game: Runner (scrolling; arrows, space fires)","source":"models/games/runner.pl"},
+ {"name":"hexsight","title":"Hex world: line of sight (test)","source":"models/test/hexsight.pl","world":"hex"},
  {"name":"dungeon","title":"Game: Dungeon (turn-based; arrows, space fires)","source":"models/games/dungeon.pl"},
  {"name":"gems","title":"Game: Gems (arrows move, WASD drop stones)","source":"models/games/gems.pl"},
  {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},

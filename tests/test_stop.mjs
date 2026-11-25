@@ -26,7 +26,19 @@ async function board(dir, slices, T) {
   }
   return { grid: Array.from(sim.grid(), String).join(','), events: sim.events, kind: meta.kernel.kind };
 }
-for (const dir of process.argv.slice(2)) {
+const dirs = process.argv.slice(2);
+// a model in which nothing can happen: runUntil still reaches T
+{
+  const inert = dirs.find(d => d.endsWith('inert'));
+  if (inert) {
+    const meta = JSON.parse(fs.readFileSync(`${inert}/model.json`));
+    const sim = await instantiate(fs.readFileSync(`${inert}/model.wasm`), meta);
+    sim.configure(8, 8); sim.runUntil(3);
+    assert.equal(meta.bound, 0); assert.equal(sim.time(), 3, 'an inert model still keeps time');
+    console.log(`${inert}: bound 0, runUntil reaches T`);
+  }
+}
+for (const dir of dirs.filter(d => !d.endsWith('inert'))) {
   const T = 2;
   const one = await board(dir, 1, T), many = await board(dir, 50, T), odd = await board(dir, 7, T);
   assert.equal(one.grid, many.grid, `${dir}: 1 slice and 50 slices differ`);

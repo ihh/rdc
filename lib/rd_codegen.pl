@@ -389,8 +389,7 @@ layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     ; TotW = 8, ( Progs = [_], \+ unit_timed(U) -> Stride = 24 ; Stride = 32 ) ),
     OB is TB + TotW*Size,
     aggregate_all(sum(L), (member(_-Os, Rows), length(Os, L)), NOut),
-    aggregate_all(max(L), (member(_-Os, Rows), length(Os, L)), MaxRow0),
-    ( var(MaxRow0) -> MaxRow = 0 ; MaxRow = MaxRow0 ),
+    ( aggregate_all(max(L), (member(_-Os, Rows), length(Os, L)), MaxRow0) -> MaxRow = MaxRow0 ; MaxRow = 0 ),
     Off is OB + Stride*NOut.
 
 place_map(k(S,O,W,R,St,id), k(S,O,W,R,St,id), Off, Off) :- !.
@@ -1537,15 +1536,16 @@ basis_cost(StepPlain, C) :-
 
 certificate(Dispatch, Placed, StepPlain, DirCost, Cert) :-
     ( Dispatch == none -> DCost = 0 ; Dispatch = a(_,_) -> DCost = 6 ; DCost = 12 ),
-    aggregate_all(max(W), ( member(G, Placed), foldl(unit_cost, G, 0-0, Scan-MaxFire),
-                            W is DCost + Scan + MaxFire + 2 ), Worst0),
-    ( var(Worst0) -> Worst = 2 ; Worst = Worst0 ),
+    % (aggregate_all(max) fails when there is nothing: a model none of whose
+    % rules can fire has no units)
+    (   aggregate_all(max(W), ( member(G, Placed), foldl(unit_cost, G, 0-0, Scan-MaxFire),
+                                W is DCost + Scan + MaxFire + 2 ), Worst0)
+    ->  Worst = Worst0 ; Worst = 2 ),
     instr_count(StepPlain, S0), next_instrs(NB), length(NB, LNB),
     epoch_worst(EW), basis_cost(StepPlain, BC),
     Step is S0 + 2*LNB + 5 + DirCost + EW + BC,  % RNG calls, loop exit and back edge, direction choice, epoch gaps
     Total is Worst + Step,
-    aggregate_all(max(M), (member(G, Placed), member(pu(_,_,_,_,_,M), G)), MaxRow0),
-    ( var(MaxRow0) -> MaxRow = 0 ; MaxRow = MaxRow0 ),
+    ( aggregate_all(max(M), (member(G, Placed), member(pu(_,_,_,_,_,M), G)), MaxRow0) -> MaxRow = MaxRow0 ; MaxRow = 0 ),
     Cert = _{ unit: "wasm instructions executed (static count)",
               attempt_worst_case: Worst,
               per_attempt_overhead: Step, epoch_gap_extra: EW,
@@ -1750,8 +1750,8 @@ alt_bounds(Dispatch, Groups, Bound, NA, Bs) :-
 
 group_bound_cg(Units, S) :-
     foldl([u(_,_,_,Rows,_,_), A0, A1]>>(
-              aggregate_all(max(T), ( member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), M0),
-              ( var(M0) -> M = 0.0 ; M = M0 ), A1 is A0 + M), Units, 0.0, S).
+              ( aggregate_all(max(T), ( member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), M0)
+              -> M = M0 ; M = 0.0 ), A1 is A0 + M), Units, 0.0, S).
 
 clock_layout(none, _, Off, none, Off, []) :- !.
 clock_layout(clocks(Alts, Classes, Tables), AltBounds, Off0, cp(Off0, AltsP, Classes, AltBounds, TabBases), End, Bytes) :-

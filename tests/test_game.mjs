@@ -256,7 +256,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(sim.time(), t0, 'no action, no time');
   assert.equal(free(), f0, 'and nothing moved');
   game.keyDown('ArrowRight'); game.tick(); game.keyUp('ArrowRight'); game.tick();
-  assert.equal(sim.time(), t0 + 0.5, 'one action: one turn of 0.5');
+  for (let k = 0; k < 60; k++) game.tick();
+  assert.equal(sim.time(), t0 + 0.5, 'one action: one turn of 0.5, played out over the next ticks');
   for (let k = 0; k < 40; k++) { game.keyDown('ArrowRight'); game.tick(); game.keyUp('ArrowRight'); game.tick(); }
   assert.equal(term(10 * N + 10), 'k(1,empty)', 'npc_under_cursor: the bound bug crawled off (the cursor stays: NPC moves never move it)');
   const meta = JSON.parse(fs.readFileSync(`${turnsDir}/model.json`));

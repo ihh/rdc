@@ -739,6 +739,7 @@
     "receipts": [],
     "respawns": [ {"cursor":"player", "residue": [ ["17", "33" ],  ["21", "37" ] ], "site":"start", "spawn":"45"} ],
     "rotations":null,
+    "scroll":null,
     "shifts": [],
     "show": [
       {
@@ -769,10 +770,12 @@
     "sights": [],
     "sim_rate":1.0,
     "stamps": [],
+    "strip":null,
     "sweeps": [],
     "tick_rate":60,
     "timers": [],
     "transparent":null,
+    "turn_step":null,
     "turns":null,
     "views": []
   },

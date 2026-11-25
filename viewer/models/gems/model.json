@@ -2091,6 +2091,7 @@
     "receipts": [ {"map": [ ["5", "4" ] ], "meter":"gems", "n":1} ],
     "respawns": [ {"cursor":"player", "residue": [ ["6", "1" ] ], "site":"start", "spawn":"4"} ],
     "rotations":null,
+    "scroll":null,
     "shifts": [],
     "show": [
       {
@@ -2121,10 +2122,12 @@
     "sights": [],
     "sim_rate":1.0,
     "stamps": [],
+    "strip":null,
     "sweeps": [],
     "tick_rate":60,
     "timers": [],
     "transparent":null,
+    "turn_step":null,
     "turns":null,
     "views": [ {"cursor":"player", "radius":7} ]
   },

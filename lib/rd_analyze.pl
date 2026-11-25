@@ -402,14 +402,14 @@ uniformization_bound(Cases, Bound) :-
     findall(none-B, member(b(B)-_, ByKey), P3),
     findall(A-B, ( member(a(A)-_, ByKey), member(b(B)-_, ByKey) ), P4),
     append([P1, P2, P3, P4, [none-none]], Pairs),
-    aggregate_all(max(S),
+    (   aggregate_all(max(S),
         ( member(A-B, Pairs),
           findall(IV, ( member(K, [c(A,B), a(A), b(B), all]), get_assoc(K, Idx, IVs0), member(IV, IVs0) ), L0),
           msort(L0, L1), max_per_case(L1, L),
           member(I-_, L), arg(I, Cs, C),
           aggregate_all(sum(X), ( member(I2-X, L), arg(I2, Cs, C2), compatible(C, C2) ), S) ),
-        Bound0),
-    ( var(Bound0) -> Bound = 0.0 ; Bound is float(Bound0) ).
+        Bound0)
+    ->  Bound is float(Bound0) ; Bound = 0.0 ).        % (max fails when there is nothing)
 
 entry_key(A, B, K) :-
     (   A \== any, B \== any -> K = c(A,B)

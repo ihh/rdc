@@ -38,6 +38,23 @@ input[type=range]{accent-color:var(--accent);width:110px}
 #hud-cursors i{position:absolute;box-sizing:border-box;border:2px solid #fff;border-radius:2px;box-shadow:0 0 6px #fff}
 #hud-over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#000a;pointer-events:none}
 #hud-over[hidden]{display:none}
+.ed-wrap{display:flex;height:340px;border:1px solid var(--line);border-radius:6px;background:#08121d;overflow:hidden}
+.ed-gutter{flex:0 0 auto;min-width:34px;padding:8px 6px 8px 4px;text-align:right;color:#4d6478;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;overflow:hidden;user-select:none;border-right:1px solid var(--line)}
+.ed-gutter .err{color:#ff8a8a;font-weight:700}
+.ed-area{position:relative;flex:1 1 auto;min-width:0}
+.ed-hl,#ed-text{position:absolute;inset:0;margin:0;padding:8px;border:0;box-sizing:border-box;font:12px/1.45 ui-monospace,Menlo,monospace;tab-size:4;white-space:pre;overflow:auto}
+.ed-hl{color:var(--ink);pointer-events:none;overflow:hidden}
+#ed-text{color:transparent;background:transparent;caret-color:#e6f0f7;resize:none;outline:none}
+#ed-text::selection{background:#2d5a7a;color:transparent}
+.ed-errband{position:absolute;left:0;right:0;height:17.4px;background:#ff4d4d33;border-left:3px solid #ff6b6b;pointer-events:none}
+.pl-comment{color:#5f7a8c;font-style:italic} .pl-string{color:#e6c07b} .pl-number{color:#d19a66}
+.pl-var{color:#7fd4ff} .pl-kw{color:#c792ea;font-weight:700} .pl-functor{color:#9ef0a0} .pl-op{color:#ff9e7a}
+.repl{margin-top:8px}
+#repl-out{max-height:160px;overflow:auto;white-space:pre-wrap;font-size:12px}
+#repl-out .q{color:#7fd4ff} #repl-out .a{color:var(--ink)} #repl-out .e{color:#ff8a8a}
+.repl-in{display:flex;align-items:center;gap:6px;margin-top:4px}
+#repl-in{flex:1;font:12px ui-monospace,Menlo,monospace;color:var(--ink);background:#08121d;border:1px solid var(--line);border-radius:6px;padding:5px 7px}
+.ed-errlink{color:#ff8a8a;text-decoration:underline;cursor:pointer;background:none;border:0;padding:0;font:inherit}
 #icon-credit a{color:var(--accent)}
 #hud-over div{font-size:32px} #hud-over .win{color:#9ef0a0} #hud-over .lose{color:#ff8a8a} #hud-over p{margin:6px 0;font-weight:400}
 canvas#grid{display:block;width:100%;aspect-ratio:1;image-rendering:pixelated;cursor:crosshair;touch-action:none}
@@ -88,6 +105,7 @@ canvas#hist{width:100%;height:70px;display:block;background:#08121d;border-radiu
         <option value="fill">Fill with brush state</option>
       </select>
       <button id="reset">Reset</button>
+      <label class="ctl" title="Slide icons that move to a neighbouring cell, and turn icons that rotate (inferred from the frames)"><input type="checkbox" id="animate" checked> animate</label>
       <span id="replay-row" hidden>
         <button id="replay" title="Play this game again from its start, with the same seed and inputs">Replay</button>
         <button id="save-replay">Save replay</button>
@@ -119,8 +137,19 @@ canvas#hist{width:100%;height:70px;display:block;background:#08121d;border-radiu
         <button id="ed-revert">Revert</button>
         <span class="mono" id="ed-path"></span>
       </div>
-      <textarea id="ed-text" spellcheck="false" aria-label="Model source" style="width:100%;height:340px;box-sizing:border-box;font:12px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);background:#08121d;border:1px solid var(--line);border-radius:6px;padding:8px;tab-size:4"></textarea>
+      <div class="ed-wrap">
+        <div class="ed-gutter" id="ed-gutter" aria-hidden="true"></div>
+        <div class="ed-area">
+          <div class="ed-errband" id="ed-errband" hidden></div>
+          <pre class="ed-hl" id="ed-hl" aria-hidden="true"></pre>
+          <textarea id="ed-text" spellcheck="false" wrap="off" aria-label="Model source"></textarea>
+        </div>
+      </div>
       <div id="ed-status" class="mono" style="white-space:pre-wrap;margin-top:6px" role="status"></div>
+      <div class="repl">
+        <div id="repl-out" class="mono" aria-live="polite"></div>
+        <label class="mono repl-in">?- <input id="repl-in" spellcheck="false" autocomplete="off" placeholder="a query against the compiled model, e.g. r(red, X, C, D, R).  (Enter; up/down for history)" aria-label="Query"></label>
+      </div>
     </details>
   </div>
 </section>

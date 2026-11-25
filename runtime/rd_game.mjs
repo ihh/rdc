@@ -30,10 +30,15 @@ export class Game {
     this.transparent = g.transparent && prepareCases(g.transparent);
     this.sights = new Map(g.sights.map(x => [x.cursor, x]));
     // rotate/2,3: state -> the angle to draw its icon at (icons face up)
+    // hex worlds (axial coordinates, sheared wrap) are drawn with row r
+    // shifted r/2 cells and rows sqrt(3)/2 apart
+    this.hex = (meta.world.shear || 0) === 2;
     this.rotations = g.rotations && new Map(g.rotations.map(([c, d, deg]) => {
-      const [dx, dy] = meta.world.neighbours[d];
-      return [BigInt(c), Math.atan2(dy, dx) + Math.PI / 2 + deg * Math.PI / 180];
+      const [sx, sy] = this.screenVec(...meta.world.neighbours[d]);
+      return [BigInt(c), Math.atan2(sy, sx) + Math.PI / 2 + deg * Math.PI / 180];
     }));
+    this.scroll = g.scroll;              // {dir, speed} or null
+    this.strip = g.strip && { ...g.strip, cells: g.strip.cells.map(BigInt) };
     this.gains = new Map();
     for (const x of g.gains) { if (!this.gains.has(x.action)) this.gains.set(x.action, []); this.gains.get(x.action).push(x); }
     this.bindings = g.keys.map((b, n) => ({ ...b, n }));
@@ -77,6 +82,15 @@ export class Game {
       cur.start = cur.site;
       return cur;
     });
+    this.byId = new Map(this.cursors.map(c => [c.id, c]));
+    // the camera: a lattice position, unwrapped; it starts on the cursor with
+    // a view and moves with scroll/2; seam: the last line written ahead of it
+    {
+      const vc = this.cursors.find(c => this.views.has(c.id)) || this.cursors[0], W = sim.w;
+      this.camera = vc ? { q: vc.site % W, r: Math.floor(vc.site / W) } : { q: 0, r: 0 };
+      this.viewR = this.views.size ? Math.min(...this.views.values()) : null;
+      if (this.scroll) { const [dx, dy] = this.meta.world.neighbours[this.scroll.dir]; this.seam = this.lead(dx, dy); }
+    }
     this.byId = new Map(this.cursors.map(c => [c.id, c]));
     for (const c of this.cursors) this.writeBit(c.site);
     this.meters = new Map(this.meterSpecs.map(m => [m.name, m.kind === 'stock' ? m.initial : 0]));
@@ -124,8 +138,15 @@ export class Game {
     // 3. simulate: a tick's span, or with turns/1 a turn's span after a player's action
     const before = this.sim.time();
     if (this.g.turns === null) this.sim.runUntil(this.t0 + (k + 1) * this.dt);
-    else if (acted) { this.turnT += this.g.turns; this.sim.runUntil(this.t0 + this.turnT); }
+    else {                              // a turn plays out over the next ticks, at sim_rate
+      if (acted) this.turnT += this.g.turns;
+      const target = this.t0 + this.turnT;
+      // turns/2: each tick plays turn_step of it (Span over Ms of wall-clock time)
+      const step = this.g.turn_step ?? this.dt;
+      if (this.sim.time() < target) this.sim.runUntil(Math.min(target, this.sim.time() + step));
+    }
     const advanced = Number.isFinite(this.sim.time()) ? this.sim.time() - before : 0;
+    if (this.scroll) this.moveCamera(this.g.turns === null ? this.dt : advanced);
     // 4. follow, then respawn a cursor whose state calls for it
     for (const c of this.cursors) if (c.follows) this.follow(c);
     for (const r of this.respawnSpecs) this.respawn(r);
@@ -246,12 +267,68 @@ export class Game {
     return true;
   }
 
+  // ---------------------------------------------------------------- geometry
+  // A lattice offset as a screen vector, in cell widths.
+  screenVec(dq, dr) { return this.hex ? [dq + dr / 2, dr * Math.sqrt(3) / 2] : [dq, dr]; }
+  hexDist(dq, dr) { return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr)); }
+  // The offset (dq, dr) from site a to site b, taking the shortest way round
+  // the torus (moving H rows on a sheared world also moves H/S columns).
+  relDelta(a, b) {
+    const W = this.sim.w, H = this.sim.h, sh = this.meta.world.shear || 0;
+    const qa = a % W, ra = Math.floor(a / W), qb = b % W, rb = Math.floor(b / W);
+    let best = null;
+    for (const k of [-1, 0, 1]) {
+      const dr = rb - ra + k * H;
+      let dq = qb - qa - (sh ? k * H / sh : 0);
+      dq = ((dq % W) + W + W / 2) % W - W / 2;
+      const d = this.hex ? this.hexDist(dq, dr) : Math.max(Math.abs(dq), Math.abs(dr));
+      if (!best || d < best[2]) best = [dq, dr, d];
+    }
+    return [best[0], best[1]];
+  }
+
+  // ---------------------------------------------------------------- the camera
+  // scroll/2 moves it `speed` cells per unit of simulated time; with a strip,
+  // each line the camera comes within R + 2 of is rewritten from the strip
+  // first, so the world beyond the view keeps changing (the seam).
+  lead(dx, dy) {
+    const R = this.viewR ?? 0, x = dx ? this.camera.q : this.camera.r, s = dx || dy;
+    return s > 0 ? Math.floor(x) + R + 2 : Math.ceil(x) - R - 2;
+  }
+  moveCamera(t) {
+    const [dx, dy] = this.meta.world.neighbours[this.scroll.dir], d = this.scroll.speed * t;
+    this.camera.q += dx * d; this.camera.r += dy * d;
+    if (!this.strip) return;
+    const to = this.lead(dx, dy), s = dx || dy;
+    while (this.seam !== to) { this.seam += s; this.writeLine(this.seam, !!dx); }
+  }
+  writeLine(a, horizontal) {
+    const g = this.sim.grid(), st = this.strip, L = st.length, u = ((a % L) + L) % L;
+    for (let v = 0; v < st.across; v++) {
+      const i = horizontal ? this.offsetSite(0, a, v) : this.offsetSite(0, v, a);
+      g[i] = st.cells[u * st.across + v]; this.writeBit(i); this.sim.touch(i);
+    }
+  }
+  // For drawing: the site under the camera, and the fraction of a cell it is past it.
+  cameraView() {
+    const q = Math.floor(this.camera.q), r = Math.floor(this.camera.r);
+    return { base: this.offsetSite(0, q, r), fq: this.camera.q - q, fr: this.camera.r - r };
+  }
+  // A cursor outside the view's square (in screen units) around the camera.
+  offscreen(c) {
+    if (this.viewR === null) return false;
+    const { base, fq, fr } = this.cameraView(), [dq, dr] = this.relDelta(base, c.site);
+    const [sx, sy] = this.screenVec(dq - fq, dr - fr), h = this.viewR + 0.5;
+    return Math.abs(sx) > h || Math.abs(sy) > h;
+  }
+
   isTransparent(code) { return !this.transparent || matches(this.transparent, code); }
 
   // Sites the cursor sees within its sight radius: a straight line to each
   // passes only transparent cells (the end cell itself may be opaque).
   visible(c, R) {
-    const g = this.sim.grid(), W = this.sim.w, x0 = c.site % W, y0 = Math.floor(c.site / W), out = new Set([c.site]);
+    if (this.hex) return this.visibleHex(c, R);
+    const g = this.sim.grid(), out = new Set([c.site]);
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       if (dx * dx + dy * dy > R * R + R) continue;
       const n = Math.max(Math.abs(dx), Math.abs(dy));
@@ -261,6 +338,28 @@ export class Game {
         if (!this.isTransparent(g[i])) ok = false;
       }
       if (ok) out.add(this.offsetSite(c.site, dx, dy));
+    }
+    return out;
+  }
+  // On a hex world: cells within hex distance R; the line to each steps
+  // through the cells a straight segment crosses (cube coordinates, rounded,
+  // nudged off cell corners).
+  visibleHex(c, R) {
+    const g = this.sim.grid(), out = new Set([c.site]), e = 1e-6;
+    const round = (x, z) => {
+      const y = -x - z; let rx = Math.round(x), rz = Math.round(z), ry = Math.round(y);
+      const ex = Math.abs(rx - x), ez = Math.abs(rz - z), ey = Math.abs(ry - y);
+      if (ex > ey && ex > ez) rx = -ry - rz; else if (ez > ey) rz = -rx - ry;
+      return [rx, rz];
+    };
+    for (let dr = -R; dr <= R; dr++) for (let dq = -R; dq <= R; dq++) {
+      const n = this.hexDist(dq, dr); if (n > R || n === 0) continue;
+      let ok = true;
+      for (let s = 1; s < n && ok; s++) {
+        const [q, r] = round((dq + e) * s / n, (dr + e) * s / n);
+        if (!this.isTransparent(g[this.offsetSite(c.site, q, r)])) ok = false;
+      }
+      if (ok) out.add(this.offsetSite(c.site, dq, dr));
     }
     return out;
   }
@@ -372,6 +471,7 @@ export class Game {
     switch (C.kind) {
       case 'under': { const c = this.byId.get(C.cursor); return !!c && matches(C.cases, this.sim.grid()[c.site]); }
       case 'lost': { const c = this.byId.get(C.cursor); return !!c && c.lost; }
+      case 'offscreen': { const c = this.byId.get(C.cursor); return !!c && this.offscreen(c); }
       case 'meter': { const v = this.meters.get(C.meter); return C.op === 'le' ? v <= C.n : C.op === 'ge' ? v >= C.n : v === C.n; }
       case 'after': return this.k >= C.ticks;
       case 'all': return C.of.every(x => this.cond(x));
