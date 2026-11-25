@@ -58,7 +58,6 @@
   "format":"rd-wasm-v3",
   "gains": {"meters": [], "offset":8496},
   "game": {
-    "actions": [],
     "begin":true,
     "blank":"0",
     "clocked": [],

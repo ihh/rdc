@@ -1,4 +1,4 @@
-:- module(rd_play, [ play_load/2,     % +File, -Counts (begin and happen clauses)
+:- module(rd_play, [ play_load/2,     % +File, -Counts (begin, happen and key)
                      play_seed/1,     % +Seed
                      play_run/3       % +begin|happen, +Index, -Json
                    ]).
@@ -31,15 +31,17 @@ game_read_outside_a_trigger.
 
 %!  play_load(+File, -Counts)
 %   Load the model for play. Counts: _{begin: Nb, happen: Nh}.
-play_load(File, _{ begin: NB, happen: NH }) :-
+play_load(File, _{ begin: NB, happen: NH, key: NK }) :-
     load_model(File, [], Model),
     infer_cell_type(Model, CT),
     model_module(Model, M),
     model_hclauses(Model, hclauses(HCs, _)),
     findall(B, member(hc(begin, B, _), HCs), Begins),
     findall(B, member(hc(happen(_, _, _), B, _), HCs), Happens),
-    length(Begins, NB), length(Happens, NH),
-    nb_setval(rd_play, play(M, CT, Begins, Happens)).
+    rd_game:key_goals(Model, HCs, Keys0),
+    findall(G, member(key(_, _, G), Keys0), Keys),
+    length(Begins, NB), length(Happens, NH), length(Keys, NK),
+    nb_setval(rd_play, play(M, CT, Begins, Happens-Keys)).
 
 play_seed(Seed) :- seed_random(Seed).
 
@@ -47,8 +49,10 @@ play_seed(Seed) :- seed_random(Seed).
 %   Run begin clause (or happen clause) Index once. Json: a list of effects,
 %   or an object {"error": Text}.
 play_run(Kind, I, Json) :-
-    nb_getval(rd_play, play(M, CT, Bs, Hs)),
-    ( atom_string(begin, Kind) -> nth0(I, Bs, Body0) ; nth0(I, Hs, Body0) ),
+    nb_getval(rd_play, play(M, CT, Bs, Hs-Ks)),
+    (   atom_string(begin, Kind) -> nth0(I, Bs, Body0)
+    ;   atom_string(key, Kind) -> nth0(I, Ks, Body0)
+    ;   nth0(I, Hs, Body0) ),
     copy_term(Body0, Body),                 % (bindings of a cut query outlive it)
     catch(( run_body(M, Body, Es), maplist(effect_json(CT), Es, J0), exclude(==(none), J0, J) ),
           Err, error_json(Err, J)),
@@ -63,7 +67,8 @@ run_body(M, Body, Es) :-
 
 effect_json(_, gain(Me, N), ["gain", MS, N]) :- !,
     ( atom(Me), number(N) -> atom_string(Me, MS) ; rd_error(gain_needs_a_meter_and_a_number, gain(Me, N)) ).
-effect_json(_, move(_), none) :- !.                    % a trigger fires on no sites
+effect_json(_, move(_), none) :- !.                    % no two cells (outside act/3)
+effect_json(_, move(Cu, p(X, Y, X2, Y2)), ["move", CS, X, Y, X2, Y2]) :- !, atom_string(Cu, CS).
 effect_json(CT, write(X, Y, S), ["write", X, Y, CS]) :- !,
     ( integer(X), integer(Y) -> true ; rd_error(write_needs_a_site, write(X, Y, S)) ),
     ( ground(S), catch(encode(CT, S, C), _, fail) -> number_string(C, CS) ; rd_error(write_state_not_a_cell, S) ).

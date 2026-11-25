@@ -57,8 +57,8 @@ action(fire, D, me(D), floor, me(D), bolt(D)) :- direction(D), gain(bolts, -1).
 palette(_) :- fail.
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
-key(K, go(D), D, all([latest([up, down, left, right]), repeat(220, 110)])) :- key_dir(K, D).
-key(space, fire, D, pressed) :- direction(D).   % fire is defined only the way you face
+key(K, all([latest([up, down, left, right]), repeat(220, 110)]), act(player, go(D), D)) :- key_dir(K, D).
+key(space, pressed, act(player, fire, D)) :- direction(D).   % fire is defined only the way you face
 
 sight(player, 8).
 remember(player).
@@ -102,3 +102,5 @@ inside(H, _, _, wall) :- H < 8.
 inside(H, _, _, coin) :- H >= 8, H < 11.
 inside(H, X, Y, wolf(D)) :- H =:= 11, D is (X * 3 + Y) mod 4.
 inside(H, _, _, floor) :- H > 11.
+
+include('../lib/game.pl').   % act/3

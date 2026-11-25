@@ -58,9 +58,9 @@
     function playLoad(path, text) {
       log = [];
       if (text !== undefined) write('/rdc/' + path, text);
-      const r = swipl.prolog.query('catch((atom_string(F, P), rd_play:play_load(F, C), C = _{begin: B, happen: H}), E, (print_message(error, E), fail))', { P: path }).once();
+      const r = swipl.prolog.query('catch((atom_string(F, P), rd_play:play_load(F, C), C = _{begin: B, happen: H, key: K}), E, (print_message(error, E), fail))', { P: path }).once();
       if (!r.success) throw new Error('could not load the model for play\n' + log.slice(-5).join('\n'));
-      return (play.counts = { begin: r.B, happen: r.H });
+      return (play.counts = { begin: r.B, happen: r.H, key: r.K });
     }
     function playSeed(seed) { swipl.prolog.query('rd_play:play_seed(S)', { S: seed }).once(); }
     function playRun(kind, i) {

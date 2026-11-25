@@ -214,7 +214,12 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     ->  Dirl = true ; Dirl = false ),
     exclude([O]>>(O = directional(_) ; O = world(_) ; O = topology(_)), Options, Options1),
     Opts = [directional(Dirl), world(World)|Options1],
-    findall(t(C, true, 0, []), member(C, WFacts), BuiltinTerms),
+    findall(t(C, true, 0, []), member(C, WFacts), BuiltinTerms0),
+    % offset(D, d(DX, DY)): each direction's offset, for game code (act/3);
+    % not counted above as a sign that the reactions use directions
+    World = world(_, _, WOffs, _),
+    findall(t(offset(D, O), true, 0, []), nth0(D, WOffs, O), OffTerms),
+    append(BuiltinTerms0, OffTerms, BuiltinTerms),
     append(Terms0, BuiltinTerms, Terms),
     partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms, Other0),
     ( RTerms == [] -> rd_error(no_reactions, File) ; true ),
@@ -426,6 +431,7 @@ builtin_clause(finish(T), '$rd_effect'(finish(T))).
 builtin_clause(read(X, Y, S), '$rd_read'(X, Y, S)).
 builtin_clause(locate(Id, X, Y), '$rd_locate'(Id, X, Y)).
 builtin_clause(measure(M, V), '$rd_measure'(M, V)).
+builtin_clause('$cells'(X, Y, X2, Y2), b_setval('$rd_pair', p(X, Y, X2, Y2))).   % (act/3: the two cells move/1 refers to)
 builtin_goal(F/A) :- builtin_clause(G, _), functor(G, F, A).
 
 game_effect(write(_, _, _)). game_effect(place(_, _, _)).
@@ -433,8 +439,8 @@ game_effect(say(_)). game_effect(pause(_)). game_effect(finish(_)).
 
 '$rd_effect'(E) :- rd_effect(E).
 
-% Reactions and actions are tabulated before the game runs, so their effects
-% are gain/2 and move/1 only.
+% Reactions are tabulated before the game runs, so their effects are gain/2
+% and move/1 only.
 no_game_effects(Es, Where) :-
     ( member(E, Es), game_effect(E) -> rd_error(game_effect_outside_a_trigger, Where-E) ; true ).
 
@@ -469,7 +475,9 @@ sum_gains([M-N|T], Out) :-
 '$rd_gain'(M, N) :- rd_effect(gain(M, N)).
 '$rd_move'(C) :-
     ( atom(C) -> true ; rd_error(move_needs_a_cursor, move(C)) ),
-    rd_effect(move(C)).
+    % in a trigger, the two cells are those act/3 applies the relation to
+    (   board_hook(_) -> ( nb_current('$rd_pair', P), P = p(_, _, _, _) -> rd_effect(move(C, P)) ; true )
+    ;   rd_effect(move(C)) ).
 % In a reaction or an action the effects belong to the proof (backtrackable).
 % In a trigger they are performed as Prolog output is, in the order they are
 % called and kept on backtracking, so effects inside forall/2 count.

@@ -8,15 +8,16 @@ r(raft, water, water, raft, 5.0 * W) :- input(wind, W).     % drifts only in the
 input_key(wind, g).
 
 action(zap, D, me, empty, me, spark) :- direction(D), gain(ammo, -1).
-key(f, zap, 0, pressed).
-key(z, zap, 2, pressed).                      % westward, no target needed
+key(f, pressed, act(player, zap, 0)).
+key(z, pressed, act(player, zap, 2)).                      % westward, no target needed
 meter(ammo, stock(2, 0, 2)).
 happen(inf, ammo, 0.5) :- gain(ammo, 1).
 transparent(empty). transparent(spark). transparent(water).
 
 sight(player, 6).
 
-include('../lib/board.pl').
+include('../lib/game.pl').   % act/3
+include('../lib/rows.pl').   % draw_rows/1
 world_size(20, 12).
 begin :- rows(Rows), draw_rows(Rows).
 begin :- once(read(X, Y, me)), place(player, X, Y).

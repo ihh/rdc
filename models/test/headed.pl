@@ -7,7 +7,9 @@ cell(empty). cell(h(W, D)) :- member(W, [npc, me]), direction(D).
 action(crawl, D, h(W, D), empty, empty, h(W, D)) :- member(W, [npc, me]), direction(D), move(player).
 dir(h(npc, D), D, 1). dir(h(npc, _), _, 0).
 r(A, B, C, D, 1.0) :- A = h(npc, _), action(crawl, _, A, B, C, D).
-key(t, crawl, D, pressed) :- direction(D).        % crawling exists only along the heading
+key(t, pressed, act(player, crawl, D)) :- direction(D).        % crawling exists only along the heading
 color(empty, '#000000'). color(h(_, _), '#ffffff').
 world_size(32, 32).
 begin :- write(5, 5, h(me, 1)), write(20, 8, h(npc, 0)), place(player, 5, 5).
+
+include('../lib/game.pl').   % act/3

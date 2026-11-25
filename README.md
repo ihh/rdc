@@ -859,7 +859,8 @@ r(A, B, C, D, 0.5) :-                               % an NPC: a reaction calling
     A = c(_, walker), action(wander, _, A, B, C, D).
 r(c(G, wait(_)), c(H, none), c(G, none), c(H, player), 12.5) :-
     move(player).                                   % after a push, the player steps into the gap
-key(K, go(D), D, all([latest([up, down, left, right]), repeat(180, 90)])) :- key_dir(K, D).
+key(K, all([latest([up, down, left, right]), repeat(180, 90)]), act(player, go(D), D)) :-
+    key_dir(K, D).                                  % a key's goal applies the action at the cursor
 meter(boxes, count(c(plain, box))).
 world_size(16, 16).
 begin :- rows(Rows), draw_rows(Rows).               % when the game starts
@@ -911,7 +912,7 @@ Clauses that ring at the same moment run in clause order, so the ending
 comes before the respawn. Replay plays a game again from its seed (which also
 seeds the triggers' clocks and Prolog's random numbers) and its log of keys,
 acknowledgements and painting; Save replay writes that log as JSON.
-`models/lib/board.pl` draws a board from rows of characters with the model's
+`models/lib/rows.pl` draws a board from rows of characters with the model's
 `legend(Char, State)`, in Prolog that any model can include.
 
 `models/games/dungeon.pl` is turn-based: `turns(player)` makes the world wait
@@ -923,10 +924,14 @@ clock of shape 1 gives exponential waits, so a player can update at an NPC's
 rate with a clock computed from that rate in Prolog. It is drawn with line of sight
 (`sight/2`, `transparent/1`, `remember/1`) and icons that turn with their
 heading (`rotate/3`). Space fires a bolt the way you face: four bindings,
-`key(space, fire, D, pressed) :- direction(D)`, of which only the one for your
-heading finds a `fire` action. A player's only edits are actions, two-cell
-rewrites the kernel could make itself, so an NPC of the same kind can do
-anything a player can; meters belong to the game layer, so NPCs pay no costs.
+`key(space, pressed, act(player, fire, D)) :- direction(D)`, of which only the
+one for your heading finds a `fire` action. An action is an ordinary
+relation the model defines; `act(Cursor, Name, Dir)` (`models/lib/game.pl`,
+plain Prolog) applies its first answer at the cursor, so a player's edit is a
+two-cell rewrite the kernel could make itself, and an NPC of the same kind can
+do anything a player can. A key's goal can be any trigger, and the answers of
+`key/3` are found at compile time. Meters belong to the game layer, so NPCs
+pay no costs.
 Game inputs:
 `input(wind, W)` in a rate with `input_key(wind, g)` makes a rate follow a
 held key (thinning, exact because inputs change only between ticks).
@@ -939,7 +944,7 @@ follow the hex geometry.
 
 A cursor is a site held by the layer, independent of the state there. It
 moves when an outcome whose proof called `move(Cursor)` happens on its site,
-in an action or a reaction: on one of the outcome's two sites, it moves to
+in a reaction or an action applied by `act/3`: on one of the two sites, it moves to
 the other. A firing elsewhere leaves it alone, so an NPC that shares the
 player's action does not drag the cursor. `place/3` in a trigger also moves
 it. Like gains, moves are part of an outcome's identity. The kernel keeps

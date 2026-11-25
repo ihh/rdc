@@ -9,10 +9,12 @@ dir(h(D), D, 1). dir(h(_), _, 0).
 r(A, B, C, D, 1.0) :- A = h(_), action(crawl, _, A, B, C, D).
 turns(player).
 clock(me, 50, 0.5).
-key(right, go(0), 0, pressed).
-key(left, go(2), 2, pressed).
+key(right, pressed, act(player, go(0), 0)).
+key(left, pressed, act(player, go(2), 2)).
 
 rotate(h(D), D) :- direction(D).
 icon(h(_), 'lorc/ghost').
 world_size(24, 24).
 begin :- write(2, 2, me), write(10, 10, h(0)), write(5, 18, h(3)), place(player, 2, 2), place(bug, 10, 10).
+
+include('../lib/game.pl').   % act/3

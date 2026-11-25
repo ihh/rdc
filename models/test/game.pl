@@ -13,7 +13,7 @@ action(walk, D, w(W), empty, empty, w(W)) :- direction(D), cell(w(W)).
 r(A, B, C, D, 2.0) :- A = w(npc), action(walk, _, A, B, C, D).   % NPCs walk at random
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
-key(K, go(D), D, all([latest([up, down, left, right]), repeat(180, 90)])) :- key_dir(K, D).
+key(K, all([latest([up, down, left, right]), repeat(180, 90)]), act(player, go(D), D)) :- key_dir(K, D).
 
 meter(score, stock(0, 0, 1000)).
 meter(steps, stock(0, 0, 1000)).
@@ -26,7 +26,8 @@ happen(inf, timeout, 0.0166666666666667) :- finish('Out of time').   % once, aft
 color(empty, '#000000'). color(wall, '#777777'). color(me, '#55ccff').
 color(w(_), '#dd66dd'). color(coin, '#ffcc33').
 
-include('../lib/board.pl').
+include('../lib/game.pl').   % act/3
+include('../lib/rows.pl').   % draw_rows/1
 world_size(24, 9).
 begin :- rows(Rows), draw_rows(Rows).
 begin :- once(read(X, Y, me)), place(player, X, Y).

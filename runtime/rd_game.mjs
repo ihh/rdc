@@ -13,8 +13,6 @@ export class Game {
     const g = meta.game;
     this.sim = sim; this.meta = meta; this.box = box; this.g = g; this.play = play;
     this.dt = 1 / TICKS;                          // simulated time per tick: a rate of 1 is once a second
-    this.actions = new Map(g.actions.map(a => [`${a.name}|${a.dir}|${a.a}|${a.b}`,
-      { c: BigInt(a.c), d: BigInt(a.d), gains: a.gains, moves: a.moves }]));
     this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
     this.clocked = new Set((g.clocked || []).map(BigInt));   // states with clock/2,3
     this.transparent = g.transparent && prepareCases(g.transparent);
@@ -101,6 +99,11 @@ export class Game {
         c.site = i; c.lost = false; break;
       }
       case 'gain': this.add(e[1], e[2]); break;
+      case 'move': {                    // act/3: a cursor on one of the two cells moves to the other
+        const c = this.byId.get(e[1]), i = this.siteAt(e[2], e[3]), j = this.siteAt(e[4], e[5]);
+        if (c && !c.lost) c.site = c.site === i ? j : c.site === j ? i : c.site;
+        break;
+      }
       case 'say': this.messages.push({ text: e[1], pause: false }); break;
       case 'pause': this.messages.push({ text: e[1], pause: true }); break;
       case 'finish': this.over = { message: e[1] }; break;
@@ -179,12 +182,13 @@ export class Game {
     }
     this.queue = [];
     for (const ik of this.g.input_keys) this.sim.setInput(ik.input, this.down.has(ik.code) ? 1 : 0);
-    // 2. act: bindings in clause order, each on the board the previous left
-    let acted = false;
-    for (const b of this.modal ? [] : this.bindings) {
-      const c = this.byId.get(b.cursor);
-      if (c && !c.ready) continue;   // waiting for its update (turns)
-      if (this.guard(b.guard, b, k) && this.apply(b.cursor, b.action, b.dir)) { this.lastChange.set(b.n, k); acted = true; this.spent(c); }
+    // 2. act: the goals of the bindings whose guards hold, in clause order,
+    // each on the board the previous left; a goal acted if it had effects
+    const tc0 = this.turnOf && this.byId.get(this.turnOf);
+    for (const b of this.modal || (tc0 && !tc0.ready) ? [] : this.bindings) {
+      if (!this.guard(b.guard, b, k)) continue;
+      const es = this.run('key', b.n);
+      if (es.length && this.applyEffects(es)) { this.lastChange.set(b.n, k); this.spent(tc0); }
     }
     // 3. simulate a tick's span; with turns(Id), not while Id's cursor is ready
     // to act, and never past its next update
@@ -207,7 +211,7 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- helpers
-  siteAt(x, y) { const N = this.sim.w, H = this.sim.h; return ((y % H + H) % H) * N + ((x % N + N) % N); }
+  siteAt(x, y) { return this.offsetSite(0, x, y); }   // (x, y) on the world's torus, sheared or not
   // neighbour of site i in direction d, on the world's periodic (or sheared) torus
   neighbour(i, d) {
     const W = this.sim.w, H = this.sim.h, [dx, dy] = this.meta.world.neighbours[d], S = this.meta.world.shear || 1;
@@ -216,25 +220,6 @@ export class Game {
     return ((y % H + H) % H) * W + ((x % W + W) % W);
   }
   cursorAt(i) { return this.cursors.some(c => c.site === i); }
-
-  // Apply action `name` in direction `dir` at the cursor. True if the board or
-  // the cursor changed.
-  apply(cursorId, name, dir) {
-    const c = this.byId.get(cursorId); if (!c || c.lost) return false;
-    const g = this.sim.grid(), i = c.site, a = g[i];
-    const j = this.neighbour(i, dir), b = g[j];
-    const act = this.actions.get(`${name}|${dir}|${a}|${b}`);
-    if (!act) return false;
-    const changed = act.c !== a || act.d !== b || act.moves.length > 0;
-    // gain/2 in the action: refused if a stock meter would go below its minimum
-    if (changed && act.gains.some(([m, n]) => n < 0 && !this.affords(m, -n))) return false;
-    g[i] = act.c; g[j] = act.d;
-    // move/1 in the action: a named cursor on one of the two sites moves to the other
-    for (const id of act.moves) { const m = this.byId.get(id); if (m && !m.lost) m.site = m.site === i ? j : m.site === j ? i : m.site; }
-    this.sim.touch(i); this.sim.touch(j);
-    if (changed) for (const [m, n] of act.gains) this.add(m, n);
-    return changed;
-  }
 
   // the site at offset (dx, dy) from site i, on the world's torus
   offsetSite(i, dx, dy) {

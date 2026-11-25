@@ -1,4 +1,4 @@
-// The game layer: keys and guards, actions and the cursor, NPCs in plain
+// The game layer: keys and guards, key goals applying actions (act/3) at the cursor, NPCs in plain
 // Prolog, gain/2 and move/1 (counted and tracked by every kernel), meters, endings, the
 // push whose reaction moves the cursor, respawn, and the compile-time
 // rejections. tests/test_game.mjs OUT_GAME OUT_PUSHER
@@ -17,7 +17,7 @@ const sources = JSON.parse(fs.readFileSync(path.join(cdir, 'sources.json'), 'utf
 const rdc = await require(path.join(cdir, 'rdc_core.js')).create({
   SWIPL: require(path.join(cdir, 'swipl/swipl-web.js')), sources, locateFile: f => path.join(cdir, 'swipl', f) });
 const sourceOf = name => {
-  const fs_ = Object.keys(sources).filter(f => f.startsWith('models/') && f.endsWith('/' + name));
+  const fs_ = Object.keys(sources).filter(f => f.startsWith('models/') && !f.startsWith('models/lib/') && f.endsWith('/' + name));
   if (fs_.length !== 1) throw new Error(`source of ${name}: ${fs_.join(', ') || 'none'}`);
   return fs_[0];
 };
@@ -460,9 +460,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
     assert.ok(r.status !== 0 && r.stderr.includes(kind), `${name}: expected ${kind}, got ${r.stderr.slice(0, 200)}`);
   };
   const base = 'cell(a). cell(b(D)) :- direction(D). r(a, a, a, a, 1.0).\n';
-  reject('undef', base + 'action(go, D, a, a, a, a) :- direction(D).\nkey(x, jump, 0, pressed).\ncursor(player, at(0, 0)).\n',
-         'game_action_undefined');
-  reject('guard', base + 'action(go, D, a, a, a, a) :- direction(D).\nkey(x, go, 0, soon).\n', 'bad_key_guard');
+  reject('undef', base + 'key(x, pressed, jump(1)).\n', 'key_goal_undefined');
+  reject('guard', base + 'go :- true.\nkey(x, soon, go).\n', 'bad_key_guard');
   reject('happen', base + 'happen(inf, x, R) :- R = 1.\n', 'happen_head_not_a_clock');
   reject('writereact', base + 'r(a, b(0), a, a, 1.0) :- write(0, 0, a).\n', 'game_effect_outside_a_trigger');
   reject('readreact', base + 'r(a, b(0), a, a, 1.0) :- read(0, 0, a).\n', 'game_read_outside_a_trigger');

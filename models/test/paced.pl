@@ -7,7 +7,9 @@ clock(me, 1, M) :- npc_step_rate(R), num_dirs(K), M is 1 / (R * K).
 npc_step_rate(1.0).
 r(me, X, me, X, 0.0) :- cell(X).           % (a model needs a reaction; this one never fires)
 turns(player).
-key(right, step, 0, pressed).
-key(left, step, 2, pressed).
+key(right, pressed, act(player, step, 0)).
+key(left, pressed, act(player, step, 2)).
 world_size(64, 8).
 begin :- write(30, 3, me), place(player, 30, 3).
+
+include('../lib/game.pl').   % act/3

@@ -84,9 +84,9 @@ action(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker)) :-
 r(A, B, C, D, 0.5) :- A = c(_, walker), action(wander, _, A, B, C, D).   % wanderers take it at random
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
-key(K, go(D), D, all([latest([up, down, left, right]), repeat(180, 90)])) :- key_dir(K, D).
+key(K, all([latest([up, down, left, right]), repeat(180, 90)]), act(player, go(D), D)) :- key_dir(K, D).
 drop_key(d, 0). drop_key(s, 1). drop_key(a, 2). drop_key(w, 3).
-key(K, drop(D), D, pressed) :- drop_key(K, D).
+key(K, pressed, act(player, drop(D), D)) :- drop_key(K, D).
 
 
 meter(boxes, count(c(plain, box))).
@@ -98,8 +98,9 @@ meter(blocks, stock(3, 0, 3)).
 show(lives, pips(3, '#5fd3e8'), 'LIVES', bottom_left).
 show(blocks, pips(3, '#c9b99a'), 'BLOCKS', bottom_right).
 
-% the board, from rows of characters (models/lib/board.pl)
-include('../lib/board.pl').
+% the board, from rows of characters (models/lib/rows.pl)
+include('../lib/game.pl').   % act/3
+include('../lib/rows.pl').   % draw_rows/1
 world_size(16, 16).
 begin :- rows(Rows), draw_rows(Rows).
 begin :- start(X, Y), place(player, X, Y).

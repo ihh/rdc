@@ -1,28 +1,35 @@
-:- module(rd_game, [ compile_game/3 ]).    % +Model, +CT, -Json (null if none)
+:- module(rd_game, [ compile_game/3,       % +Model, +CT, -Json (null if none)
+                     key_goals/3 ]).       % +Model, +HCs, -[key(Key, Guard, Goal)]
 
-/** <module> The game layer: triggers, keys, actions, meters and display.
+/** <module> The game layer: triggers, keys, meters and display.
 
 Like the painting tools (rd_tools), the game layer edits the board between
 simulation slices and compiles to metadata in model.json. model.wasm and the
-law of the simulation are unchanged. An NPC is a state whose own reactions
-make the same rewrites as the player's actions (rd_actions); the player is a
-state without such reactions. runtime/rd_game.mjs runs the tick loop, and
-rd_play runs the triggers' Prolog while the game is played.
+law of the simulation are unchanged. An action is an ordinary relation the
+model defines: an NPC's reaction calls it, and a key's goal applies it at a
+cursor (act/3 in models/lib/game.pl); the player is a state without such
+reactions. runtime/rd_game.mjs runs the tick loop, and rd_play runs the
+triggers' Prolog while the game is played.
 
-Triggers (ordinary Prolog, run when the game starts or when a clock rings;
-the first proof's effects apply, all of them or none):
+Triggers (ordinary Prolog, run when the game starts, when a clock rings or
+when a key's guard holds; effects apply if the goal succeeds, all or none):
 begin :- Body.                        when the game starts, each clause in order
 happen(Shape, Owner, Rate) :- Body.   a clock for Owner with gamma waits of shape
                                       Shape (inf: regular; 1: exponential) and mean
                                       1/Rate; clauses ringing together run in order
+key(Key, Guard, Goal).                Goal runs when Guard holds; the answers of key/3
+                                      are found at compile time. Guard: pressed,
+                                      released, held, repeat(DelayMs, IntervalMs),
+                                      latest(Keys), cooldown(Ms), all(Gs), any(Gs), not(G)
 Effects, callable in a trigger:
 write(X, Y, State)                    write a cell
 place(Cursor, X, Y)                   put a cursor on a site (making it, the first time)
-gain(Meter, N)                        add N to a meter (also in reactions and actions:
-                                      when that outcome fires; outcomes with different
-                                      effects are different events)
-move(Cursor)                          in a reaction or action: when that outcome fires
-                                      on the cursor's site, the cursor moves to the other
+gain(Meter, N)                        add N to a meter (also in reactions: when that
+                                      outcome fires; outcomes with different effects
+                                      are different events)
+move(Cursor)                          in a reaction: when that outcome fires on the
+                                      cursor's site, the cursor moves to the other (in
+                                      a trigger, under act/3: likewise, for its two cells)
 say(Text)                             a message the player must acknowledge; the world runs
 pause(Text)                           likewise, and the world waits until it is acknowledged
 finish(Text)                          the game ends, showing Text
@@ -31,12 +38,6 @@ read(X, Y, State)                     the board (X, Y unbound: every matching si
 locate(Cursor, X, Y)                  where a cursor is
 measure(Meter, Value)                 a meter's value
 
-action(Name, Dir, A, B, C, D).        the cursor's cell A and its neighbour B in
-                                      direction Dir become C and D
-key(Key, Name, Dir, Guard).           the player's cursor applies Name when Guard
-key(Cursor, Key, Name, Dir, Guard).   holds; Guard: pressed, released, held,
-                                      repeat(DelayMs, IntervalMs), latest(Keys),
-                                      cooldown(Ms), all(Gs), any(Gs), not(G)
 key_code(Key, Code).                  browser key name (default: see default_code/2)
 meter(Name, Spec).                    stock(Initial, Min, Max), count(Pattern),
                                       supply(Particle)
@@ -60,8 +61,8 @@ icon(Pattern, Icon).  icon(Pattern, Icon, Color).   draw cells as an SVG icon:
 Time: a rate of 1 is once a second of real time; the game ticks 60 times a
 second. Rescaling a game's speed is ordinary Prolog: multiply its rates.
 
-Clause order matters as in Prolog: actions take the first clause that
-answers; key/4,5 bindings fire in clause order within a tick.
+Clause order matters as in Prolog: key/3 bindings run in clause order within
+a tick.
 */
 
 :- use_module(rd_load).
@@ -79,22 +80,12 @@ compile_game(Model, CT, Json) :-
 
 game_json(Model, CT, HCs, J) :-
     model_module(Model, M),
-    model_degree(Model, Deg),
     Ctx = ctx(Model, CT, 60),                  % ticks per second (runtime/rd_game.mjs TICKS)
-    % actions
-    findall(H-B, member(hc(H,B,_), HCs), All),
-    include([H-_]>>functor(H, action, 6), All, ActCs),
-    action_table(M, ActCs, Deg, Table),
-    maplist(action_json(Ctx), Table, Actions),
-    findall(N, member(a(N,_,_,_,_,_,_), Table), Ns0), sort(Ns0, Names),
-    % keys
+    % keys: key(Key, Guard, Goal), whose answers are found now; each Goal runs
+    % as a trigger when its guard holds (rd_play, in the same order)
     answers(Model, HCs, key_code(_, _), KCs),
-    answers(Model, HCs, key(_, _, _, _), K4),
-    answers(Model, HCs, key(_, _, _, _, _), K5),
-    findall(key(player, K, N, D, G), member(key(K, N, D, G), K4), Keys4),
-    findall(key(C, K, N, D, G), member(key(C, K, N, D, G), K5), Keys5),
-    append(Keys4, Keys5, KeysT),
-    maplist(key_json(Ctx, KCs, Names), KeysT, Keys),
+    key_goals(Model, HCs, KeysT),
+    maplist(key_json(Ctx, KCs, M), KeysT, Keys),
     % triggers: begin/0, and happen(Shape, Owner, Rate), whose heads give each
     % clock's law (they run in rd_play while the game is played)
     ( memberchk(hc(begin, _, _), HCs) -> Begin = true ; Begin = false ),
@@ -139,7 +130,7 @@ game_json(Model, CT, HCs, J) :-
     % (the first answer of the first cell/1 clause: tabled answers come in no fixed order)
     once(( member(hc(cell(S2), B2, _), HCs), run_bounded(Model, findall(S2, M:B2, [Blank0|_]), blank) )),
     code(CT, Blank0, Blank),
-    J = _{ actions: Actions, begin: Begin, triggers: Triggers,
+    J = _{ begin: Begin, triggers: Triggers,
            keys: Keys, views: Views,
            input_keys: InputKeys,
            transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,
@@ -193,14 +184,6 @@ ticks(TickRate, Ms, T) :-
     ( number(Ms), Ms >= 0 -> true ; rd_error(bad_game_time, Ms) ),
     T is max(1, round(Ms * TickRate / 1000)).
 
-%% actions
-
-action_json(ctx(_, CT, _), a(N, Dir, A, B, C, D, Es),
-            _{ name: NS, dir: Dir, a: As, b: Bs, c: Cs, d: Ds, gains: GJ, moves: MJ }) :-
-    str(N, NS), maplist(code(CT), [A, B, C, D], [As, Bs, Cs, Ds]),
-    findall([MS, G], ( member(gain(Me, G), Es), str(Me, MS) ), GJ),
-    findall(CS, ( member(move(Cu), Es), str(Cu, CS) ), MJ).
-
 %% keys
 
 default_code(up, "ArrowUp").       default_code(down, "ArrowDown").
@@ -212,16 +195,16 @@ key_code_of(KCs, K, Code) :-
     ;   default_code(K, Code) -> true
     ;   atom_string(K, Code) ).
 
-key_json(Ctx, KCs, Names, key(C, K, N, D, G),
-         _{ cursor: CS, key: KS, code: Code, action: NS, dir: DJ, guard: GJ }) :-
-    check_action(Names, N, key(K)),
-    ( integer(D) -> DJ = D ; rd_error(key_direction_not_an_index, key(K, N, D)) ),
-    str(C, CS), str(K, KS), str(N, NS),
+% the key bindings, in clause order (within a clause, the standard order of
+% terms), each ground
+key_goals(Model, HCs, Keys) :- answers(Model, HCs, key(_, _, _), Keys).
+
+key_json(Ctx, KCs, M, key(K, G, Goal), _{ key: KS, code: Code, goal: GS, guard: GJ }) :-
+    ( callable(Goal), functor(Goal, F, A), current_predicate(M:F/A) -> true
+    ; rd_error(key_goal_undefined, key(K, G, Goal)) ),
+    str(K, KS), format(string(GS), '~q', [Goal]),
     key_code_of(KCs, K, Code),
     guard_json(Ctx, KCs, G, GJ).
-
-check_action(Names, N, Where) :-
-    ( memberchk(N, Names) -> true ; rd_error(game_action_undefined, Where-N) ).
 
 guard_json(_, _, pressed, _{ kind: "pressed" }) :- !.
 guard_json(_, _, released, _{ kind: "released" }) :- !.

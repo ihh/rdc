@@ -107,169 +107,14 @@
   "format":"rd-wasm-v3",
   "gains": {"meters": ["lives" ], "offset":23808},
   "game": {
-    "actions": [
-      {
-	"a":"4",
-	"b":"1",
-	"c":"1",
-	"d":"4",
-	"dir":0,
-	"gains": [],
-	"moves": ["player" ],
-	"name":"go(0)"
-      },
-      {
-	"a":"4",
-	"b":"1",
-	"c":"1",
-	"d":"4",
-	"dir":1,
-	"gains": [],
-	"moves": ["player" ],
-	"name":"go(1)"
-      },
-      {
-	"a":"4",
-	"b":"1",
-	"c":"1",
-	"d":"4",
-	"dir":2,
-	"gains": [],
-	"moves": ["player" ],
-	"name":"go(2)"
-      },
-      {
-	"a":"4",
-	"b":"1",
-	"c":"1",
-	"d":"4",
-	"dir":3,
-	"gains": [],
-	"moves": ["player" ],
-	"name":"go(3)"
-      },
-      {
-	"a":"4",
-	"b":"2",
-	"c":"1",
-	"d":"4",
-	"dir":0,
-	"gains": [ ["gems", 1 ] ],
-	"moves": ["player" ],
-	"name":"go(0)"
-      },
-      {
-	"a":"4",
-	"b":"2",
-	"c":"1",
-	"d":"4",
-	"dir":1,
-	"gains": [ ["gems", 1 ] ],
-	"moves": ["player" ],
-	"name":"go(1)"
-      },
-      {
-	"a":"4",
-	"b":"2",
-	"c":"1",
-	"d":"4",
-	"dir":2,
-	"gains": [ ["gems", 1 ] ],
-	"moves": ["player" ],
-	"name":"go(2)"
-      },
-      {
-	"a":"4",
-	"b":"2",
-	"c":"1",
-	"d":"4",
-	"dir":3,
-	"gains": [ ["gems", 1 ] ],
-	"moves": ["player" ],
-	"name":"go(3)"
-      },
-      {"a":"6", "b":"1", "c":"1", "d":"6", "dir":0, "gains": [], "moves": [], "name":"crawl"},
-      {
-	"a":"14",
-	"b":"1",
-	"c":"1",
-	"d":"14",
-	"dir":1,
-	"gains": [],
-	"moves": [],
-	"name":"crawl"
-      },
-      {
-	"a":"22",
-	"b":"1",
-	"c":"1",
-	"d":"22",
-	"dir":2,
-	"gains": [],
-	"moves": [],
-	"name":"crawl"
-      },
-      {
-	"a":"30",
-	"b":"1",
-	"c":"1",
-	"d":"30",
-	"dir":3,
-	"gains": [],
-	"moves": [],
-	"name":"crawl"
-      },
-      {
-	"a":"4",
-	"b":"1",
-	"c":"4",
-	"d":"3",
-	"dir":0,
-	"gains": [ ["stones", -1 ] ],
-	"moves": [],
-	"name":"drop(0)"
-      },
-      {
-	"a":"4",
-	"b":"1",
-	"c":"4",
-	"d":"3",
-	"dir":1,
-	"gains": [ ["stones", -1 ] ],
-	"moves": [],
-	"name":"drop(1)"
-      },
-      {
-	"a":"4",
-	"b":"1",
-	"c":"4",
-	"d":"3",
-	"dir":2,
-	"gains": [ ["stones", -1 ] ],
-	"moves": [],
-	"name":"drop(2)"
-      },
-      {
-	"a":"4",
-	"b":"1",
-	"c":"4",
-	"d":"3",
-	"dir":3,
-	"gains": [ ["stones", -1 ] ],
-	"moves": [],
-	"name":"drop(3)"
-      }
-    ],
     "begin":true,
     "blank":"0",
     "clocked": [],
     "input_keys": [],
     "keys": [
       {
-	"action":"go(1)",
 	"code":"ArrowDown",
-	"cursor":"player",
-	"dir":1,
+	"goal":"act(player,go(1),1)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -280,10 +125,8 @@
 	"key":"down"
       },
       {
-	"action":"go(2)",
 	"code":"ArrowLeft",
-	"cursor":"player",
-	"dir":2,
+	"goal":"act(player,go(2),2)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -294,10 +137,8 @@
 	"key":"left"
       },
       {
-	"action":"go(0)",
 	"code":"ArrowRight",
-	"cursor":"player",
-	"dir":0,
+	"goal":"act(player,go(0),0)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -308,10 +149,8 @@
 	"key":"right"
       },
       {
-	"action":"go(3)",
 	"code":"ArrowUp",
-	"cursor":"player",
-	"dir":3,
+	"goal":"act(player,go(3),3)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -321,38 +160,10 @@
 	},
 	"key":"up"
       },
-      {
-	"action":"drop(2)",
-	"code":"a",
-	"cursor":"player",
-	"dir":2,
-	"guard": {"kind":"pressed"},
-	"key":"a"
-      },
-      {
-	"action":"drop(0)",
-	"code":"d",
-	"cursor":"player",
-	"dir":0,
-	"guard": {"kind":"pressed"},
-	"key":"d"
-      },
-      {
-	"action":"drop(1)",
-	"code":"s",
-	"cursor":"player",
-	"dir":1,
-	"guard": {"kind":"pressed"},
-	"key":"s"
-      },
-      {
-	"action":"drop(3)",
-	"code":"w",
-	"cursor":"player",
-	"dir":3,
-	"guard": {"kind":"pressed"},
-	"key":"w"
-      }
+      {"code":"a", "goal":"act(player,drop(2),2)", "guard": {"kind":"pressed"}, "key":"a"},
+      {"code":"d", "goal":"act(player,drop(0),0)", "guard": {"kind":"pressed"}, "key":"d"},
+      {"code":"s", "goal":"act(player,drop(1),1)", "guard": {"kind":"pressed"}, "key":"s"},
+      {"code":"w", "goal":"act(player,drop(3),3)", "guard": {"kind":"pressed"}, "key":"w"}
     ],
     "meters": [
       {"initial":0, "kind":"stock", "max":999, "min":0, "name":"gems"},

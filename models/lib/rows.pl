@@ -1,4 +1,5 @@
-% Drawing a board in a begin/0 clause (included by models that use it).
+% Drawing a board from rows of characters in a begin/0 clause (included by
+% models that use it).
 %
 % draw_rows(Rows): Rows is a list of atoms, one per row from the top; each
 % character's state is the model's legend(Char, State), written at column X,

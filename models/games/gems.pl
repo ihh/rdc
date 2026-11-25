@@ -35,8 +35,8 @@ palette(_) :- fail.                             % no free painting
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 drop_key(d, 0). drop_key(s, 1). drop_key(a, 2). drop_key(w, 3).
-key(K, go(D), D, all([latest([up, down, left, right]), repeat(160, 80)])) :- key_dir(K, D).
-key(K, drop(D), D, pressed) :- drop_key(K, D).
+key(K, all([latest([up, down, left, right]), repeat(160, 80)]), act(player, go(D), D)) :- key_dir(K, D).
+key(K, pressed, act(player, drop(D), D)) :- drop_key(K, D).
 
 view(player, 7).
 
@@ -72,3 +72,5 @@ scatter(H, _, _, rock) :- H < 22.
 scatter(H, _, _, gem) :- H >= 22, H < 24.
 scatter(H, X, Y, h(D)) :- H =:= 24, D is (X + Y) mod 4.
 scatter(H, _, _, floor) :- H > 24.
+
+include('../lib/game.pl').   % act/3
