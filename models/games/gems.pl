@@ -38,30 +38,35 @@ drop_key(d, 0). drop_key(s, 1). drop_key(a, 2). drop_key(w, 3).
 key(K, go(D), D, all([latest([up, down, left, right]), repeat(160, 80)])) :- key_dir(K, D).
 key(K, drop(D), D, pressed) :- drop_key(K, D).
 
-cursor(player, first(player)).
 view(player, 7).
 
 meter(gems, stock(0, 0, 999)).
 meter(left, count(gem)).
 meter(lives, stock(3, 0, 3)).
 meter(stones, stock(3, 0, 3)).
-refill(stones, 0.25).
-respawn(player, hurt, floor, player, start).
 show(gems, number(3), 'GEMS', top_left).
 show(left, number(3), 'LEFT', top_right).
 show(lives, pips(3, '#5fd3e8'), 'LIVES', bottom_left).
 show(stones, pips(3, '#c9b99a'), 'STONES', bottom_right).
 
-over(meter(lives, eq, 0), 'The hunters caught you').
-over(meter(left, eq, 0), 'Every gem collected').
+% a stone back in stock every four seconds; the endings; and a caught player
+% back at the start (twenty checks a second)
+happen(inf, stones, 0.25) :- gain(stones, 1).
+happen(inf, lost, 20) :- measure(lives, V), V =< 0, finish('The hunters caught you').
+happen(inf, won, 20) :- measure(left, 0), finish('Every gem collected').
+happen(inf, respawn, 20) :-
+    locate(player, X, Y), read(X, Y, hurt), write(X, Y, floor), write(2, 2, player), place(player, 2, 2).
 
 % the cave: a border of rock, a clear corner to start in, and a scatter of
 % rock, gems and hunters from a fixed hash of the coordinates
-level_size(40, 40).
-level_cell(X, Y, rock) :- ( X =:= 0 ; Y =:= 0 ; X =:= 39 ; Y =:= 39 ).
-level_cell(2, 2, player).
-level_cell(X, Y, floor) :- X =< 5, Y =< 5.
-level_cell(X, Y, S) :- hash(X, Y, H), scatter(H, X, Y, S).
+world_size(40, 40).
+begin :- forall(( between(0, 39, X), between(0, 39, Y) ), ( cave(X, Y, S), write(X, Y, S) )).
+begin :- place(player, 2, 2).
+cave(X, Y, S) :-
+    (   ( X =:= 0 ; Y =:= 0 ; X =:= 39 ; Y =:= 39 ) -> S = rock
+    ;   X =:= 2, Y =:= 2 -> S = player
+    ;   X =< 5, Y =< 5 -> S = floor
+    ;   hash(X, Y, H), scatter(H, X, Y, S) ).
 hash(X, Y, H) :- H is ((X * 7919 + Y * 104729 + X * Y * 31) xor (X * Y * Y)) mod 100.
 scatter(H, _, _, rock) :- H < 22.
 scatter(H, _, _, gem) :- H >= 22, H < 24.

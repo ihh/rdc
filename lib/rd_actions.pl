@@ -24,13 +24,10 @@ a state with no such rules: a key, not chance, chooses its action.
 
 % Predicates read only by the game layer, outside the simulation.
 game_pred(action/6). game_pred(key/4). game_pred(key/5). game_pred(key_code/2).
-game_pred(cursor/2). game_pred(meter/2).
-game_pred(show/4). game_pred(over/2).
-game_pred(level/1). game_pred(legend/2).
-game_pred(respawn/5).
+game_pred(begin/0). game_pred(happen/3). game_pred(world_size/2).
+game_pred(meter/2). game_pred(show/4).
 game_pred(view/2). game_pred(icon/2). game_pred(icon/3).
-game_pred(level_size/2). game_pred(level_cell/3).
-game_pred(input_key/2). game_pred(refill/2).
+game_pred(input_key/2).
 game_pred(transparent/1). game_pred(sight/2). game_pred(remember/1).
 game_pred(turns/1). game_pred(rotate/2). game_pred(rotate/3).
 
@@ -52,6 +49,7 @@ action_table(M, Clauses, K, Table) :-
               ( Res == inference_limit_exceeded -> throw(rd(compile_budget_exceeded, action/6)) ; true ),
               append(R0, As, R1)),
           Clauses, [], Raw),
+    forall(member(a(N, Dir, _, _, _, _, Es), Raw), rd_load:no_game_effects(Es, action(N, Dir))),
     forall(member(a(N, Dir, A, B, C, D, _), Raw),
            (   ground(a(N, Dir, A, B, C, D)), integer(Dir), between(0, K1, Dir)
            ->  true

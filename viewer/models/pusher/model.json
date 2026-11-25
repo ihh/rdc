@@ -10,7 +10,7 @@
       "id":0,
       "key_components":0,
       "key_fields": [],
-      "line":22,
+      "line":23,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -23,7 +23,7 @@
       "id":1,
       "key_components":0,
       "key_fields": [],
-      "line":23,
+      "line":24,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -36,20 +36,20 @@
       "id":2,
       "key_components":2,
       "key_fields": ["b@1", "b@2" ],
-      "line":23,
+      "line":24,
       "max_row":1,
       "nonempty_rows":26,
       "table_size":62
     },
     {
-      "clause":"3",
+      "clause":"3.1",
       "copies":2,
       "demoted": [],
       "head":"r(c(G,wait(_)),c(H,none),c(G,none),c(H,player),12.5)",
       "id":3,
       "key_components":0,
       "key_fields": [],
-      "line":26,
+      "line":27,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -62,7 +62,7 @@
       "id":4,
       "key_components":0,
       "key_fields": [],
-      "line":27,
+      "line":28,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -75,7 +75,7 @@
       "id":5,
       "key_components":1,
       "key_fields": ["b@1" ],
-      "line":27,
+      "line":28,
       "max_row":1,
       "nonempty_rows":2,
       "table_size":2
@@ -88,7 +88,7 @@
       "id":6,
       "key_components":1,
       "key_fields": ["b@1" ],
-      "line":27,
+      "line":28,
       "max_row":1,
       "nonempty_rows":2,
       "table_size":2
@@ -101,20 +101,20 @@
       "id":7,
       "key_components":1,
       "key_fields": ["b@1" ],
-      "line":27,
+      "line":28,
       "max_row":1,
       "nonempty_rows":2,
       "table_size":2
     },
     {
-      "clause":"5",
+      "clause":"5.1",
       "copies":2,
       "demoted": [],
       "head":"r(c(G,walker),c(H,player),c(G,walker),c(H,caught),1.0)",
       "id":8,
       "key_components":0,
       "key_fields": [],
-      "line":30,
+      "line":31,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -127,7 +127,7 @@
       "id":9,
       "key_components":2,
       "key_fields": ["a@1", "b@1" ],
-      "line":83,
+      "line":84,
       "max_row":1,
       "nonempty_rows":4,
       "table_size":4
@@ -210,14 +210,14 @@
     "width":7
   },
   "certificate": {
-    "attempt_worst_case":135,
+    "attempt_worst_case":143,
     "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":1,
-    "per_attempt_overhead":297,
+    "per_attempt_overhead":301,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":432,
+    "total_worst_case_per_attempt":444,
     "unit":"wasm instructions executed (static count)"
   },
   "clock_cost": {"fixed":504, "per_tree_level":163, "tree_levels_assumed":8},
@@ -230,18 +230,18 @@
     "valid":true
   },
   "colors": [
-    {"clause":1, "keys": [], "line":39, "ma":"1", "rows": [ [0, 5857387 ] ], "va":"0"},
-    {"clause":2, "keys": [], "line":40, "ma":"31", "rows": [ [0, 1383204 ] ], "va":"19"},
-    {"clause":3, "keys": [], "line":41, "ma":"31", "rows": [ [0, 2902586 ] ], "va":"17"},
-    {"clause":4, "keys": [], "line":42, "ma":"31", "rows": [ [0, 15909198 ] ], "va":"5"},
-    {"clause":5, "keys": [], "line":43, "ma":"31", "rows": [ [0, 15909198 ] ], "va":"13"},
-    {"clause":6, "keys": [], "line":44, "ma":"29", "rows": [ [0, 10514490 ] ], "va":"5"},
-    {"clause":7, "keys": [], "line":45, "ma":"29", "rows": [ [0, 10514490 ] ], "va":"13"},
-    {"clause":8, "keys": [], "line":46, "ma":"29", "rows": [ [0, 6280168 ] ], "va":"21"},
-    {"clause":9, "keys": [], "line":47, "ma":"29", "rows": [ [0, 6280168 ] ], "va":"25"},
-    {"clause":10, "keys": [], "line":48, "ma":"29", "rows": [ [0, 13920984 ] ], "va":"29"},
-    {"clause":11, "keys": [], "line":49, "ma":"29", "rows": [ [0, 16731469 ] ], "va":"9"},
-    {"clause":12, "keys": [], "line":50, "ma":"29", "rows": [ [0, 1383204 ] ], "va":"1"}
+    {"clause":1, "keys": [], "line":40, "ma":"1", "rows": [ [0, 5857387 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":41, "ma":"31", "rows": [ [0, 1383204 ] ], "va":"19"},
+    {"clause":3, "keys": [], "line":42, "ma":"31", "rows": [ [0, 2902586 ] ], "va":"17"},
+    {"clause":4, "keys": [], "line":43, "ma":"31", "rows": [ [0, 15909198 ] ], "va":"5"},
+    {"clause":5, "keys": [], "line":44, "ma":"31", "rows": [ [0, 15909198 ] ], "va":"13"},
+    {"clause":6, "keys": [], "line":45, "ma":"29", "rows": [ [0, 10514490 ] ], "va":"5"},
+    {"clause":7, "keys": [], "line":46, "ma":"29", "rows": [ [0, 10514490 ] ], "va":"13"},
+    {"clause":8, "keys": [], "line":47, "ma":"29", "rows": [ [0, 6280168 ] ], "va":"21"},
+    {"clause":9, "keys": [], "line":48, "ma":"29", "rows": [ [0, 6280168 ] ], "va":"25"},
+    {"clause":10, "keys": [], "line":49, "ma":"29", "rows": [ [0, 13920984 ] ], "va":"29"},
+    {"clause":11, "keys": [], "line":50, "ma":"29", "rows": [ [0, 16731469 ] ], "va":"9"},
+    {"clause":12, "keys": [], "line":51, "ma":"29", "rows": [ [0, 1383204 ] ], "va":"1"}
   ],
   "directional":true,
   "directions": {"vn":"6 distribution classes"},
@@ -249,7 +249,7 @@
   "epochs":"mean",
   "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":3888},
   "format":"rd-wasm-v3",
-  "gains": {"meters": [], "offset":10040},
+  "gains": {"meters": ["lives" ], "offset":10040},
   "game": {
     "actions": [
       {
@@ -259,7 +259,7 @@
 	"d":"3",
 	"dir":0,
 	"gains": [ ["blocks", -1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"drop(0)"
       },
       {
@@ -269,7 +269,7 @@
 	"d":"3",
 	"dir":0,
 	"gains": [ ["blocks", -1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"drop(0)"
       },
       {
@@ -279,7 +279,7 @@
 	"d":"3",
 	"dir":1,
 	"gains": [ ["blocks", -1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"drop(1)"
       },
       {
@@ -289,7 +289,7 @@
 	"d":"3",
 	"dir":1,
 	"gains": [ ["blocks", -1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"drop(1)"
       },
       {
@@ -299,7 +299,7 @@
 	"d":"3",
 	"dir":2,
 	"gains": [ ["blocks", -1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"drop(2)"
       },
       {
@@ -309,7 +309,7 @@
 	"d":"3",
 	"dir":2,
 	"gains": [ ["blocks", -1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"drop(2)"
       },
       {
@@ -319,7 +319,7 @@
 	"d":"3",
 	"dir":3,
 	"gains": [ ["blocks", -1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"drop(3)"
       },
       {
@@ -329,7 +329,7 @@
 	"d":"3",
 	"dir":3,
 	"gains": [ ["blocks", -1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"drop(3)"
       },
       {
@@ -339,7 +339,7 @@
 	"d":"21",
 	"dir":0,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(0)"
       },
       {
@@ -349,7 +349,7 @@
 	"d":"23",
 	"dir":0,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(0)"
       },
       {
@@ -359,7 +359,7 @@
 	"d":"21",
 	"dir":0,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(0)"
       },
       {
@@ -369,7 +369,7 @@
 	"d":"23",
 	"dir":0,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(0)"
       },
       {
@@ -379,7 +379,7 @@
 	"d":"21",
 	"dir":1,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(1)"
       },
       {
@@ -389,7 +389,7 @@
 	"d":"23",
 	"dir":1,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(1)"
       },
       {
@@ -399,7 +399,7 @@
 	"d":"21",
 	"dir":1,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(1)"
       },
       {
@@ -409,7 +409,7 @@
 	"d":"23",
 	"dir":1,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(1)"
       },
       {
@@ -419,7 +419,7 @@
 	"d":"21",
 	"dir":2,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(2)"
       },
       {
@@ -429,7 +429,7 @@
 	"d":"23",
 	"dir":2,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(2)"
       },
       {
@@ -439,7 +439,7 @@
 	"d":"21",
 	"dir":2,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(2)"
       },
       {
@@ -449,7 +449,7 @@
 	"d":"23",
 	"dir":2,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(2)"
       },
       {
@@ -459,7 +459,7 @@
 	"d":"21",
 	"dir":3,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(3)"
       },
       {
@@ -469,7 +469,7 @@
 	"d":"23",
 	"dir":3,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(3)"
       },
       {
@@ -479,7 +479,7 @@
 	"d":"21",
 	"dir":3,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(3)"
       },
       {
@@ -489,7 +489,7 @@
 	"d":"23",
 	"dir":3,
 	"gains": [ ["moves", 1 ] ],
-	"move":"follow",
+	"moves": ["player" ],
 	"name":"go(3)"
       },
       {
@@ -499,7 +499,7 @@
 	"d":"13",
 	"dir":0,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(0)"
       },
       {
@@ -509,7 +509,7 @@
 	"d":"15",
 	"dir":0,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(0)"
       },
       {
@@ -519,7 +519,7 @@
 	"d":"13",
 	"dir":0,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(0)"
       },
       {
@@ -529,7 +529,7 @@
 	"d":"15",
 	"dir":0,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(0)"
       },
       {
@@ -539,7 +539,7 @@
 	"d":"45",
 	"dir":1,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(1)"
       },
       {
@@ -549,7 +549,7 @@
 	"d":"47",
 	"dir":1,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(1)"
       },
       {
@@ -559,7 +559,7 @@
 	"d":"45",
 	"dir":1,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(1)"
       },
       {
@@ -569,7 +569,7 @@
 	"d":"47",
 	"dir":1,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(1)"
       },
       {
@@ -579,7 +579,7 @@
 	"d":"77",
 	"dir":2,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(2)"
       },
       {
@@ -589,7 +589,7 @@
 	"d":"79",
 	"dir":2,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(2)"
       },
       {
@@ -599,7 +599,7 @@
 	"d":"77",
 	"dir":2,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(2)"
       },
       {
@@ -609,7 +609,7 @@
 	"d":"79",
 	"dir":2,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(2)"
       },
       {
@@ -619,7 +619,7 @@
 	"d":"109",
 	"dir":3,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(3)"
       },
       {
@@ -629,7 +629,7 @@
 	"d":"111",
 	"dir":3,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(3)"
       },
       {
@@ -639,7 +639,7 @@
 	"d":"109",
 	"dir":3,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(3)"
       },
       {
@@ -649,7 +649,7 @@
 	"d":"111",
 	"dir":3,
 	"gains": [ ["moves", 1 ] ],
-	"move":"stay",
+	"moves": [],
 	"name":"go(3)"
       },
       {
@@ -659,7 +659,7 @@
 	"d":"29",
 	"dir":0,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -669,7 +669,7 @@
 	"d":"31",
 	"dir":0,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -679,7 +679,7 @@
 	"d":"29",
 	"dir":0,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -689,7 +689,7 @@
 	"d":"31",
 	"dir":0,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -699,7 +699,7 @@
 	"d":"29",
 	"dir":1,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -709,7 +709,7 @@
 	"d":"31",
 	"dir":1,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -719,7 +719,7 @@
 	"d":"29",
 	"dir":1,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -729,7 +729,7 @@
 	"d":"31",
 	"dir":1,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -739,7 +739,7 @@
 	"d":"29",
 	"dir":2,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -749,7 +749,7 @@
 	"d":"31",
 	"dir":2,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -759,7 +759,7 @@
 	"d":"29",
 	"dir":2,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -769,7 +769,7 @@
 	"d":"31",
 	"dir":2,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -779,7 +779,7 @@
 	"d":"29",
 	"dir":3,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -789,7 +789,7 @@
 	"d":"31",
 	"dir":3,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -799,7 +799,7 @@
 	"d":"29",
 	"dir":3,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       },
       {
@@ -809,18 +809,13 @@
 	"d":"31",
 	"dir":3,
 	"gains": [],
-	"move":"follow",
+	"moves": [],
 	"name":"wander"
       }
     ],
+    "begin":true,
+    "blank":"0",
     "clocked": [],
-    "cursors": [
-      {
-	"follows": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"21"} ],
-	"id":"player",
-	"start": {"first": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"21"} ]}
-      }
-    ],
     "input_keys": [],
     "keys": [
       {
@@ -912,269 +907,6 @@
 	"key":"w"
       }
     ],
-    "level": {
-      "cells": [
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"7",
-	"19",
-	"19",
-	"19",
-	"0",
-	"19",
-	"19",
-	"19",
-	"17",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"23",
-	"19",
-	"19",
-	"7",
-	"19",
-	"19",
-	"31",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"17",
-	"19",
-	"19",
-	"19",
-	"7",
-	"19",
-	"19",
-	"19",
-	"19",
-	"17",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"31",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"7",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"17",
-	"19",
-	"19",
-	"19",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"31",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"19",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0",
-	"0"
-      ],
-      "height":16,
-      "width":16
-    },
-    "lives": [ {"cursor":"player", "meter":"lives"} ],
     "meters": [
       {
 	"cases": [ {"keys": [], "ma":"31", "rows": [0 ], "va":"7"} ],
@@ -1185,26 +917,7 @@
       {"initial":3, "kind":"stock", "max":3, "min":0, "name":"lives"},
       {"initial":3, "kind":"stock", "max":3, "min":0, "name":"blocks"}
     ],
-    "over": [
-      {
-	"condition": {
-	  "cases": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"9"} ],
-	  "cursor":"player",
-	  "kind":"under"
-	},
-	"message":"Caught by a wanderer, with no lives left",
-	"result":"lose"
-      },
-      {
-	"condition": {"kind":"meter", "meter":"boxes", "n":0, "op":"eq"},
-	"message":"Every box is on a goal",
-	"result":"win"
-      }
-    ],
-    "refills": [ {"meter":"blocks", "rate":0.1} ],
-    "respawns": [ {"cursor":"player", "residue": [ ["9", "17" ],  ["11", "19" ] ], "site":"start", "spawn":"23"} ],
     "rotations":null,
-    "scroll":null,
     "show": [
       {
 	"corner":"top_left",
@@ -1232,14 +945,18 @@
       }
     ],
     "sights": [],
-    "sim_rate":1.0,
-    "strip":null,
-    "tick_rate":60,
+    "size": [16, 16 ],
     "transparent":null,
+    "triggers": [
+      {"owner":"blocks", "rate":0.1, "shape":"inf"},
+      {"owner":"lost", "rate":20, "shape":"inf"},
+      {"owner":"won", "rate":20, "shape":"inf"},
+      {"owner":"respawn", "rate":20, "shape":"inf"}
+    ],
     "turns":null,
     "views": []
   },
-  "grid_offset":10040,
+  "grid_offset":10056,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {"comps": [ ["a@2:3 8->3" ] ], "origins": [ [1, 4 ] ], "unit_sizes": [3 ], "units":1},
@@ -1301,12 +1018,12 @@
   "initial_pages":1,
   "inputs": [],
   "kernel": {
-    "clocked_worst_case":2299,
+    "clocked_worst_case":2311,
     "direct_worst_case":null,
     "hysteresis":1.5,
     "kind":"switching",
-    "sum_tree_worst_case":2064,
-    "uniformized_worst_case":432
+    "sum_tree_worst_case":2076,
+    "uniformized_worst_case":444
   },
   "mean_field": {
     "exact_rates":true,
@@ -1315,7 +1032,8 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
   },
-  "module_bytes":16573,
+  "module_bytes":16882,
+  "moves": {"cursors": ["player" ], "offset":10048},
   "plan": {
     "analyser_bound":25.0,
     "cases":10,
@@ -1332,7 +1050,7 @@
   "source":"pusher.pl",
   "state_bits":7,
   "states":29,
-  "table_bytes":9784,
+  "table_bytes":9796,
   "time_mode":null,
   "time_rates": [],
   "tools": {
@@ -1414,9 +1132,11 @@
     ]
   },
   "unfolding": [
-    "clause 2 (line 23): unfolded blocks/1 into 2 branch(es), est. table 156 -> 127",
-    "clause 4 (line 27): unfolded settled/1 into 4 branch(es), est. table 156 -> 135",
-    "clause 6 (line 83): unfolded action/7 into 1 branch(es), est. table 15,408 -> 36"
+    "clause 2 (line 24): unfolded blocks/1 into 2 branch(es), est. table 156 -> 127",
+    "clause 3 (line 27): unfolded move/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 4 (line 28): unfolded settled/1 into 4 branch(es), est. table 156 -> 135",
+    "clause 5 (line 31): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 6 (line 84): unfolded action/6 into 1 branch(es), est. table 15,408 -> 36"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

@@ -8,14 +8,28 @@ import assert from 'node:assert/strict';
 import { instantiate, decode, randomState } from '../runtime/rd_runtime.mjs';
 import { ToolBox } from '../runtime/rd_tools.mjs';
 import { Game } from '../runtime/rd_game.mjs';
+import { createRequire } from 'node:module';
+
+// the triggers run on the WebAssembly build of SWI-Prolog, as in the viewer
+const require = createRequire(import.meta.url);
+const cdir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../viewer/compiler');
+const sources = JSON.parse(fs.readFileSync(path.join(cdir, 'sources.json'), 'utf8'));
+const rdc = await require(path.join(cdir, 'rdc_core.js')).create({
+  SWIPL: require(path.join(cdir, 'swipl/swipl-web.js')), sources, locateFile: f => path.join(cdir, 'swipl', f) });
+const sourceOf = name => {
+  const fs_ = Object.keys(sources).filter(f => f.startsWith('models/') && f.endsWith('/' + name));
+  if (fs_.length !== 1) throw new Error(`source of ${name}: ${fs_.join(', ') || 'none'}`);
+  return fs_[0];
+};
 
 async function setup(dir, seed = 1) {
   const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`));
   const sim = await instantiate(fs.readFileSync(`${dir}/model.wasm`), meta);
-  const game = new Game(sim, meta, null);
+  rdc.play.load(sourceOf(meta.source));
+  const game = new Game(sim, meta, null, rdc.play);
   const N = game.levelSize(); sim.configure(N, N); sim.seed(seed);
   game.box = new ToolBox(meta, { decode, randomState });
-  game.loadLevel(); game.seed = seed; game.start();
+  game.seed = seed; game.start();
   return { sim, game, meta, N, term: i => decode(meta.cell_type, sim.grid()[i]) };
 }
 const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, turnsDir, hexDir, pacedDir] = process.argv.slice(2);
@@ -118,7 +132,9 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(Math.floor(game.meters.get('blocks')), 2, 'a drop that cannot happen costs nothing');
   tap('s'); tap('a');
   assert.equal(Math.floor(game.meters.get('blocks')), 0);
-  g[me.site - N] = g[start]; sim.touch(me.site - N);   // clear it (the start cell is empty floor)
+  const none = g[start - 1];                          // (empty floor, left of the start)
+  assert.equal(term(start - 1), 'c(plain,none)');
+  g[me.site - N] = none; sim.touch(me.site - N);      // clear it
   tap('w');
   assert.equal(term(me.site - N), 'c(plain,none)', 'no stock: nothing placed');
   // a wanderer beside the player catches them: the reaction takes a life,
@@ -137,10 +153,13 @@ const R = 'ArrowRight', U = 'ArrowUp';
     game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();   // off the start
     catchMe();
     assert.equal(game.meters.get('lives'), life, 'the catch took one life');
+    for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { g[i] = none; sim.touch(i); }   // no second catch
+    for (let k = 0; k < 4; k++) game.tick();          // the respawn clock rings twenty times a second
     assert.equal(me.site, start, 'respawned at the start');
     assert.equal(term(start), 'c(plain,player)');
   }
   catchMe();
+  for (let k = 0; k < 4; k++) game.tick();
   assert.equal(game.meters.get('lives'), 0);
   assert.ok(game.over && game.over.message === 'Caught by a wanderer, with no lives left', 'no lives left: the game is over');
   assert.equal(term(me.site), 'c(plain,caught)', 'and no respawn after the end');
@@ -201,7 +220,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
 {
   const { game, term, N } = await setup(gemsDir, 1);
   assert.equal(N, 40);
-  assert.equal(term(2 * N + 2), 'player', 'level_cell placed the player and the cursor');
+  assert.equal(term(2 * N + 2), 'player', 'begin/0 placed the player and the cursor');
+  assert.equal(game.byId.get('player').site, 2 * N + 2);
   assert.equal(term(0), 'rock');
   assert.equal(game.views.get('player'), 7);
   assert.ok(game.meters.get('left') > 0);
@@ -443,7 +463,10 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('undef', base + 'action(go, D, a, a, a, a) :- direction(D).\nkey(x, jump, 0, pressed).\ncursor(player, at(0, 0)).\n',
          'game_action_undefined');
   reject('guard', base + 'action(go, D, a, a, a, a) :- direction(D).\nkey(x, go, 0, soon).\n', 'bad_key_guard');
-  reject('legend', base + "level(['aq']). legend(a, a).\n", 'level_char_without_legend');
+  reject('happen', base + 'happen(inf, x, R) :- R = 1.\n', 'happen_head_not_a_clock');
+  reject('writereact', base + 'r(a, b(0), a, a, 1.0) :- write(0, 0, a).\n', 'game_effect_outside_a_trigger');
+  reject('readreact', base + 'r(a, b(0), a, a, 1.0) :- read(0, 0, a).\n', 'game_read_outside_a_trigger');
+  reject('writedef', base + 'write(1, 2, 3).\n', 'reserved_predicate');
   reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
   reject('input', base + 'q(X) :- input(w, X).\n', 'input_outside_reaction');
   reject('gainnum', base + 'r(a, b(0), a, a, 1.0) :- gain(m, lots).\n', 'gain_needs_a_meter_and_a_number');

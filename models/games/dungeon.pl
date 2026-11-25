@@ -60,7 +60,6 @@ key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 key(K, go(D), D, all([latest([up, down, left, right]), repeat(220, 110)])) :- key_dir(K, D).
 key(space, fire, D, pressed) :- direction(D).   % fire is defined only the way you face
 
-cursor(player, first(me(_))).
 sight(player, 8).
 remember(player).
 view(player, 9).
@@ -72,22 +71,28 @@ meter(left, count(coin)).
 meter(score, stock(0, 0, 99999)).
 meter(lives, stock(3, 0, 3)).
 meter(bolts, stock(5, 0, 5)).
-refill(bolts, 0.01).
-respawn(player, dead, floor, me(0), start).
 show(gold, number(2), 'GOLD', top_left).
 show(score, number(4), 'SCORE', top_right).
 show(lives, pips(3, '#7fe0ff'), 'LIVES', bottom_left).
 show(bolts, pips(5, '#fff2a8'), 'BOLTS', bottom_right).
 
-over(meter(lives, eq, 0), 'The wolves got you').
-over(meter(left, eq, 0), 'All the gold is yours').
+% a bolt back in stock every 100 seconds; the endings; and a dead player back
+% at the start (twenty checks a second)
+happen(inf, bolts, 0.01) :- gain(bolts, 1).
+happen(inf, lost, 20) :- measure(lives, V), V =< 0, finish('The wolves got you').
+happen(inf, won, 20) :- measure(left, 0), finish('All the gold is yours').
+happen(inf, respawn, 20) :-
+    locate(player, X, Y), read(X, Y, dead), write(X, Y, floor), write(3, 3, me(0)), place(player, 3, 3).
 
 % the dungeon: rooms of floor cut from rock by a fixed hash, a clear start
-level_size(36, 36).
-level_cell(X, Y, wall) :- ( X =:= 0 ; Y =:= 0 ; X =:= 35 ; Y =:= 35 ).
-level_cell(3, 3, me(0)).
-level_cell(X, Y, floor) :- X =< 6, Y =< 6.
-level_cell(X, Y, S) :- cave(X, Y, S).
+world_size(36, 36).
+begin :- forall(( between(0, 35, X), between(0, 35, Y) ), ( site(X, Y, S), write(X, Y, S) )).
+begin :- place(player, 3, 3).
+site(X, Y, S) :-
+    (   ( X =:= 0 ; Y =:= 0 ; X =:= 35 ; Y =:= 35 ) -> S = wall
+    ;   X =:= 3, Y =:= 3 -> S = me(0)
+    ;   X =< 6, Y =< 6 -> S = floor
+    ;   once(cave(X, Y, S)) ).
 cave(X, Y, wall) :- ( X mod 9 =:= 0 ; Y mod 9 =:= 0 ), \+ door(X, Y).
 cave(X, Y, S) :- \+ ( ( X mod 9 =:= 0 ; Y mod 9 =:= 0 ), \+ door(X, Y) ),
     H is ((X * 7919 + Y * 104729) xor (X * Y * 31)) mod 100, inside(H, X, Y, S).

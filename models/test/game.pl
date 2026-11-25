@@ -15,20 +15,22 @@ r(A, B, C, D, 2.0) :- A = w(npc), action(walk, _, A, B, C, D).   % NPCs walk at 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 key(K, go(D), D, all([latest([up, down, left, right]), repeat(180, 90)])) :- key_dir(K, D).
 
-cursor(player, first(me)).
-
 meter(score, stock(0, 0, 1000)).
 meter(steps, stock(0, 0, 1000)).
 meter(coins, count(coin)).
 show(score, number(4), 'SCORE', top_left).
 
-over(meter(coins, eq, 0), 'All coins eaten').
-over(after(60000), 'Out of time').
+happen(inf, eaten, 20) :- measure(coins, 0), finish('All coins eaten').
+happen(inf, timeout, 0.0166666666666667) :- finish('Out of time').   % once, after 60 s
 
 color(empty, '#000000'). color(wall, '#777777'). color(me, '#55ccff').
 color(w(_), '#dd66dd'). color(coin, '#ffcc33').
 
-level(['########################',
+include('../lib/board.pl').
+world_size(24, 9).
+begin :- rows(Rows), draw_rows(Rows).
+begin :- once(read(X, Y, me)), place(player, X, Y).
+rows(['########################',
        '#                      #',
        '#   @                  #',
        '#                      #',

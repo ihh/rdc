@@ -88,7 +88,6 @@ key(K, go(D), D, all([latest([up, down, left, right]), repeat(180, 90)])) :- key
 drop_key(d, 0). drop_key(s, 1). drop_key(a, 2). drop_key(w, 3).
 key(K, drop(D), D, pressed) :- drop_key(K, D).
 
-cursor(player, first(c(_, player))).
 
 meter(boxes, count(c(plain, box))).
 meter(moves, stock(0, 0, 99999)).
@@ -96,15 +95,26 @@ show(boxes, number(2), 'BOXES LEFT', top_left).
 show(moves, number(4), 'MOVES', top_right).
 meter(lives, stock(3, 0, 3)).
 meter(blocks, stock(3, 0, 3)).
-refill(blocks, 0.1).
-respawn(player, c(G, caught), c(G, none), c(plain, player), start).
 show(lives, pips(3, '#5fd3e8'), 'LIVES', bottom_left).
 show(blocks, pips(3, '#c9b99a'), 'BLOCKS', bottom_right).
 
-over(meter(lives, eq, 0), 'Caught by a wanderer, with no lives left').
-over(meter(boxes, eq, 0), 'Every box is on a goal').
+% the board, from rows of characters (models/lib/board.pl)
+include('../lib/board.pl').
+world_size(16, 16).
+begin :- rows(Rows), draw_rows(Rows).
+begin :- start(X, Y), place(player, X, Y).
+start(X, Y) :- rows(Rows), find_in_rows(Rows, '@', X, Y).
 
-level(['################',
+% a block back in stock every ten seconds; the endings; and a caught player
+% back at the start (twenty checks a second)
+happen(inf, blocks, 0.1) :- gain(blocks, 1).
+happen(inf, lost, 20) :- measure(lives, V), V =< 0, finish('Caught by a wanderer, with no lives left').
+happen(inf, won, 20) :- measure(boxes, 0), finish('Every box is on a goal').
+happen(inf, respawn, 20) :-
+    locate(player, X, Y), read(X, Y, c(G, caught)), write(X, Y, c(G, none)),
+    start(SX, SY), write(SX, SY, c(plain, player)), place(player, SX, SY).
+
+rows(['################',
        '#      #       #',
        '#  $   #   .   #',
        '#   @  $  w    #',

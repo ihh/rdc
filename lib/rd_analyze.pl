@@ -259,6 +259,7 @@ tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I
           error(instantiation_error, _),
           ( TVs \== [] -> rd_error(time_used_outside_rate, clause(I, Line, Desc))
           ; rd_error(instantiation_error_in_body, clause(I, Line, Desc)) )),
+    forall(( member(_-Outs1, Raw), member(o(_,_,_,_,_,_,Gs1), Outs1) ), no_game_effects(Gs1, clause(I, Line))),
     process_rows(Raw, CT, PassRecs, I-Line-Desc, Rows0, CopySets, Demote),
     (   Demote \== [] -> sort(Demote, Idxs), Result = demote(Idxs)
     ;   consistent_copies(CopySets, PassRecs, Copies, Bad),

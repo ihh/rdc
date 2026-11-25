@@ -1,18 +1,20 @@
 // The game layer's tick loop (lib/rd_game.pl compiles the predicates). Like
 // the painting tools, it edits the board between simulation slices and never
-// enters the kernel. No DOM: the viewer feeds it key events and draws it.
+// enters the kernel. Triggers (begin/0, happen/3) are Prolog, run by `play`
+// (lib/rd_play.pl on the WebAssembly build of SWI-Prolog, through
+// viewer/compiler/rdc_core.js). No DOM: the viewer feeds it key events and
+// draws it.
 import { prepareCases, matches } from './rd_tools.mjs';
 
 export const TICKS = 60;              // game ticks per second of real time
 
 export class Game {
-  constructor(sim, meta, box) {
+  constructor(sim, meta, box, play = null) {
     const g = meta.game;
-    this.sim = sim; this.meta = meta; this.box = box; this.g = g;
+    this.sim = sim; this.meta = meta; this.box = box; this.g = g; this.play = play;
     this.dt = 1 / TICKS;                          // simulated time per tick: a rate of 1 is once a second
     this.actions = new Map(g.actions.map(a => [`${a.name}|${a.dir}|${a.a}|${a.b}`,
       { c: BigInt(a.c), d: BigInt(a.d), gains: a.gains, moves: a.moves }]));
-    this.respawnSpecs = g.respawns.map(r => ({ ...r, residue: new Map(r.residue.map(([a, b]) => [BigInt(a), BigInt(b)])), spawn: BigInt(r.spawn) }));
     this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
     this.clocked = new Set((g.clocked || []).map(BigInt));   // states with clock/2,3
     this.transparent = g.transparent && prepareCases(g.transparent);
@@ -27,27 +29,31 @@ export class Game {
     }));
     this.bindings = g.keys.map((b, n) => ({ ...b, n }));
     this.meterSpecs = g.meters.map(m => ({ ...m, cases: m.cases && prepareCases(m.cases) }));
-    this.overs = g.over.map(o => ({ ...o, condition: prepCond(o.condition) }));
+    // happen/3 clauses with the same owner share one clock (the first
+    // clause's shape, mean one over their total rate); owners in clause order
+    this.owners = [];
+    g.triggers.forEach((t, k) => {
+      let o = this.owners.find(o => o.owner === t.owner);
+      if (!o) this.owners.push(o = { owner: t.owner, shape: t.shape === 'inf' ? Infinity : t.shape, total: 0, clauses: [] });
+      o.total += t.rate; o.clauses.push({ k, rate: t.rate });
+    });
   }
 
-  // The board a level describes is square: the larger of its sides, filled
-  // with the level's first state beyond them. Configure the simulation with
-  // this size.
+  // world_size/2: the board is square, the larger of its sides. Configure
+  // the simulation with this size (null: the viewer's choice).
   levelSize() {
-    const L = this.g.level; if (!L) return null;
-    const N = Math.max(3, L.width, L.height), S = this.meta.world.shear || 1;
+    if (!this.g.size) return null;
+    const N = Math.max(3, ...this.g.size), S = this.meta.world.shear || 1;
     return S > 1 ? Math.ceil(N / S) * S : N;
   }
-  loadLevel() {
-    const L = this.g.level, N = this.sim.w, grid = this.sim.grid();
-    grid.fill(BigInt(L.cells[0]));
-    for (let y = 0; y < L.height; y++) for (let x = 0; x < L.width; x++) grid[y * N + x] = BigInt(L.cells[y * L.width + x]);
-  }
 
-  // Cursors, meters and input state from the board as it is now.
+  // Start the game: with world_size/2 the board starts blank (the first
+  // state), then begin/0 runs, each clause on the board the last one left.
   start() {
     const sim = this.sim, grid = sim.grid();
     this.k = 0; this.t0 = sim.time(); this.over = null; this.log = []; this.script = null;
+    this.messages = [];               // say/1 and pause/1, waiting to be acknowledged
+    this.rng = splitmix(this.seed ?? 1);
     // turns(Id): the world stops while Id's cursor is ready to act, and runs
     // to the cursor's next update after each action: its cell's clock event,
     // read from the clocked kernel, to which a switching module is held.
@@ -58,20 +64,84 @@ export class Game {
     this.order = [];                  // codes in press order, latest last
     this.pressed = new Set(); this.released = new Set(); this.queue = [];
     this.lastChange = new Map();      // binding -> tick it last changed the board
-    this.cursors = this.g.cursors.map(c => {
-      const cur = { id: c.id, site: 0, lost: false };
-      if (c.start.at) cur.site = this.siteAt(c.start.at[0], c.start.at[1]);
-      else {
-        const cs = prepareCases(c.start.first), i = grid.findIndex(x => matches(cs, x));
-        if (i >= 0) cur.site = i; else cur.lost = true;
-      }
-      cur.start = cur.site; cur.ready = true; cur.readyAt = null; cur.unpaced = false;
-      return cur;
-    });
-    this.byId = new Map(this.cursors.map(c => [c.id, c]));
-    this.byId = new Map(this.cursors.map(c => [c.id, c]));
+    this.cursors = []; this.byId = new Map();   // place/3 makes them
     this.meters = new Map(this.meterSpecs.map(m => [m.name, m.kind === 'stock' ? m.initial : 0]));
+    if (this.g.size) { grid.fill(BigInt(this.g.blank)); for (let i = 0; i < grid.length; i++) sim.touch(i); }
     this.updateMeters();
+    if (this.play) {
+      this.play.seed(this.seed ?? 1);
+      for (let i = 0; i < this.play.counts.begin; i++) { this.applyEffects(this.run('begin', i)); this.updateMeters(); }
+    }
+    for (const o of this.owners) o.next = this.t0 + this.wait(o);
+  }
+
+  // A trigger's run in Prolog, with the board, cursors and meters as they are now.
+  run(kind, i) {
+    const g = this.sim.grid(), W = this.sim.w;
+    globalThis.rdCell = (x, y) => String(g[this.siteAt(x, y)]);
+    globalThis.rdSites = c => { const v = BigInt(c), out = []; for (let i = 0; i < g.length; i++) if (g[i] === v) out.push([i % W, Math.floor(i / W)]); return out; };
+    globalThis.rdCells = () => Array.from(g, (v, i) => [i % W, Math.floor(i / W), String(v)]);
+    globalThis.rdLocate = id => { const c = this.byId.get(id); return c && !c.lost ? [c.site % W, Math.floor(c.site / W)] : []; };
+    globalThis.rdMeasure = m => this.meters.has(m) ? this.meters.get(m) : 'none';
+    return this.play.run(kind, i);
+  }
+  // A trigger's effects, in order, all or none: none if a stock meter would
+  // go below its minimum. True if they applied.
+  applyEffects(es) {
+    const spend = new Map();
+    for (const e of es) if (e[0] === 'gain') spend.set(e[1], (spend.get(e[1]) || 0) + e[2]);
+    for (const [m, n] of spend) if (n < 0 && !this.affords(m, -n)) return false;
+    const g = this.sim.grid();
+    for (const e of es) switch (e[0]) {
+      case 'write': { const i = this.siteAt(e[1], e[2]); g[i] = BigInt(e[3]); this.sim.touch(i); break; }
+      case 'place': {
+        const i = this.siteAt(e[2], e[3]);
+        let c = this.byId.get(e[1]);
+        if (!c) { c = { id: e[1], site: i, start: i, lost: false, ready: true, readyAt: null, unpaced: false }; this.cursors.push(c); this.byId.set(c.id, c); }
+        c.site = i; c.lost = false; break;
+      }
+      case 'gain': this.add(e[1], e[2]); break;
+      case 'say': this.messages.push({ text: e[1], pause: false }); break;
+      case 'pause': this.messages.push({ text: e[1], pause: true }); break;
+      case 'finish': this.over = { message: e[1] }; break;
+    }
+    return true;
+  }
+  // The message the player must acknowledge (say/1, pause/1), if any.
+  get modal() { return this.messages && this.messages.length ? this.messages[0] : null; }
+  ack() { if (!this.queue.some(e => e[0] === 'ok')) this.queue.push(['ok']); }
+
+  // The wait to an owner's next ring: gamma, shape `shape`, mean 1/total
+  // (shape inf: exactly the mean; 1: exponential).
+  wait(o) {
+    const mean = 1 / o.total;
+    if (o.shape === Infinity) return mean;
+    return gamma(this.rng, o.shape) * mean / o.shape;
+  }
+  // Run the simulation to time T, stopping at each ring on the way, where
+  // the owners' clauses run in clause order.
+  advanceTo(T) {
+    for (;;) {
+      if (this.over || (this.modal && this.modal.pause)) return;
+      let t = Infinity;
+      for (const o of this.owners) if (o.next < t) t = o.next;
+      if (t > T) { this.runSlice(T); return; }
+      this.runSlice(t);
+      for (const o of this.owners) {
+        if (o.next !== t || this.over || (this.modal && this.modal.pause)) continue;
+        let u = this.rng() * o.total, cl = o.clauses[o.clauses.length - 1];
+        for (const c of o.clauses) { u -= c.rate; if (u < 0) { cl = c; break; } }
+        this.updateMeters();
+        this.applyEffects(this.run('happen', cl.k));
+        o.next = t + this.wait(o);
+      }
+    }
+  }
+  // the cursors' sites go to the kernel, where reactions with move/1 move them
+  runSlice(T) {
+    for (const c of this.cursors) this.sim.setCursor(c.id, c.lost ? -1 : c.site);
+    this.sim.runUntil(T);
+    for (const c of this.cursors) { const s = this.sim.getCursor(c.id); if (s !== null && s >= 0) c.site = s; }
   }
 
   keyDown(code) { this.queue.push(['down', code]); }
@@ -95,7 +165,9 @@ export class Game {
     this.pressed.clear(); this.released.clear();
     const events = this.script ? (this.script.get(k) || []) : this.queue;
     for (const [ev, code, pcode] of events) {
-      this.log.push(ev === 'paint' ? [k, ev, code, pcode] : [k, ev, code]);
+      this.log.push(ev === 'paint' ? [k, ev, code, pcode] : ev === 'ok' ? [k, ev] : [k, ev, code]);
+      if (ev === 'ok') { this.messages.shift(); continue; }
+      if (ev === 'down' && this.modal) continue;          // no play until the message is acknowledged
       if (ev === 'paint') { const p = this.box && this.box.particles.find(q => q.code === BigInt(pcode)); if (p) this.box.place(this.sim, code, p); continue; }
       if (ev === 'down' && !this.down.has(code)) {
         this.down.set(code, k); this.pressed.add(code);
@@ -109,32 +181,28 @@ export class Game {
     for (const ik of this.g.input_keys) this.sim.setInput(ik.input, this.down.has(ik.code) ? 1 : 0);
     // 2. act: bindings in clause order, each on the board the previous left
     let acted = false;
-    for (const b of this.bindings) {
+    for (const b of this.modal ? [] : this.bindings) {
       const c = this.byId.get(b.cursor);
       if (c && !c.ready) continue;   // waiting for its update (turns)
       if (this.guard(b.guard, b, k) && this.apply(b.cursor, b.action, b.dir)) { this.lastChange.set(b.n, k); acted = true; this.spent(c); }
     }
     // 3. simulate a tick's span; with turns(Id), not while Id's cursor is ready
     // to act, and never past its next update
-    // the cursors' sites, where reactions with move/1 find and move them
-    for (const c of this.cursors) this.sim.setCursor(c.id, c.lost ? -1 : c.site);
+    // (the triggers' clocks ring on the way; a pause/1 message stops the world)
     const before = this.sim.time(), tc = this.turnOf && this.byId.get(this.turnOf);
-    if (!tc) this.sim.runUntil(this.t0 + (k + 1) * this.dt);
-    else if (tc.unpaced) this.sim.runUntil(this.sim.time() + this.dt);   // nothing to pace by
+    if (this.modal && this.modal.pause) this.t0 += this.dt;   // the world waits for the acknowledgement
+    else if (!tc) this.advanceTo(this.t0 + (k + 1) * this.dt);
+    else if (tc.unpaced) this.advanceTo(this.sim.time() + this.dt);   // nothing to pace by
     else if (tc.ready) { /* the world waits for the player */ }
-    else this.sim.runUntil(Math.min(this.sim.time() + this.dt, tc.readyAt));
-    for (const c of this.cursors) { const s = this.sim.getCursor(c.id); if (s !== null && s >= 0) c.site = s; }
+    else this.advanceTo(Math.min(this.sim.time() + this.dt, tc.readyAt));
     for (const c of this.cursors) this.wake(c);
     const advanced = Number.isFinite(this.sim.time()) ? this.sim.time() - before : 0;
-    // 4. what reactions scored (gain/2, counted by the kernel), refills
+    // 4. what reactions scored (gain/2, counted by the kernel)
     for (const [meter, n] of Object.entries(this.sim.takeGains())) this.add(meter, n);
     if (this.box) this.box.advance(advanced);
-    for (const r of this.g.refills) this.add(r.meter, r.rate * advanced);   // refill/2
-    // 5. meters, 6. endings, 7. respawns, if the game goes on
+    // 5. meters
     this.updateMeters();
     this.k = k + 1;
-    for (const o of this.overs) if (this.cond(o.condition)) { this.over = { message: o.message }; break; }
-    if (!this.over) for (const r of this.respawnSpecs) this.respawn(r);
     return !this.over;
   }
 
@@ -267,21 +335,6 @@ export class Game {
     return null;
   }
 
-  // The state under the cursor calls for a respawn: write the residue there,
-  // the spawn state at the site (if the painting rules allow it now; else try
-  // again next tick), and move the cursor.
-  respawn(r) {
-    const c = this.byId.get(r.cursor); if (!c) return;
-    const g = this.sim.grid(), under = g[c.site];
-    if (!r.residue.has(under)) return;
-    const to = r.site === 'start' ? c.start : this.siteAt(r.site[0], r.site[1]);
-    const p = this.box && this.box.particles.find(q => q.code === r.spawn);
-    if (to !== c.site && p && p.over && !this.box.mayReplace(p, g[to])) return;
-    g[c.site] = r.residue.get(under); g[to] = r.spawn;
-    this.sim.touch(c.site); this.sim.touch(to);
-    c.site = to; c.lost = false;
-  }
-
   affords(meter, n) {
     const m = this.meterSpecs.find(s => s.name === meter);
     return !m || m.kind !== 'stock' || this.meters.get(meter) - n >= m.min;
@@ -325,23 +378,25 @@ export class Game {
     }
     throw new Error('unknown guard ' + G.kind);
   }
-  cond(C) {
-    switch (C.kind) {
-      case 'under': { const c = this.byId.get(C.cursor); return !!c && matches(C.cases, this.sim.grid()[c.site]); }
-      case 'meter': { const v = this.meters.get(C.meter); return C.op === 'le' ? v <= C.n : C.op === 'ge' ? v >= C.n : v === C.n; }
-      case 'after': return this.k >= C.ticks;
-      case 'all': return C.of.every(x => this.cond(x));
-      case 'any': return C.of.some(x => this.cond(x));
-      case 'not': return !this.cond(C.of);
-    }
-    throw new Error('unknown condition ' + C.kind);
-  }
 }
 
-
-function prepCond(C) {
-  if (C.kind === 'under') return { ...C, cases: prepareCases(C.cases) };
-  if (C.kind === 'all' || C.kind === 'any') return { ...C, of: C.of.map(prepCond) };
-  if (C.kind === 'not') return { ...C, of: prepCond(C.of) };
-  return C;
+// A seeded generator (SplitMix32), so that triggers' clocks replay.
+function splitmix(seed) {
+  let x = seed >>> 0;
+  return () => {
+    x = (x + 0x9e3779b9) >>> 0; let z = x;
+    z = Math.imul(z ^ (z >>> 16), 0x85ebca6b) >>> 0; z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35) >>> 0;
+    return ((z ^ (z >>> 16)) >>> 0) / 4294967296;
+  };
+}
+// Gamma(k, 1) (Marsaglia and Tsang; for k < 1, boosted by U^(1/k))
+function gamma(rng, k) {
+  if (k < 1) return gamma(rng, k + 1) * Math.pow(1 - rng(), 1 / k);
+  const d = k - 1 / 3, c = 1 / Math.sqrt(9 * d);
+  for (;;) {
+    let x, v;
+    do { const u1 = 1 - rng(), u2 = rng(); x = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2); v = 1 + c * x; } while (v <= 0);
+    v = v * v * v; const u = 1 - rng();
+    if (Math.log(u) < 0.5 * x * x + d - d * v + d * Math.log(v)) return d * v;
+  }
 }

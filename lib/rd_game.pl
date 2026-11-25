@@ -1,12 +1,35 @@
 :- module(rd_game, [ compile_game/3 ]).    % +Model, +CT, -Json (null if none)
 
-/** <module> The game layer: cursors, keys, actions, meters and endings.
+/** <module> The game layer: triggers, keys, actions, meters and display.
 
 Like the painting tools (rd_tools), the game layer edits the board between
 simulation slices and compiles to metadata in model.json. model.wasm and the
 law of the simulation are unchanged. An NPC is a state whose own reactions
 make the same rewrites as the player's actions (rd_actions); the player is a
-state without such reactions. runtime/rd_game.mjs runs the tick loop.
+state without such reactions. runtime/rd_game.mjs runs the tick loop, and
+rd_play runs the triggers' Prolog while the game is played.
+
+Triggers (ordinary Prolog, run when the game starts or when a clock rings;
+the first proof's effects apply, all of them or none):
+begin :- Body.                        when the game starts, each clause in order
+happen(Shape, Owner, Rate) :- Body.   a clock for Owner with gamma waits of shape
+                                      Shape (inf: regular; 1: exponential) and mean
+                                      1/Rate; clauses ringing together run in order
+Effects, callable in a trigger:
+write(X, Y, State)                    write a cell
+place(Cursor, X, Y)                   put a cursor on a site (making it, the first time)
+gain(Meter, N)                        add N to a meter (also in reactions and actions:
+                                      when that outcome fires; outcomes with different
+                                      effects are different events)
+move(Cursor)                          in a reaction or action: when that outcome fires
+                                      on the cursor's site, the cursor moves to the other
+say(Text)                             a message the player must acknowledge; the world runs
+pause(Text)                           likewise, and the world waits until it is acknowledged
+finish(Text)                          the game ends, showing Text
+Reads, in a trigger:
+read(X, Y, State)                     the board (X, Y unbound: every matching site)
+locate(Cursor, X, Y)                  where a cursor is
+measure(Meter, Value)                 a meter's value
 
 action(Name, Dir, A, B, C, D).        the cursor's cell A and its neighbour B in
                                       direction Dir become C and D
@@ -15,16 +38,10 @@ key(Cursor, Key, Name, Dir, Guard).   holds; Guard: pressed, released, held,
                                       repeat(DelayMs, IntervalMs), latest(Keys),
                                       cooldown(Ms), all(Gs), any(Gs), not(G)
 key_code(Key, Code).                  browser key name (default: see default_code/2)
-cursor(Id, Start).                    Start: at(X, Y) or first(Pattern)
 meter(Name, Spec).                    stock(Initial, Min, Max), count(Pattern),
                                       supply(Particle)
 show(Meter, Style, Label, Corner).    number(Digits), bar(Max, Color), pips(Max, Color)
-over(Condition, Message).             the game ends, showing Message, when Condition
-                                      holds: under(Cursor, Pattern),
-                                      meter(M, Op, N) (Op: le, ge, eq), after(Ms),
-                                      all(Cs), any(Cs), not(C)
-level(Rows).  legend(Char, State).    the initial board, one atom per row; or
-level_size(W, H).  level_cell(X, Y, State).   a generated one (first clause wins)
+world_size(W, H).                     the board (sites nothing writes hold the first state)
 input_key(Input, Key).                input(Input, V) in a rate is 1 while Key is held
 transparent(Pattern).                 cells that sight passes (default: all)
 sight(Id, Radius).  remember(Id).     draw only what the cursor can see; remember: and,
@@ -35,20 +52,6 @@ turns(Id).                            the world waits for a key at each update o
                                       state without one is not waited for
 rotate(Pattern, Dir).                 turn a state's icon toward Dir (icons face up);
 rotate(Pattern, Dir, Degrees).        Degrees turns art that faces elsewhere
-gain(Meter, N)                        a goal, anywhere in the proof of a reaction or an
-                                      action: when that outcome fires (or the action
-                                      changes the board), N is added to the meter;
-                                      outcomes with different effects are different
-                                      events (rd_load:with_effects/2). An action is
-                                      refused if a stock meter would go below its minimum
-move(Cursor)                          a goal, anywhere likewise: when that outcome
-                                      fires on the cursor's site, the cursor moves to
-                                      the other site of the two
-refill(Meter, Rate).                  a stock meter gains Rate per unit of simulated time
-respawn(Id, Pattern, Residue, Spawn, Site).  when the state under the cursor matches
-                                      Pattern and the game goes on: write Residue
-                                      there (it may share Pattern's variables), Spawn
-                                      at Site (at(X, Y) or start), and move the cursor
 view(Id, Radius).                     show only the (2R+1)^2 window around the cursor
 icon(Pattern, Icon).  icon(Pattern, Icon, Color).   draw cells as an SVG icon:
                                       'lorc/ghost' (game-icons.net, CC BY 3.0) or
@@ -57,8 +60,8 @@ icon(Pattern, Icon).  icon(Pattern, Icon, Color).   draw cells as an SVG icon:
 Time: a rate of 1 is once a second of real time; the game ticks 60 times a
 second. Rescaling a game's speed is ordinary Prolog: multiply its rates.
 
-Clause order matters as in Prolog: actions and over/2 take the first clause
-that answers; key/4,5 bindings fire in clause order within a tick.
+Clause order matters as in Prolog: actions take the first clause that
+answers; key/4,5 bindings fire in clause order within a tick.
 */
 
 :- use_module(rd_load).
@@ -84,10 +87,6 @@ game_json(Model, CT, HCs, J) :-
     action_table(M, ActCs, Deg, Table),
     maplist(action_json(Ctx), Table, Actions),
     findall(N, member(a(N,_,_,_,_,_,_), Table), Ns0), sort(Ns0, Names),
-    % refills of stock meters
-    answers(Model, HCs, refill(_, _), RfT),
-    findall(_{ meter: MS, rate: Rt }, ( member(refill(Me, Rt), RfT),
-                                       ( number(Rt), Rt >= 0 -> true ; rd_error(bad_refill, refill(Me, Rt)) ), str(Me, MS) ), Refills),
     % keys
     answers(Model, HCs, key_code(_, _), KCs),
     answers(Model, HCs, key(_, _, _, _), K4),
@@ -96,18 +95,15 @@ game_json(Model, CT, HCs, J) :-
     findall(key(C, K, N, D, G), member(key(C, K, N, D, G), K5), Keys5),
     append(Keys4, Keys5, KeysT),
     maplist(key_json(Ctx, KCs, Names), KeysT, Keys),
-    % cursors
-    answers_open(Model, HCs, cursor(_, _), Cs),
-    maplist(cursor_json(Ctx), Cs, Cursors),
-    % meters, display, endings
+    % triggers: begin/0, and happen(Shape, Owner, Rate), whose heads give each
+    % clock's law (they run in rd_play while the game is played)
+    ( memberchk(hc(begin, _, _), HCs) -> Begin = true ; Begin = false ),
+    findall(T, ( member(hc(H, _, L), HCs), functor(H, happen, 3), trigger_json(H, L, T) ), Triggers),
+    % meters and display
     answers_open(Model, HCs, meter(_, _), Ms),
     maplist(meter_json(Ctx), Ms, Meters),
     answers(Model, HCs, show(_, _, _, _), Ss),
     maplist(show_json, Ss, Shows),
-    answers_open(Model, HCs, over(_, _), Os),
-    maplist(over_json(Ctx), Os, Overs),
-    answers_open(Model, HCs, respawn(_, _, _, _, _), Rsp),
-    maplist(respawn_json(Ctx, M), Rsp, Respawns),
     answers(Model, HCs, input_key(_, _), IKs),
     findall(_{ input: IS, code: Code }, ( member(input_key(I, K), IKs), str(I, IS), key_code_of(KCs, K, Code) ), InputKeys),
     answers_open(Model, HCs, transparent(_), Trs),
@@ -121,7 +117,7 @@ game_json(Model, CT, HCs, J) :-
     % turns(Id): the world waits for the player at each update of Id's cell
     one(Model, HCs, turns, null, Turns),
     (   Turns == null -> TurnsJ = null
-    ;   atomic(Turns), \+ number(Turns), memberchk(cursor(Turns, _), Cs) -> str(Turns, TurnsJ)
+    ;   atom(Turns) -> str(Turns, TurnsJ)
     ;   rd_error(turns_needs_a_cursor, turns(Turns)-'turns(Id) names a cursor; the length of a turn is the clock of its cell (clock/2,3)') ),
     answers_open(Model, HCs, rotate(_, _), Rots2),
     answers_open(Model, HCs, rotate(_, _, _), Rots3),
@@ -135,13 +131,28 @@ game_json(Model, CT, HCs, J) :-
     run_bounded(Model, findall(S0, ( M:CellG, once(( member(H-B, ClkCs), copy_term(H-B, H1-B1),
                                                      arg(1, H1, Pat1), Pat1 = Pat, M:B1 )) ), CS0), clocked_states),
     sort(CS0, CSs), findall(C, ( member(S1, CSs), code(CT, S1, C) ), Clocked),
-    level_json(Model, CT, HCs, Level),
-    J = _{ actions: Actions, refills: Refills,
-           keys: Keys, respawns: Respawns, views: Views,
+    % world_size(W, H): the board; blank: the state of a site nothing writes
+    answers(Model, HCs, world_size(_, _), WSz),
+    (   WSz = [world_size(Wd, Ht)|_]
+    ->  ( integer(Wd), integer(Ht), Wd >= 1, Ht >= 1, Wd * Ht =< 1 << 20 -> Size = [Wd, Ht] ; rd_error(bad_world_size, Wd-Ht) )
+    ;   Size = null ),
+    % (the first answer of the first cell/1 clause: tabled answers come in no fixed order)
+    once(( member(hc(cell(S2), B2, _), HCs), run_bounded(Model, findall(S2, M:B2, [Blank0|_]), blank) )),
+    code(CT, Blank0, Blank),
+    J = _{ actions: Actions, begin: Begin, triggers: Triggers,
+           keys: Keys, views: Views,
            input_keys: InputKeys,
            transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,
-           cursors: Cursors, meters: Meters,
-           show: Shows, over: Overs, level: Level }.
+           meters: Meters, show: Shows, size: Size, blank: Blank }.
+
+% happen(Shape, Owner, Rate): gamma waits of shape Shape (inf: regular, 1:
+% exponential) and mean 1/Rate, for the owner's one clock
+trigger_json(happen(Sh, Ow, R), L, _{ shape: ShJ, owner: OS, rate: R }) :-
+    (   ground(Ow), ( Sh == inf ; number(Sh), Sh > 0 ), number(R), R > 0
+    ->  true
+    ;   rd_error(happen_head_not_a_clock, line(L, happen(Sh, Ow, R))-'happen(Shape, Owner, Rate): Shape a number or inf, Owner ground, Rate a positive number') ),
+    ( Sh == inf -> ShJ = "inf" ; ShJ = Sh ),
+    format(string(OS), '~q', [Ow]).
 
 %% helpers
 
@@ -225,14 +236,6 @@ guard_json(Ctx, KCs, any(Gs), _{ kind: "any", of: Js }) :- !, maplist(guard_json
 guard_json(Ctx, KCs, not(G), _{ kind: "not", of: J }) :- !, guard_json(Ctx, KCs, G, J).
 guard_json(_, _, G, _) :- rd_error(bad_key_guard, G).
 
-%% cursors
-
-cursor_json(Ctx, cursor(Id, Start), _{ id: IdS, start: SJ }) :-
-    ( atomic(Id) -> str(Id, IdS) ; rd_error(bad_cursor_id, Id) ),
-    (   Start = at(X, Y), integer(X), integer(Y) -> SJ = _{ at: [X, Y] }
-    ;   Start = first(P) -> cases(Ctx, P, Cs), SJ = _{ first: Cs }
-    ;   rd_error(bad_cursor_start, cursor(Id, Start)) ).
-
 %% meters
 
 meter_json(Ctx, meter(N, Spec), J) :-
@@ -254,21 +257,6 @@ show_json(show(Me, Style, Label, Corner), _{ meter: MS, style: SJ, label: LS, co
     ;   Style = pips(Mx, Col), integer(Mx) -> str(Col, CoS), SJ = _{ kind: "pips", max: Mx, color: CoS }
     ;   rd_error(bad_show_style, Style) ).
 
-%% endings
-
-over_json(Ctx, over(Cond, Msg), _{ message: MS, condition: CJ }) :-
-    str(Msg, MS), cond_json(Ctx, Cond, CJ).
-
-cond_json(Ctx, under(C, P), _{ kind: "under", cursor: CS, cases: Cs }) :- !, str(C, CS), cases(Ctx, P, Cs).
-cond_json(_, meter(M, Op, N), _{ kind: "meter", meter: MS, op: OS, n: N }) :- !,
-    ( memberchk(Op, [le, ge, eq]), number(N) -> true ; rd_error(bad_meter_condition, meter(M, Op, N)) ),
-    str(M, MS), str(Op, OS).
-cond_json(ctx(_,_,TR), after(Ms), _{ kind: "after", ticks: T }) :- !, ticks(TR, Ms, T).
-cond_json(Ctx, all(Cs), _{ kind: "all", of: Js }) :- !, maplist(cond_json(Ctx), Cs, Js).
-cond_json(Ctx, any(Cs), _{ kind: "any", of: Js }) :- !, maplist(cond_json(Ctx), Cs, Js).
-cond_json(Ctx, not(C), _{ kind: "not", of: J }) :- !, cond_json(Ctx, C, J).
-cond_json(_, C, _) :- rd_error(bad_over_condition, C).
-
 %% rotation of icons
 
 rotate_json(_, _, [], null) :- !.
@@ -278,56 +266,3 @@ rotate_json(ctx(Model, CT, _), M, Rots, Pairs) :-
     length(Ss, NS), ( NS =< 65536 -> true ; rd_error(rotate_table_over_budget, NS) ),
     findall([C, D, Deg], ( member(S, Ss), once(( member(rotate(P, D, Deg), Rots), \+ S \= P, S = P, integer(D), number(Deg) )),
                            code(CT, S, C) ), Pairs).
-
-%% respawn
-
-% The residue is a function of the state under the cursor: tabulated over the
-% states that match the pattern.
-respawn_json(ctx(Model, CT, _), M, respawn(Id, P, Res, Spawn, Site),
-             _{ cursor: IS, residue: Pairs, spawn: SC, site: SJ }) :-
-    str(Id, IS),
-    CellG = cell(P),
-    run_bounded(Model, findall(P-Res, ( M:CellG, ground(Res) ), PRs0), respawn),
-    sort(PRs0, PRs),
-    ( PRs == [] -> rd_error(respawn_pattern_matches_no_state, P) ; true ),
-    length(PRs, NP), ( NP =< 65536 -> true ; rd_error(respawn_table_over_budget, NP) ),
-    findall([PC, RC], ( member(P1-R1, PRs), code(CT, P1, PC), code(CT, R1, RC) ), Pairs),
-    ( ground(Spawn) -> code(CT, Spawn, SC) ; rd_error(respawn_spawn_not_ground, Spawn) ),
-    (   Site == start -> SJ = "start"
-    ;   Site = at(X, Y), integer(X), integer(Y) -> SJ = [X, Y]
-    ;   rd_error(bad_respawn_site, Site) ).
-
-%% the level
-
-% Either rows of characters with a legend, or a size and a state per site
-% (computed, for generated levels). Both become the codes of all W x H sites,
-% row by row.
-level_json(Model, CT, HCs, J) :-
-    answers(Model, HCs, level(_), Ls),
-    answers(Model, HCs, level_size(_, _), LSz),
-    (   Ls = [level(Rows)|_]
-    ->  ( is_list(Rows), Rows \== [] -> true ; rd_error(bad_level, Rows) ),
-        maplist([R, Cs]>>( atom_chars(R, Cs) ), Rows, CharRows),
-        answers(Model, HCs, legend(_, _), Leg),
-        ( Leg = [legend(Fill, _)|_] -> true ; rd_error(level_without_legend, Rows) ),
-        findall(Ch-S, member(legend(Ch, S), Leg), Pairs),
-        length(Rows, H), foldl([Cs, M0, M1]>>( length(Cs, L), M1 is max(M0, L) ), CharRows, 0, Wd),
-        findall(S, ( between(1, H, Y), nth1(Y, CharRows, Cs), between(1, Wd, X),
-                     ( nth1(X, Cs, Ch) -> true ; Ch = Fill ),
-                     ( memberchk(Ch-S, Pairs) -> true ; rd_error(level_char_without_legend, Ch) ) ), States)
-    ;   LSz = [level_size(Wd, H)|_]
-    ->  ( integer(Wd), integer(H), Wd >= 1, H >= 1, Wd * H =< 1 << 20 -> true ; rd_error(bad_level_size, Wd-H) ),
-        model_module(Model, M),
-        findall(B-Bd, ( member(hc(Hd, Bd, _), HCs), functor(Hd, level_cell, 3), B = Hd ), LCs),
-        findall(S, ( between(0, H, Y0), Y0 < H, between(0, Wd, X0), X0 < Wd,
-                     ( first_level_cell(Model, M, LCs, X0, Y0, S) -> true ; rd_error(level_cell_missing, X0-Y0) ) ),
-                States)
-    ;   States = [] ),
-    (   States == [] -> J = null
-    ;   maplist(code(CT), States, Codes),
-        J = _{ width: Wd, height: H, cells: Codes } ).
-
-first_level_cell(Model, M, LCs, X, Y, S) :-
-    member(level_cell(X1, Y1, S1)-B, LCs), copy_term(level_cell(X1, Y1, S1)-B, level_cell(X, Y, S)-B1),
-    run_bounded(Model, findall(S, once(M:B1), [S]), level_cell), !,
-    ( ground(S) -> true ; rd_error(level_cell_not_ground, X-Y) ).

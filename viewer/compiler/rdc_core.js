@@ -50,7 +50,28 @@
       const r = swipl.prolog.query(`( nb_current(rd_last_model, M) -> rd_repl:repl_text(M, T, S) ; S = "error: compile a model first" )`, { T: text }).once();
       return r.success ? String(r.S) : 'error: ' + log.slice(-3).join(' ');
     }
-    return { compile, query };
+    // Play: load a model's triggers (lib/rd_play.pl) and run them. The game
+    // sets the board functions on globalThis first (runtime/rd_game.mjs).
+    // library(wasm) reaches JavaScript through `window`; under node, where
+    // there is none, globalThis stands in.
+    if (typeof window === 'undefined') globalThis.window = globalThis;
+    function playLoad(path, text) {
+      log = [];
+      if (text !== undefined) write('/rdc/' + path, text);
+      const r = swipl.prolog.query('catch((atom_string(F, P), rd_play:play_load(F, C), C = _{begin: B, happen: H}), E, (print_message(error, E), fail))', { P: path }).once();
+      if (!r.success) throw new Error('could not load the model for play\n' + log.slice(-5).join('\n'));
+      return (play.counts = { begin: r.B, happen: r.H });
+    }
+    function playSeed(seed) { swipl.prolog.query('rd_play:play_seed(S)', { S: seed }).once(); }
+    function playRun(kind, i) {
+      const r = swipl.prolog.query('rd_play:play_run(K, I, J)', { K: kind, I: i }).once();
+      if (!r.success) throw new Error(`${kind} ${i} failed: ` + log.slice(-3).join(' '));
+      const out = JSON.parse(String(r.J));
+      if (!Array.isArray(out)) throw new Error(`${kind} ${i}: ${out.error}`);
+      return out;
+    }
+    const play = { load: playLoad, seed: playSeed, run: playRun, counts: { begin: 0, happen: 0 } };
+    return { compile, query, play };
   }
   const api = { create };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

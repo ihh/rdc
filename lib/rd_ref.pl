@@ -44,7 +44,8 @@ ref_clause_outcomes(Model, rc(I,H,Body,Line,_), A, B, Outs) :-
     ( nb_current(rd_time, Now) -> true ; Now = 0.0 ),
     bind_time(Body0, Now, Body1),
     ( A1 = A, B1 = B ->
-        run_bounded(Model, findall(o(C,D,R)-G, with_effects(M:Body1, G), Raw), clause(I,Line))
+        run_bounded(Model, findall(o(C,D,R)-G, with_effects(M:Body1, G), Raw), clause(I,Line)),
+        forall(member(_-G1, Raw), no_game_effects(G1, clause(I, Line)))
     ; Raw = [] ),
     maplist([O-G, O1-G]>>check_outcome(Model, I, Line, A, B, O, O1), Raw, Checked),
     sort(Checked, Outs0),             % one event per distinct answer (set semantics)

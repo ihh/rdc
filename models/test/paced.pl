@@ -9,7 +9,5 @@ r(me, X, me, X, 0.0) :- cell(X).           % (a model needs a reaction; this one
 turns(player).
 key(right, step, 0, pressed).
 key(left, step, 2, pressed).
-cursor(player, first(me)).
-level_size(64, 8).
-level_cell(30, 3, me).
-level_cell(_, _, empty).
+world_size(64, 8).
+begin :- write(30, 3, me), place(player, 30, 3).

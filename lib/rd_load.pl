@@ -15,7 +15,14 @@
                      rd_error/2,            % +Kind, +Detail (throws)
                      with_effects/2,        % :Goal, -Effects (the proof's gain/2 and move/1 calls)
                      '$rd_gain'/2,          % gain/2 in model modules
-                     '$rd_move'/1           % move/1 in model modules
+                     '$rd_move'/1,          % move/1 in model modules
+                     '$rd_effect'/1,        % write/3, place/3, say/1, pause/1, finish/1
+                     '$rd_read'/3,          % read/3 (the board, in a trigger)
+                     '$rd_locate'/3,        % locate/3 (a cursor's site, in a trigger)
+                     '$rd_measure'/2,       % measure/2 (a meter, in a trigger)
+                     game_effect/1,         % ?Effect: an effect only a trigger may have
+                     no_game_effects/2,     % +Effects, +Where
+                     builtin_goal/1         % ?Name/Arity: the goals load_model injects
                    ]).
 
 /** <module> Load a reaction-diffusion model into a sandboxed, tabled module.
@@ -148,8 +155,15 @@ allowed_builtin(atomic(_)).    allowed_builtin(compound(_)).
 allowed_builtin(functor(_,_,_)). allowed_builtin(arg(_,_,_)). allowed_builtin(_ =.. _).
 allowed_builtin(time(_)).      % reaction bodies only (checked in load_model)
 allowed_builtin(input(_,_)).   % reaction bodies only: a game input in [0, 1]
+allowed_builtin(forall(_,_)). allowed_builtin(once(_)).
+allowed_builtin(findall(_,_,_)). allowed_builtin(aggregate_all(_,_,_)). allowed_builtin(length(_,_)).
+allowed_builtin(random_between(_,_,_)). allowed_builtin(random_member(_,_)).
+allowed_builtin(atom_chars(_,_)). allowed_builtin(atom_length(_,_)). allowed_builtin(sub_atom(_,_,_,_,_)).
+allowed_builtin(atomic_list_concat(_,_)). allowed_builtin(atomic_list_concat(_,_,_)).
 
-control((_,_)). control((_;_)). control((_->_)). control(\+ _).
+control((_,_)). control((_;_)). control((_->_)). control(\+ _). control(forall(_,_)). control(once(_)).
+% goals inside a term (the rest of the term is data)
+inner_goal(findall(_, G, _), G). inner_goal(aggregate_all(_, G, _), G).
 
 %!  load_model(+File, +Options, -Model)
 %   Options: inference_limit(N) (compile-time budget per top-level query).
@@ -170,10 +184,10 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     % time(T) may appear only in reaction bodies
     forall(( member(t(H2,B2,L2,_), Terms01), \+ functor(H2, r, 5), body_call(B2, pos, time/1, _) ),
            rd_error(time_outside_reaction, line(L2, H2))),
-    % gain(Meter, N) and move(Cursor) are built-ins a model may call
-    % anywhere, but not define
-    forall(( member(t(H7,_,L7,_), Terms01), ( functor(H7, gain, 2) ; functor(H7, move, 1) ) ),
-           ( functor(H7, F7, A7), rd_error(reserved_predicate, line(L7, F7/A7)) )),
+    % the built-in goals (gain/2, move/1, and the board, cursor, meter and
+    % message goals of triggers) may be called anywhere, but not defined
+    forall(( member(t(H7,_,L7,_), Terms01), functor(H7, F7, A7), builtin_goal(F7/A7) ),
+           rd_error(reserved_predicate, line(L7, F7/A7))),
     % input(Name, V) likewise; the names, in order, index the kernel's inputs
     forall(( member(t(H3,B3,L3,_), Terms01), \+ functor(H3, r, 5), body_call(B3, pos, input/2, _) ),
            rd_error(input_outside_reaction, line(L3, H3))),
@@ -208,7 +222,8 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     % they are called in: the effects of each proof travel with its outcome
     % (with_effects/2), so outcomes that differ only in their effects are
     % distinct events (rd_analyze)
-    Other = [t(gain(Me, N), '$rd_gain'(Me, N), 0, []), t(move(Cu), '$rd_move'(Cu), 0, [])|Other0],
+    findall(t(G, B, 0, []), builtin_clause(G, B), BuiltinGoals),
+    append(BuiltinGoals, Other0, Other),
     defined_preds(Other, Defined),
     % a model may not redefine a Prolog builtin (it would fail obscurely later)
     forall(( member(F/A, Defined), functor(G, F, A), predicate_property(system:G, built_in) ),
@@ -294,6 +309,7 @@ check_clause(t(H,B,Line,_), Defined) :-
 check_body(V, _, Line) :- var(V), !, rd_error(variable_goal, line(Line)).
 check_body(G, Defined, Line) :- control(G), !,
     G =.. [_|Args], forall(member(X, Args), check_body(X, Defined, Line)).
+check_body(G, Defined, Line) :- inner_goal(G, I), !, check_body(I, Defined, Line).
 check_body(G, Defined, Line) :-
     ( callable(G) -> true ; rd_error(goal_not_callable, line(Line, G)) ),
     functor(G, F, A),
@@ -327,6 +343,7 @@ reaches(C, From, To) :- memberchk(From-Ns, C), memberchk(To, Ns).
 body_call(V, _, _, _) :- var(V), !, fail.
 body_call(\+ G, _, Q, neg) :- !, body_call(G, neg, Q, _).
 body_call(G, Pol, Q, Pol2) :- control(G), !, G =.. [_|Args], member(X, Args), body_call(X, Pol, Q, Pol2).
+body_call(G, Pol, Q, Pol2) :- inner_goal(G, I), !, body_call(I, Pol, Q, Pol2).
 body_call(G, Pol, F/A, Pol) :- functor(G, F, A).
 
 install_module(M, Terms, Defined) :- install_module(M, Terms, Defined, []).
@@ -334,7 +351,8 @@ install_module(M, Terms, Defined, Untabled) :-
     ( current_module(M) -> true
     ; tmp_file_stream(text, Tmp, S),
       format(S, ':- module(~q, []).~n', [M]),
-      format(S, ':- import(rd_load:(\'$rd_gain\'/2)).~n:- import(rd_load:(\'$rd_move\'/1)).~n', []),
+      forall(member(I, ['$rd_gain'/2, '$rd_move'/1, '$rd_effect'/1, '$rd_read'/3, '$rd_locate'/3, '$rd_measure'/2]),
+             format(S, ':- import(rd_load:(~q)).~n', [I])),
       forall(member(P, Defined),
              ( memberchk(P, Untabled) -> format(S, ':- discontiguous ~q.~n', [P])
              ; format(S, ':- table ~q.~n:- discontiguous ~q.~n', [P, P]) )),
@@ -393,6 +411,41 @@ run_bounded(model(_,_,_,Opts,_), Goal, What) :-
 option_default(Opt, Opts, Default) :-
     ( memberchk(Opt, Opts) -> true ; arg(1, Opt, Default) ).
 
+% The built-in goals, as clauses in every model module. gain/2 and move/1
+% are side effects of a proof, in a reaction, an action or a trigger. The
+% rest belong to triggers (begin/0, happen/3), which run while the game is
+% played: write/3, place/3, say/1, pause/1 and finish/1 are effects, and
+% read/3, locate/3 and measure/2 read the game as it is.
+builtin_clause(gain(Me, N), '$rd_gain'(Me, N)).
+builtin_clause(move(Cu), '$rd_move'(Cu)).
+builtin_clause(write(X, Y, S), '$rd_effect'(write(X, Y, S))).
+builtin_clause(place(Id, X, Y), '$rd_effect'(place(Id, X, Y))).
+builtin_clause(say(T), '$rd_effect'(say(T))).
+builtin_clause(pause(T), '$rd_effect'(pause(T))).
+builtin_clause(finish(T), '$rd_effect'(finish(T))).
+builtin_clause(read(X, Y, S), '$rd_read'(X, Y, S)).
+builtin_clause(locate(Id, X, Y), '$rd_locate'(Id, X, Y)).
+builtin_clause(measure(M, V), '$rd_measure'(M, V)).
+builtin_goal(F/A) :- builtin_clause(G, _), functor(G, F, A).
+
+game_effect(write(_, _, _)). game_effect(place(_, _, _)).
+game_effect(say(_)). game_effect(pause(_)). game_effect(finish(_)).
+
+'$rd_effect'(E) :- rd_effect(E).
+
+% Reactions and actions are tabulated before the game runs, so their effects
+% are gain/2 and move/1 only.
+no_game_effects(Es, Where) :-
+    ( member(E, Es), game_effect(E) -> rd_error(game_effect_outside_a_trigger, Where-E) ; true ).
+
+% The board, the cursors and the meters exist only while a game is played:
+% rd_play sets the hook rd_load:board_hook/1 to the module that reaches them.
+:- dynamic board_hook/1.
+'$rd_read'(X, Y, S) :- game_hook(read(X, Y, S), H), H:board_read(X, Y, S).
+'$rd_locate'(Id, X, Y) :- game_hook(locate(Id, X, Y), H), H:board_locate(Id, X, Y).
+'$rd_measure'(M, V) :- game_hook(measure(M, V), H), H:board_measure(M, V).
+game_hook(G, H) :- ( board_hook(H) -> true ; rd_error(game_read_outside_a_trigger, G) ).
+
 %!  with_effects(:Goal, -Effects)
 %   Run Goal, and return the side effects of the proof found, sorted:
 %   gain(Meter, Total) per meter (an atom; the amounts, numbers, summed), and
@@ -406,7 +459,8 @@ with_effects(Goal, Effects) :-
     findall(M-N, member(gain(M, N), E1), G0), msort(G0, G1), sum_gains(G1, Gains),
     findall(move(C), member(move(C), E1), Ms),
     findall(gain(M, N), member(M-N, Gains), GEs),
-    append(GEs, Ms, E2), sort(E2, Effects).
+    include(game_effect, E1, Gs),
+    append([GEs, Ms, Gs], E2), sort(E2, Effects).
 sum_gains([], []).
 sum_gains([M-N|T], Out) :-
     ( atom(M), number(N) -> true ; rd_error(gain_needs_a_meter_and_a_number, gain(M, N)) ),
@@ -416,16 +470,21 @@ sum_gains([M-N|T], Out) :-
 '$rd_move'(C) :-
     ( atom(C) -> true ; rd_error(move_needs_a_cursor, move(C)) ),
     rd_effect(move(C)).
+% In a reaction or an action the effects belong to the proof (backtrackable).
+% In a trigger they are performed as Prolog output is, in the order they are
+% called and kept on backtracking, so effects inside forall/2 count.
+:- dynamic trigger_effect/1.
 rd_effect(E) :-
-    ( nb_current('$rd_effects', L) -> true ; L = [] ),
-    b_setval('$rd_effects', [E|L]).
+    (   board_hook(_) -> assertz(trigger_effect(E))
+    ;   ( nb_current('$rd_effects', L) -> true ; L = [] ),
+        b_setval('$rd_effects', [E|L]) ).
 
 % gain/2, move/1 and the predicates that reach them through the call graph
 gain_callers(Terms, Defined, Callers) :-
     findall(P-Q, ( member(t(H,B,_,_), Terms), functor(H, F, A), P = F/A,
                    body_call(B, _, Q, _), memberchk(Q, Defined) ), Es0),
     sort(Es0, Es),
-    gain_reach([gain/2, move/1], Es, Callers).
+    findall(P, builtin_goal(P), Bs), gain_reach(Bs, Es, Callers).
 gain_reach(Set, Es, Out) :-
     findall(P, ( member(P-Q, Es), memberchk(Q, Set), \+ memberchk(P, Set) ), New0), sort(New0, New),
     ( New == [] -> Out = Set ; append(Set, New, Set1), gain_reach(Set1, Es, Out) ).

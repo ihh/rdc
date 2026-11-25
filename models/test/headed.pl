@@ -8,9 +8,6 @@ action(crawl, D, h(W, D), empty, empty, h(W, D)) :- member(W, [npc, me]), direct
 dir(h(npc, D), D, 1). dir(h(npc, _), _, 0).
 r(A, B, C, D, 1.0) :- A = h(npc, _), action(crawl, _, A, B, C, D).
 key(t, crawl, D, pressed) :- direction(D).        % crawling exists only along the heading
-cursor(player, at(5, 5)).
 color(empty, '#000000'). color(h(_, _), '#ffffff').
-level_size(32, 32).
-level_cell(5, 5, h(me, 1)).
-level_cell(20, 8, h(npc, 0)).
-level_cell(_, _, empty).
+world_size(32, 32).
+begin :- write(5, 5, h(me, 1)), write(20, 8, h(npc, 0)), place(player, 5, 5).

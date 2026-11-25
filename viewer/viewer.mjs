@@ -75,6 +75,7 @@ async function selectModel(i) {
   fast = await loadBuild(entry.name, '');
   prof = entry.profile ? await loadBuild(entry.name, '-prof') : null;
   useBuild();
+  if (meta.game) await loadPlay(entrySource(entry));
   $('initmode').value = meta.init.length ? 'init' : 'uniform';
   $('pace').value = entry.pace || 'sweeps'; speedLabel();
   if (entry.size) $('size').value = entry.size;
@@ -102,8 +103,23 @@ function sampleInit() {
   for (const p of meta.init) { x -= p.weight; if (x < 0) return BigInt(p.code); }
   return BigInt(meta.init[meta.init.length - 1].code);
 }
+// The game's triggers run on the WebAssembly build of SWI-Prolog, on this
+// thread (each run is about 0.1 ms); loaded the first time a game is chosen.
+let playRdc = null;
+const loadScript = src => new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.append(s); });
+async function ensurePlay() {
+  if (playRdc) return playRdc;
+  await loadScript('compiler/swipl/swipl-web.js'); await loadScript('compiler/rdc_core.js');
+  if (!sources) sources = await (await fetch('compiler/sources.json')).json();
+  return (playRdc = await RdcCompiler.create({ SWIPL, sources, locateFile: f => 'compiler/swipl/' + f }));
+}
+async function loadPlay(path, text) {
+  const r = await ensurePlay();
+  r.play.load(path, text);
+}
+
 function reset() {
-  game = meta.game ? new Game(fast, meta, null) : null;
+  game = meta.game ? new Game(fast, meta, null, playRdc && playRdc.play) : null;
   N = game && game.levelSize() ? game.levelSize() : +$('size').value;
   const seed = pendingReplay ? pendingReplay.seed : Math.floor(Math.random() * 2 ** 32);
   for (const s of [fast, prof]) if (s) { s.configure(N, N); s.seed(seed); }
@@ -141,7 +157,6 @@ function reset() {
   }
   if (game) {                           // the level replaces the initial state; cursors, meters, keys
     if (sim !== fast) swapTo(fast);
-    if (game.g.level) game.loadLevel();
     game.box = box; game.seed = seed; game.start(); gameWall = performance.now();
     if (pendingReplay) { game.replay(pendingReplay); pendingReplay = null; }
   }
@@ -591,6 +606,10 @@ $('run').onclick = () => {
 // Keys go to the game when it binds them (and not while typing in the editor).
 const gameKey = ev => game && ev.target.tagName !== 'TEXTAREA' && ev.target.tagName !== 'INPUT'
                       && (game.g.keys.some(k => k.code === ev.key) || game.g.input_keys.some(k => k.code === ev.key));
+$('hud-msg-ok').onclick = () => { if (game && game.modal) game.ack(); };
+window.addEventListener('keydown', ev => {
+  if (game && game.modal && !game.over && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); game.ack(); }
+});
 window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (!ev.repeat) game.keyDown(ev.key); } });
 window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); game.keyUp(ev.key); } });
 // Meters in their corners, the cursors as outlines, and the ending.
@@ -614,6 +633,9 @@ function renderHud() {
     const x = tiles ? ((c.site % N - vx) % N + N) % N : c.site % N, y = tiles ? ((Math.floor(c.site / N) - vy) % N + N) % N : Math.floor(c.site / N);
     return `<i style="left:${r.left - b.left + x * cw - 1}px;top:${r.top - b.top + y * chh - 1}px;width:${cw}px;height:${chh}px${c.lost ? ';border-style:dashed' : ''}"></i>`;
   }).join('');
+  const msg = !game.over && game.modal;          // say/1, pause/1: acknowledged with OK (or Enter)
+  $('hud-msg').hidden = !msg;
+  if (msg && $('hud-msg-text').textContent !== msg.text) $('hud-msg-text').textContent = msg.text;
   const o = game.over;
   $('hud-over').hidden = !o;
   if (o) $('hud-over').innerHTML = `<p>${esc(o.message)}</p><p class="note">Reset to play again</p>`;
@@ -697,6 +719,7 @@ async function finishCompile(r) {
     const keep = JSON.stringify(built.meta.cell_type) === JSON.stringify(meta.cell_type)
               && built.meta.world.name === meta.world.name;
     const old = keep ? sim.grid().slice() : null;
+    if (built.meta.game) await loadPlay(editorPath, $('ed-text').value);
     fast = built; prof = null;
     useBuild();
     if (keep && !meta.game) {           // same states and world: the board carries over

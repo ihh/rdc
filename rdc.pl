@@ -16,6 +16,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_tools).
 :- use_module(lib/rd_game).
 :- use_module(lib/rd_repl).
+:- use_module(lib/rd_play).
 :- use_module(lib/rd_dir).
 :- use_module(lib/rd_clock).
 :- use_module(lib/rd_mf).
