@@ -56,11 +56,10 @@ r(A, B, C, D, 0.375) :- A = wolf(_), action(prowl, _, A, B, C, D, _).   % 1.5 a 
 
 action(fire, D, me(D), floor, me(D), bolt(D), stay) :- direction(D), gain(bolts, -1).
 palette(_) :- fail.
-heading(me(D), D) :- direction(D).
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 key(K, go(D), D, all([latest([up, down, left, right]), repeat(220, 110)])) :- key_dir(K, D).
-key(space, fire, own, all([pressed, ray(12, wolf(_))])).
+key(space, fire, D, pressed) :- direction(D).   % fire is defined only the way you face
 
 cursor(player, first(me(_))).
 sight(player, 8).

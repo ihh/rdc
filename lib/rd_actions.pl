@@ -26,7 +26,7 @@ game_pred(action/7). game_pred(key/4). game_pred(key/5). game_pred(key_code/2).
 game_pred(cursor/2). game_pred(follows/2). game_pred(meter/2).
 game_pred(show/4). game_pred(over/3).
 game_pred(level/1). game_pred(legend/2). game_pred(tick_rate/1). game_pred(sim_rate/1).
-game_pred(heading/2). game_pred(respawn/5). game_pred(lives/2).
+game_pred(respawn/5). game_pred(lives/2).
 game_pred(view/2). game_pred(icon/2). game_pred(icon/3).
 game_pred(level_size/2). game_pred(level_cell/3).
 game_pred(input_key/2). game_pred(refill/2).

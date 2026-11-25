@@ -1,7 +1,6 @@
-% Layer features on one board (tests/test_game.mjs): a shot that needs a
-% clear line to a target (ray guard; transparent/1) and costs ammunition
-% (cost/3, refill/2), sight, and a rate that a held key switches on (input/2,
-% input_key/2).
+% Layer features on one board (tests/test_game.mjs): a shot that spends
+% ammunition (gain/2 in the action, refill/2), sight through transparent/1
+% cells, and a rate that a held key switches on (input/2, input_key/2).
 cell(empty). cell(wall). cell(inv). cell(p). cell(me). cell(spark). cell(target).
 cell(raft). cell(water).
 
@@ -9,7 +8,7 @@ r(raft, water, water, raft, 5.0 * W) :- input(wind, W).     % drifts only in the
 input_key(wind, g).
 
 action(zap, D, me, empty, me, spark, stay) :- direction(D), gain(ammo, -1).
-key(f, zap, 0, ray(10, target)).
+key(f, zap, 0, pressed).
 key(z, zap, 2, pressed).                      % westward, no target needed
 meter(ammo, stock(2, 0, 2)).
 refill(ammo, 0.5).

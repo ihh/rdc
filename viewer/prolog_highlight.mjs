@@ -4,7 +4,7 @@
 const RESERVED = new Set(`r cell species color init dir faces clock time input world include rate
   time_basis basis direction num_dirs is_next_dir is_opposite offset
   palette tool tool_radius tool_rate overwrites supply icon
-  action key key_code heading cursor follows respawn lives
+  action key key_code cursor follows respawn lives
   meter gain show over level legend level_size level_cell tick_rate sim_rate view
   input_key refill transparent sight remember turns rotate strip_size strip_cell scroll`.split(/\s+/));
 const TOKENS = [

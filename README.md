@@ -878,8 +878,9 @@ for your key at each update of your cell, which has a clock
 clock of shape 1 gives exponential waits, so a player can update at an NPC's
 rate with a clock computed from that rate in Prolog. It is drawn with line of sight
 (`sight/2`, `transparent/1`, `remember/1`) and icons that turn with their
-heading (`rotate/3`). Space fires a bolt only with a wolf in a clear line
-(the `ray(12, wolf(_))` guard). A player's only edits are actions, two-cell
+heading (`rotate/3`). Space fires a bolt the way you face: four bindings,
+`key(space, fire, D, pressed) :- direction(D)`, of which only the one for your
+heading finds a `fire` action. A player's only edits are actions, two-cell
 rewrites the kernel could make itself, so an NPC of the same kind can do
 anything a player can; meters belong to the game layer, so NPCs pay no costs.
 Game inputs:

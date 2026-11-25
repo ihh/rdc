@@ -138,7 +138,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
 }
 
 // --- NPC bugs crawl along their heading (a reaction calling their action, with
-// dir/3 weights); the player's bug, with no such reaction, moves by an own key
+// dir/3 weights); the player's bug, with no such reaction, moves by a key
 {
   const meta = JSON.parse(fs.readFileSync(`${headedDir}/model.json`));
   const code = t => { for (let c = 0n; c < 64n; c++) if (decode(meta.cell_type, c) === t) return c; };
@@ -162,7 +162,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(me.site, 5 * M + 5, 'the player\'s bug takes no random steps');
   assert.notEqual(term(8 * M + 20), 'h(npc,0)', 'the NPC bug crawled');
   game.keyDown('t'); game.tick(); game.keyUp('t'); game.tick();
-  assert.equal(me.site, 6 * M + 5, 'the own key moved it along its heading (down)');
+  assert.equal(me.site, 6 * M + 5, 'the key moved it the way it faces (down): crawling exists only along its heading');
 }
 
 // --- replay: the seed and the logged keys and paint reproduce the game
@@ -201,19 +201,15 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(meta.icons[0].src, 'game-icons:delapouite/person');
 }
 
-// --- the ray guard, a gain(ammo, -1) with a refill, sight, and an input key
+// --- a gain(ammo, -1) with a refill, sight, and an input key
 {
   const { sim, game, N, term } = await setup(arcadeDir, 4);
   const tap = k => { game.keyDown(k); game.tick(); game.keyUp(k); game.tick(); };
-  // the ray: a wall between the player and the target blocks the shot
   const me = game.byId.get('player');
-  tap('f');
-  assert.equal(term(me.site + 1), 'empty', 'no clear line: no shot');
   const vis = game.visible(me, 6);
   assert.ok(vis.has(8 * N + 8) && !vis.has(8 * N + 9), 'sight: the wall is seen, not what is behind it');
-  sim.grid()[8 * N + 8] = sim.grid()[8 * N + 7]; sim.touch(8 * N + 8);
   tap('f');
-  assert.equal(term(me.site + 1), 'spark', 'a clear line: the shot fires');
+  assert.equal(term(me.site + 1), 'spark', 'the shot fires');
   assert.equal(game.meters.get('ammo') < 1.1, true, 'the shot cost one round');
   tap('z');                                       // the last round, westward
   assert.equal(term(me.site - 1), 'spark');

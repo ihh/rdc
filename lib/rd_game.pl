@@ -30,10 +30,7 @@ level(Rows).  legend(Char, State).    the initial board, one atom per row; or
 level_size(W, H).  level_cell(X, Y, State).   a generated one (first clause wins)
 tick_rate(PerSecond).  sim_rate(PerSecond).   defaults 60 and 1.0
 input_key(Input, Key).                input(Input, V) in a rate is 1 while Key is held
-ray(Range, Pattern)                   a key guard: Pattern lies within Range in the
-                                      binding's direction, with only transparent cells
-                                      before it
-transparent(Pattern).                 cells that sight and rays pass (default: all)
+transparent(Pattern).                 cells that sight passes (default: all)
 sight(Id, Radius).  remember(Id).     draw only what the cursor can see; remember: and,
                                       dimmed, what it has seen
 turns(Id).                            the world waits for a key at each update of the
@@ -48,9 +45,6 @@ gain(Meter, N)                        in the body of a reaction or an action: ea
                                       the clause) to the meter; an action is refused if
                                       it would take a stock meter below its minimum
 refill(Meter, Rate).                  a stock meter gains Rate per unit of simulated time
-heading(State, Dir).                  the direction a key with Dir = own uses
-                                      (default: the one direction an action has for
-                                      the state under the cursor)
 respawn(Id, Pattern, Residue, Spawn, Site).  when the state under the cursor matches
                                       Pattern: write Residue there (it may share
                                       Pattern's variables), Spawn at Site (at(X, Y)
@@ -92,20 +86,14 @@ game_json(Model, CT, HCs, J) :-
     action_table(M, ActCs, Deg, Table),
     maplist(action_json(Ctx), Table, Actions),
     findall(N, member(a(N,_,_,_,_,_,_,_), Table), Ns0), sort(Ns0, Names),
-    answers(Model, HCs, heading(_, _), Hds),
-    findall([C, D], ( member(heading(S, D), Hds), code(CT, S, C) ), Headings),
     % refills of stock meters
     answers(Model, HCs, refill(_, _), RfT),
     findall(_{ meter: MS, rate: Rt }, ( member(refill(Me, Rt), RfT),
                                        ( number(Rt), Rt >= 0 -> true ; rd_error(bad_refill, refill(Me, Rt)) ), str(Me, MS) ), Refills),
     % keys
     answers(Model, HCs, key_code(_, _), KCs),
-    % (a guard's ray pattern may hold variables; everything else is ground)
-    answers_open(Model, HCs, key(_, _, _, _), K4),
-    answers_open(Model, HCs, key(_, _, _, _, _), K5),
-    forall(( member(KT, K4) ; member(KT, K5) ),
-           ( KT =.. [key|KAs], append(KFix, [KG], KAs), ground(KFix), ground_but_rays(KG) -> true
-           ; rd_error(game_clause_not_ground, KT) )),
+    answers(Model, HCs, key(_, _, _, _), K4),
+    answers(Model, HCs, key(_, _, _, _, _), K5),
     findall(key(player, K, N, D, G), member(key(K, N, D, G), K4), Keys4),
     findall(key(C, K, N, D, G), member(key(C, K, N, D, G), K5), Keys5),
     append(Keys4, Keys5, KeysT),
@@ -155,7 +143,7 @@ game_json(Model, CT, HCs, J) :-
     sort(CS0, CSs), findall(C, ( member(S1, CSs), code(CT, S1, C) ), Clocked),
     level_json(Model, CT, HCs, Level),
     J = _{ tick_rate: TickRate, sim_rate: SimRate,
-           actions: Actions, headings: Headings, refills: Refills,
+           actions: Actions, refills: Refills,
            keys: Keys, respawns: Respawns, lives: Lives, views: Views,
            input_keys: InputKeys,
            transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,
@@ -184,10 +172,6 @@ answers_open(Model, HCs, Template, As) :-
         game(F/Ar)),
     append(Ass, As).
 
-ground_but_rays(ray(_, _)) :- !.
-ground_but_rays(G) :- compound(G), G =.. [F|As], memberchk(F, [all, any, not]), !,
-    ( F == not -> As = [A], ground_but_rays(A) ; As = [L], is_list(L), maplist(ground_but_rays, L) ).
-ground_but_rays(G) :- ground(G).
 
 % the first answer of a one-argument fact, or Default
 one(Model, HCs, F, Default, Value) :-
@@ -227,7 +211,7 @@ key_code_of(KCs, K, Code) :-
 key_json(Ctx, KCs, Names, key(C, K, N, D, G),
          _{ cursor: CS, key: KS, code: Code, action: NS, dir: DJ, guard: GJ }) :-
     check_action(Names, N, key(K)),
-    ( integer(D) -> DJ = D ; D == own -> DJ = "own" ; rd_error(key_direction_not_an_index, key(K, N, D)) ),
+    ( integer(D) -> DJ = D ; rd_error(key_direction_not_an_index, key(K, N, D)) ),
     str(C, CS), str(K, KS), str(N, NS),
     key_code_of(KCs, K, Code),
     guard_json(Ctx, KCs, G, GJ).
@@ -243,9 +227,6 @@ guard_json(ctx(_,_,TR), _, repeat(D, I), _{ kind: "repeat", delay: DT, interval:
 guard_json(_, KCs, latest(Ks), _{ kind: "latest", keys: Cs }) :- !,
     maplist(key_code_of(KCs), Ks, Cs).
 guard_json(ctx(_,_,TR), _, cooldown(Ms), _{ kind: "cooldown", ticks: T }) :- !, ticks(TR, Ms, T).
-guard_json(Ctx, _, ray(Range, P), _{ kind: "ray", range: Range, cases: Cs }) :- !,
-    ( integer(Range), Range >= 1 -> true ; rd_error(bad_ray_range, Range) ),
-    cases(Ctx, P, Cs).
 guard_json(Ctx, KCs, all(Gs), _{ kind: "all", of: Js }) :- !, maplist(guard_json(Ctx, KCs), Gs, Js).
 guard_json(Ctx, KCs, any(Gs), _{ kind: "any", of: Js }) :- !, maplist(guard_json(Ctx, KCs), Gs, Js).
 guard_json(Ctx, KCs, not(G), _{ kind: "not", of: J }) :- !, guard_json(Ctx, KCs, G, J).

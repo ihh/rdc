@@ -10,14 +10,6 @@ export class Game {
     this.dt = g.sim_rate / g.tick_rate;           // simulated time per tick
     this.actions = new Map(g.actions.map(a => [`${a.name}|${a.dir}|${a.a}|${a.b}`,
       { c: BigInt(a.c), d: BigInt(a.d), move: a.move, gains: a.gains }]));
-    // Dir = own: the state's heading/2, or the one direction an action has for it
-    this.headings = new Map(g.headings.map(([c, d]) => [BigInt(c), d]));
-    this.actionDirs = new Map();
-    for (const a of g.actions) {
-      const k = `${a.name}|${a.a}`;
-      if (!this.actionDirs.has(k)) this.actionDirs.set(k, new Set());
-      this.actionDirs.get(k).add(a.dir);
-    }
     this.respawnSpecs = g.respawns.map(r => ({ ...r, residue: new Map(r.residue.map(([a, b]) => [BigInt(a), BigInt(b)])), spawn: BigInt(r.spawn) }));
     this.livesOf = new Map(g.lives.map(l => [l.cursor, l.meter]));
     this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
@@ -35,7 +27,6 @@ export class Game {
     this.scroll = g.scroll;              // {dir, speed} or null
     this.strip = g.strip && { ...g.strip, cells: g.strip.cells.map(BigInt) };
     this.bindings = g.keys.map((b, n) => ({ ...b, n }));
-    this.prepGuards(this.bindings.map(b => b.guard));
     this.meterSpecs = g.meters.map(m => ({ ...m, cases: m.cases && prepareCases(m.cases) }));
     this.overs = g.over.map(o => ({ ...o, condition: prepCond(o.condition) }));
   }
@@ -169,20 +160,11 @@ export class Game {
   // a site's control bit says whether a cursor is bound to it
   moveCursor(c, to) { c.site = to; }
 
-  // Dir = own: the direction the state under the cursor determines.
-  ownDir(name, a) {
-    if (this.headings.has(a)) return this.headings.get(a);
-    const ds = this.actionDirs.get(`${name}|${a}`);
-    return ds && ds.size === 1 ? [...ds][0] : null;
-  }
-
   // Apply action `name` in direction `dir` at the cursor. True if the board or
   // the cursor changed.
-  apply(cursorId, name, dir0) {
+  apply(cursorId, name, dir) {
     const c = this.byId.get(cursorId); if (!c || c.lost) return false;
     const g = this.sim.grid(), i = c.site, a = g[i];
-    const dir = dir0 === 'own' ? this.ownDir(name, a) : dir0;
-    if (dir === null || dir === undefined) return false;
     const j = this.neighbour(i, dir), b = g[j];
     const act = this.actions.get(`${name}|${dir}|${a}|${b}`);
     if (!act) return false;
@@ -399,19 +381,6 @@ export class Game {
         const held = this.order.filter(c => G.keys.includes(c));
         return held.length > 0 && held[held.length - 1] === b.code;
       }
-      case 'ray': {                     // along the binding's direction, through transparent cells
-        const c = this.byId.get(b.cursor); if (!c) return false;
-        const g = this.sim.grid();
-        const dir = b.dir === 'own' ? this.ownDir(b.action, g[c.site]) : b.dir;
-        if (dir === null || dir === undefined) return false;
-        let i = c.site;
-        for (let s = 0; s < G.range; s++) {
-          i = this.neighbour(i, dir);
-          if (matches(G.cases, g[i])) return true;
-          if (!this.isTransparent(g[i])) return false;
-        }
-        return false;
-      }
       case 'cooldown': return !this.lastChange.has(b.n) || k - this.lastChange.get(b.n) >= G.ticks;
       case 'all': return G.of.every(x => this.guard(x, b, k));
       case 'any': return G.of.some(x => this.guard(x, b, k));
@@ -434,12 +403,6 @@ export class Game {
   }
 }
 
-Game.prototype.prepGuards = function (gs) {
-  for (const G of gs) {
-    if (G.kind === 'ray' && !G.prepared) { G.cases = prepareCases(G.cases); G.prepared = true; }
-    if (G.of) this.prepGuards(Array.isArray(G.of) ? G.of : [G.of]);
-  }
-};
 
 function prepCond(C) {
   if (C.kind === 'under') return { ...C, cases: prepareCases(C.cases) };
