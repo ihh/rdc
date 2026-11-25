@@ -76,14 +76,12 @@ compile_icons(Model, CT, Json) :-
     model_hclauses(Model, hclauses(HCs, _)),
     findall(hc(H,B,L), ( member(hc(H,B,L), HCs), ( functor(H, icon, 2) ; functor(H, icon, 3) ) ), ICs),
     (   ICs == [] -> Json = null
-    ;   model_option(Model, control(W), false),
-        findall(_{ cases: Cs, src: Src, color: Col },
+    ;   findall(_{ cases: Cs, src: Src, color: Col },
                 ( member(hc(H, B, L), ICs), copy_term(H-B, H1-B1),
                   ( H1 = icon(P, I) -> C = null ; H1 = icon(P, I, C) ),
                   icon_src(I, L, Src),
                   ( C == null -> Col = null ; format(string(Col), '~w', [C]) ),
-                  ( W == true -> P1 = k(_, P) ; P1 = P ),
-                  pattern_cases(Model, CT, P1, B1, Cs), Cs \== [] ),
+                  pattern_cases(Model, CT, P, B1, Cs), Cs \== [] ),
                 Json) ).
 
 icon_src(url(U), _, S) :- !, format(string(S), '~w', [U]).

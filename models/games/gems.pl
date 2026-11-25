@@ -1,6 +1,6 @@
 % Gems: collect every gem in a generated cave while hunters roam it. You see
 % only the cells around you (view/2), drawn as icons. Hunters crawl along
-% their heading (npc_rate on a headed action) and turn at random; one that
+% their heading (a reaction calling their action) and turn at random; one that
 % faces you catches you. WASD drops a stone that blocks them, from a small
 % stock that refills slowly. Three lives.
 
@@ -28,7 +28,8 @@ icon(h(_), 'lorc/ghost', '#e07ae6').
 action(go(D), D, player, floor, floor, player, follow) :- direction(D).
 action(go(D), D, player, gem, floor, got, follow) :- direction(D).
 action(crawl, D, h(D), floor, floor, h(D), follow) :- direction(D).
-npc_rate(crawl, h(_), 2.0).                    % one direction per state: a heading
+dir(h(D), D, 1). dir(h(_), _, 0).               % hunters act toward their heading
+r(A, B, C, D, 0.5) :- A = h(_), action(crawl, _, A, B, C, D, _).   % 2 a unit, all on the heading's bond
 
 action(drop(D), D, player, floor, player, stone, stay) :- direction(D).
 cost(drop(_), stones, 1).

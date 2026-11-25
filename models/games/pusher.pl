@@ -2,7 +2,7 @@
 % The game layer (lib/rd_game.pl) binds the player's cursor to the arrow keys;
 % a push is an impulse given to the box, which then moves if the cell beyond
 % it is free, and the player follows into the vacated cell. Wanderers take the
-% player's own walking action at random (npc_rate); one that bumps into the
+% player's own kind of walking action at random; one that bumps into the
 % player catches them. Three lives; WASD drops a block, from a small stock,
 % to fence the wanderers out.
 
@@ -81,7 +81,7 @@ action(go(D), D, c(G, player), c(H, box), c(G, wait(D)), c(H, imp(D)), stay) :-
     tile(G), tile(H), direction(D).
 action(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker), follow) :-
     tile(G), tile(H), direction(D).
-npc_rate(wander, c(_, walker), 0.5).
+r(A, B, C, D, 0.5) :- A = c(_, walker), action(wander, _, A, B, C, D, _).   % wanderers take it at random
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 key(K, go(D), D, all([latest([up, down, left, right]), repeat(180, 90)])) :- key_dir(K, D).

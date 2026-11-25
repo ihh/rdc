@@ -1,26 +1,13 @@
 {
-  "alt_bounds": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 8.0, 6.0 ],
+  "alt_bounds": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 8.0, 8.0 ],
   "bound":8.0,
   "case_info": [
     {
       "clause":"1",
-      "copies":3,
+      "copies":1,
       "demoted": [],
-      "head":"r(k(_,shot(D)),k(_,empty),k(_,empty),k(_,shot(D)),6.0)",
+      "head":"r(shot(D),empty,empty,shot(D),6.0)",
       "id":0,
-      "key_components":0,
-      "key_fields": [],
-      "line":13,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"2",
-      "copies":2,
-      "demoted": [],
-      "head":"r(k(_,shot(_)),k(_,drone(_)),k(_,empty),k(_,boom),6.0)",
-      "id":1,
       "key_components":0,
       "key_fields": [],
       "line":14,
@@ -29,277 +16,73 @@
       "table_size":1
     },
     {
-      "clause":"3",
-      "copies":2,
+      "clause":"2",
+      "copies":0,
       "demoted": [],
-      "head":"r(k(_,shot(_)),k(_,rock),k(_,empty),k(_,rock),6.0)",
+      "head":"r(shot(_),drone(_),empty,boom,6.0)",
+      "id":1,
+      "key_components":0,
+      "key_fields": [],
+      "line":15,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3",
+      "copies":0,
+      "demoted": [],
+      "head":"r(shot(_),X,empty,X,6.0)",
       "id":2,
-      "key_components":0,
-      "key_fields": [],
-      "line":15,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"3",
-      "copies":2,
-      "demoted": [],
-      "head":"r(k(_,shot(_)),k(_,gem),k(_,empty),k(_,gem),6.0)",
-      "id":3,
-      "key_components":0,
-      "key_fields": [],
-      "line":15,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"3",
-      "copies":2,
-      "demoted": [],
-      "head":"r(k(_,shot(_)),k(_,ship),k(_,empty),k(_,ship),6.0)",
-      "id":4,
-      "key_components":0,
-      "key_fields": [],
-      "line":15,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"3",
-      "copies":2,
-      "demoted": [],
-      "head":"r(k(_,shot(_)),k(_,got),k(_,empty),k(_,got),6.0)",
-      "id":5,
-      "key_components":0,
-      "key_fields": [],
-      "line":15,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"3",
-      "copies":2,
-      "demoted": [],
-      "head":"r(k(_,shot(_)),k(_,wreck),k(_,empty),k(_,wreck),6.0)",
-      "id":6,
-      "key_components":0,
-      "key_fields": [],
-      "line":15,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"3",
-      "copies":2,
-      "demoted": [],
-      "head":"r(k(_,shot(_)),k(_,boom),k(_,empty),k(_,boom),6.0)",
-      "id":7,
-      "key_components":0,
-      "key_fields": [],
-      "line":15,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"3",
-      "copies":2,
-      "demoted": [],
-      "head":"r(k(_,shot(_)),k(_,shot(_)),k(_,empty),k(_,shot(_)),6.0)",
-      "id":8,
       "key_components":1,
-      "key_fields": ["b@5" ],
-      "line":15,
+      "key_fields": ["X" ],
+      "line":16,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":10,
+      "table_size":57
     },
     {
       "clause":"4",
-      "copies":3,
+      "copies":1,
       "demoted": [],
-      "head":"r(k(_,drone(D)),k(_,ship),k(_,drone(D)),k(_,wreck),8.0)",
-      "id":9,
+      "head":"r(drone(D),ship,drone(D),wreck,8.0)",
+      "id":3,
       "key_components":0,
       "key_fields": [],
-      "line":17,
+      "line":18,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
     },
     {
-      "clause":"5",
-      "copies":1,
+      "clause":"5.3",
+      "copies":0,
       "demoted": [],
-      "head":"r(k(0,drone(0)),k(_,empty),k(0,empty),k(_,drone(0)),0.75)",
-      "id":10,
-      "key_components":0,
-      "key_fields": [],
-      "line":0,
+      "head":"r(drone(_),empty,empty,drone(_),0.75)",
+      "id":4,
+      "key_components":1,
+      "key_fields": ["a@4" ],
+      "line":42,
       "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"6",
-      "copies":1,
-      "demoted": [],
-      "head":"r(k(0,drone(1)),k(_,empty),k(0,empty),k(_,drone(1)),0.75)",
-      "id":11,
-      "key_components":0,
-      "key_fields": [],
-      "line":0,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"7",
-      "copies":1,
-      "demoted": [],
-      "head":"r(k(0,drone(2)),k(_,empty),k(0,empty),k(_,drone(2)),0.75)",
-      "id":12,
-      "key_components":0,
-      "key_fields": [],
-      "line":0,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"8",
-      "copies":1,
-      "demoted": [],
-      "head":"r(k(0,drone(3)),k(_,empty),k(0,empty),k(_,drone(3)),0.75)",
-      "id":13,
-      "key_components":0,
-      "key_fields": [],
-      "line":0,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
+      "nonempty_rows":4,
+      "table_size":4
     }
   ],
-  "cases":14,
+  "cases":5,
   "cell_type": {
     "alts": [
+      {"fields": [], "skeleton":"empty"},
+      {"fields": [], "skeleton":"rock"},
+      {"fields": [], "skeleton":"gem"},
+      {"fields": [], "skeleton":"ship"},
+      {"fields": [], "skeleton":"got"},
+      {"fields": [], "skeleton":"wreck"},
+      {"fields": [], "skeleton":"boom"},
       {
 	"fields": [
 	  {
 	    "holes": ["§0§" ],
 	    "offset":0,
-	    "sub": {
-	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
-	      "tag_width":1,
-	      "width":1
-	    }
-	  }
-	],
-	"skeleton":"k(§0§,empty)"
-      },
-      {
-	"fields": [
-	  {
-	    "holes": ["§0§" ],
-	    "offset":0,
-	    "sub": {
-	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
-	      "tag_width":1,
-	      "width":1
-	    }
-	  }
-	],
-	"skeleton":"k(§0§,rock)"
-      },
-      {
-	"fields": [
-	  {
-	    "holes": ["§0§" ],
-	    "offset":0,
-	    "sub": {
-	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
-	      "tag_width":1,
-	      "width":1
-	    }
-	  }
-	],
-	"skeleton":"k(§0§,gem)"
-      },
-      {
-	"fields": [
-	  {
-	    "holes": ["§0§" ],
-	    "offset":0,
-	    "sub": {
-	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
-	      "tag_width":1,
-	      "width":1
-	    }
-	  }
-	],
-	"skeleton":"k(§0§,ship)"
-      },
-      {
-	"fields": [
-	  {
-	    "holes": ["§0§" ],
-	    "offset":0,
-	    "sub": {
-	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
-	      "tag_width":1,
-	      "width":1
-	    }
-	  }
-	],
-	"skeleton":"k(§0§,got)"
-      },
-      {
-	"fields": [
-	  {
-	    "holes": ["§0§" ],
-	    "offset":0,
-	    "sub": {
-	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
-	      "tag_width":1,
-	      "width":1
-	    }
-	  }
-	],
-	"skeleton":"k(§0§,wreck)"
-      },
-      {
-	"fields": [
-	  {
-	    "holes": ["§0§" ],
-	    "offset":0,
-	    "sub": {
-	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
-	      "tag_width":1,
-	      "width":1
-	    }
-	  }
-	],
-	"skeleton":"k(§0§,boom)"
-      },
-      {
-	"fields": [
-	  {
-	    "holes": ["§0§" ],
-	    "offset":0,
-	    "sub": {
-	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
-	      "tag_width":1,
-	      "width":1
-	    }
-	  },
-	  {
-	    "holes": ["§1§" ],
-	    "offset":1,
 	    "sub": {
 	      "alts": [
 		{"fields": [], "skeleton":"0"},
@@ -312,22 +95,13 @@
 	    }
 	  }
 	],
-	"skeleton":"k(§0§,drone(§1§))"
+	"skeleton":"drone(§0§)"
       },
       {
 	"fields": [
 	  {
 	    "holes": ["§0§" ],
 	    "offset":0,
-	    "sub": {
-	      "alts": [ {"fields": [], "skeleton":"0"},  {"fields": [], "skeleton":"1"} ],
-	      "tag_width":1,
-	      "width":1
-	    }
-	  },
-	  {
-	    "holes": ["§1§" ],
-	    "offset":1,
 	    "sub": {
 	      "alts": [
 		{"fields": [], "skeleton":"0"},
@@ -340,48 +114,44 @@
 	    }
 	  }
 	],
-	"skeleton":"k(§0§,shot(§1§))"
+	"skeleton":"shot(§0§)"
       }
     ],
     "tag_width":4,
-    "width":7
+    "width":6
   },
   "certificate": {
-    "attempt_worst_case":107,
+    "attempt_worst_case":106,
     "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
-    "max_outcomes_per_row":1,
+    "max_outcomes_per_row":2,
     "per_attempt_overhead":624,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":731,
+    "total_worst_case_per_attempt":730,
     "unit":"wasm instructions executed (static count)"
   },
   "clock_cost": {"fixed":771, "per_tree_level":163, "tree_levels_assumed":8},
   "clocks": {
-    "classes": [
-      {"alt_bound":0.0, "mean":null, "shape":1.0},
-      {"alt_bound":8.0, "mean":null, "shape":1.0},
-      {"alt_bound":6.0, "mean":null, "shape":1.0}
-    ],
+    "classes": [ {"alt_bound":0.0, "mean":null, "shape":1.0},  {"alt_bound":8.0, "mean":null, "shape":1.0} ],
     "valid":true
   },
   "colors": [
-    {"clause":1, "keys": [], "line":19, "ma":"15", "rows": [ [0, 725016 ] ], "va":"0"},
-    {"clause":2, "keys": [], "line":19, "ma":"15", "rows": [ [0, 4015698 ] ], "va":"1"},
-    {"clause":3, "keys": [], "line":19, "ma":"15", "rows": [ [0, 725016 ] ], "va":"2"},
-    {"clause":4, "keys": [], "line":19, "ma":"15", "rows": [ [0, 725016 ] ], "va":"3"},
-    {"clause":5, "keys": [], "line":20, "ma":"15", "rows": [ [0, 725016 ] ], "va":"4"},
-    {"clause":6, "keys": [], "line":20, "ma":"15", "rows": [ [0, 4853776 ] ], "va":"5"},
-    {"clause":7, "keys": [], "line":20, "ma":"15", "rows": [ [0, 725016 ] ], "va":"6"},
-    {"clause":8, "keys": [], "line":21, "ma":"15", "rows": [ [0, 725016 ] ], "va":"7"},
-    {"clause":9, "keys": [], "line":21, "ma":"15", "rows": [ [0, 725016 ] ], "va":"8"}
+    {"clause":1, "keys": [], "line":20, "ma":"15", "rows": [ [0, 725016 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":20, "ma":"15", "rows": [ [0, 4015698 ] ], "va":"1"},
+    {"clause":3, "keys": [], "line":20, "ma":"15", "rows": [ [0, 725016 ] ], "va":"2"},
+    {"clause":4, "keys": [], "line":20, "ma":"15", "rows": [ [0, 725016 ] ], "va":"3"},
+    {"clause":5, "keys": [], "line":21, "ma":"15", "rows": [ [0, 725016 ] ], "va":"4"},
+    {"clause":6, "keys": [], "line":21, "ma":"15", "rows": [ [0, 4853776 ] ], "va":"5"},
+    {"clause":7, "keys": [], "line":21, "ma":"15", "rows": [ [0, 725016 ] ], "va":"6"},
+    {"clause":8, "keys": [], "line":22, "ma":"15", "rows": [ [0, 725016 ] ], "va":"7"},
+    {"clause":9, "keys": [], "line":22, "ma":"15", "rows": [ [0, 725016 ] ], "va":"8"}
   ],
   "directional":true,
   "directions": {"vn":"5 distribution classes"},
   "epoch_batch":0,
   "epochs":"mean",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":3208},
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":4696},
   "format":"rd-wasm-v3",
   "game": {
     "actions": [
@@ -394,13 +164,12 @@
       {"a":"3", "b":"2", "c":"0", "d":"4", "dir":2, "move":"follow", "name":"go(2)"},
       {"a":"3", "b":"2", "c":"0", "d":"4", "dir":3, "move":"follow", "name":"go(3)"},
       {"a":"7", "b":"0", "c":"0", "d":"7", "dir":0, "move":"follow", "name":"fly"},
-      {"a":"39", "b":"0", "c":"0", "d":"39", "dir":1, "move":"follow", "name":"fly"},
-      {"a":"71", "b":"0", "c":"0", "d":"71", "dir":2, "move":"follow", "name":"fly"},
-      {"a":"103", "b":"0", "c":"0", "d":"103", "dir":3, "move":"follow", "name":"fly"},
+      {"a":"23", "b":"0", "c":"0", "d":"23", "dir":1, "move":"follow", "name":"fly"},
+      {"a":"39", "b":"0", "c":"0", "d":"39", "dir":2, "move":"follow", "name":"fly"},
+      {"a":"55", "b":"0", "c":"0", "d":"55", "dir":3, "move":"follow", "name":"fly"},
       {"a":"3", "b":"0", "c":"3", "d":"8", "dir":0, "move":"stay", "name":"fire"}
     ],
     "clocked": [],
-    "control_mask":"16",
     "costs": [ {"action":"fire", "meter":"shots", "n":1} ],
     "cursors": [
       {
@@ -716,7 +485,7 @@
 	"0",
 	"0",
 	"0",
-	"71",
+	"39",
 	"0",
 	"0",
 	"0",
@@ -1092,9 +861,9 @@
       ["4", 0, -135 ],
       ["3", 0, -135 ],
       ["8", 0, -135 ],
-      ["40", 1, -135 ],
-      ["72", 2, -135 ],
-      ["104", 3, -135 ]
+      ["24", 1, -135 ],
+      ["40", 2, -135 ],
+      ["56", 3, -135 ]
     ],
     "scroll": {"dir":0, "speed":2.0},
     "show": [
@@ -1611,7 +1380,7 @@
 	"1",
 	"1",
 	"1",
-	"71",
+	"39",
 	"0",
 	"0",
 	"0",
@@ -2162,7 +1931,7 @@
 	"1",
 	"1",
 	"1",
-	"71",
+	"39",
 	"0",
 	"0",
 	"0",
@@ -2313,7 +2082,7 @@
 	"0",
 	"0",
 	"0",
-	"71",
+	"39",
 	"0",
 	"0",
 	"0",
@@ -2382,7 +2151,7 @@
 	"0",
 	"0",
 	"0",
-	"71",
+	"39",
 	"0",
 	"0",
 	"0",
@@ -2459,7 +2228,7 @@
 	"0",
 	"0",
 	"0",
-	"71",
+	"39",
 	"1",
 	"1",
 	"1",
@@ -2674,7 +2443,7 @@
 	"0",
 	"0",
 	"0",
-	"71",
+	"39",
 	"0",
 	"0",
 	"1",
@@ -2696,7 +2465,7 @@
 	"0",
 	"0",
 	"0",
-	"71",
+	"39",
 	"0",
 	"0",
 	"0",
@@ -3196,7 +2965,7 @@
 	"1",
 	"1",
 	"0",
-	"71",
+	"39",
 	"0",
 	"0",
 	"0",
@@ -3223,7 +2992,7 @@
 	"2",
 	"0",
 	"0",
-	"71",
+	"39",
 	"0",
 	"0",
 	"0",
@@ -3365,7 +3134,7 @@
 	"0",
 	"0",
 	"0",
-	"71",
+	"39",
 	"0",
 	"0",
 	"0",
@@ -3385,7 +3154,7 @@
 	"1",
 	"1",
 	"1",
-	"71",
+	"39",
 	"0",
 	"0",
 	"0",
@@ -3433,23 +3202,16 @@
     "timers": [],
     "transparent":null,
     "turns":null,
-    "update_rates": [ ["7", 3.0 ],  ["39", 3.0 ],  ["71", 3.0 ],  ["103", 3.0 ] ],
     "views": [ {"cursor":"player", "radius":7} ]
   },
-  "grid_offset":9360,
+  "grid_offset":10848,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
-    {"comps": [ ["a@4:3 8->5" ] ], "origins": [ [10, 11, 12, 13 ] ], "unit_sizes": [5 ], "units":1},
-    {"comps": [ [] ], "origins": [ [9 ] ], "unit_sizes": [1 ], "units":1},
-    {"comps": [ [] ], "origins": [ [0 ] ], "unit_sizes": [1 ], "units":1},
-    {"comps": [ [] ], "origins": [ [2 ] ], "unit_sizes": [1 ], "units":1},
+    {"comps": [ ["a@4:2 4->1" ] ], "origins": [ [4 ] ], "unit_sizes": [1 ], "units":1},
     {"comps": [ [] ], "origins": [ [3 ] ], "unit_sizes": [1 ], "units":1},
-    {"comps": [ [] ], "origins": [ [4 ] ], "unit_sizes": [1 ], "units":1},
-    {"comps": [ [] ], "origins": [ [5 ] ], "unit_sizes": [1 ], "units":1},
-    {"comps": [ [] ], "origins": [ [6 ] ], "unit_sizes": [1 ], "units":1},
-    {"comps": [ [] ], "origins": [ [7 ] ], "unit_sizes": [1 ], "units":1},
-    {"comps": [ [] ], "origins": [ [1 ] ], "unit_sizes": [1 ], "units":1},
-    {"comps": [ ["b@5:2 4->1" ] ], "origins": [ [8 ] ], "unit_sizes": [1 ], "units":1}
+    {"comps": [ ["b@0:6 57->11" ] ], "origins": [ [0, 2 ] ], "unit_sizes": [11 ], "units":1},
+    {"comps": [ ["b@0:6 57->11" ] ], "origins": [ [2 ] ], "unit_sizes": [11 ], "units":1},
+    {"comps": [ ["b@0:6 57->11" ] ], "origins": [ [1, 2 ] ], "unit_sizes": [11 ], "units":1}
   ],
   "icons": [
     {
@@ -3497,12 +3259,12 @@
   "initial_pages":1,
   "inputs": [],
   "kernel": {
-    "clocked_worst_case":2865,
+    "clocked_worst_case":2864,
     "direct_worst_case":null,
     "hysteresis":1.5,
     "kind":"switching",
-    "sum_tree_worst_case":2630,
-    "uniformized_worst_case":731
+    "sum_tree_worst_case":2629,
+    "uniformized_worst_case":730
   },
   "mean_field": {
     "exact_rates":true,
@@ -3511,27 +3273,27 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
   },
-  "module_bytes":19501,
+  "module_bytes":19177,
   "plan": {
     "analyser_bound":8.0,
-    "cases":14,
+    "cases":5,
     "dispatch":"ab",
-    "group_bound":8.0,
-    "groups":12,
+    "group_bound":12.0,
+    "groups":6,
     "max_units_per_group":1,
-    "table_entries":15,
-    "units":11
+    "table_entries":35,
+    "units":5
   },
   "profile":false,
   "profile_bins":4096,
   "profile_offset":0,
   "source":"runner.pl",
-  "state_bits":7,
-  "states":30,
-  "table_bytes":9104,
+  "state_bits":6,
+  "states":15,
+  "table_bytes":10592,
   "time_mode":null,
   "time_rates": [],
   "tools": {"explicit_palette":true, "particles": []},
-  "unfolding": [],
+  "unfolding": ["clause 5 (line 42): unfolded action/7 into 1 branch(es), est. table 3,281 -> 36" ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

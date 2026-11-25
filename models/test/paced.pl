@@ -1,10 +1,11 @@
-% Turns for a player without a clock (tests/test_game.mjs): its next update
-% comes after an exponential wait at the rate an NPC of its state would
-% attempt its actions: npc_rate 1.0 for a direction-free action, over four
-% directions, is 4 per unit of time.
+% Turns with exponential waits (tests/test_game.mjs): a clock of shape 1 is an
+% exponential wait, here with mean 1/4: the rate at which an NPC stepping at
+% 1.0 a bond over four directions would move. The clock is plain Prolog.
 cell(empty). cell(me).
 action(step, D, me, empty, empty, me, follow) :- direction(D).
-npc_rate(step, me, 1.0).
+clock(me, 1, M) :- npc_step_rate(R), num_dirs(K), M is 1 / (R * K).
+npc_step_rate(1.0).
+r(me, X, me, X, 0.0) :- cell(X).           % (a model needs a reaction; this one never fires)
 turns(player).
 key(right, step, 0, pressed).
 key(left, step, 2, pressed).

@@ -25,14 +25,14 @@ const R = 'ArrowRight', U = 'ArrowUp';
   const { sim, game, N, term } = await setup(gameDir);
   const me = game.byId.get('player'), puppet = game.byId.get('puppet');
   assert.equal(me.site, 2 * N + 4, 'cursor starts on the first me');
-  assert.equal(term(me.site), 'k(1,me)', 'the cursor site carries the control bit');
-  assert.equal(term(puppet.site), 'k(1,npc)');
+  assert.equal(term(me.site), 'me');
+  assert.equal(term(puppet.site), 'w(me)');
   // hold right for 60 ticks: repeat(180, 90) at 60 Hz fires at 0, 11, 16, ..., 56
   game.keyDown(R);
   for (let k = 0; k < 60; k++) game.tick();
   assert.equal(game.meters.get('steps'), 11, 'press, then auto-repeat after 180 ms every 90 ms');
   assert.equal(me.site, 2 * N + 15);
-  assert.equal(term(2 * N + 4), 'k(0,empty)', 'the cell left behind loses the bit');
+  assert.equal(term(2 * N + 4), 'empty', 'the cell left behind is empty');
   // press up while right is held: only the latest key acts
   const y0 = Math.floor(me.site / N), x0 = me.site % N;
   game.keyDown(U); game.tick();
@@ -49,7 +49,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(game.meters.get('steps'), steps, 'and gains nothing');
 }
 
-// --- a bound NPC takes no random actions; its timer moves it; free NPCs wander
+// --- the puppet (a walker of the player's kind, no random rule) moves only by
+// its timer; NPC walkers, whose rule calls the same action, wander
 {
   const { sim, game, N, term } = await setup(gameDir, 7);
   const puppet = game.byId.get('puppet'), start = puppet.site;
@@ -59,12 +60,10 @@ const R = 'ArrowRight', U = 'ArrowUp';
     game.tick();
     if (Math.floor(puppet.site / N) !== 6) offRow++;
   }
-  assert.equal(offRow, 0, 'the bound NPC never left its row: no random steps');
+  assert.equal(offRow, 0, 'the puppet never left its row: no random steps');
   const east = puppet.site - start;
   assert.ok(east > 0 && east <= Math.floor(ticks / 15), `timer moved it east ${east} cells in ${ticks} ticks`);
-  assert.ok(others0.some(i => term(i) !== 'k(0,npc)'), 'free NPCs moved');
-  let bits = 0; for (const c of sim.grid()) if (c & game.mask) bits++;
-  assert.equal(bits, 2, 'exactly the two cursor sites carry the bit');
+  assert.ok(others0.some(i => term(i) !== 'w(npc)'), 'NPC walkers moved');
 }
 
 // --- receipts and endings: NPCs eat the coins, each pop scores 10, then win
@@ -93,17 +92,17 @@ const R = 'ArrowRight', U = 'ArrowUp';
   press(); press();                           // walk to (6,3), next to the box at (7,3)
   assert.equal(me.site, 3 * N + 6);
   press();                                    // push
-  assert.equal(term(3 * N + 8), 'k(0,c(plain,box))', 'the box moved one cell');
+  assert.equal(term(3 * N + 8), 'c(plain,box)', 'the box moved one cell');
   assert.equal(me.site, 3 * N + 7, 'the cursor followed the player');
-  assert.equal(term(me.site), 'k(1,c(plain,player))');
+  assert.equal(term(me.site), 'c(plain,player)');
   assert.equal(game.meters.get('moves'), 3);
   assert.equal(game.meters.get('boxes'), 4);
   // push the box against the wall-free run until it stops at the walker's old spot (now a wall)
-  press(); assert.equal(term(3 * N + 9), 'k(0,c(plain,box))');
+  press(); assert.equal(term(3 * N + 9), 'c(plain,box)');
   press();                                    // (10,3) is a wall now: the impulse fizzles
-  assert.equal(term(3 * N + 9), 'k(0,c(plain,box))', 'blocked: the box stays');
+  assert.equal(term(3 * N + 9), 'c(plain,box)', 'blocked: the box stays');
   assert.equal(me.site, 3 * N + 8, 'and the player stays');
-  assert.equal(term(me.site), 'k(1,c(plain,player))', 'back from waiting');
+  assert.equal(term(me.site), 'c(plain,player)', 'back from waiting');
 }
 
 // --- an action with a cost (cost/3, refill/2); respawn and lives
@@ -118,7 +117,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();
   assert.equal(me.site, start + 2, 'two steps right, next to a box');
   tap('w');                                         // drop a block above the player
-  assert.equal(term(me.site - N), 'k(0,c(plain,block))');
+  assert.equal(term(me.site - N), 'c(plain,block)');
   assert.equal(Math.floor(game.meters.get('blocks')), 2, 'a drop takes one from the stock (cost/3)');
   tap('w');                                         // occupied now: overwrites/2 refuses
   assert.equal(Math.floor(game.meters.get('blocks')), 2, 'a drop that cannot happen costs nothing');
@@ -126,31 +125,32 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(Math.floor(game.meters.get('blocks')), 0);
   g[me.site - N] = g[start]; sim.touch(me.site - N);   // clear it (the start cell is empty floor)
   tap('w');
-  assert.equal(term(me.site - N), 'k(0,c(plain,none))', 'no stock: nothing placed');
+  assert.equal(term(me.site - N), 'c(plain,none)', 'no stock: nothing placed');
   for (let life = 2; life >= 0; life--) {
-    const caught = BigInt(sim.meta.game.respawns[0].residue.find(([a]) => decode(sim.meta.cell_type, BigInt(a)) === 'k(0,c(plain,caught))')[0]);
+    const caught = BigInt(sim.meta.game.respawns[0].residue.find(([a]) => decode(sim.meta.cell_type, BigInt(a)) === 'c(plain,caught)')[0]);
     if (life < 2) {                                   // step off the start again first
       game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();
     }
-    g[me.site] = caught | game.mask;
+    g[me.site] = caught;
     sim.touch(me.site); game.tick();
     {
       assert.equal(me.site, start, 'respawned at the start');
-      assert.equal(term(start), 'k(1,c(plain,player))');
+      assert.equal(term(start), 'c(plain,player)');
       assert.equal(game.meters.get('lives'), life, 'one life taken');
     }
   }
   assert.equal(game.meters.get('lives'), 0);
-  const caught = BigInt(sim.meta.game.respawns[0].residue.find(([a]) => decode(sim.meta.cell_type, BigInt(a)) === 'k(0,c(plain,caught))')[0]);
-  g[me.site] = caught | game.mask; sim.touch(me.site); game.tick();
+  const caught = BigInt(sim.meta.game.respawns[0].residue.find(([a]) => decode(sim.meta.cell_type, BigInt(a)) === 'c(plain,caught)')[0]);
+  g[me.site] = caught; sim.touch(me.site); game.tick();
   assert.ok(game.over && game.over.result === 'lose', 'no lives left: caught for good');
 }
 
-// --- NPC actions along a heading; an own-direction key on a bound NPC
+// --- NPC bugs crawl along their heading (a reaction calling their action, with
+// dir/3 weights); the player's bug, with no such reaction, moves by an own key
 {
   const meta = JSON.parse(fs.readFileSync(`${headedDir}/model.json`));
   const code = t => { for (let c = 0n; c < 64n; c++) if (decode(meta.cell_type, c) === t) return c; };
-  const E = code('k(0,empty)'), H = code('k(0,h(0))'), N = 64;
+  const E = code('empty'), H = code('h(npc,0)'), N = 64;
   for (const k of ['uniformized', 'clocked', 'sum']) {
     let east = 0, side = 0; const n = 300;
     for (let s = 0; s < n; s++) {
@@ -165,10 +165,10 @@ const R = 'ArrowRight', U = 'ArrowUp';
   }
   const { sim, game, N: M, term } = await setup(headedDir, 2);
   const me = game.byId.get('player');
-  assert.equal(term(me.site), 'k(1,h(1))');
+  assert.equal(term(me.site), 'h(me,1)');
   for (let k = 0; k < 120; k++) game.tick();
-  assert.equal(me.site, 5 * M + 5, 'the bound bug takes no random steps');
-  assert.notEqual(term(8 * M + 20), 'k(0,h(0))', 'the free bug crawled');
+  assert.equal(me.site, 5 * M + 5, 'the player\'s bug takes no random steps');
+  assert.notEqual(term(8 * M + 20), 'h(npc,0)', 'the NPC bug crawled');
   game.keyDown('t'); game.tick(); game.keyUp('t'); game.tick();
   assert.equal(me.site, 6 * M + 5, 'the own key moved it along its heading (down)');
 }
@@ -200,8 +200,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
 {
   const { game, term, N } = await setup(gemsDir, 1);
   assert.equal(N, 40);
-  assert.equal(term(2 * N + 2), 'k(1,player)', 'level_cell placed the player and the cursor');
-  assert.equal(term(0), 'k(0,rock)');
+  assert.equal(term(2 * N + 2), 'player', 'level_cell placed the player and the cursor');
+  assert.equal(term(0), 'rock');
   assert.equal(game.views.get('player'), 7);
   assert.ok(game.meters.get('left') > 0);
   const meta = JSON.parse(fs.readFileSync(`${gemsDir}/model.json`));
@@ -244,10 +244,10 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.ok(places.size > 1, 'the wind drives it (it visited more than one cell)');
 }
 
-// --- turn pacing, random presses under a cursor, rotation
+// --- turn pacing, a cursor bound to an NPC, rotation
 {
   const { sim, game, N, term } = await setup(turnsDir, 3);
-  const t0 = sim.time(), free = () => sim.grid().findIndex((c, i) => i !== game.byId.get('bug').site && term(i).startsWith('k(0,h('));
+  const t0 = sim.time(), free = () => sim.grid().findIndex((c, i) => i !== game.byId.get('bug').site && term(i).startsWith('h('));
   const f0 = free();
   for (let k = 0; k < 120; k++) game.tick();
   assert.equal(sim.time(), t0, 'no action, no time');
@@ -271,11 +271,11 @@ const R = 'ArrowRight', U = 'ArrowUp';
   }
   const mean = turnsT.reduce((a, b) => a + b) / turnsT.length;
   assert.ok(Math.abs(mean - 0.5) < 0.06, `turns last the clock's mean (${mean.toFixed(3)} over 40)`);
-  assert.equal(term(10 * N + 10), 'k(1,empty)', 'npc_under_cursor: the bound bug crawled off (the cursor stays: NPC moves never move it)');
+  assert.equal(term(10 * N + 10), 'empty', 'a cursor on an NPC changes nothing: the bug crawled off (NPC moves never move a cursor)');
   const meta = JSON.parse(fs.readFileSync(`${turnsDir}/model.json`));
   const rot = new Map(meta.game.rotations.map(([c, d]) => [decode(meta.cell_type, BigInt(c)), d]));
-  assert.equal(rot.get('k(0,h(3))'), 3); assert.equal(rot.get('k(0,h(0))'), 0);
-  assert.ok(Math.abs(game.rotations.get(BigInt(meta.game.rotations.find(([c]) => decode(meta.cell_type, BigInt(c)) === 'k(0,h(0))')[0])) - Math.PI / 2) < 1e-12,
+  assert.equal(rot.get('h(3)'), 3); assert.equal(rot.get('h(0)'), 0);
+  assert.ok(Math.abs(game.rotations.get(BigInt(meta.game.rotations.find(([c]) => decode(meta.cell_type, BigInt(c)) === 'h(0)')[0])) - Math.PI / 2) < 1e-12,
             'east is a quarter turn clockwise from up');
 }
 
@@ -294,7 +294,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   let rock = 0, agree = 0;
   for (let v = 0; v < N; v++) {
     const want = decode(meta.cell_type, BigInt(strip.cells[u * N + v]));
-    if (want.endsWith('rock)')) { rock++; if (term(v * N + col) === want) agree++; }
+    if (want === 'rock') { rock++; if (term(v * N + col) === want) agree++; }
   }
   assert.ok(rock > 0 && agree === rock, `the seam line came from the strip (${agree}/${rock} rock cells)`);
   assert.ok(game.over && game.over.result === 'lose', 'the player who did not move was left behind (or caught)');
@@ -320,8 +320,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.deepEqual(game.relDelta(me.site, at(-3, 5)), [-3, 5]);
 }
 
-// --- turns for a player without a clock: exponential waits at its state's
-// action-attempt rate (npc_rate 1.0 over 4 directions: 4 per unit of time)
+// --- turns with exponential waits: a player clock of shape 1, mean 1/4,
+// written in Prolog from an NPC's step rate (1.0 a bond over 4 directions)
 {
   const { sim, game } = await setup(pacedDir, 2);
   const me = game.byId.get('player');
@@ -340,6 +340,33 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.ok(Math.abs(sd / mean - 1) < 0.2, `exponential: sd about the mean (${(sd / mean).toFixed(2)})`);
 }
 
+// --- an NPC in plain Prolog: a reaction calling a direction-free action gives
+// each bond the step at the clause's rate (set semantics: the directions
+// count once), so x has variance t (hops along x at rate 1)
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-walk-'));
+  fs.writeFileSync(`${tmp}/walk.pl`, [
+    'cell(empty). cell(walker).',
+    'action(step, D, walker, empty, empty, walker, follow) :- direction(D).',
+    'r(A, B, C, D, 0.5) :- A = walker, action(step, _, A, B, C, D, _).', ''].join('\n'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/walk.pl`, `${tmp}/walk`], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const meta = JSON.parse(fs.readFileSync(`${tmp}/walk/model.json`));
+  const code = t => { for (let c = 0n; c < 8n; c++) if (decode(meta.cell_type, c) === t) return c; };
+  const E = code('empty'), Wk = code('walker'), N = 64, n = 1000, T = 4;
+  let sx = 0, sxx = 0;
+  for (let k = 0; k < n; k++) {
+    const sim = await instantiate(fs.readFileSync(`${tmp}/walk/model.wasm`), meta);
+    sim.configure(N, N); sim.seed(k + 1);
+    const g = sim.grid(); g.fill(E); g[32 * N + 32] = Wk; sim.runUntil(T);
+    const x = sim.grid().findIndex(c => c === Wk) % N - 32;
+    sx += x; sxx += x * x;
+  }
+  const v = sxx / n - (sx / n) ** 2;
+  assert.ok(Math.abs(v - T) < 0.6, `variance of x ${v.toFixed(2)}, expected ${T}`);
+  fs.rmSync(tmp, { recursive: true });
+}
+
 // --- rejections
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-game-'));
@@ -349,13 +376,10 @@ const R = 'ArrowRight', U = 'ArrowUp';
     assert.ok(r.status !== 0 && r.stderr.includes(kind), `${name}: expected ${kind}, got ${r.stderr.slice(0, 200)}`);
   };
   const base = 'cell(a). cell(b(D)) :- direction(D). r(a, a, a, a, 1.0).\n';
-  reject('dirdep', base + 'action(push, D, a, a, b(D), a, stay) :- direction(D).\nnpc_rate(push, a, 1.0).\n',
-         'npc_action_depends_on_direction');
   reject('undef', base + 'action(go, D, a, a, a, a, stay) :- direction(D).\nkey(x, jump, 0, pressed).\ncursor(player, at(0, 0)).\n',
          'game_action_undefined');
   reject('guard', base + 'action(go, D, a, a, a, a, stay) :- direction(D).\nkey(x, go, 0, soon).\n', 'bad_key_guard');
   reject('legend', base + "level(['aq']). legend(a, a).\n", 'level_char_without_legend');
-  reject('turns', base + 'action(t, D, a, a, b(D), a, stay) :- direction(D).\nnpc_rate(t, a, 1.0).\n', 'npc_action_depends_on_direction');
   reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
   reject('input', base + 'q(X) :- input(w, X).\n', 'input_outside_reaction');
   reject('scroll', base + 'scroll(0, 1.0).\n', 'scroll_needs_a_view');

@@ -314,7 +314,7 @@ const anims = new Map();                // destination site -> {fx, fy, a0, t0}
 function resetAnimation() { prevCodes = null; anims.clear(); }
 // for browser tests: the live animations and the game
 window.rdcDebug = { anims, get game() { return game; }, get sim() { return sim; } };
-const angleOf = code => game && game.rotations ? game.rotations.get(code & (game ? ~game.mask : ~0n)) : undefined;
+const angleOf = code => game && game.rotations ? game.rotations.get(code) : undefined;
 function animState(a, now) {            // where an animation's icon is now: [x, y, angle, done]
   const p = Math.min(1, (now - a.t0) / ANIM_MS), e = p * (2 - p);   // ease out
   return [a.fx + (a.tx - a.fx) * e, a.fy + (a.ty - a.fy) * e,

@@ -41,7 +41,6 @@ function makeParticle(p) {
 export class ToolBox {
   constructor(meta, { decode, randomState }) {
     this.decode = term => decode(meta.cell_type, term);
-    this.controlMask = meta.game ? BigInt(meta.game.control_mask) : 0n;   // lib/rd_npc.pl
     this.explicit = !!(meta.tools && meta.tools.explicit_palette);
     if (meta.tools) this.particles = meta.tools.particles.map(makeParticle);
     else {
@@ -63,7 +62,7 @@ export class ToolBox {
     if (p) this.current = p;
     return p || null;
   }
-  mayReplace(p, old) { return p.code !== (old & ~this.controlMask) && (!p.over || matches(p.over, old)); }
+  mayReplace(p, old) { return p.code !== old && (!p.over || matches(p.over, old)); }
   // Place the particle at site i if allowed and in stock. Re-placing the state
   // a cell already holds costs nothing and does nothing.
   place(sim, i, p = this.current) {
@@ -71,7 +70,7 @@ export class ToolBox {
     const g = sim.grid();
     if (!this.mayReplace(p, g[i])) return false;
     if (p.supply) { if (p.supply.stock < 1) return false; p.supply.stock -= 1; }
-    g[i] = p.code | (g[i] & this.controlMask); sim.touch(i);   // a cursor's control bit stays
+    g[i] = p.code; sim.touch(i);
     return true;
   }
   // Refill for dt units of simulated time.

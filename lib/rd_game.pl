@@ -4,9 +4,9 @@
 
 Like the painting tools (rd_tools), the game layer edits the board between
 simulation slices and compiles to metadata in model.json. model.wasm and the
-law of the simulation are unchanged; npc_rate, the one part that adds
-reactions, is expanded before compilation (rd_npc). runtime/rd_game.mjs runs
-the tick loop.
+law of the simulation are unchanged. An NPC is a state whose own reactions
+make the same rewrites as the player's actions (rd_actions); the player is a
+state without such reactions. runtime/rd_game.mjs runs the tick loop.
 
 action(Name, Dir, A, B, C, D, Move).  the cursor's cell A and its neighbour B in
                                       direction Dir become C and D; Move: stay or
@@ -32,7 +32,6 @@ over(Result, Condition, Message).     win or lose; Condition: under(Cursor, Patt
 level(Rows).  legend(Char, State).    the initial board, one atom per row; or
 level_size(W, H).  level_cell(X, Y, State).   a generated one (first clause wins)
 tick_rate(PerSecond).  sim_rate(PerSecond).   defaults 60 and 1.0
-npc_under_cursor(Name).               the npc_rate presses of Name go on under a cursor
 input_key(Input, Key).                input(Input, V) in a rate is 1 while Key is held
 ray(Range, Pattern)                   a key guard: Pattern lies within Range in the
                                       binding's direction, with only transparent cells
@@ -41,15 +40,13 @@ transparent(Pattern).                 cells that sight and rays pass (default: a
 sight(Id, Radius).  remember(Id).     draw only what the cursor can see; remember: and,
                                       dimmed, what it has seen
 turns(Id).                            the world waits for a key at each update of the
-                                      cursor's cell: its clock (clock/2,3), or else an
-                                      exponential wait at its state's action-attempt
-                                      rate (from npc_rate), as an NPC of that state
-                                      would update; with neither, the world does not wait
+                                      cursor's cell: the events of its state's clock
+                                      (clock/2,3; shape 1 for exponential waits); a
+                                      state without one is not waited for
 rotate(Pattern, Dir).                 turn a state's icon toward Dir (icons face up);
 rotate(Pattern, Dir, Degrees).        Degrees turns art that faces elsewhere
 cost(Action, Meter, N).               a player's Action needs N in the stock Meter and
-                                      takes it when it changes the board (NPCs have
-                                      no meters: npc_rate ignores costs)
+                                      takes it when it changes the board
 refill(Meter, Rate).                  a stock meter gains Rate per unit of simulated time
 heading(State, Dir).                  the direction a key with Dir = own uses
                                       (default: the one direction an action has for
@@ -70,7 +67,7 @@ that answers; key/4,5 bindings fire in clause order within a tick.
 
 :- use_module(rd_load).
 :- use_module(rd_type).
-:- use_module(rd_npc).
+:- use_module(rd_actions).
 :- use_module(rd_tools).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
@@ -83,13 +80,12 @@ compile_game(Model, CT, Json) :-
 
 game_json(Model, CT, HCs, J) :-
     model_module(Model, M),
-    model_option(Model, control(Wrapped), false),
     model_degree(Model, Deg),
     one(Model, HCs, tick_rate, 60, TickRate),
     one(Model, HCs, sim_rate, 1.0, SimRate),
     ( number(TickRate), TickRate > 0, number(SimRate), SimRate > 0 -> true
     ; rd_error(bad_game_rates, tick(TickRate)-sim(SimRate)) ),
-    Ctx = ctx(Model, CT, Wrapped, TickRate),
+    Ctx = ctx(Model, CT, TickRate),
     % actions
     findall(H-B, member(hc(H,B,_), HCs), All),
     include([H-_]>>functor(H, action, 7), All, ActCs),
@@ -97,7 +93,7 @@ game_json(Model, CT, HCs, J) :-
     maplist(action_json(Ctx), Table, Actions),
     findall(N, member(a(N,_,_,_,_,_,_), Table), Ns0), sort(Ns0, Names),
     answers(Model, HCs, heading(_, _), Hds),
-    findall([C, D], ( member(heading(S, D), Hds), code(CT, Wrapped, S, C) ), Headings),
+    findall([C, D], ( member(heading(S, D), Hds), code(CT, S, C) ), Headings),
     % gains, per action name
     answers_open(Model, HCs, gain(_, _, _), Gs),     % the action may be a pattern
     findall(_{ action: NS, meter: MS, n: G },
@@ -162,25 +158,20 @@ game_json(Model, CT, HCs, J) :-
     findall(rotate(P, D, 0), member(rotate(P, D), Rots2), Rots2a), append(Rots2a, Rots3, Rots),
     rotate_json(Ctx, M, Rots, Rotations),
     answers(Model, HCs, view(_, _), Vws),
-    scroll_json(Model, HCs, Wrapped, CT, Vws, Scroll, Strip),
+    scroll_json(Model, HCs, CT, Vws, Scroll, Strip),
     findall(_{ cursor: IS, radius: Rd }, ( member(view(I, Rd), Vws), integer(Rd), Rd >= 1, str(I, IS) ), Views),
-    % with turns/1: the update rate of a player without a clock, by state
-    findall(L-(H-B), ( member(hc(H, B, L), HCs), ( functor(H, npc_rate, 3) ; functor(H, npc_rate, 4) ) ), Npcs),
-    npc_attempt_rates(M, Npcs, Table, Deg, ARs),
-    findall([C, R], ( member(A-R, ARs), code(CT, Wrapped, A, C) ), UpdateRates),
-    % ... and the states with a declared clock (clock/2,3), whose clock it is
-    ( Wrapped == true -> CellG = base_cell(S0), Pat = k(_, S0) ; CellG = cell(S0), Pat = S0 ),
+    % with turns/1: the states with a declared clock (clock/2,3), whose clock it is
+    CellG = cell(S0), Pat = S0,
     findall(H-B, ( member(hc(H, B, _), HCs), ( functor(H, clock, 2) ; functor(H, clock, 3) ) ), ClkCs),
     run_bounded(Model, findall(S0, ( M:CellG, once(( member(H-B, ClkCs), copy_term(H-B, H1-B1),
                                                      arg(1, H1, Pat1), Pat1 = Pat, M:B1 )) ), CS0), clocked_states),
-    sort(CS0, CSs), findall(C, ( member(S1, CSs), code(CT, Wrapped, S1, C) ), Clocked),
-    level_json(Model, CT, HCs, Wrapped, Level),
-    control_mask(CT, Wrapped, Table, Mask),
-    J = _{ tick_rate: TickRate, sim_rate: SimRate, control_mask: Mask,
+    sort(CS0, CSs), findall(C, ( member(S1, CSs), code(CT, S1, C) ), Clocked),
+    level_json(Model, CT, HCs, Level),
+    J = _{ tick_rate: TickRate, sim_rate: SimRate,
            actions: Actions, headings: Headings, gains: Gains, costs: Costs, refills: Refills,
            keys: Keys, timers: Timers, respawns: Respawns, lives: Lives, views: Views,
            input_keys: InputKeys,
-           transparent: TranspJ, sights: Sights, turns: TurnsJ, update_rates: UpdateRates, clocked: Clocked, rotations: Rotations,
+           transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,
            scroll: Scroll, strip: Strip,
            cursors: Cursors, meters: Meters, receipts: Receipts,
            show: Shows, over: Overs, level: Level }.
@@ -216,14 +207,12 @@ one(Model, HCs, F, Default, Value) :-
     T =.. [F, _], answers(Model, HCs, T, As),
     ( As = [A|_] -> arg(1, A, Value) ; Value = Default ).
 
-code(CT, Wrapped, S, Str) :-
-    ( Wrapped == true -> W = k(0, S) ; W = S ),
-    ( catch(encode(CT, W, C), _, fail) -> true ; rd_error(game_state_not_a_cell, S) ),
+code(CT, S, Str) :-
+    ( catch(encode(CT, S, C), _, fail) -> true ; rd_error(game_state_not_a_cell, S) ),
     format(string(Str), '~w', [C]).
 
-cases(ctx(Model, CT, Wrapped, _), P, Cases) :-
-    ( Wrapped == true -> P1 = k(_, P) ; P1 = P ),
-    pattern_cases(Model, CT, P1, true, Cases),
+cases(ctx(Model, CT, _), P, Cases) :-
+    pattern_cases(Model, CT, P, true, Cases),
     ( Cases == [] -> rd_error(game_pattern_matches_no_state, P) ; true ).
 
 ticks(TickRate, Ms, T) :-
@@ -232,9 +221,9 @@ ticks(TickRate, Ms, T) :-
 
 %% actions
 
-action_json(ctx(_, CT, W, _), a(N, Dir, A, B, C, D, Mv),
+action_json(ctx(_, CT, _), a(N, Dir, A, B, C, D, Mv),
             _{ name: NS, dir: Dir, a: As, b: Bs, c: Cs, d: Ds, move: MvS }) :-
-    str(N, NS), maplist(code(CT, W), [A, B, C, D], [As, Bs, Cs, Ds]), atom_string(Mv, MvS).
+    str(N, NS), maplist(code(CT), [A, B, C, D], [As, Bs, Cs, Ds]), atom_string(Mv, MvS).
 
 %% keys
 
@@ -261,11 +250,11 @@ check_action(Names, N, Where) :-
 guard_json(_, _, pressed, _{ kind: "pressed" }) :- !.
 guard_json(_, _, released, _{ kind: "released" }) :- !.
 guard_json(_, _, held, _{ kind: "held" }) :- !.
-guard_json(ctx(_,_,_,TR), _, repeat(D, I), _{ kind: "repeat", delay: DT, interval: IT }) :- !,
+guard_json(ctx(_,_,TR), _, repeat(D, I), _{ kind: "repeat", delay: DT, interval: IT }) :- !,
     ticks(TR, D, DT), ticks(TR, I, IT).
 guard_json(_, KCs, latest(Ks), _{ kind: "latest", keys: Cs }) :- !,
     maplist(key_code_of(KCs), Ks, Cs).
-guard_json(ctx(_,_,_,TR), _, cooldown(Ms), _{ kind: "cooldown", ticks: T }) :- !, ticks(TR, Ms, T).
+guard_json(ctx(_,_,TR), _, cooldown(Ms), _{ kind: "cooldown", ticks: T }) :- !, ticks(TR, Ms, T).
 guard_json(Ctx, _, ray(Range, P), _{ kind: "ray", range: Range, cases: Cs }) :- !,
     ( integer(Range), Range >= 1 -> true ; rd_error(bad_ray_range, Range) ),
     cases(Ctx, P, Cs).
@@ -274,7 +263,7 @@ guard_json(Ctx, KCs, any(Gs), _{ kind: "any", of: Js }) :- !, maplist(guard_json
 guard_json(Ctx, KCs, not(G), _{ kind: "not", of: J }) :- !, guard_json(Ctx, KCs, G, J).
 guard_json(_, _, G, _) :- rd_error(bad_key_guard, G).
 
-timer_json(ctx(_,_,_,TR), Names, timer(C, Ms, N, D), _{ cursor: CS, ticks: T, action: NS, dir: DJ }) :-
+timer_json(ctx(_,_,TR), Names, timer(C, Ms, N, D), _{ cursor: CS, ticks: T, action: NS, dir: DJ }) :-
     check_action(Names, N, timer(C)),
     ( integer(D) -> DJ = D ; D == own -> DJ = "own" ; rd_error(timer_direction_not_an_index, timer(C, N, D)) ),
     ticks(TR, Ms, T), str(C, CS), str(N, NS).
@@ -296,19 +285,19 @@ meter_json(Ctx, meter(N, Spec), J) :-
     ->  J = _{ name: NS, kind: "stock", initial: I, min: Lo, max: Hi }
     ;   Spec = count(P)
     ->  cases(Ctx, P, Cs), J = _{ name: NS, kind: "count", cases: Cs }
-    ;   Spec = supply(P), Ctx = ctx(_, CT, W, _)
-    ->  code(CT, W, P, C), J = _{ name: NS, kind: "supply", particle: C }
+    ;   Spec = supply(P), Ctx = ctx(_, CT, _)
+    ->  code(CT, P, C), J = _{ name: NS, kind: "supply", particle: C }
     ;   rd_error(bad_meter, meter(N, Spec)) ).
 
 % After may use S's variables: tabulated over the states S matches.
-receipt_json(ctx(Model, CT, W, _), receipt(S, Me, N, After), _{ map: Pairs, meter: MS, n: N }) :-
+receipt_json(ctx(Model, CT, _), receipt(S, Me, N, After), _{ map: Pairs, meter: MS, n: N }) :-
     ( number(N), atomic(Me) -> true ; rd_error(bad_receipt, receipt(S, Me, N, After)) ),
     model_module(Model, M),
-    ( W == true -> CellG = base_cell(S) ; CellG = cell(S) ),
+    CellG = cell(S),
     run_bounded(Model, findall(S-After, ( M:CellG, ground(After) ), SA0), receipt), sort(SA0, SA),
     ( SA == [] -> rd_error(receipt_matches_no_state, S) ; true ),
     length(SA, NS), ( NS =< 65536 -> true ; rd_error(receipt_table_over_budget, S) ),
-    findall([SC, AC], ( member(S1-A1, SA), code(CT, W, S1, SC), code(CT, W, A1, AC) ), Pairs),
+    findall([SC, AC], ( member(S1-A1, SA), code(CT, S1, SC), code(CT, A1, AC) ), Pairs),
     str(Me, MS).
 
 show_json(show(Me, Style, Label, Corner), _{ meter: MS, style: SJ, label: LS, corner: CS }) :-
@@ -332,7 +321,7 @@ cond_json(_, offscreen(C), _{ kind: "offscreen", cursor: CS }) :- !, str(C, CS).
 cond_json(_, meter(M, Op, N), _{ kind: "meter", meter: MS, op: OS, n: N }) :- !,
     ( memberchk(Op, [le, ge, eq]), number(N) -> true ; rd_error(bad_meter_condition, meter(M, Op, N)) ),
     str(M, MS), str(Op, OS).
-cond_json(ctx(_,_,_,TR), after(Ms), _{ kind: "after", ticks: T }) :- !, ticks(TR, Ms, T).
+cond_json(ctx(_,_,TR), after(Ms), _{ kind: "after", ticks: T }) :- !, ticks(TR, Ms, T).
 cond_json(Ctx, all(Cs), _{ kind: "all", of: Js }) :- !, maplist(cond_json(Ctx), Cs, Js).
 cond_json(Ctx, any(Cs), _{ kind: "any", of: Js }) :- !, maplist(cond_json(Ctx), Cs, Js).
 cond_json(Ctx, not(C), _{ kind: "not", of: J }) :- !, cond_json(Ctx, C, J).
@@ -340,7 +329,7 @@ cond_json(_, C, _) :- rd_error(bad_over_condition, C).
 
 %% scrolling
 
-scroll_json(Model, HCs, W, CT, Vws, Scroll, Strip) :-
+scroll_json(Model, HCs, CT, Vws, Scroll, Strip) :-
     answers(Model, HCs, scroll(_, _), Scs),
     (   Scs == [] -> Scroll = null, Strip = null
     ;   Scs = [scroll(D, Sp)|_],
@@ -363,7 +352,7 @@ scroll_json(Model, HCs, W, CT, Vws, Scroll, Strip) :-
             findall(B-Bd, ( member(hc(Hd, Bd, _), HCs), functor(Hd, strip_cell, 3), B = Hd ), SCs),
             findall(C, ( between(1, L, U1), U is U1 - 1, between(1, N, V1), V is V1 - 1,
                          ( first_strip_cell(Model, M, SCs, U, V, S) -> true ; rd_error(strip_cell_missing, U-V) ),
-                         code(CT, W, S, C) ), Cells),
+                         code(CT, S, C) ), Cells),
             Strip = _{ length: L, across: N, cells: Cells } ) ).
 
 % the board's side (levels are padded to a square)
@@ -380,27 +369,27 @@ first_strip_cell(Model, M, SCs, U, V, S) :-
 %% rotation of icons
 
 rotate_json(_, _, [], null) :- !.
-rotate_json(ctx(Model, CT, W, _), M, Rots, Pairs) :-
-    ( W == true -> CellG = base_cell(S) ; CellG = cell(S) ),
+rotate_json(ctx(Model, CT, _), M, Rots, Pairs) :-
+    CellG = cell(S),
     run_bounded(Model, findall(S, M:CellG, Ss0), rotate), sort(Ss0, Ss),
     length(Ss, NS), ( NS =< 65536 -> true ; rd_error(rotate_table_over_budget, NS) ),
     findall([C, D, Deg], ( member(S, Ss), once(( member(rotate(P, D, Deg), Rots), \+ S \= P, S = P, integer(D), number(Deg) )),
-                           code(CT, W, S, C) ), Pairs).
+                           code(CT, S, C) ), Pairs).
 
 %% respawn
 
 % The residue is a function of the state under the cursor: tabulated over the
 % states that match the pattern.
-respawn_json(ctx(Model, CT, W, _), M, respawn(Id, P, Res, Spawn, Site),
+respawn_json(ctx(Model, CT, _), M, respawn(Id, P, Res, Spawn, Site),
              _{ cursor: IS, residue: Pairs, spawn: SC, site: SJ }) :-
     str(Id, IS),
-    ( W == true -> CellG = base_cell(P) ; CellG = cell(P) ),
+    CellG = cell(P),
     run_bounded(Model, findall(P-Res, ( M:CellG, ground(Res) ), PRs0), respawn),
     sort(PRs0, PRs),
     ( PRs == [] -> rd_error(respawn_pattern_matches_no_state, P) ; true ),
     length(PRs, NP), ( NP =< 65536 -> true ; rd_error(respawn_table_over_budget, NP) ),
-    findall([PC, RC], ( member(P1-R1, PRs), code(CT, W, P1, PC), code(CT, W, R1, RC) ), Pairs),
-    ( ground(Spawn) -> code(CT, W, Spawn, SC) ; rd_error(respawn_spawn_not_ground, Spawn) ),
+    findall([PC, RC], ( member(P1-R1, PRs), code(CT, P1, PC), code(CT, R1, RC) ), Pairs),
+    ( ground(Spawn) -> code(CT, Spawn, SC) ; rd_error(respawn_spawn_not_ground, Spawn) ),
     (   Site == start -> SJ = "start"
     ;   Site = at(X, Y), integer(X), integer(Y) -> SJ = [X, Y]
     ;   rd_error(bad_respawn_site, Site) ).
@@ -410,7 +399,7 @@ respawn_json(ctx(Model, CT, W, _), M, respawn(Id, P, Res, Spawn, Site),
 % Either rows of characters with a legend, or a size and a state per site
 % (computed, for generated levels). Both become the codes of all W x H sites,
 % row by row.
-level_json(Model, CT, HCs, W, J) :-
+level_json(Model, CT, HCs, J) :-
     answers(Model, HCs, level(_), Ls),
     answers(Model, HCs, level_size(_, _), LSz),
     (   Ls = [level(Rows)|_]
@@ -432,21 +421,10 @@ level_json(Model, CT, HCs, W, J) :-
                 States)
     ;   States = [] ),
     (   States == [] -> J = null
-    ;   maplist(code(CT, W), States, Codes),
+    ;   maplist(code(CT), States, Codes),
         J = _{ width: Wd, height: H, cells: Codes } ).
 
 first_level_cell(Model, M, LCs, X, Y, S) :-
     member(level_cell(X1, Y1, S1)-B, LCs), copy_term(level_cell(X1, Y1, S1)-B, level_cell(X, Y, S)-B1),
     run_bounded(Model, findall(S, once(M:B1), [S]), level_cell), !,
     ( ground(S) -> true ; rd_error(level_cell_not_ground, X-Y) ).
-
-% The control bit's mask: the codes of k(1, S) and k(0, S) differ by it for
-% every state (checked on the states the actions name).
-control_mask(_, false, _, "0") :- !.
-control_mask(CT, true, Table, Mask) :-
-    findall(S, ( member(a(_,_,A,B,C,D,_), Table), member(S, [A,B,C,D]) ), Ss0), sort(Ss0, Ss),
-    ( Ss = [S0|_] -> true ; rd_error(npc_rate_without_actions, none) ),
-    encode(CT, k(0, S0), C0), encode(CT, k(1, S0), C1), X is C0 xor C1,
-    forall(member(S, Ss), ( encode(CT, k(0, S), A0), encode(CT, k(1, S), A1),
-                            A1 =:= A0 \/ X, A0 /\ X =:= 0 -> true ; rd_error(control_bit_not_a_field, S) )),
-    format(string(Mask), '~w', [X]).

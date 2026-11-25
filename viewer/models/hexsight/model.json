@@ -59,7 +59,6 @@
   "game": {
     "actions": [],
     "clocked": [],
-    "control_mask":"0",
     "costs": [],
     "cursors": [
       {
@@ -353,7 +352,6 @@
       {"keys": [], "ma":"3", "rows": [0 ], "va":"2"}
     ],
     "turns":null,
-    "update_rates": [],
     "views": []
   },
   "grid_offset":8496,

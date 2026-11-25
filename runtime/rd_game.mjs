@@ -7,7 +7,6 @@ export class Game {
   constructor(sim, meta, box) {
     const g = meta.game;
     this.sim = sim; this.meta = meta; this.box = box; this.g = g;
-    this.mask = BigInt(g.control_mask);
     this.dt = g.sim_rate / g.tick_rate;           // simulated time per tick
     this.actions = new Map(g.actions.map(a => [`${a.name}|${a.dir}|${a.a}|${a.b}`,
       { c: BigInt(a.c), d: BigInt(a.d), move: a.move }]));
@@ -22,7 +21,6 @@ export class Game {
     this.respawnSpecs = g.respawns.map(r => ({ ...r, residue: new Map(r.residue.map(([a, b]) => [BigInt(a), BigInt(b)])), spawn: BigInt(r.spawn) }));
     this.livesOf = new Map(g.lives.map(l => [l.cursor, l.meter]));
     this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
-    this.updateRate = new Map((g.update_rates || []).map(([c, r]) => [BigInt(c), r]));
     this.clocked = new Set((g.clocked || []).map(BigInt));   // states with clock/2,3
     this.costs = new Map();             // action -> [{meter, n}]: what it takes from stock meters
     for (const x of g.costs) { if (!this.costs.has(x.action)) this.costs.set(x.action, []); this.costs.get(x.action).push(x); }
@@ -66,16 +64,10 @@ export class Game {
     const sim = this.sim, grid = sim.grid();
     this.k = 0; this.t0 = sim.time(); this.over = null; this.log = []; this.script = null;
     // turns(Id): the world stops while Id's cursor is ready to act, and runs
-    // to the cursor's next update after each action. The update is its cell's
-    // clock event (read from the clocked kernel, to which a switching module is
-    // held), or else an exponential wait at its state's action-attempt rate,
-    // as an NPC of that state would update. A seeded generator draws the waits,
-    // so replays are exact.
+    // to the cursor's next update after each action: its cell's clock event,
+    // read from the clocked kernel, to which a switching module is held.
     this.turnOf = this.g.turns;
     if (this.turnOf && sim.switching && sim.canClock) sim.setKernel('clocked');
-    let x = (this.seed ?? 1) >>> 0;     // mulberry32
-    this.rnd = () => { x = (x + 0x6D2B79F5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     this.seen = new Map();            // remember/1: site -> the code last seen there
     this.down = new Map();            // code -> tick it went down
     this.order = [];                  // codes in press order, latest last
@@ -88,7 +80,7 @@ export class Game {
         const cs = prepareCases(c.start.first), i = grid.findIndex(x => matches(cs, x));
         if (i >= 0) cur.site = i; else cur.lost = true;
       }
-      cur.start = cur.site; cur.ready = true; cur.readyAt = null; cur.byRate = false; cur.unpaced = false;
+      cur.start = cur.site; cur.ready = true; cur.readyAt = null; cur.unpaced = false;
       return cur;
     });
     this.byId = new Map(this.cursors.map(c => [c.id, c]));
@@ -101,7 +93,6 @@ export class Game {
       if (this.scroll) { const [dx, dy] = this.meta.world.neighbours[this.scroll.dir]; this.seam = this.lead(dx, dy); }
     }
     this.byId = new Map(this.cursors.map(c => [c.id, c]));
-    for (const c of this.cursors) this.writeBit(c.site);
     this.meters = new Map(this.meterSpecs.map(m => [m.name, m.kind === 'stock' ? m.initial : 0]));
     this.updateMeters();
   }
@@ -182,12 +173,7 @@ export class Game {
   }
   cursorAt(i) { return this.cursors.some(c => c.site === i); }
   // a site's control bit says whether a cursor is bound to it
-  writeBit(i) {
-    if (!this.mask) return;
-    const g = this.sim.grid(), v = (g[i] & ~this.mask) | (this.cursorAt(i) ? this.mask : 0n);
-    if (v !== g[i]) { g[i] = v; this.sim.touch(i); }
-  }
-  moveCursor(c, to) { const from = c.site; c.site = to; this.writeBit(from); this.writeBit(to); }
+  moveCursor(c, to) { c.site = to; }
 
   // Dir = own: the direction the state under the cursor determines.
   ownDir(name, a) {
@@ -200,10 +186,10 @@ export class Game {
   // the cursor changed.
   apply(cursorId, name, dir0) {
     const c = this.byId.get(cursorId); if (!c || c.lost) return false;
-    const g = this.sim.grid(), i = c.site, a = g[i] & ~this.mask;
+    const g = this.sim.grid(), i = c.site, a = g[i];
     const dir = dir0 === 'own' ? this.ownDir(name, a) : dir0;
     if (dir === null || dir === undefined) return false;
-    const j = this.neighbour(i, dir), b = g[j] & ~this.mask;
+    const j = this.neighbour(i, dir), b = g[j];
     const act = this.actions.get(`${name}|${dir}|${a}|${b}`);
     if (!act) return false;
     const changed = act.c !== a || act.d !== b || act.move === 'follow';
@@ -213,7 +199,6 @@ export class Game {
     if (changed) for (const x of costs) this.add(x.meter, -x.n);
     g[i] = act.c; g[j] = act.d;
     if (act.move === 'follow') c.site = j;
-    this.writeBit(i); this.writeBit(j);
     this.sim.touch(i); this.sim.touch(j);
     if (changed) for (const x of this.gains.get(name) || []) this.add(x.meter, x.n);
     return changed;
@@ -228,25 +213,20 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- turns
-  // After the turn cursor acted: its next update is its cell's clock event,
-  // or an exponential wait at its state's update rate; with neither, the
+  // After the turn cursor acted, its next update is the next event of its
+  // cell's clock, if its state declares one (clock/2,3; shape 1 gives
+  // exponential waits). Without one there is nothing to wait for, and the
   // world runs on in real time.
   spent(c) {
     if (!c || c.id !== this.turnOf) return;
-    const base = this.sim.grid()[c.site] & ~this.mask;
-    const t = this.clocked.has(base) ? this.sim.clockAt(c.site) : null;   // a declared clock, not the kernel's default
-    if (t !== null && Number.isFinite(t)) { c.ready = false; c.readyAt = t; c.byRate = false; c.unpaced = false; return; }
-    const lam = this.updateRate.get(base) || 0;
-    if (lam > 0) {
-      c.ready = false; c.byRate = true; c.unpaced = false;
-      c.readyAt = this.sim.time() - Math.log(1 - this.rnd()) / lam;
-    } else c.unpaced = true;
+    const t = this.clocked.has(this.sim.grid()[c.site]) ? this.sim.clockAt(c.site) : null;
+    if (t !== null && Number.isFinite(t)) { c.ready = false; c.readyAt = t; c.unpaced = false; }
+    else c.unpaced = true;
   }
-  // The update has come: the wait is over, or the cell's clock has fired (or
-  // been resampled by an event there).
+  // The update has come: the cell's clock has fired (or been resampled by
+  // an event there).
   wake(c) {
     if (c.ready) return;
-    if (c.byRate) { if (this.sim.time() >= c.readyAt) c.ready = true; return; }
     const t = this.sim.clockAt(c.site);
     if (t === null || !Number.isFinite(t) || t !== c.readyAt || this.sim.time() >= c.readyAt) c.ready = true;
   }
@@ -291,7 +271,7 @@ export class Game {
     const g = this.sim.grid(), st = this.strip, L = st.length, u = ((a % L) + L) % L;
     for (let v = 0; v < st.across; v++) {
       const i = horizontal ? this.offsetSite(0, a, v) : this.offsetSite(0, v, a);
-      g[i] = st.cells[u * st.across + v]; this.writeBit(i); this.sim.touch(i);
+      g[i] = st.cells[u * st.across + v]; this.sim.touch(i);
     }
   }
   // For drawing: the site under the camera, and the fraction of a cell it is past it.
@@ -378,7 +358,7 @@ export class Game {
   // again next tick), move the cursor, and take a life.
   respawn(r) {
     const c = this.byId.get(r.cursor); if (!c) return;
-    const g = this.sim.grid(), under = g[c.site] & ~this.mask;
+    const g = this.sim.grid(), under = g[c.site];
     if (!r.residue.has(under)) return;
     const meter = this.livesOf.get(r.cursor);
     if (meter !== undefined && this.meters.get(meter) <= 0) return;
@@ -388,7 +368,6 @@ export class Game {
     g[c.site] = r.residue.get(under); g[to] = r.spawn;
     this.sim.touch(c.site); this.sim.touch(to);
     const from = c.site; c.site = to; c.lost = false;
-    this.writeBit(from); this.writeBit(to);
     if (meter !== undefined) this.add(meter, -1);
   }
 
@@ -396,8 +375,8 @@ export class Game {
     const g = this.sim.grid();
     for (let i = 0; i < g.length; i++)
       for (const r of this.receipts) {
-        const after = r.map.get(g[i] & ~this.mask);
-        if (after !== undefined) { this.add(r.meter, r.n); g[i] = after | (g[i] & this.mask); this.sim.touch(i); break; }
+        const after = r.map.get(g[i]);
+        if (after !== undefined) { this.add(r.meter, r.n); g[i] = after; this.sim.touch(i); break; }
       }
   }
 
@@ -435,7 +414,7 @@ export class Game {
       case 'ray': {                     // along the binding's direction, through transparent cells
         const c = this.byId.get(b.cursor); if (!c) return false;
         const g = this.sim.grid();
-        const dir = b.dir === 'own' ? this.ownDir(b.action, g[c.site] & ~this.mask) : b.dir;
+        const dir = b.dir === 'own' ? this.ownDir(b.action, g[c.site]) : b.dir;
         if (dir === null || dir === undefined) return false;
         let i = c.site;
         for (let s = 0; s < G.range; s++) {

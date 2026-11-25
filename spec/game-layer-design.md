@@ -1,19 +1,20 @@
 # A game layer for rdc: design study
 
-Status (2026-11-25): implemented, in `lib/rd_npc.pl`, `lib/rd_game.pl`,
+Status (2026-11-25): implemented, in `lib/rd_actions.pl`, `lib/rd_game.pl`,
 `runtime/rd_game.mjs` and spec section H, with these changes from the study.
-A player's only edits are actions (rule-shaped: two-cell rewrites the kernel
-could make itself), so `place/3` became an ordinary action with `cost/3`
-against a stock meter (`refill/2`), and `stamp`, `sweep` and `shift`
-(synchronous, multi-cell edits no rule can make) were removed; a multi-cell
-pattern may return as a painting tool. `respawn/5` takes a trigger pattern.
-`turns(Id)` waits at each of Id's updates (its clock, or an exponential wait
-at its state's NPC action rate). Also implemented: the control bit with
-`npc_under_cursor/1`, replay, the `ray/2` guard with `transparent/1`,
-`sight/2` with `remember/1`, `view/2`, scrolling (`scroll/2`, `strip_size/1`,
-`strip_cell/3`, `offscreen/1`), `icon/2,3` with `rotate/2,3`, hex geometry,
-and `input/2` rates with `input_key/2`. Sections 2 and 7 below are the
-study as written, and still describe `place/3`, `stamp`, `sweep` and `shift`.
+There is no control bit and no `npc_rate`: an NPC is a state whose own
+reactions call its actions in ordinary Prolog
+(`r(A,B,C,D,R) :- A = walker(npc), action(step,_,A,B,C,D,_)`), and the player
+is a state of its own kind without them. A player's only edits are actions,
+so `place/3` became an action with `cost/3` against a stock meter
+(`refill/2`), and `stamp`, `sweep` and `shift` were removed. `turns(Id)` waits
+at each event of the player's clock (shape 1 for exponential waits).
+`respawn/5` takes a trigger pattern. Also implemented: replay, the `ray/2`
+guard with `transparent/1`, `sight/2` with `remember/1`, `view/2`, scrolling
+(`scroll/2`, `strip_size/1`, `strip_cell/3`, `offscreen/1`), `icon/2,3` with
+`rotate/2,3`, hex geometry, and `input/2` rates with `input_key/2`. Sections 2
+and 3 below are the study as written, and still describe the control bit,
+`npc_rate`, `place/3`, `stamp`, `sweep` and `shift`.
 
 ## 1. Summary
 

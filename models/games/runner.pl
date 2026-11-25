@@ -1,7 +1,7 @@
 % Runner: fly a ship through a cave that scrolls past (scroll/2). The cave
 % ahead is written from a strip just before it comes into view (strip_size/1,
 % strip_cell/3), so it goes on for ever. Keep up with the camera, dodge the
-% drones that fly at you (npc_rate on a headed action), shoot them with space,
+% drones that fly at you (a reaction calling their action), shoot them with space,
 % and pick up gems.
 
 cell(empty). cell(rock). cell(gem). cell(ship). cell(got). cell(wreck). cell(boom).
@@ -10,6 +10,7 @@ cell(shot(D)) :- direction(D).
 
 % shots fly straight and break the first drone they reach
 dir(shot(D), D, 1). dir(shot(_), _, 0).
+dir(drone(D), D, 1). dir(drone(_), _, 0).
 r(shot(D), empty, empty, shot(D), 6.0).
 r(shot(_), drone(_), empty, boom, 6.0).
 r(shot(_), X, empty, X, 6.0) :- cell(X), X \= empty, X \= drone(_).
@@ -38,7 +39,7 @@ view(player, 7).
 action(go(D), D, ship, empty, empty, ship, follow) :- direction(D).
 action(go(D), D, ship, gem, empty, got, follow) :- direction(D).
 action(fly, D, drone(D), empty, empty, drone(D), follow) :- direction(D).
-npc_rate(fly, drone(_), 3.0).
+r(A, B, C, D, 0.75) :- A = drone(_), action(fly, _, A, B, C, D, _).   % 3 a unit, toward the heading
 action(fire, 0, ship, empty, ship, shot(0), stay).
 cost(fire, shots, 1).
 palette(_) :- fail.

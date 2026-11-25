@@ -846,14 +846,16 @@ The game layer, like the painting tools, edits the board between simulation
 slices and leaves `model.wasm` unchanged (spec section H; design study in
 `spec/game-layer-design.md`). `models/games/pusher.pl` is a playable example,
 listed first in the viewer: arrow keys push boxes onto goals while wanderers,
-which take the player's walking action at random, roam the floor.
+whose own rule takes the same kind of walking action at random, roam the
+floor.
 
 ```prolog
 action(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player), follow) :-
     tile(G), tile(H), direction(D).                 % a named two-cell rewrite
 action(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker), follow) :-
     tile(G), tile(H), direction(D).
-npc_rate(wander, c(_, walker), 0.5).                % NPCs: random presses, as r/5
+r(A, B, C, D, 0.5) :-                               % an NPC: a reaction calling its action
+    A = c(_, walker), action(wander, _, A, B, C, D, _).
 key(K, go(D), D, all([latest([up, down, left, right]), repeat(180, 90)])) :- key_dir(K, D).
 cursor(player, first(c(_, player))).                % a site held by the layer
 meter(boxes, count(c(plain, box))).
@@ -864,8 +866,8 @@ over(win, meter(boxes, eq, 0), 'Every box is on a goal').
 `level_size/2` and `level_cell/3`, seen through `view(player, 7)` and drawn
 with icons (`icon(gem, 'lorc/cut-diamond', '#7fd4ff')`, from game-icons.net
 under CC BY 3.0, fetched from a fixed commit of their repository); hunters
-that crawl along their heading (`npc_rate` on an action with one direction per
-state, which generates `dir/3` weights); stones dropped with WASD,
+that crawl along their heading (a reaction calling their action, with `dir/3`
+weights facing the heading); stones dropped with WASD,
 an ordinary action with a cost (`cost(drop(_), stones, 1)` against a stock
 meter that refills, `refill(stones, 0.25)`); and three lives with `respawn/5`. Replay plays a game again from its seed and its
 log of keys and painting; Save replay writes that log as JSON.
@@ -873,15 +875,14 @@ log of keys and painting; Save replay writes that log as JSON.
 `models/games/dungeon.pl` is turn-based: `turns(player)` makes the world wait
 for your key at each update of your cell, which has a clock
 (`clock(me(_), 30, 0.25)`); between updates it plays out at `sim_rate(0.2)`. A
-player without a clock gets updates at the rate an NPC of its state would
-attempt its actions (from `npc_rate`), with exponential waits, so a player and
-an NPC of the same kind update alike. It is drawn with line of sight
+clock of shape 1 gives exponential waits, so a player can update at an NPC's
+rate with a clock computed from that rate in Prolog. It is drawn with line of sight
 (`sight/2`, `transparent/1`, `remember/1`) and icons that turn with their
 heading (`rotate/3`). Space fires a bolt only with a wolf in a clear line
 (the `ray(12, wolf(_))` guard). A player's only edits are actions, two-cell
 rewrites the kernel could make itself, so an NPC of the same kind can do
-anything a player can; NPCs ignore costs, having no meters. Also:
-`npc_under_cursor/1`, and game inputs:
+anything a player can; meters belong to the game layer, so NPCs pay no costs.
+Game inputs:
 `input(wind, W)` in a rate with `input_key(wind, g)` makes a rate follow a
 held key (thinning, exact because inputs change only between ticks).
 `models/test/arcade.pl` and `models/test/turns.pl` exercise each one.
@@ -894,10 +895,10 @@ the game when the camera leaves you behind. On hex worlds the viewer draws
 hexagonal tiles, and sight and icon rotation follow the hex geometry.
 
 A cursor is a site held by the layer, independent of the state there, and
-only actions move it. `npc_rate` expands to ordinary reactions; in a model
-that uses it every state carries a control bit, set where a cursor is bound,
-so a controlled cell takes no random actions while every other rule still
-applies. `runtime/rd_game.mjs` runs the tick loop (input, actions, simulation
+only actions move it. There is no notion of control in the simulation: an NPC
+is a state whose own reactions call its actions, and the player is a state of
+its own kind (`walker(me)` beside `walker(npc)`) without them, written in
+ordinary Prolog. `runtime/rd_game.mjs` runs the tick loop (input, actions, simulation
 to the tick's end, `follows/2`, receipts, meters, endings) and has no DOM code.
 
 ## Pure Prolog simulator

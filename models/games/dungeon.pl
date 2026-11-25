@@ -5,7 +5,7 @@
 % You see what is in your line of sight (sight/2, transparent/1) and remember
 % what you have seen. Arrow keys move and turn you; space fires a bolt the
 % way you face, but only with a wolf in a clear line (a ray/2 guard), from a
-% stock of five. Wolves prowl along their heading (npc_rate on a headed action)
+% stock of five. Wolves prowl along their heading (a reaction calling their action)
 % and bite what they face. Collect the coins. Icons turn with their heading
 % (rotate/3).
 
@@ -19,6 +19,7 @@ cell(kill).                             % a wolf a bolt just hit (a receipt)
 
 % bolts fly straight, kill the first wolf, and stop at anything else
 dir(bolt(D), D, 1). dir(bolt(_), _, 0).
+dir(wolf(D), D, 1). dir(wolf(_), _, 0).          % wolves act toward their heading
 r(bolt(D), floor, floor, bolt(D), 30.0).
 r(bolt(_), wolf(_), floor, kill, 30.0).
 r(bolt(_), X, floor, X, 30.0) :- cell(X), X \= floor, X \= wolf(_).
@@ -56,7 +57,7 @@ action(go(D), D, me(E), floor, floor, me(D), follow) :- direction(D), direction(
 action(go(D), D, me(E), coin, floor, got(D), follow) :- direction(D), direction(E).
 action(go(D), D, me(E), X, me(D), X, stay) :- direction(D), direction(E), cell(X).   % blocked: turn to face it
 action(prowl, D, wolf(D), floor, floor, wolf(D), follow) :- direction(D).
-npc_rate(prowl, wolf(_), 1.5).
+r(A, B, C, D, 0.375) :- A = wolf(_), action(prowl, _, A, B, C, D, _).   % 1.5 a unit, all on the heading's bond
 
 action(fire, D, me(D), floor, me(D), bolt(D), stay) :- direction(D).
 cost(fire, bolts, 1).
