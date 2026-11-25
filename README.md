@@ -117,8 +117,12 @@ r(down, up, R) :- tally(up, U), num_dirs(K), beta(B), H is 2 * U - K, R is 1 / (
 ```
 
 A count runs from 0 to k, so the compiler tabulates each site reaction over
-every legal state and every count (`lib/rd_site.pl`). The uniformized kernel
-runs them: each bond's attempts also carry its site's, at Ms / k (Ms the
+every legal state and every count (`lib/rd_site.pl`). Two kernels run them,
+and the runtime chooses between them as for other models. The direct kernel
+keeps each cell's site rate (its row's total) beside its bond totals, and
+after an event recomputes it for the changed cells and their neighbours,
+whose counts may have changed; past a cell's bonds, a draw is a site event.
+It pays where most cells have rate 0. The uniformized kernel: each bond's attempts also carry its site's, at Ms / k (Ms the
 largest row total), and a draw past the pair bound is a site attempt, which
 counts the neighbours through a table of increments per state (unrolled, so
 the certificate counts it: 744 instructions per attempt for Life, 492 for
@@ -133,8 +137,10 @@ R p_A P(n), with P(n) the multinomial chance that k independent neighbours
 give those counts; Ising's stable fixed point matches the binomial balance,
 and a rate linear in the count gives the pair rule's mean field
 (`tests/test_meanfield.py`). The pair approximation does not include them.
+`tests/test_tally.mjs` runs the Gillespie comparisons under both kernels.
 For now site reactions have no effects, constant rates, no clocks or
-direction weights, and states of at most 16 bits.
+direction weights, and states of at most 16 bits, and the clocked and sum
+kernels do not run them.
 Synchronous updates (classic Life) are outside the law, which is
 asynchronous.
 

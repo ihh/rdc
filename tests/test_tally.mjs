@@ -21,16 +21,20 @@ function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) out.push(((y + dy + N) % N) * N + (x + dx + N) % N);
     return out; };
   const NB = Array.from({ length: N * N }, (_, i) => nbrs(i));
-  // the kernel: uniformized attempts, exactly T / dt of them
-  let sumK = 0, sumK2 = 0;
-  for (let k = 0; k < runs; k++) {
-    const sim = await instantiate(bytes, meta);
-    sim.configure(N, N); sim.seed(k + 1);
-    const g = sim.grid(); start.forEach((v, i) => { g[i] = v ? A : D; });
-    const n = Math.round(T * N * N * meta.world.degree * meta.bound);
-    sim.run(n);
-    const live = [...sim.grid()].filter(c => c === A).length; sumK += live; sumK2 += live * live;
-  }
+  // the kernels: uniformized attempts, exactly T / dt of them; the direct
+  // kernel's events up to T
+  const kernel = async kern => {
+    let s1 = 0, s2 = 0;
+    for (let k = 0; k < runs; k++) {
+      const sim = await instantiate(bytes, meta);
+      sim.configure(N, N); sim.seed(k + 1); sim.setKernel(kern);
+      const g = sim.grid(); start.forEach((v, i) => { g[i] = v ? A : D; });
+      if (kern === 'uniformized') sim.run(Math.round(T * N * N * meta.world.degree * meta.bound)); else sim.runUntil(T);
+      const live = [...sim.grid()].filter(c => c === A).length; s1 += live; s2 += live * live;
+    }
+    return [s1, s2];
+  };
+  const [sumK, sumK2] = await kernel('uniformized'), [sumD, sumD2] = await kernel('direct');
   // Gillespie: each cell flips at rate 1 when the rule says so
   let sumG = 0, sumG2 = 0; const rnd = lcg(99);
   for (let k = 0; k < runs; k++) {
@@ -47,7 +51,25 @@ function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525
   const mK = sumK / runs, mG = sumG / runs;
   const se = Math.sqrt((sumK2 / runs - mK * mK + sumG2 / runs - mG * mG) / runs);
   assert.ok(Math.abs(mK - mG) < 4 * se, `Life: kernel ${mK.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${se.toFixed(2)})`);
-  console.log(`tally: asynchronous Life, mean live cells at t = ${T}: kernel ${mK.toFixed(2)}, Gillespie ${mG.toFixed(2)}`);
+  const mD = sumD / runs, seD = Math.sqrt((sumD2 / runs - mD * mD + sumG2 / runs - mG * mG) / runs);
+  assert.ok(Math.abs(mD - mG) < 4 * seD, `Life: direct kernel ${mD.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${seD.toFixed(2)})`);
+  console.log(`tally: asynchronous Life, mean live cells at t = ${T}: uniformized ${mK.toFixed(2)}, direct ${mD.toFixed(2)}, Gillespie ${mG.toFixed(2)}`);
+}
+
+// --- the direct kernel on a larger board (its site rates follow the bonds in
+// memory) agrees with the uniformized one on Life's live fraction
+{
+  const { meta, bytes } = await load(lifeDir);
+  const A = codeOf(meta, 'alive'), D = codeOf(meta, 'dead'), frac = {};
+  for (const kern of ['uniformized', 'direct']) {
+    const sim = await instantiate(bytes, meta), N = 96;
+    sim.configure(N, N); sim.seed(2); sim.setKernel(kern);
+    const g = sim.grid(), r = lcg(3); for (let i = 0; i < g.length; i++) g[i] = r() < 0.3 ? A : D;
+    sim.runUntil(10);
+    frac[kern] = [...sim.grid()].filter(c => c === A).length / (N * N);
+  }
+  assert.ok(Math.abs(frac.uniformized - frac.direct) < 0.02, `Life on 96 x 96: ${JSON.stringify(frac)}`);
+  console.log(`tally: Life on 96 x 96 at t = 10, live fraction: uniformized ${frac.uniformized.toFixed(3)}, direct ${frac.direct.toFixed(3)}`);
 }
 
 // --- two tallied patterns on an 8 x 8 von Neumann torus: mean b count at t = 1
@@ -59,14 +81,18 @@ function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525
     return [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([dx, dy]) => ((y + dy + N) % N) * N + (x + dx + N) % N); });
   const rates = s => s.map((v, i) => { const nb = NB[i].filter(j => s[j] === 1).length, nc = NB[i].filter(j => s[j] === 2).length;
     return v === 0 ? [nc < 2 ? nb * nb / 4 : 0, 1] : v === 1 ? [nc >= 1 ? 0.5 : 0, 2] : [0.3, 0]; });
-  let sumK = 0, sumK2 = 0;
-  for (let k = 0; k < runs; k++) {
-    const sim = await instantiate(bytes, meta);
-    sim.configure(N, N); sim.seed(k + 1);
-    const g = sim.grid(); start.forEach((v, i) => { g[i] = code[v]; });
-    sim.run(Math.round(T * N * N * meta.world.degree * meta.bound));
-    const nb = [...sim.grid()].filter(c => c === code[1]).length; sumK += nb; sumK2 += nb * nb;
-  }
+  const kernel = async kern => {
+    let s1 = 0, s2 = 0;
+    for (let k = 0; k < runs; k++) {
+      const sim = await instantiate(bytes, meta);
+      sim.configure(N, N); sim.seed(k + 1); sim.setKernel(kern);
+      const g = sim.grid(); start.forEach((v, i) => { g[i] = code[v]; });
+      if (kern === 'uniformized') sim.run(Math.round(T * N * N * meta.world.degree * meta.bound)); else sim.runUntil(T);
+      const nb = [...sim.grid()].filter(c => c === code[1]).length; s1 += nb; s2 += nb * nb;
+    }
+    return [s1, s2];
+  };
+  const [sumK, sumK2] = await kernel('uniformized'), [sumD, sumD2] = await kernel('direct');
   let sumG = 0, sumG2 = 0; const rnd = lcg(5);
   for (let k = 0; k < runs; k++) {
     const s = start.slice(); let t = 0;
@@ -81,7 +107,9 @@ function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525
   const mK = sumK / runs, mG = sumG / runs;
   const se = Math.sqrt((sumK2 / runs - mK * mK + sumG2 / runs - mG * mG) / runs);
   assert.ok(Math.abs(mK - mG) < 4 * se, `two patterns: kernel ${mK.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${se.toFixed(2)})`);
-  console.log(`tally: two patterns, mean b cells at t = ${T}: kernel ${mK.toFixed(2)}, Gillespie ${mG.toFixed(2)}`);
+  const mD = sumD / runs, seD = Math.sqrt((sumD2 / runs - mD * mD + sumG2 / runs - mG * mG) / runs);
+  assert.ok(Math.abs(mD - mG) < 4 * seD, `two patterns: direct kernel ${mD.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${seD.toFixed(2)})`);
+  console.log(`tally: two patterns, mean b cells at t = ${T}: uniformized ${mK.toFixed(2)}, direct ${mD.toFixed(2)}, Gillespie ${mG.toFixed(2)}`);
 }
 
 // --- Ising: from all up, magnetisation stays near 1 at beta 0.7 and falls
@@ -90,7 +118,7 @@ for (const [dir, cold] of [[coldDir, true], [hotDir, false]]) {
   const { meta, bytes } = await load(dir);
   const N = 32, U = codeOf(meta, 'up');
   const sim = await instantiate(bytes, meta);
-  sim.configure(N, N); sim.seed(3); sim.grid().fill(U);
+  sim.configure(N, N); sim.seed(3); sim.setKernel('uniformized'); sim.grid().fill(U);
   sim.run(Math.round(30 * N * N * meta.world.degree * meta.bound));
   const m = [...sim.grid()].reduce((a, c) => a + (c === U ? 1 : -1), 0) / (N * N);
   if (cold) assert.ok(m > 0.9, `Ising at beta 0.7 stays ordered (m = ${m.toFixed(3)})`);

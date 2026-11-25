@@ -70,7 +70,10 @@ compile(Model, Out, Opts) :-
     ;   OwnClocks \== none -> rd_error(site_reactions_with_clocks, 'site reactions run on the uniformized kernel (for now)')
     ;   model_directional(M) -> rd_error(site_reactions_with_directions, 'site reactions need a model without direction weights (for now)')
     ;   true ),
-    (   Site \== none -> ForceClk = false, KOpts = []
+    % (a switching module: the runtime keeps site models to the uniformized
+    % and direct kernels)
+    (   Site \== none, ( Kernel == uniformized ; uniformized_only(Opts) ) -> ForceClk = false, KOpts = []
+    ;   Site \== none -> ForceClk = true, KOpts = [kernel(auto)]
     ;   Kernel == clocked -> ForceClk = true, KOpts = []
     ;   Kernel == auto, Timed == false, OwnClocks == none, \+ uniformized_only(Opts)
     ->  ForceClk = true, KOpts = [kernel(auto)]
@@ -104,7 +107,7 @@ compile(Model, Out, Opts) :-
     format("compiled ~w: ~D states in ~w bits, ~w cases -> ~w units in ~w groups (~w dispatch), ~D table bytes, M = ~4g, worst case ~w instrs/attempt~n",
            [MB, Meta.states, Meta.state_bits, Meta.cases, Plan.units, Plan.groups, Plan.dispatch,
             Meta.table_bytes, Meta.bound, Cert.total_worst_case_per_attempt]),
-    print_kernel(Meta.kernel),
+    ( Site == none -> print_kernel(Meta.kernel) ; print_site_kernel(Meta.kernel) ),
     format("  ~s~n", [MF.summary]),
     ( memberchk(check(true), Opts) -> self_check(M, IR) ; true ),
     ( memberchk(vectors(V), Opts) -> write_vectors(M, IR, CT, V, Out) ; true ),
@@ -126,6 +129,12 @@ print_kernel(K) :-
         format("  kernels (the runtime chooses): uniformized ~w instrs/attempt, clocked ~w, sum tree ~w, direct ~w~n",
                [K.uniformized_worst_case, K.clocked_worst_case, K.sum_tree_worst_case, D])
     ;   format("  kernel: ~w~n", [K.kind]) ).
+
+print_site_kernel(K) :-
+    (   K.kind == "switching"
+    ->  format("  kernels (the runtime chooses; site reactions): uniformized ~w instrs/attempt, direct ~w per event~n",
+               [K.uniformized_worst_case, K.direct_worst_case])
+    ;   format("  kernel: ~w (site reactions)~n", [K.kind]) ).
 
 % Options that only concern the uniformized kernel keep auto on it: the
 % epoch modes (gaps between board-level attempts) and per-attempt profiles.

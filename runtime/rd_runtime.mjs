@@ -24,11 +24,14 @@ export class Simulation {
     // the kernel keeps the global time: time-dependent rates, or random gaps
     // between attempts (anything but --epoch-batch=0)
     this.timed = (meta.time_rates || []).length > 0 || (meta.epochs && meta.epochs !== 'mean');
+    // site reactions (tally/2): the uniformized and direct kernels run them,
+    // not the clocked and sum kernels
+    this.sites = !!meta.site_reactions;
   }
   configure(w, h, topology) {
     if (w < 3 || h < 3) throw RangeError('grid must be at least 3x3');
     // a switching module keeps to its uniformized kernel on larger grids
-    if (this.switching) { this.canClock = w * h <= (1 << 20); this.clocked = this.canClock; this.active = this.canClock ? 'clocked' : 'uniformized'; }
+    if (this.switching) { this.canClock = w * h <= (1 << 20); this.clocked = this.canClock && !this.sites; this.active = this.clocked ? 'clocked' : 'uniformized'; }
     if (this.clocked && w * h > (1 << 20)) throw RangeError('clocked models support at most 2^20 cells');
     // A module is compiled for one world (its neighbour table and directions);
     // the topology argument, if given, must name it.
@@ -41,8 +44,9 @@ export class Simulation {
     // clocks: times padded to 4^k, a 64-byte level table, internal levels (< 4^k/3 nodes)
     let p4 = 1; while (p4 < w * h) p4 *= 4;
     // the direct kernel's bond totals follow the leaves: 8 deg bytes per cell
-    const bonds = this.switching && this.x.run_direct ? 8 * this.meta.world.degree * w * h + 64 : 0;
-    const need = this.x.grid_ptr() + 8 * w * h + (this.clocked ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 + bonds : 0);
+    const bonds = this.switching && this.x.run_direct ? 8 * this.meta.world.degree * w * h + 64 + (this.sites ? 8 * w * h : 0) : 0;   // (and the site rates)
+    const trees = this.clocked || (this.switching && this.canClock);   // (site models start uniformized)
+    const need = this.x.grid_ptr() + 8 * w * h + (trees ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 + bonds : 0);
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
     this.x.configure(w, h, 0);
@@ -153,6 +157,7 @@ export class Simulation {
     if (!['auto', ...Simulation.KERNELS].includes(k)) throw RangeError(`unknown kernel ${k}`);
     if (k !== 'auto' && k !== 'uniformized' && !this.canClock) throw RangeError(`the ${k} kernel supports at most 2^20 cells`);
     if (k === 'direct' && !this.x.run_direct) throw RangeError('no direct kernel in this module (dir/3)');
+    if (this.sites && (k === 'clocked' || k === 'sum')) throw RangeError(`site reactions run on the uniformized and direct kernels, not ${k}`);
     this.kernel = k; this.checked = false;
   }
   // Rebuild the active kernel's structure from the grid on the next run
@@ -173,7 +178,7 @@ export class Simulation {
     const cells = this.w * this.h, L = this.x.class_load(), k = this.meta.kernel, u = k.uniformized_worst_case;
     const c = { uniformized: cells * this.deg * this.M };
     if (this.canClock) {
-      c.clocked = k.clocked_worst_case / u * this.deg * L;
+      if (!this.sites) c.clocked = k.clocked_worst_case / u * this.deg * L;
       if (this.x.run_direct && k.direct_worst_case && this.rateTime > 0)
         c.direct = k.direct_worst_case / u * this.rateEvents / this.rateTime;
       this.sliceEvents = 0; this.sliceTime = 0;

@@ -222,10 +222,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         ->  dispatch_code(total, Dispatch, Placed, [local_get(6)], PairTotal),
             nbr_body(NbrBody), leaf_sum_body(CellRate), refresh_body(GridOff, Refresh),
             direct_run_body(GridOff, DirRun, DirStep), direct_init_body(GridOff, DirInit),
-            DirectFns = [ fn(17, [f64, i32, i32, i32, f64, i32, i32], PairTotal),
+            DirectFns0 = [ fn(17, [f64, i32, i32, i32, f64, i32, i32], PairTotal),
                           fn(18, [i32,i32,i32,i32,i32,i32,i32,i32,i32,i32,i32,i32], NbrBody),
                           fn(11, [i32, f64], CellRate), fn(12, [i32, i32, i32], Refresh),
                           fn(3, RunLocals, DirRun), fn(13, [i32, i32, i32, i32, i32], DirInit) ],
+            % site reactions: site_row(c) (function 43), site_store(c) (44)
+            (   site_direct_fns(GridOff, SiteFns) -> append(DirectFns0, SiteFns, DirectFns)
+            ;   DirectFns = DirectFns0 ),
             SwitchExports1 = [ export(pair_total, func, 37), export(run_direct, func, 41),
                                export(direct_init, func, 42) | SwitchExports0 ]
         ;   DirectFns = [], SwitchExports1 = SwitchExports0 ),
@@ -413,6 +416,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(S, ( member(N, GainMeters), atom_string(N, S) ), GainMetersJ),
     nb_getval(rd_move_cursors, MoveCursors), nb_getval(rd_move_off, MoveOff),
     nb_getval(rd_callbacks, CallbacksJ0), nb_getval(rd_call_off, CallOffJ),
+    ( nb_getval(rd_site, none) -> SiteJ = false ; SiteJ = true ),
     findall(S, ( member(N, CallbacksJ0), atom_string(N, S) ), CallbacksJ),
     findall(S, ( member(N, MoveCursors), atom_string(N, S) ), MoveCursorsJ),
     format(string(WNameS), '~w', [WName]),
@@ -424,7 +428,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode, inputs: InputsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, moves: _{ offset: MoveOff, cursors: MoveCursorsJ }, callbacks: _{ offset: CallOffJ, texts: CallbacksJ }, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
+              time_mode: TMode, inputs: InputsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, moves: _{ offset: MoveOff, cursors: MoveCursorsJ }, callbacks: _{ offset: CallOffJ, texts: CallbacksJ }, site_reactions: SiteJ, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds, kernel: KernelJ,
               certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -2530,6 +2534,32 @@ sum_cost(ClockFns, Cost) :-
     Cost is 3*CC + CE + CZ + 3*LNB + 2*CL + CX + CN0 + CN1 + 2*CU0 + 8*(CNL + 2*CUL).
 
 %% ---------------------------------------------------------------------------
+%% Site reactions under the direct kernel. Each cell also stores its site
+%% rate, the total of its row for its state and its counts, an f64 at global
+%% 36 + 8 (cells k + c), after the bonds. A leaf adds it; refresh(c) restores
+%% it for c and each neighbour, whose counts may have changed; direct_init
+%% sets it for every cell; and run_direct, past the k bonds, takes a site
+%% event, walking the row.
+site_addr(C, [global_get(36), global_get(10), global_get(3), i32_mul, local_get(C), i32_add,
+              i32_const(3), i32_shl, i32_add]).
+site_direct_fns(GridOff, [fn(3, [i32], RowBody), fn(12, [i32], StoreBody)]) :-
+    nb_getval(rd_site_layout, sl(BitsOff, RowsOff, K1, Omax)),
+    nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1, O16 is Omax * 16,
+    % site_row(c) -> the byte offset of c's row (locals 0 c, 1 count)
+    findall(Is, ( between(0, Deg1, D),
+                  Is = [ local_get(1), local_get(0), i32_const(D), call(38), i32_const(3), i32_shl,
+                         i64_load(GridOff), i32_wrap_i64, i32_const(2), i32_shl, i32_load(BitsOff), i32_add,
+                         local_set(1) ] ), Iss),
+    append(Iss, Count),
+    append([ [ i32_const(0), local_set(1) ], Count,
+             [ local_get(0), i32_const(3), i32_shl, i64_load(GridOff), i32_wrap_i64, i32_const(K1), i32_mul,
+               local_get(1), i32_add, i32_const(O16), i32_mul ] ], RowBody),
+    % site_store(c): c's site rate := its row's total (locals 0 c, 1 row)
+    site_addr(0, SA),
+    findall([local_get(1), f64_load(O), f64_add], ( between(1, Omax, E), O is RowsOff + 16 * (E - 1) ), Adds0),
+    append(Adds0, Adds),
+    append([ SA, [ local_get(0), call(43), local_set(1), f64_const(0.0) ], Adds, [ f64_store(0) ] ], StoreBody).
+
 %% Direct kernel: the direct method over cells, with exact rates.
 %
 % As the sum-tree kernel, but a leaf holds the cell's actual rate h_i, the sum
@@ -2561,8 +2591,9 @@ bond_addr(C, D, [local_get(C), global_get(3), i32_mul, local_get(D), i32_add, i3
 % leaf_sum(c) -> sum of c's bond totals. locals 0 c, 1 d, 2 sum
 leaf_sum_body(Is) :-
     bond_addr(0, 1, BA),
+    ( nb_getval(rd_site_layout, sl(_, _, _, _)) -> site_addr(0, SA), append([SA, [f64_load(0), f64_add]], Site) ; Site = [] ),
     append([ [ f64_const(0.0), local_set(2), i32_const(0), local_set(1),
-               block([loop(L)]), local_get(2) ] ], Is),
+               block([loop(L)]), local_get(2) ], Site ], Is),
     append([ [ local_get(1), global_get(3), i32_ge_u, br_if(1), local_get(2) ], BA,
              [ f64_load(0), f64_add, local_set(2), local_get(1), i32_const(1), i32_add, local_set(1), br(0) ] ], L).
 
@@ -2575,7 +2606,10 @@ set_leaf(C, Is) :- taddr(C, TA), append([TA, [local_get(C), call(39), f64_store(
 refresh_body(GridOff, Is) :-
     bond_addr(0, 1, BC), bond_addr(2, 3, BN),
     grid_load(0, GridOff, GC), grid_load(2, GridOff, GN),
-    set_leaf(2, SLN), set_leaf(0, SLC),
+    set_leaf(2, SLN0), set_leaf(0, SLC0),
+    (   nb_getval(rd_site_layout, sl(_, _, _, _))
+    ->  SLN = [local_get(2), call(44) | SLN0], SLC = [local_get(0), call(44) | SLC0]
+    ;   SLN = SLN0, SLC = SLC0 ),
     append([ [ local_get(3), global_get(3), i32_ge_u, br_if(1),
                local_get(2), local_get(3), call(38), local_get(0), i32_eq ],
              [ if(Back) ],
@@ -2595,8 +2629,9 @@ direct_init_body(GridOff, Is) :-
     append([ [ local_get(3), global_get(3), i32_ge_u, br_if(1),
                local_get(0), local_get(3), call(38), local_set(4) ], BA, GI, GN,
              [ call(37), f64_store(0), local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], LB),
+    ( nb_getval(rd_site_layout, sl(_, _, _, _)) -> SiteInit = [local_get(0), call(44)] ; SiteInit = [] ),
     append([ [ local_get(0), global_get(10), i32_ge_u, br_if(1),
-               i32_const(0), local_set(3), block([loop(LB)]) ], TA,
+               i32_const(0), local_set(3), block([loop(LB)]) ], SiteInit, TA,
              [ local_get(0), call(39), f64_store(0), local_get(0), i32_const(1), i32_add, local_set(0), br(0) ] ], L1),
     append([ [ local_get(0), local_get(1), i32_ge_u, br_if(1) ], TA, [ f64_const(0.0), f64_store(0),
              local_get(0), i32_const(1), i32_add, local_set(0), br(0) ] ], L2),
@@ -2623,7 +2658,16 @@ direct_run_body0(GridOff, Body, StepPlain) :-
              local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
              local_get(8), i32_const(1), i32_add, local_set(8),
              i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ],
-    append([ [ local_get(3), global_get(3), i32_ge_u, br_if(1) ], BA,           % rounding: no bond
+    (   nb_getval(rd_site_layout, sl(_, RowsOff, _, Omax))
+    ->  findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
+                     E = [ local_get(15), local_get(12), f64_load(O), f64_sub, local_tee(15), f64_const(0.0), f64_lt,
+                           if([ local_get(2), i32_const(3), i32_shl, local_get(12), i64_load(O8), i64_store(GridOff),
+                                local_get(8), i32_const(1), i32_add, local_set(8), br(1) ]) ] ), Walks),
+        append(Walks, Walk),
+        PastBonds = [ local_get(3), global_get(3), i32_ge_u,
+                      if([ local_get(2), call(43), local_set(12), block(Walk), br(2) ]) ]
+    ;   PastBonds = [ local_get(3), global_get(3), i32_ge_u, br_if(1) ] ),
+    append([ PastBonds, BA,           % rounding: no bond
              [ f64_load(0), local_tee(18), local_get(15), f64_gt,
                if(Chosen),
                local_get(15), local_get(18), f64_sub, local_set(15),
@@ -2664,7 +2708,13 @@ direct_cost(ClockFns, PairTotal, Nbr, LeafSum, Refresh, Cost) :-
     maplist(instr_count, [NPre, NLoop, NPost, UPre, ULoop], [CN0, CNL, CN1, CU0, CUL]),
     Path is CU0 + 8*CUL, Leaf is K*CS + Path,
     Ref is CF + K*(CN + CP + K*(CN + CP) + Leaf) + Leaf,
-    Cost is CE + CZ + 3*LNB + 2*CL + CX + CN0 + CN1 + 8*CNL + CN + 2*Ref.
+    Cost0 is CE + CZ + 3*LNB + 2*CL + CX + CN0 + CN1 + 8*CNL + CN + 2*Ref,
+    % site reactions: each refresh stores k + 1 site rates (a row each: k
+    % neighbours), and a site event finds its row and walks it
+    (   nb_getval(rd_site_layout, sl(_, _, _, Omax)), site_direct_fns(0, [fn(_, _, RB), fn(_, _, SB)])
+    ->  maplist(instr_count, [RB, SB], [CRB, CSB]), Row is CRB + K*CN,
+        Cost is Cost0 + 2*(K + 1)*(CSB + Row) + Row + 12*Omax
+    ;   Cost = Cost0 ).
 
 %% ---------------------------------------------------------------------------
 %% Per-state default clock rates.
