@@ -257,6 +257,11 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     findall(P-Q, ( member(t(H8,B8,_,_), Other), functor(H8, F8, A8), P = F8/A8,
                    body_call(B8, _, Q, _), memberchk(Q, Defined) ), Es8),
     sort(Es8, GEs), findall(G9, game_goal(G9), GameGoals), gain_reach(GameGoals, GEs, GameReach),
+    % tally/2 counts a site's neighbours: only a site reaction r(A, C, Rate)
+    % has one (found statically, with the clause's line)
+    gain_reach([tally/2], GEs, TallyReach),
+    forall(( member(t(H6, B6, L6, _), RTerms0), body_call(B6, _, Q6, _), memberchk(Q6, TallyReach) ),
+           rd_error(tally_outside_a_site_reaction, line(L6, H6))),
     desugar_rates(RTerms, Defined-GameReach, RClauses0),
     numbered(RClauses0, 1, RClauses),
     include([t(H,_,_,_)]>>functor(H,cell,1), Other, CTerms),

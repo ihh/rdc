@@ -148,9 +148,12 @@ multiples of Period, and a site reaction's rate may be linear in it:
 at each spike, on every cell at once, from the board as it was just before
 the spike. A cell whose coefficients total S moves with probability
 1 - exp(-S), to an outcome chosen in proportion to its coefficient, and an
-infinite coefficient makes the move certain. A spike is defined this way
-rather than as the limit of ever narrower pulses, which would let cells that
-fire late in the pulse see neighbours that fired early; it applies to site
+infinite coefficient makes the move certain. This is the limit of
+narrower and narrower pulses together with a delay before each write takes
+effect, the pulse vanishing faster than the delay (spec, section 3): every
+firing in the pulse then reads the board from before it. With the order of
+the limits reversed, writes land within the pulse and later firings see
+earlier ones, which is random sequential updating. Spikes apply to site
 reactions only, since each writes just its own cell. Asynchronous Life with
 `R = inf * G` is classic Life (`models/test/life_sync.pl`, identical
 generation by generation to a plain implementation), finite coefficients give

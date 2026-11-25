@@ -529,6 +529,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('gaindef', base + 'gain(x, 1).\n', 'reserved_predicate');
   reject('movearg', base + 'r(a, b(0), a, a, 1.0) :- move(3).\n', 'move_needs_a_cursor');
   reject('movedef', base + 'move(x).\n', 'reserved_predicate');
+  reject('tallypair', base + 'twice(N) :- tally(a, N).\nr(a, b(0), a, a, R) :- twice(N), R is N.\n', 'line(3,r(a,b(0)');   // tally_outside_a_site_reaction, with the line
   reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });
 }
