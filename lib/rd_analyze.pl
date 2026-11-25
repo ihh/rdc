@@ -274,14 +274,14 @@ enum_keys([R|Rs], [kc(_,_,_,_,St)|Ks], K0, Key) :-
     enum_keys(Rs, Ks, K1, Key).
 
 % Rows0: Key-[o(Rate,CBits,DBits,Gains)], deduplicated (set semantics per
-% clause). An outcome's identity includes its gains: proofs that reach the same
-% (C, D) with different gains are different events, each with its own rate, so
-% the board sees their sum and a firing commits to one, with its gains.
+% clause): a clause defines a set of answers, and each distinct answer, with
+% its rate and its gains, is an event. Proofs reaching the same (C, D) at
+% different rates or with different gains are different events: the board sees
+% the sum of their rates, and a firing commits to one, with its gains.
 process_rows([], _, _, _, [], [], []).
 process_rows([Key-Outs|T], CT, PassRecs, Where, [Key-Os|Rows], CopySets, Demote) :-
     foldl(process_outcome(CT, PassRecs, Where), Outs, []-([]-[]), Os0-(CS0-D0)),
-    sort(Os0, Os1),
-    functional_row(Os1, Where),
+    sort(Os0, Os1),                   % one event per distinct answer (set semantics)
     exclude([o(_,_,R,_)]>>(rate_ub(R, U), U =:= 0), Os1, Os2),
     maplist([o(C,D,R,G),o(R,C,D,G)]>>true, Os2, Os),
     process_rows(T, CT, PassRecs, Where, Rows, CS1, D1),
@@ -332,10 +332,6 @@ rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
     ( Rate >= 0, Rate < inf -> true
     ; rd_error(rate_not_finite_nonnegative, clause(I, Line, Desc, inputs(PA,PB), Rate)) ).
 
-functional_row([], _).
-functional_row([o(C,D,R1,G),o(C2,D2,R2,G2)|_], I-Line-Desc) :- C == C2, D == D2, G == G2, !,
-    rd_error(nonfunctional_rate, clause(I, Line, Desc, rates(R1, R2))).
-functional_row([_|T], W) :- functional_row(T, W).
 
 %% encode_out(+CT, +Term, +PassVars, +Off, +Dst, -Bits, -Copies)
 %  Encode an output term whose only variables are pass-through variables.

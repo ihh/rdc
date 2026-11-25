@@ -34,6 +34,11 @@ test(set_semantics_within_clause_additive_across) :-
     ref_channels(M, y, x, Ch2), Ch2 = [(x-y)-R], assertion(abs(R-0.3) < 1e-12),
     check_ir_exhaustive(M, IR, report(_, Bad)), assertion(Bad == []).
 
+test(distinct_rates_within_a_clause_add) :-
+    compile('models/test/distinct_rates.pl', M, IR, _),
+    ref_channels(M, a, a, Ch), Ch = [(b-a)-R], assertion(abs(R-0.3) < 1e-12),
+    check_ir_exhaustive(M, IR, report(_, Bad)), assertion(Bad == []).
+
 test(unfolding_refused_when_branches_overlap) :-
     compile('models/test/overlapping_helper.pl', M, IR, Log),
     assertion(\+ memberchk(unfolded(_,_,step/2,_,_,_), Log)),
@@ -145,7 +150,6 @@ test(time_rate_bound_is_static_rate) :-
 
 test(unbound_output)      :- rejects('models/test/reject_unbound_output.pl', unbound_output).
 test(illegal_output)      :- rejects('models/test/reject_illegal_output.pl', illegal_output_state).
-test(nonfunctional_rate)  :- rejects('models/test/reject_nonfunctional_rate.pl', nonfunctional_rate).
 test(redefines_builtin)   :- rejects('models/test/reject_builtin.pl', redefines_builtin).
 test(basis_nonlinear)     :- rejects('models/test/reject_basis_nonlinear.pl', basis_not_linear).
 test(basis_defined)       :- rejects('models/test/reject_basis_defined.pl', reserved_predicate).

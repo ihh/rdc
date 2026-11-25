@@ -21,7 +21,7 @@ A world is $W=(\Lambda,\Delta,V)$. $\Lambda=\mathbb Z^2/L$ with $L=\langle(w,0),
 A program $P$ is a finite set of clauses over terms, with conjunction, disjunction, if-then-else, negation $\backslash{+}$ of ground goals under stratification, finite arithmetic and a whitelist of pure builtins; no cut, side effects or directives. Its meaning is the perfect model; every predicate is tabled, and compile-time evaluation is bounded by an inference budget (\S6). Reserved predicates (\emph{first answer} means the first solution in source clause order, not table order):
 \begin{itemize}
 \item \p{species(S,Col)} (or \p{cell(S)}): $\Sigma=\{s:\exists c\ \p{species}(s,c)\}$, finite and ground. \p{Col}, \p{init/2} are display only.
-\item \p{r(A,B,C,D,R)}: reaction clause $j$. For ground $(a,b)$, $\Ans_j(a,b)$ is the \emph{set} of answers $(c,e,\rho)$; it must be functional in $(c,e)$, and $c,e\in\Sigma$, $\rho\ge0$ (rejected otherwise).
+\item \p{r(A,B,C,D,R)}: reaction clause $j$. For ground $(a,b)$, $\Ans_j(a,b)$ is the \emph{set} of answers $(c,e,\rho,g)$, with $g$ the gains of the proof (\S H); each distinct answer is an event, and $c,e\in\Sigma$, $\rho\ge0$ (rejected otherwise).
 \item \p{dir(S,D,W)}: $w(s,d)$ = first answer, else $1$. \p{faces(S,D)} abbreviates $w(s,d)=[d=d^*]$.
 \item \p{clock(S,K)}, \p{clock(S,K,Mu)}: shape $\kappa_s$, mean $\mu_s$; first answer, else $\kappa_s{=}1$.
 \item \p{world(N)}: selects $W$ (default \p{vn}).
@@ -29,7 +29,7 @@ A program $P$ is a finite set of clauses over terms, with conjunction, disjuncti
 \end{itemize}
 
 \section{3 Statistical law}
-Let $q(a,b;c,e)=\sum_j \rho_j$ over $(c,e,\rho_j)\in\Ans_j(a,b)$: proofs within a clause count once, clauses add. Let $p_s(d)=w(s,d)/\sum_{d'}w(s,d')$ ($0$ if the sum is $0$). For $x\in\Sigma^\Lambda$ write $x^{i,j}_{c,e}$ for $x$ with $x_i{=}c$, $x_j{=}e$.
+Let $q(a,b;c,e)=\sum_j\sum \rho$ over the answers $(c,e,\rho,g)\in\Ans_j(a,b)$: a distinct answer counts once within its clause (repeated proofs of it do not add), distinct answers and clauses add. Let $p_s(d)=w(s,d)/\sum_{d'}w(s,d')$ ($0$ if the sum is $0$). For $x\in\Sigma^\Lambda$ write $x^{i,j}_{c,e}$ for $x$ with $x_i{=}c$, $x_j{=}e$.
 
 \emph{Markov case} ($\kappa\equiv1$ or no clocks): the CTMC with generator
 \[(\mathcal Lf)(x)=\sum_{i\in\Lambda}\sum_{d\in D} k\,p_{x_i}(d)\!\!\sum_{(c,e)}\! q(x_i,x_{i\oplus\delta_d};c,e)\big[f(x^{i,i\oplus\delta_d}_{c,e})-f(x)\big].\]

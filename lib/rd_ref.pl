@@ -34,8 +34,8 @@ ref_cells(Model, Cells) :-
 
 %!  ref_clause_outcomes(+Model, +RClause, +A, +B, -Outs) is det.
 %   Outs: sorted list of o(C,D,Rate) for one clause, including identities.
-%   Proofs that reach (C, D) with different gains (gain/2) are different
-%   events: each must have one rate, and their rates add.
+%   Each distinct answer (C, D, rate, gains of gain/2) is an event: proofs
+%   reaching (C, D) at different rates or with different gains add.
 ref_clause_outcomes(Model, rc(I,H,Body,Line,_), A, B, Outs) :-
     model_module(Model, M),
     copy_term(H-Body, r(A1,B1,C,D,R)-Body0),
@@ -46,8 +46,7 @@ ref_clause_outcomes(Model, rc(I,H,Body,Line,_), A, B, Outs) :-
         run_bounded(Model, findall(o(C,D,R)-G, with_gains(M:Body1, G), Raw), clause(I,Line))
     ; Raw = [] ),
     maplist([O-G, O1-G]>>check_outcome(Model, I, Line, A, B, O, O1), Raw, Checked),
-    sort(Checked, Outs0),
-    functional(Outs0, I, Line, A, B),
+    sort(Checked, Outs0),             % one event per distinct answer (set semantics)
     findall(C1-D1, member(o(C1,D1,_)-_, Outs0), CDs0), sort(CDs0, CDs),
     findall(o(C1,D1,Sum), ( member(C1-D1, CDs),
                             findall(Rt, member(o(C1,D1,Rt)-_, Outs0), Rts), sum_rates(Rts, Sum) ), Outs1),
@@ -76,11 +75,6 @@ check_outcome(Model, I, Line, A, B, o(C,D,R), o(C,D,V)) :-
     ( V >= 0, V =:= V, V < inf -> true ; rd_error(rate_not_finite_nonnegative, clause(I,Line,A,B,V)) ),
     ( M:cell(C), M:cell(D) -> true ; rd_error(illegal_output_state, clause(I,Line,A,B,C,D)) ).
 
-functional([], _, _, _, _).
-functional([o(C,D,R1)-G,o(C2,D2,R2)-G2|_], I, Line, A, B) :-
-    C == C2, D == D2, G == G2, !,
-    rd_error(nonfunctional_rate, clause(I,Line,A,B,C,D,[R1,R2])).
-functional([_|T], I, Line, A, B) :- functional(T, I, Line, A, B).
 
 %!  ref_channels(+Model, +A, +B, -Channels) is det.
 %   Channels: sorted list of (C-D)-Rate, summed across clauses, identities dropped.

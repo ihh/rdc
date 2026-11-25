@@ -658,8 +658,9 @@ of that sub-term into the key. Unfolding the helper's clauses into the reaction
 exposes their head unifications, and the untouched channels become copies. In
 `cavern_large` this turns a 262,144-entry diffusion table per case into three
 64-entry tables. Unfolding into several branches is exact only if no two
-branches can produce the same `(C,D)` for the same `(A,B)` (set semantics
-within a clause). The unfolder proves this for every pair of branches by
+branches can produce the same answer for the same `(A,B)` (set semantics
+within a clause: a distinct answer `(C, D, Rate, gains)` counts once, and
+distinct answers add). The unfolder proves this for every pair of branches by
 compiling their conjunction as a clause and requiring it to have no outcomes,
 and refuses the unfolding otherwise (`models/test/overlapping_helper.pl` is a
 case it must refuse). The choice is cost-driven: estimated table entries plus a
@@ -939,9 +940,10 @@ and models with more than 256 states.
   semantics within a clause versus addition across clauses, refused and
   accepted unfoldings, tabled left recursion in a guard, stratified negation,
   copy demotion, bound validity and exactness, an encode/decode round trip, and
-  type inference without enumerating 263,680 states. Twelve rejection tests
-  each name the failed obligation: unbound output, illegal output state,
-  nonfunctional rate, negative rate, infinite `cell/1`, directive, impure
+  type inference without enumerating 263,680 states, and distinct rates
+  within a clause adding (each distinct answer of a clause is an event).
+  Eleven rejection tests each name the failed obligation: unbound output,
+  illegal output state, negative rate, infinite `cell/1`, directive, impure
   builtin, unstratified negation, table over budget, overlapping `cell/1`
   clauses, unconstrained cell variable, state wider than 64 bits.
 * `tests/test_wasm.mjs`. The compiled module's `enumerate` matches the reference
