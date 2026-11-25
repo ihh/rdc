@@ -20,7 +20,7 @@ meter(steps, stock(0, 0, 1000)).
 meter(coins, count(coin)).
 show(score, number(4), 'SCORE', top_left).
 
-happen(inf, eaten, 20) :- measure(coins, 0), finish('All coins eaten').
+happen(inf, eaten, 20) :- count_type(coin, 0), finish('All coins eaten').
 happen(inf, timeout, 0.0166666666666667) :- finish('Out of time').   % once, after 60 s
 
 color(empty, '#000000'). color(wall, '#777777'). color(me, '#55ccff').

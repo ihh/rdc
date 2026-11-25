@@ -20,6 +20,7 @@
                      '$rd_read'/3,          % read/3 (the board, in a trigger)
                      '$rd_locate'/3,        % locate/3 (a cursor's site, in a trigger)
                      '$rd_measure'/2,       % measure/2 (a meter, in a trigger)
+                     '$rd_count'/2,         % count_type/2 (sites in matching states, in a trigger)
                      '$rd_defer'/1,         % (the rest of a reaction, run when it fires)
                      game_effect/1,         % ?Effect: an effect only a trigger may have
                      no_game_effects/2,     % +Effects, +Where
@@ -361,7 +362,7 @@ install_module(M, Terms, Defined, Untabled) :-
     ( current_module(M) -> true
     ; tmp_file_stream(text, Tmp, S),
       format(S, ':- module(~q, []).~n', [M]),
-      forall(member(I, ['$rd_gain'/2, '$rd_move'/1, '$rd_effect'/1, '$rd_read'/3, '$rd_locate'/3, '$rd_measure'/2, '$rd_defer'/1]),
+      forall(member(I, ['$rd_gain'/2, '$rd_move'/1, '$rd_effect'/1, '$rd_read'/3, '$rd_locate'/3, '$rd_measure'/2, '$rd_count'/2, '$rd_defer'/1]),
              format(S, ':- import(rd_load:(~q)).~n', [I])),
       forall(member(P, Defined),
              ( memberchk(P, Untabled) -> format(S, ':- discontiguous ~q.~n', [P])
@@ -457,6 +458,7 @@ builtin_clause(finish(T), '$rd_effect'(finish(T))).
 builtin_clause(read(X, Y, S), '$rd_read'(X, Y, S)).
 builtin_clause(locate(Id, X, Y), '$rd_locate'(Id, X, Y)).
 builtin_clause(measure(M, V), '$rd_measure'(M, V)).
+builtin_clause(count_type(P, N), '$rd_count'(P, N)).
 builtin_clause('$cells'(X, Y, X2, Y2), b_setval('$rd_pair', p(X, Y, X2, Y2))).   % (act/3: the two cells move/1 refers to)
 builtin_clause('$defer'(T), '$rd_defer'(T)).        % (a reaction's rest, run when it fires)
 builtin_goal(F/A) :- builtin_clause(G, _), functor(G, F, A).
@@ -486,6 +488,7 @@ no_game_effects(Es, Where) :-
 '$rd_read'(X, Y, S) :- game_hook(read(X, Y, S), H), H:board_read(X, Y, S).
 '$rd_locate'(Id, X, Y) :- game_hook(locate(Id, X, Y), H), H:board_locate(Id, X, Y).
 '$rd_measure'(M, V) :- game_hook(measure(M, V), H), H:board_measure(M, V).
+'$rd_count'(P, N) :- game_hook(count_type(P, N), H), H:board_count(P, N).
 game_hook(G, H) :- ( board_hook(H) -> true ; rd_error(game_read_outside_a_trigger, G) ).
 
 %!  with_effects(:Goal, -Effects)

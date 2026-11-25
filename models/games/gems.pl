@@ -53,7 +53,7 @@ show(stones, pips(3, '#c9b99a'), 'STONES', bottom_right).
 % back at the start (twenty checks a second)
 happen(inf, stones, 0.25) :- gain(stones, 1).
 happen(inf, lost, 20) :- measure(lives, V), V =< 0, finish('The hunters caught you').
-happen(inf, won, 20) :- measure(left, 0), finish('Every gem collected').
+happen(inf, won, 20) :- count_type(gem, 0), finish('Every gem collected').
 happen(inf, respawn, 20) :-
     locate(player, X, Y), read(X, Y, hurt), write(X, Y, floor), write(2, 2, player), place(player, 2, 2).
 

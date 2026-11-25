@@ -80,7 +80,7 @@ show(bolts, pips(5, '#fff2a8'), 'BOLTS', bottom_right).
 % at the start (twenty checks a second)
 happen(inf, bolts, 0.01) :- gain(bolts, 1).
 happen(inf, lost, 20) :- measure(lives, V), V =< 0, finish('The wolves got you').
-happen(inf, won, 20) :- measure(left, 0), finish('All the gold is yours').
+happen(inf, won, 20) :- count_type(coin, 0), finish('All the gold is yours').
 happen(inf, respawn, 20) :-
     locate(player, X, Y), read(X, Y, dead), write(X, Y, floor), write(3, 3, me(0)), place(player, 3, 3).
 

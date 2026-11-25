@@ -43,7 +43,8 @@ play_load(File, _{ begin: NB, happen: NH, key: NK }) :-
     rd_game:key_goals(Model, HCs, Keys0),
     findall(G, member(key(_, _, G), Keys0), Keys),
     length(Begins, NB), length(Happens, NH), length(Keys, NK),
-    nb_setval(rd_play, play(M, CT, Begins, Happens-Keys)).
+    nb_setval(rd_play, play(M, CT, Begins, Happens-Keys)),
+    retractall(pattern_codes_cache(_, _)).
 
 play_seed(Seed) :- seed_random(Seed).
 
@@ -130,8 +131,20 @@ board_locate(Id, X, Y) :-
     atom_string(Id, IS), call(':='(L, rdLocate(IS))), L = [X, Y].
 board_measure(Me, V) :-
     atom_string(Me, MS), call(':='(V0, rdMeasure(MS))), number(V0), V = V0.
+% count_type(Pattern, N): the states matching Pattern (found once per pattern),
+% counted on the board by the game
+board_count(P, N) :-
+    pattern_codes(P, Cs), call(':='(N0, rdCount(Cs))), N = N0.
+:- dynamic pattern_codes_cache/2.
+pattern_codes(P, Cs) :-
+    copy_term(P, K), numbervars(K, 0, _),
+    (   pattern_codes_cache(K, Cs) -> true
+    ;   nb_getval(rd_play, play(M, CT, _, _)),
+        findall(CS, ( M:cell(S), \+ S \= P, encode(CT, S, C), number_string(C, CS) ), Cs0),
+        sort(Cs0, Cs), assertz(pattern_codes_cache(K, Cs)) ).
 :- else.
 board_read(_, _, _) :- rd_error(game_read_outside_a_trigger, read/3).
 board_locate(_, _, _) :- rd_error(game_read_outside_a_trigger, locate/3).
 board_measure(_, _) :- rd_error(game_read_outside_a_trigger, measure/2).
+board_count(_, _) :- rd_error(game_read_outside_a_trigger, count_type/2).
 :- endif.

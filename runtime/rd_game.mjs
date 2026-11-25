@@ -93,6 +93,7 @@ export class Game {
     globalThis.rdCells = () => Array.from(g, (v, i) => [i % W, Math.floor(i / W), String(v)]);
     globalThis.rdLocate = id => { const c = this.byId.get(id); return c && !c.lost ? [c.site % W, Math.floor(c.site / W)] : []; };
     globalThis.rdMeasure = m => this.meters.has(m) ? this.meters.get(m) : 'none';
+    globalThis.rdCount = cs => { const set = new Set(cs.map(BigInt)); let n = 0; for (let i = 0; i < g.length; i++) if (set.has(g[i])) n++; return n; };
   }
   runReact(text, x1, y1, x2, y2) { this.bindBoard(this.sim.grid(), this.sim.w); return this.play.react(text, x1, y1, x2, y2); }
   // A trigger's effects, in order, all or none: none if a stock meter would

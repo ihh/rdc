@@ -12,3 +12,5 @@ paint(plus, X, Y) :-
     forall(plus(DX, DY), ( X1 is X + DX, Y1 is Y + DY, read(X1, Y1, empty) )),
     gain(stamps, -1),
     forall(plus(DX, DY), ( X1 is X + DX, Y1 is Y + DY, write(X1, Y1, block) )).
+% once ten blocks stand (count_type/2; an unbound pattern counts every site)
+happen(inf, census, 10) :- count_type(_, 256), count_type(block, B), B >= 10, say(full).

@@ -5,7 +5,7 @@ const RESERVED = new Set(`r cell species color init dir faces clock time input w
   time_basis basis direction num_dirs is_next_dir is_opposite offset
   palette tool tool_radius tool_rate overwrites supply icon
   action key key_code move begin happen world_size
-  write read place locate measure say pause finish
+  write read place locate measure count_type say pause finish
   meter gain show view input_key transparent sight remember turns rotate`.split(/\s+/));
 const TOKENS = [
   ['comment', /%[^\n]*|\/\*[\s\S]*?(\*\/|$)/y],

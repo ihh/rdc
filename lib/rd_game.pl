@@ -40,6 +40,7 @@ Reads, in a trigger:
 read(X, Y, State)                     the board (X, Y unbound: every matching site)
 locate(Cursor, X, Y)                  where a cursor is
 measure(Meter, Value)                 a meter's value
+count_type(Pattern, N)                the number of sites in states matching Pattern
 
 key_code(Key, Code).                  browser key name (default: see default_code/2)
 meter(Name, Spec).                    stock(Initial, Min, Max), count(Pattern),

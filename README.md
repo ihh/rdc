@@ -892,7 +892,8 @@ starts, each clause on the board the previous one left. `happen(Shape, Owner,
 Rate) :- Body` runs when the owner's clock rings: gamma waits of shape Shape
 (`inf` is regular, 1 exponential) and mean 1/Rate. A trigger's body may read
 the game with `read(X, Y, State)` (the board; with X and Y unbound, every
-site that matches), `locate(Cursor, X, Y)` and `measure(Meter, Value)`, and
+site that matches), `locate(Cursor, X, Y)`, `measure(Meter, Value)` and
+`count_type(Pattern, N)` (the number of sites in states matching Pattern), and
 act with `write(X, Y, State)`, `place(Cursor, X, Y)` (a cursor is made the
 first time it is placed), `gain(Meter, N)`, `say(Text)` (a message the player
 must acknowledge while the world runs on), `pause(Text)` (likewise, with the
