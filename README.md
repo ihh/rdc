@@ -1074,7 +1074,21 @@ the loss and the advantages again in Prolog. `tests/test_learn.mjs` checks the
 gradients against finite differences and the JavaScript against the Prolog on
 tiny networks, then trains `models/test/corridor.pl`, a corridor with the coin
 at either end: the walker reaches the coin in the fewest moves after about
-2,000 decisions (a second or two), against 18 for a random presser. Replay plays a game again from its seed (which also
+2,000 decisions (a second or two), against 18 for a random presser.
+`runtime/rd_gpu_nn.mjs` runs the same network on the GPU: WGSL generated
+from `agent.json`, one kernel per layer and pass, the gradient summed over
+the batch in partial sums (no atomics), then the clip and Adam. It takes any
+GPUDevice, so the browser and node share it; under node the tests use Dawn's
+bindings (`npm install` fetches the `webgpu` package, a test dependency only;
+`tests/test_gpu_nn.mjs` skips without it or without a GPU). The test checks
+the forward pass, the gradients and two Adam updates against the CPU
+reference, for tiny networks, the corridor's and gem_seeker's, then runs the
+whole training loop on the GPU in node and learns the corridor.
+`rd_ppo.mjs` takes either learner (`CpuLearner`, `GpuLearner`) and acts on
+all its games as one batch. `node tools/train_bench.mjs gpu|cpu` measures
+training speed on gem_seeker: 1,260 decisions a second with the GPU against
+170 on the CPU reference, of which the games themselves take 1.2 s per
+2,048 decisions on one thread. Replay plays a game again from its seed (which also
 seeds the triggers' clocks and Prolog's random numbers) and its log of keys,
 acknowledgements and painting; Save replay writes that log as JSON.
 `models/lib/rows.pl` draws a board from rows of characters with the model's

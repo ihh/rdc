@@ -171,7 +171,7 @@ A smaller network (`dense(16)`) learned from some seeds and not others. With
 `episode_limit` (2,000 decisions, after which an episode is cut and its
 value carried).
 
-### 5. The WebGPU kernels (`runtime/rd_gpu_nn.mjs`)
+### 5. The WebGPU kernels (`runtime/rd_gpu_nn.mjs`) (done)
 
 WGSL generated from `agent.json`, with every size a constant:
 
@@ -189,6 +189,30 @@ or under node with Dawn's WebGPU bindings: see "Decisions needed"): forward
 outputs and gradients against the CPU reference on random weights and
 inputs, within f32 tolerance; one PPO update from a fixed batch giving the
 same new parameters as the CPU reference, within tolerance.
+
+Done (`tests/test_gpu_nn.mjs`, under node with Dawn). Forward outputs agree
+within 4e-7 (relative), gradients within 6e-7 of the largest, and the
+parameters after two Adam updates within 5e-6 (gem_seeker, rate 1e-3). Two
+changes from the plan:
+
+- The whole training loop runs under node as well as in the browser.
+  `rd_ppo.mjs` takes a learner (`CpuLearner` or `GpuLearner`), and the test
+  learns the corridor on the GPU in node (about a second).
+- Parameter gradients are summed over the batch in two steps (one thread per
+  parameter and 16 samples, then a sum per parameter) rather than one thread
+  per parameter over the whole batch: the embed layer has only 816
+  parameters, so the one-step form left the GPU mostly idle (533 decisions a
+  second on gem_seeker; 1,260 with partial sums).
+
+One kernel needed rewriting. The convolution's input gradient, written with
+signed `%` and `continue`, gave wrong sums for odd columns under Dawn on
+Metal; written with explicit guards it agrees. The cause was not found; the
+test catches it, layer by layer.
+
+Speed on gem_seeker (`tools/train_bench.mjs`, 16 games on one thread, an
+AMD Radeon Pro 580X): 1,264 decisions a second with the GPU, 173 on the CPU
+reference. The games take 1.2 of the GPU run's 1.6 s, so from here the
+games set the pace, as expected; workers (stage 6) are the next speedup.
 
 ### 6. The trainer (`viewer/train.html`, `runtime/rd_trainer.mjs`)
 

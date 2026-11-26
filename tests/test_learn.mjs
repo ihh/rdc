@@ -8,7 +8,7 @@ import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'
 import { spawnSync } from 'node:child_process'; import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { Net, ppoLoss, gae, pressLogp, sampleLoss, rng32 } from '../runtime/rd_nn_ref.mjs';
-import { PPO } from '../runtime/rd_ppo.mjs';
+import { PPO, CpuLearner, initialParams } from '../runtime/rd_ppo.mjs';
 import { instantiate, decode } from '../runtime/rd_runtime.mjs';
 import { Env } from '../runtime/rd_env.mjs';
 
@@ -117,14 +117,15 @@ for (const s of held) {
     rRet += r.rewards.get(a.channel); rLen++; if (r.done) break;
   }
 }
-const run = new PPO(policy, envs);
-const v0 = run.validate(vEnv, held);
+const vEnvs = [vEnv]; for (let i = 0; i < 3; i++) vEnvs.push(await mkEnv());
+const run = new PPO(policy, envs, new CpuLearner(policy, initialParams(policy, policy.learn.seed)));
+const v0 = await run.validate(vEnvs, held);
 assert.ok(v0.meanReturn < 1 || v0.meanLength > best + 1, `untrained, the walker is not already good: ${JSON.stringify(v0)}`);
 const t0 = Date.now();
 let v, rep;
 while (run.step < policy.learn.steps) {
-  rep = run.update();
-  v = run.validate(vEnv, held);
+  rep = await run.update();
+  v = await run.validate(vEnvs, held);
   if (v.meanReturn === 1 && v.meanLength <= best + 1) break;
 }
 const secs = (Date.now() - t0) / 1000;
