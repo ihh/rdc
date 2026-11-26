@@ -23,9 +23,15 @@ Two kinds of declaration, owned by different people:
 ```prolog
 % models/games/gems_train.pl
 include('gems.pl').
-network(hunter_bot, ...).
-train(hunter_bot, ...).
+network(gem_seeker, ...).
+train(gem_seeker, ...).
 ```
+
+The running example below is real: `models/games/gems.pl` as it stands (a
+40 x 40 cave, the player moved with the arrows and dropping stones with
+WASD, hunters that catch it, gems to collect, three lives), with an agent,
+`gem_seeker`, learning to play the player. It is meant to grow into the
+first working trainer.
 
 ## In the game
 
@@ -40,11 +46,29 @@ states that should look alike get the same list and anything left out is
 hidden. The compiler tabulates it over the states, as it does `color/2`, and
 checks the length per policy. `finish/1` ends an episode.
 
+For gems, two lines added to the game:
+
 ```prolog
-drive(forager, walker(_, Hunger), [H]) :- H is Hunger / 3.   % its hunger, not its tribe
-drive(player, me(_), []).                                    % nothing beyond the screen
-reward(player, gems).
+drive(gem_seeker, player, []).      % gem_seeker plays the player's state, told nothing more
+reward(player, gems).               % and is rewarded for each gem collected
 ```
+
+A policy is a network, not a type: the states it plays are whatever its
+`drive/3` clauses name, a single state as here, a type, or any class of
+states across types, each told what its features say and nothing else.
+
+```prolog
+drive(runner, me(_), []).                     % dungeon: all four headings, one network
+drive(forager, walker(_, Hunger), [H]) :-     % its hunger, not its tribe
+    H is Hunger / 3.
+drive(hunter, S, []) :- predator(S).          % any states a helper picks out
+```
+
+The display still shows what it shows: dungeon's runner sees its own
+heading because its icon turns with it (rotate/3), whatever its features
+say. Gems' hunters are NPCs, played by their own reactions; a learned
+hunter would be a player in the same sense as gem_seeker, with a cursor and
+a keyboard of its own.
 
 An agent acts as a human player does: it presses keys, and a key's goal
 applies a command (`command/6`, through `keypress/3`) or runs any other
@@ -65,13 +89,13 @@ message flag and the `drive/3` features. Each layer's shape follows from the
 one before.
 
 ```prolog
-network(hunter_bot, [ cells(patch(4)),            % r = 4: 3 * 16 + 2 channels per cell
-                      embed(16),                  % 1 x 1 on the cell channels
+network(gem_seeker, [ cells(patch(4)),             % r = 4: 3 * 16 + 2 = 50 channels per cell
+                      embed(16),                   % 1 x 1 on the cell channels
                       conv(16, 3, 2), conv(32, 3, 2),
                       flatten,
-                      join(side),                 % keys, meters, message, drive/3 features
+                      join(side),                  % keys, meters, message, drive/3 features
                       dense(64),
-                      heads([keys, value]) ]).    % a logit per key, and the value
+                      heads([keys, value]) ]).     % a logit per key, and the value
 ```
 
 Being Prolog, the sizes can be computed:
@@ -82,9 +106,26 @@ network(P, [ cells(patch(R)), embed(E), conv(C1, 3, 2), conv(C2, 3, 2), flatten,
     agent_size(P, small), R = 4, E = 16, C1 = 16, C2 = 32, H = 64.
 ```
 
+For gems the compiler would infer the input as 15 x 15 cells (view(player,
+7)) of 50 channels, and a side vector of 29: the eight keys bound in
+`key/3` (the arrows and WASD) times three (held, time since pressed, time
+since released), the four meters shown (gems, left, lives, stones), and the
+message flag; gem_seeker has no features. The heads give eight key logits
+and a value.
+
+| Layer                  | Output shape | Parameters |
+|------------------------|--------------|------------|
+| cells(patch(4))        | 15 x 15 x 50 |          0 |
+| embed(16)              | 15 x 15 x 16 |        816 |
+| conv(16, 3, 2)         |  8 x 8 x 16  |      2,320 |
+| conv(32, 3, 2)         |  4 x 4 x 32  |      4,640 |
+| flatten, join(side)    | 512 + 29     |          0 |
+| dense(64)              | 64           |     34,688 |
+| heads([keys, value])   | 8 + 1        |        585 |
+| total                  |              |     43,049 |
+
 At compile time the network is checked and reported, as the simulator's
-certificate is: the shape after each layer, the parameter count (43,049 for
-gems at these sizes), and the memory for weights, activations, gradients and
+certificate is: the shape after each layer, the parameter count, and the memory for weights, activations, gradients and
 optimizer state against a budget; and a warning if two appearances the
 display draws differently render alike at the chosen patch size.
 
@@ -99,7 +140,7 @@ train(Policy, Method).
 ```
 
 ```prolog
-train(hunter_bot, ppo([ envs(64),                  % games run side by side
+train(gem_seeker, ppo([ envs(64),                  % games run side by side
                         horizon(128),              % decisions per rollout, per game
                         epochs(4), minibatch(512),
                         discount(0.99), gae(0.95),
@@ -117,17 +158,28 @@ Schedules and curricula are ordinary predicates the trainer calls by name;
 they need no syntax of their own:
 
 ```prolog
-% a curriculum: bigger caves as the agent improves (the game's begin/0 reads stage/1)
-train(hunter_bot, ppo([ ..., stage(stage_at) ])).
+% a curriculum: no hunters for the first million steps, then the full cave
+train(gem_seeker, ppo([ ..., stage(stage_at) ])).
 stage_at(Step, 1) :- Step < 1_000_000.
 stage_at(Step, 2) :- Step >= 1_000_000.
 ```
 
-The game reads `stage/1` in `begin/0`, so a curriculum is a parameter of the
-game rather than something the trainer does to it.
+The game reads the stage when it builds the cave, so a curriculum is a
+parameter of the game rather than something the trainer does to it. In
+gems, the clause that places a hunter would ask for it, and leave floor
+where a hunter would have gone (every cell needs a state, or the begin/0
+clause that writes the cave fails):
 
-Several policies (hunters and a player in one game) are several `train/2`
-clauses over one set of rollouts. Self-play opponents could be an option,
+```prolog
+scatter(H, X, Y, S) :- H =:= 24, stage(St),
+    ( St >= 2 -> D is (X + Y) mod 4, S = h(D) ; S = floor ).
+```
+
+That needs a read goal, `stage(S)`, giving the trainer's stage in triggers
+and 1 in ordinary play: one more built-in, proposed with the rest.
+
+Several policies in one game are several `train/2` clauses over one set of
+rollouts. Self-play opponents could be an option,
 `opponents(snapshots(every(200_000)))`.
 
 ## The reference semantics
@@ -188,6 +240,7 @@ From `network/2` and `train/2`, with the compiled game:
 | `train/2`    | trainer file | the method and its options                               |
 | `drive/3`    | game         | which policy plays a state, and what it knows of itself  |
 | `reward/2`   | game         | the meter an agent maximizes                             |
+| `stage/1`    | game (read)  | the trainer's curriculum stage; 1 in ordinary play       |
 
 `network` is a noun a designer might want; `learn/2` or `shape/2` are
 alternatives. The option names inside the terms are free: they are data,
@@ -197,6 +250,10 @@ Open:
 
 - whether a trainer file may override `drive/3`, to experiment with
   different self-features;
+- the reward for losing a life: gems' meter `lives` falls, but gem_seeker's
+  reward is `gems` only; a second clause, `reward(player, lives)`, could add
+  meters, or a weighted form `reward(player, gems - 10 * lives)` could
+  combine them;
 - how evaluation is declared, for instance an option
   `evaluate(episodes(100))` reporting the mean reward with every key held
   exactly when its logit is positive.
