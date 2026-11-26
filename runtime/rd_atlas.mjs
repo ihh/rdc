@@ -7,7 +7,7 @@
 //   atlas(code) -> Float32Array(3 r^2)
 //
 // A tile is drawn at 8 r pixels a side (the background, the icon inset as
-// the viewer insets it, turned by rotate/2,3) on an OffscreenCanvas, and each
+// the viewer insets it, turned, scaled and offset as icon/3 says) on an OffscreenCanvas, and each
 // 8 x 8 block averaged to one pixel. Workers cannot decode SVG in every
 // browser, so the page decodes the icons, in each tint they can be drawn in,
 // into ImageBitmaps, which it can transfer to a worker. Tiles are square on hex
@@ -46,13 +46,14 @@ export function canvasAtlas(meta, r, bitmaps = new Map()) {
   const cache = new Map();
   return code => {
     let p = cache.get(code); if (p) return p;
-    const bg = ap.rgbOf(code), ic = ap.iconOf(code);
+    const bg = ap.rgbOf(code);
     ctx.fillStyle = '#' + bg.toString(16).padStart(6, '0'); ctx.fillRect(0, 0, S, S);
-    const img = ic && bitmaps.get(`${ic.index}|${ic.color}`);
-    if (img) {
-      const a = ap.angleOf(code);
-      ctx.save(); ctx.translate(S / 2, S / 2); if (a !== undefined) ctx.rotate(a);
-      ctx.drawImage(img, -z / 2, -z / 2, z, z); ctx.restore();
+    for (const ic of ap.drawsOf(code)) {
+      const img = bitmaps.get(`${ic.index}|${ic.color}`);
+      if (!img) continue;
+      const zz = z * ic.scale;
+      ctx.save(); ctx.translate(S / 2 + ic.dx * S, S / 2 + ic.dy * S); if (ic.angle !== undefined) ctx.rotate(ic.angle);
+      ctx.drawImage(img, -zz / 2, -zz / 2, zz, zz); ctx.restore();
     }
     const d = ctx.getImageData(0, 0, S, S).data;
     p = new Float32Array(3 * r * r);

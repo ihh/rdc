@@ -33,7 +33,7 @@ const where = sim => [...sim.grid()].indexOf(ME);
 // a cursor and no key: it stays
 {
   const { sim, at } = await board(5);
-  sim.setCursor('player', at); sim.setIndicators(at, 1);
+  sim.setIndicators(at, 1);
   sim.runUntil(10);
   assert.equal(where(sim), at, 'a cursor, no key: it stays');
 }
@@ -42,12 +42,12 @@ const where = sim => [...sim.grid()].indexOf(ME);
   let total = 0; const T = 2, R = 8;
   for (let s = 0; s < R; s++) {
     const { sim, at } = await board(100 + s);
-    sim.setCursor('player', at); sim.setIndicators(at, 1 | bit('right'));
+    sim.placeCursor(0, at); sim.setIndicators(at, 1 | bit('right'));
     sim.runUntil(T);
     const w = where(sim);
     assert.equal(Math.floor(w / N), 32, 'held right: it stays on its row');
     total += (w % N) - 32;
-    assert.equal(sim.getCursor('player'), w, 'the cursor followed it');
+    assert.equal(sim.cursorSite(0), w, 'the cursor followed it (swap)');
     assert.equal(sim.indicators(w), 1 | bit('right'), 'and so did its mask');
     assert.equal(sim.indicators(at), 0, 'leaving none behind');
   }
@@ -58,7 +58,7 @@ const where = sim => [...sim.grid()].indexOf(ME);
 {
   for (let s = 0; s < 6; s++) {
     const { sim, at } = await board(200 + s);
-    sim.setCursor('player', at); sim.setIndicators(at, 1 | latch('right'));
+    sim.setIndicators(at, 1 | latch('right'));
     sim.runUntil(5);
     const w = where(sim);
     assert.equal(w, at + 1, 'tapped right: one step');
@@ -83,16 +83,18 @@ console.log(`indicators: idle wanders, a cursor without keys stays, a held key s
       [['down', 'ArrowDown', 200], ['left', 'ArrowLeft', 200], ['right', 'ArrowRight', 200], ['up', 'ArrowUp', 200]]);
     sim.configure(64, 64); sim.seed(3);
     const game = new Game(sim, gm, null, rdc.play); game.seed = 3; game.start();
-    const me = game.byId.get('player'), x = () => me.site % 64, y = () => Math.floor(me.site / 64);
+    const id = game.join('player'); game.tick();
+    const me = game.terminal(id), x = () => me.site % 64, y = () => Math.floor(me.site / 64);
+    assert.equal(game.sim.grid()[me.site], ME, 'spawning wrote the character');
     for (let k = 0; k < 60; k++) game.tick();
     assert.deepEqual([x(), y()], [32, 32], 'a cursor, no key: the player stays');
-    game.keyDown('ArrowRight'); for (let k = 0; k < 60; k++) game.tick();
+    game.keyDown('ArrowRight', id); for (let k = 0; k < 60; k++) game.tick();
     const moved = x() - 32;
     assert.ok(moved >= 4 && y() === 32, `holding right for a second moves it right (${moved} cells; 10 a second)`);
-    game.keyUp('ArrowRight'); for (let k = 0; k < 2; k++) game.tick();
+    game.keyUp('ArrowRight', id); for (let k = 0; k < 2; k++) game.tick();
     const x1 = x(); for (let k = 0; k < 60; k++) game.tick();
     assert.equal(x(), x1, 'released: it stops');
-    game.keyDown('ArrowUp'); game.tick(); game.keyUp('ArrowUp');
+    game.keyDown('ArrowUp', id); game.tick(); game.keyUp('ArrowUp', id);
     for (let k = 0; k < 60; k++) game.tick();
     assert.equal(y(), 31, 'a tap: one step up');
     assert.equal(x(), x1);

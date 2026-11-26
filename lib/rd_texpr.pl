@@ -303,10 +303,10 @@ scale(Ts, K, Ts1) :- maplist({K}/[k(Kd,W,X), k(Kd,W,Y)]>>(Y is X*K), Ts, Ts1).
 has_t(E) :- sub_term(X, E), X == '$t', !.
 has_t(E) :- has_in(E).
 
-% Game inputs ('$in'(Name), set by the game layer between ticks) are
-% piecewise constant in time, so a rate that reads one is exact under
-% thinning; the exact time modes decline it.
-has_in(E) :- sub_term(X, E), ( X == '$idle' ; compound(X), ( X = '$in'(_) ; X = '$key'(_) ) ), !.
+% Key and idle indicators ('$key'(K), '$idle', set by the game layer
+% between ticks) are piecewise constant in time, so a rate that reads one is
+% exact under thinning; the exact time modes decline it.
+has_in(E) :- sub_term(X, E), ( X == '$idle' ; compound(X), X = '$key'(_) ), !.
 
 iv(X, X, X) :- number(X), !.
 iv('$t', 0.0, inf) :- !.
@@ -365,11 +365,9 @@ max_l(L, M) :- ( memberchk(inf, L) -> M = inf ; exclude(==(ninf), L, L1), ( L1 =
 %% Evaluation at time T (reference semantics and the Prolog IR interpreter).
 texpr_eval(E0, T, V) :- texpr_desugar(E0, E), subst(E, T, E1), inputs_now(E1, E2), V0 is E2, V is float(V0).
 
-% '$in'(N) -> its current value (nb rd_input_values: Name-Value pairs; 0 if unset)
 inputs_now('$idle', 1.0) :- !.                   % (the reference's site holds no cursor:
 inputs_now('$key'(_), 0.0) :- !.                 %  idle, and no key)
 inputs_now(X, X) :- \+ compound(X), !.
-inputs_now('$in'(N), V) :- !, ( nb_current(rd_input_values, Vs), memberchk(N-V0, Vs) -> V = V0 ; V = 0.0 ).
 inputs_now(E, E1) :- E =.. [F|As], maplist(inputs_now, As, Bs), E1 =.. [F|Bs].
 
 subst('$t', T, T) :- !.
@@ -381,10 +379,6 @@ subst(E, T, E1) :- E =.. [F|As], maplist([A,B]>>subst(A, T, B), As, Bs), E1 =.. 
 %% kernel functions (rd_codegen: 20 exp, 21 sin, 22 cos).
 texpr_wasm(X, _, [f64_const(V)]) :- number(X), !, V is float(X).
 texpr_wasm('$t', TL, [local_get(TL)]) :- !.
-% inputs: f64 values at 192 + 8 i (between the direction table and the rule
-% tables), written by the runtime's setInput
-texpr_wasm('$in'(N), _, [i32_const(A), f64_load(0)]) :- !,
-    nb_getval(rd_input_names, Ns), nth0(I, Ns, N), A is 192 + 8*I.
 % key and idle indicators: the source site's mask (global 37) in the
 % indicator array, whose address is at the slot rd_codegen allocates: bit 0 a
 % cursor is there, bit k + 1 key k held, bit k + 16 key k tapped and latched

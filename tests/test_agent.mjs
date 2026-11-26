@@ -18,12 +18,12 @@ assert.equal(agent.policies.length, 1);
 assert.equal(p.policy, 'gem_seeker');
 assert.deepEqual(p.layers.map(l => [l.layer, l.shape, l.params]), [
   ['cells(patch(4))', [15, 15, 50], 0], ['embed(16)', [15, 15, 16], 816], ['conv(16,3,2)', [8, 8, 16], 2320],
-  ['conv(32,3,2)', [4, 4, 32], 4640], ['flatten', [512], 0], ['join(side)', [541], 0], ['dense(64)', [64], 34688],
+  ['conv(32,3,2)', [4, 4, 32], 4640], ['flatten', [512], 0], ['join(side)', [514], 0], ['dense(64)', [64], 32960],
   ['heads([keys,value])', [9], 585]]);
-assert.equal(p.parameters, 43049);
-assert.deepEqual(p.memory.weights, 4 * 43049);
-assert.deepEqual(p.input.meters.map(m => m.meter), ['gems', 'left', 'lives', 'stones']);
-assert.deepEqual(p.input.meters[2].range, [0, 3]);
+assert.equal(p.parameters, 41321);
+assert.deepEqual(p.memory.weights, 4 * 41321);
+assert.deepEqual(p.input.meters.map(m => m.meter), ['left'], 'observed: the count meters (no terminal script reads a stock)');
+assert.deepEqual(p.input.keys, ['a', 'd', 'down', 'left', 'right', 's', 'up', 'w']);
 
 // the input agrees with what the environment observes
 const require = createRequire(import.meta.url);
@@ -39,7 +39,7 @@ assert.equal(a.policy, p.policy);
 assert.equal(o.cells.length, p.input.cells.reduce((x, y) => x * y, 1));
 assert.equal(o.side.length, p.input.side);
 assert.deepEqual(env.keys.map(k => k.key), p.input.keys);
-assert.deepEqual(env.shown, p.input.meters.map(m => m.meter));
+assert.deepEqual(env.observed, p.input.meters.map(m => m.meter));
 
 // learning: defaults filled, the rate schedule tabulated every 1000 steps
 assert.equal(p.learn.method, 'ppo');

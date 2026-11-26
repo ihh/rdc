@@ -1,14 +1,130 @@
 {
-  "alt_bounds": [0.0, 0.0, 0.0, 0.0, 0.0, 1.44, 6.0 ],
-  "bound":6.0,
-  "callbacks": {"offset":82032, "texts": []},
+  "alt_bounds": [0.0, 0.0, 0.0, 0.0, 24.0025, 5.76, 24.0 ],
+  "bound":24.0025,
   "case_info": [
     {
       "clause":"1.1",
       "copies":1,
       "demoted": [],
-      "head":"r(bolt(D),floor,floor,bolt(D),R)",
+      "head":"r(me(D,B,L),wall,me(D,B1,L),wall,0.0025)",
       "id":0,
+      "key_components":2,
+      "key_fields": ["B", "L" ],
+      "line":38,
+      "max_row":1,
+      "nonempty_rows":15,
+      "table_size":18
+    },
+    {
+      "clause":"1.2",
+      "copies":1,
+      "demoted": [],
+      "head":"r(me(D,B,L),floor,me(D,B1,L),floor,0.0025)",
+      "id":1,
+      "key_components":2,
+      "key_fields": ["B", "L" ],
+      "line":38,
+      "max_row":1,
+      "nonempty_rows":15,
+      "table_size":18
+    },
+    {
+      "clause":"1.3",
+      "copies":1,
+      "demoted": [],
+      "head":"r(me(D,B,L),coin,me(D,B1,L),coin,0.0025)",
+      "id":2,
+      "key_components":2,
+      "key_fields": ["B", "L" ],
+      "line":38,
+      "max_row":1,
+      "nonempty_rows":15,
+      "table_size":18
+    },
+    {
+      "clause":"1.4",
+      "copies":1,
+      "demoted": [],
+      "head":"r(me(D,B,L),dead,me(D,B1,L),dead,0.0025)",
+      "id":3,
+      "key_components":2,
+      "key_fields": ["B", "L" ],
+      "line":38,
+      "max_row":1,
+      "nonempty_rows":15,
+      "table_size":18
+    },
+    {
+      "clause":"1.5",
+      "copies":1,
+      "demoted": [],
+      "head":"r(me(D,B,L),me(_,_,_),me(D,B1,L),me(_,_,_),0.0025)",
+      "id":4,
+      "key_components":5,
+      "key_fields": ["B", "L", "b@3", "b@5", "b@8" ],
+      "line":38,
+      "max_row":1,
+      "nonempty_rows":1080,
+      "table_size":1296
+    },
+    {
+      "clause":"1.6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(me(D,B,L),wolf(_),me(D,B1,L),wolf(_),0.0025)",
+      "id":5,
+      "key_components":3,
+      "key_fields": ["B", "L", "b@3" ],
+      "line":38,
+      "max_row":1,
+      "nonempty_rows":60,
+      "table_size":72
+    },
+    {
+      "clause":"1.7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(me(D,B,L),bolt(_),me(D,B1,L),bolt(_),0.0025)",
+      "id":6,
+      "key_components":3,
+      "key_fields": ["B", "L", "b@3" ],
+      "line":38,
+      "max_row":1,
+      "nonempty_rows":60,
+      "table_size":72
+    },
+    {
+      "clause":"2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(0),floor,floor,bolt(0),R)",
+      "id":7,
+      "key_components":0,
+      "key_fields": [],
+      "line":18,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(0),wolf(_),floor,floor,R)",
+      "id":8,
+      "key_components":0,
+      "key_fields": [],
+      "line":19,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(0),wall,floor,wall,R)",
+      "id":9,
       "key_components":0,
       "key_fields": [],
       "line":20,
@@ -17,54 +133,106 @@
       "table_size":1
     },
     {
-      "clause":"2.1.1",
+      "clause":"4.3.1",
       "copies":0,
       "demoted": [],
-      "head":"r(bolt(_),wolf(_),floor,floor,R)",
-      "id":1,
+      "head":"r(bolt(0),coin,floor,coin,R)",
+      "id":10,
       "key_components":0,
       "key_fields": [],
-      "line":21,
+      "line":20,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
     },
     {
-      "clause":"3.1",
+      "clause":"4.4.1",
       "copies":0,
       "demoted": [],
-      "head":"r(bolt(_),X,floor,X,R)",
-      "id":2,
-      "key_components":1,
-      "key_fields": ["X" ],
-      "line":22,
-      "max_row":1,
-      "nonempty_rows":11,
-      "table_size":31
-    },
-    {
-      "clause":"4.1",
-      "copies":0,
-      "demoted": [],
-      "head":"r(wolf(D),X,wolf(E),X,R)",
-      "id":3,
-      "key_components":2,
-      "key_fields": ["D", "X" ],
-      "line":25,
-      "max_row":3,
-      "nonempty_rows":64,
-      "table_size":124
-    },
-    {
-      "clause":"5.1.1",
-      "copies":1,
-      "demoted": [],
-      "head":"r(wolf(D),me(_),wolf(D),dead,R)",
-      "id":4,
+      "head":"r(bolt(0),dead,floor,dead,R)",
+      "id":11,
       "key_components":0,
       "key_fields": [],
-      "line":26,
+      "line":20,
       "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(0),me(_,_,_),floor,me(_,_,_),R)",
+      "id":12,
+      "key_components":3,
+      "key_fields": ["b@3", "b@5", "b@8" ],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"4.7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(0),bolt(_),floor,bolt(_),R)",
+      "id":13,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(0),floor,floor,wolf(0),R)",
+      "id":14,
+      "key_components":0,
+      "key_fields": [],
+      "line":24,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(0),wall,wolf(E),wall,R)",
+      "id":15,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(0),floor,wolf(E),floor,R)",
+      "id":16,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(0),coin,wolf(E),coin,R)",
+      "id":17,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
       "nonempty_rows":1,
       "table_size":1
     },
@@ -72,22 +240,1167 @@
       "clause":"6.4.1",
       "copies":0,
       "demoted": [],
-      "head":"r(wolf(_),floor,floor,wolf(_),R)",
-      "id":5,
+      "head":"r(wolf(0),dead,wolf(E),dead,R)",
+      "id":18,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(0),me(_,_,_),wolf(E),me(_,_,_),R)",
+      "id":19,
+      "key_components":3,
+      "key_fields": ["b@3", "b@5", "b@8" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"6.6.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(0),wolf(_),wolf(E),wolf(_),R)",
+      "id":20,
       "key_components":1,
-      "key_fields": ["a@3" ],
-      "line":54,
+      "key_fields": ["b@3" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(0),bolt(_),wolf(E),bolt(_),R)",
+      "id":21,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"7.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(wolf(0),me(E,B,L),wolf(D1),me(E,B,L1),R)",
+      "id":22,
+      "key_components":1,
+      "key_fields": ["L" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":3
+    },
+    {
+      "clause":"8.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(0),me(_,_,1),wolf(0),dead,R)",
+      "id":23,
+      "key_components":0,
+      "key_fields": [],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1.1.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),floor,floor,me(0,_,_),R)",
+      "id":24,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.2.1.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),coin,floor,me(0,_,_),R)",
+      "id":25,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.1.1.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),wall,me(0,_,_),wall,R)",
+      "id":26,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.4.1.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),dead,me(0,_,_),dead,R)",
+      "id":27,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.5.1.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),me(_,_,_),me(0,_,_),me(_,_,_),R)",
+      "id":28,
+      "key_components":6,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3", "b@5", "b@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":5184,
+      "table_size":5184
+    },
+    {
+      "clause":"9.3.6.1.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),wolf(_),me(0,_,_),wolf(_),R)",
+      "id":29,
+      "key_components":4,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":288,
+      "table_size":288
+    },
+    {
+      "clause":"9.3.7.1.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),bolt(_),me(0,_,_),bolt(_),R)",
+      "id":30,
+      "key_components":4,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":288,
+      "table_size":288
+    },
+    {
+      "clause":"10.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(me(0,B,L),floor,me(0,B1,L),bolt(0),R)",
+      "id":31,
+      "key_components":1,
+      "key_fields": ["B" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":5,
+      "table_size":6
+    },
+    {
+      "clause":"2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(1),floor,floor,bolt(1),R)",
+      "id":32,
+      "key_components":0,
+      "key_fields": [],
+      "line":18,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(1),wolf(_),floor,floor,R)",
+      "id":33,
+      "key_components":0,
+      "key_fields": [],
+      "line":19,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(1),wall,floor,wall,R)",
+      "id":34,
+      "key_components":0,
+      "key_fields": [],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(1),coin,floor,coin,R)",
+      "id":35,
+      "key_components":0,
+      "key_fields": [],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(1),dead,floor,dead,R)",
+      "id":36,
+      "key_components":0,
+      "key_fields": [],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(1),me(_,_,_),floor,me(_,_,_),R)",
+      "id":37,
+      "key_components":3,
+      "key_fields": ["b@3", "b@5", "b@8" ],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"4.7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(1),bolt(_),floor,bolt(_),R)",
+      "id":38,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":20,
       "max_row":1,
       "nonempty_rows":4,
       "table_size":4
+    },
+    {
+      "clause":"5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(1),floor,floor,wolf(1),R)",
+      "id":39,
+      "key_components":0,
+      "key_fields": [],
+      "line":24,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(1),wall,wolf(E),wall,R)",
+      "id":40,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(1),floor,wolf(E),floor,R)",
+      "id":41,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(1),coin,wolf(E),coin,R)",
+      "id":42,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(1),dead,wolf(E),dead,R)",
+      "id":43,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(1),me(_,_,_),wolf(E),me(_,_,_),R)",
+      "id":44,
+      "key_components":3,
+      "key_fields": ["b@3", "b@5", "b@8" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"6.6.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(1),wolf(_),wolf(E),wolf(_),R)",
+      "id":45,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(1),bolt(_),wolf(E),bolt(_),R)",
+      "id":46,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"7.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(wolf(1),me(E,B,L),wolf(D1),me(E,B,L1),R)",
+      "id":47,
+      "key_components":1,
+      "key_fields": ["L" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":3
+    },
+    {
+      "clause":"8.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(1),me(_,_,1),wolf(1),dead,R)",
+      "id":48,
+      "key_components":0,
+      "key_fields": [],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1.2.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),floor,floor,me(1,_,_),R)",
+      "id":49,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.2.2.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),coin,floor,me(1,_,_),R)",
+      "id":50,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.1.2.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),wall,me(1,_,_),wall,R)",
+      "id":51,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.4.2.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),dead,me(1,_,_),dead,R)",
+      "id":52,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.5.2.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),me(_,_,_),me(1,_,_),me(_,_,_),R)",
+      "id":53,
+      "key_components":6,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3", "b@5", "b@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":5184,
+      "table_size":5184
+    },
+    {
+      "clause":"9.3.6.2.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),wolf(_),me(1,_,_),wolf(_),R)",
+      "id":54,
+      "key_components":4,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":288,
+      "table_size":288
+    },
+    {
+      "clause":"9.3.7.2.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),bolt(_),me(1,_,_),bolt(_),R)",
+      "id":55,
+      "key_components":4,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":288,
+      "table_size":288
+    },
+    {
+      "clause":"10.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(me(1,B,L),floor,me(1,B1,L),bolt(1),R)",
+      "id":56,
+      "key_components":1,
+      "key_fields": ["B" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":5,
+      "table_size":6
+    },
+    {
+      "clause":"2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(2),floor,floor,bolt(2),R)",
+      "id":57,
+      "key_components":0,
+      "key_fields": [],
+      "line":18,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(2),wolf(_),floor,floor,R)",
+      "id":58,
+      "key_components":0,
+      "key_fields": [],
+      "line":19,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(2),wall,floor,wall,R)",
+      "id":59,
+      "key_components":0,
+      "key_fields": [],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(2),coin,floor,coin,R)",
+      "id":60,
+      "key_components":0,
+      "key_fields": [],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(2),dead,floor,dead,R)",
+      "id":61,
+      "key_components":0,
+      "key_fields": [],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(2),me(_,_,_),floor,me(_,_,_),R)",
+      "id":62,
+      "key_components":3,
+      "key_fields": ["b@3", "b@5", "b@8" ],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"4.7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(2),bolt(_),floor,bolt(_),R)",
+      "id":63,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(2),floor,floor,wolf(2),R)",
+      "id":64,
+      "key_components":0,
+      "key_fields": [],
+      "line":24,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(2),wall,wolf(E),wall,R)",
+      "id":65,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(2),floor,wolf(E),floor,R)",
+      "id":66,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(2),coin,wolf(E),coin,R)",
+      "id":67,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(2),dead,wolf(E),dead,R)",
+      "id":68,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(2),me(_,_,_),wolf(E),me(_,_,_),R)",
+      "id":69,
+      "key_components":3,
+      "key_fields": ["b@3", "b@5", "b@8" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"6.6.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(2),wolf(_),wolf(E),wolf(_),R)",
+      "id":70,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(2),bolt(_),wolf(E),bolt(_),R)",
+      "id":71,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"7.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(wolf(2),me(E,B,L),wolf(D1),me(E,B,L1),R)",
+      "id":72,
+      "key_components":1,
+      "key_fields": ["L" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":3
+    },
+    {
+      "clause":"8.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(2),me(_,_,1),wolf(2),dead,R)",
+      "id":73,
+      "key_components":0,
+      "key_fields": [],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1.3.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),floor,floor,me(2,_,_),R)",
+      "id":74,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.2.3.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),coin,floor,me(2,_,_),R)",
+      "id":75,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.1.3.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),wall,me(2,_,_),wall,R)",
+      "id":76,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.4.3.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),dead,me(2,_,_),dead,R)",
+      "id":77,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.5.3.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),me(_,_,_),me(2,_,_),me(_,_,_),R)",
+      "id":78,
+      "key_components":6,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3", "b@5", "b@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":5184,
+      "table_size":5184
+    },
+    {
+      "clause":"9.3.6.3.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),wolf(_),me(2,_,_),wolf(_),R)",
+      "id":79,
+      "key_components":4,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":288,
+      "table_size":288
+    },
+    {
+      "clause":"9.3.7.3.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),bolt(_),me(2,_,_),bolt(_),R)",
+      "id":80,
+      "key_components":4,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":288,
+      "table_size":288
+    },
+    {
+      "clause":"10.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(me(2,B,L),floor,me(2,B1,L),bolt(2),R)",
+      "id":81,
+      "key_components":1,
+      "key_fields": ["B" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":5,
+      "table_size":6
+    },
+    {
+      "clause":"2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(3),floor,floor,bolt(3),R)",
+      "id":82,
+      "key_components":0,
+      "key_fields": [],
+      "line":18,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(3),wolf(_),floor,floor,R)",
+      "id":83,
+      "key_components":0,
+      "key_fields": [],
+      "line":19,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(3),wall,floor,wall,R)",
+      "id":84,
+      "key_components":0,
+      "key_fields": [],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(3),coin,floor,coin,R)",
+      "id":85,
+      "key_components":0,
+      "key_fields": [],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(3),dead,floor,dead,R)",
+      "id":86,
+      "key_components":0,
+      "key_fields": [],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"4.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(3),me(_,_,_),floor,me(_,_,_),R)",
+      "id":87,
+      "key_components":3,
+      "key_fields": ["b@3", "b@5", "b@8" ],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"4.7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(bolt(3),bolt(_),floor,bolt(_),R)",
+      "id":88,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(3),floor,floor,wolf(3),R)",
+      "id":89,
+      "key_components":0,
+      "key_fields": [],
+      "line":24,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(3),wall,wolf(E),wall,R)",
+      "id":90,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(3),floor,wolf(E),floor,R)",
+      "id":91,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(3),coin,wolf(E),coin,R)",
+      "id":92,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(3),dead,wolf(E),dead,R)",
+      "id":93,
+      "key_components":0,
+      "key_fields": [],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"6.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(3),me(_,_,_),wolf(E),me(_,_,_),R)",
+      "id":94,
+      "key_components":3,
+      "key_fields": ["b@3", "b@5", "b@8" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"6.6.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(3),wolf(_),wolf(E),wolf(_),R)",
+      "id":95,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(3),bolt(_),wolf(E),bolt(_),R)",
+      "id":96,
+      "key_components":1,
+      "key_fields": ["b@3" ],
+      "line":25,
+      "max_row":3,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"7.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(wolf(3),me(E,B,L),wolf(D1),me(E,B,L1),R)",
+      "id":97,
+      "key_components":1,
+      "key_fields": ["L" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":3
+    },
+    {
+      "clause":"8.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(wolf(3),me(_,_,1),wolf(3),dead,R)",
+      "id":98,
+      "key_components":0,
+      "key_fields": [],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1.4.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),floor,floor,me(3,_,_),R)",
+      "id":99,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.2.4.5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),coin,floor,me(3,_,_),R)",
+      "id":100,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.1.4.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),wall,me(3,_,_),wall,R)",
+      "id":101,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.4.4.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),dead,me(3,_,_),dead,R)",
+      "id":102,
+      "key_components":3,
+      "key_fields": ["a@3", "a@5", "a@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":72,
+      "table_size":72
+    },
+    {
+      "clause":"9.3.5.4.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),me(_,_,_),me(3,_,_),me(_,_,_),R)",
+      "id":103,
+      "key_components":6,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3", "b@5", "b@8" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":5184,
+      "table_size":5184
+    },
+    {
+      "clause":"9.3.6.4.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),wolf(_),me(3,_,_),wolf(_),R)",
+      "id":104,
+      "key_components":4,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":288,
+      "table_size":288
+    },
+    {
+      "clause":"9.3.7.4.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(_,_,_),bolt(_),me(3,_,_),bolt(_),R)",
+      "id":105,
+      "key_components":4,
+      "key_fields": ["a@3", "a@5", "a@8", "b@3" ],
+      "line":36,
+      "max_row":1,
+      "nonempty_rows":288,
+      "table_size":288
+    },
+    {
+      "clause":"10.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(me(3,B,L),floor,me(3,B1,L),bolt(3),R)",
+      "id":106,
+      "key_components":1,
+      "key_fields": ["B" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":5,
+      "table_size":6
     }
   ],
-  "cases":6,
+  "cases":107,
   "cell_type": {
     "alts": [
       {"fields": [], "skeleton":"wall"},
       {"fields": [], "skeleton":"floor"},
       {"fields": [], "skeleton":"coin"},
+      {"fields": [], "skeleton":"dead"},
       {
 	"fields": [
 	  {
@@ -103,11 +1416,39 @@
 	      "tag_width":2,
 	      "width":2
 	    }
+	  },
+	  {
+	    "holes": ["§1§" ],
+	    "offset":2,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"0"},
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"},
+		{"fields": [], "skeleton":"3"},
+		{"fields": [], "skeleton":"4"},
+		{"fields": [], "skeleton":"5"}
+	      ],
+	      "tag_width":3,
+	      "width":3
+	    }
+	  },
+	  {
+	    "holes": ["§2§" ],
+	    "offset":5,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"},
+		{"fields": [], "skeleton":"3"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
 	  }
 	],
-	"skeleton":"me(§0§)"
+	"skeleton":"me(§0§,§1§,§2§)"
       },
-      {"fields": [], "skeleton":"dead"},
       {
 	"fields": [
 	  {
@@ -148,473 +1489,136 @@
       }
     ],
     "tag_width":3,
-    "width":5
+    "width":10
   },
   "certificate": {
-    "attempt_worst_case":155,
-    "epoch_gap_extra":0,
+    "attempt_worst_case":574,
+    "epoch_gap_extra":972,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":4,
-    "per_attempt_overhead":2582,
+    "per_attempt_overhead":1178,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":2737,
+    "total_worst_case_per_attempt":1752,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":687, "per_tree_level":163, "tree_levels_assumed":8},
-  "clocks": {
-    "classes": [
-      {"alt_bound":0.0, "mean":null, "shape":1.0},
-      {"alt_bound":0.0, "mean":1.25, "shape":30.0},
-      {"alt_bound":1.44, "mean":null, "shape":1.0},
-      {"alt_bound":6.0, "mean":null, "shape":1.0}
-    ],
-    "valid":true
-  },
+  "clock_cost":null,
+  "clocks":null,
   "colors": [
-    {"clause":1, "keys": [], "line":28, "ma":"7", "rows": [ [0, 4867136 ] ], "va":"0"},
-    {"clause":2, "keys": [], "line":28, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"1"},
-    {"clause":3, "keys": [], "line":28, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"2"},
-    {"clause":4, "keys": [], "line":29, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"3"},
-    {"clause":5, "keys": [], "line":29, "ma":"7", "rows": [ [0, 4853776 ] ], "va":"4"},
-    {"clause":6, "keys": [], "line":30, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"5"},
-    {"clause":7, "keys": [], "line":30, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"6"}
+    {"clause":1, "keys": [], "line":40, "ma":"7", "rows": [ [0, 4867136 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":40, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"1"},
+    {"clause":3, "keys": [], "line":40, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"2"},
+    {"clause":4, "keys": [], "line":41, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"4"},
+    {"clause":5, "keys": [], "line":41, "ma":"7", "rows": [ [0, 4853776 ] ], "va":"3"},
+    {"clause":6, "keys": [], "line":42, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"5"},
+    {"clause":7, "keys": [], "line":42, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"6"}
   ],
+  "cursors": {"cur_slot":24208, "pos":24080, "slots":32, "term_gains":23568},
   "directional":true,
-  "directions": {"vn":"5 distribution classes"},
-  "epoch_batch":0,
-  "epochs":"mean",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":75864},
+  "directions":"isotropic (no dir/3)",
+  "epoch_batch":64,
+  "epochs":"batch",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":17400},
   "format":"rd-wasm-v3",
-  "gains": {"meters": ["lives", "score" ], "offset":82016},
+  "gains": {"meters": ["gold", "score" ], "offset":23552},
   "game": {
     "begin":true,
     "blank":"0",
-    "clocked": ["3", "11", "19", "27" ],
+    "characters": [ {"agents":0, "name":"delver", "spawns": [ [3, 3 ],  [3, 4 ],  [4, 3 ],  [4, 4 ] ], "state":"676"} ],
     "drive": [],
-    "input_keys": [],
     "keys": [
-      {
-	"code":"ArrowDown",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":1,
-	    "op":"keypress",
-	    "table": [
-	      ["3", "2", "1", "11",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["3", "4", "11", "4",  [],  [] ],
-	      ["3", "1", "1", "11",  [],  ["player" ] ],
-	      ["3", "0", "11", "0",  [],  [] ],
-	      ["3", "6", "11", "6",  [],  [] ],
-	      ["3", "14", "11", "14",  [],  [] ],
-	      ["3", "22", "11", "22",  [],  [] ],
-	      ["3", "30", "11", "30",  [],  [] ],
-	      ["3", "3", "11", "3",  [],  [] ],
-	      ["3", "11", "11", "11",  [],  [] ],
-	      ["3", "19", "11", "19",  [],  [] ],
-	      ["3", "27", "11", "27",  [],  [] ],
-	      ["3", "5", "11", "5",  [],  [] ],
-	      ["3", "13", "11", "13",  [],  [] ],
-	      ["3", "21", "11", "21",  [],  [] ],
-	      ["3", "29", "11", "29",  [],  [] ],
-	      ["11", "2", "1", "11",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["11", "4", "11", "4",  [],  [] ],
-	      ["11", "1", "1", "11",  [],  ["player" ] ],
-	      ["11", "0", "11", "0",  [],  [] ],
-	      ["11", "6", "11", "6",  [],  [] ],
-	      ["11", "14", "11", "14",  [],  [] ],
-	      ["11", "22", "11", "22",  [],  [] ],
-	      ["11", "30", "11", "30",  [],  [] ],
-	      ["11", "3", "11", "3",  [],  [] ],
-	      ["11", "11", "11", "11",  [],  [] ],
-	      ["11", "19", "11", "19",  [],  [] ],
-	      ["11", "27", "11", "27",  [],  [] ],
-	      ["11", "5", "11", "5",  [],  [] ],
-	      ["11", "13", "11", "13",  [],  [] ],
-	      ["11", "21", "11", "21",  [],  [] ],
-	      ["11", "29", "11", "29",  [],  [] ],
-	      ["19", "2", "1", "11",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["19", "4", "11", "4",  [],  [] ],
-	      ["19", "1", "1", "11",  [],  ["player" ] ],
-	      ["19", "0", "11", "0",  [],  [] ],
-	      ["19", "6", "11", "6",  [],  [] ],
-	      ["19", "14", "11", "14",  [],  [] ],
-	      ["19", "22", "11", "22",  [],  [] ],
-	      ["19", "30", "11", "30",  [],  [] ],
-	      ["19", "3", "11", "3",  [],  [] ],
-	      ["19", "11", "11", "11",  [],  [] ],
-	      ["19", "19", "11", "19",  [],  [] ],
-	      ["19", "27", "11", "27",  [],  [] ],
-	      ["19", "5", "11", "5",  [],  [] ],
-	      ["19", "13", "11", "13",  [],  [] ],
-	      ["19", "21", "11", "21",  [],  [] ],
-	      ["19", "29", "11", "29",  [],  [] ],
-	      ["27", "2", "1", "11",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["27", "4", "11", "4",  [],  [] ],
-	      ["27", "1", "1", "11",  [],  ["player" ] ],
-	      ["27", "0", "11", "0",  [],  [] ],
-	      ["27", "6", "11", "6",  [],  [] ],
-	      ["27", "14", "11", "14",  [],  [] ],
-	      ["27", "22", "11", "22",  [],  [] ],
-	      ["27", "30", "11", "30",  [],  [] ],
-	      ["27", "3", "11", "3",  [],  [] ],
-	      ["27", "11", "11", "11",  [],  [] ],
-	      ["27", "19", "11", "19",  [],  [] ],
-	      ["27", "27", "11", "27",  [],  [] ],
-	      ["27", "5", "11", "5",  [],  [] ],
-	      ["27", "13", "11", "13",  [],  [] ],
-	      ["27", "21", "11", "21",  [],  [] ],
-	      ["27", "29", "11", "29",  [],  [] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,go(1),1)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":13, "interval":7, "kind":"repeat"}
-	  ]
-	},
-	"key":"down"
-      },
-      {
-	"code":"ArrowLeft",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":2,
-	    "op":"keypress",
-	    "table": [
-	      ["3", "2", "1", "19",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["3", "4", "19", "4",  [],  [] ],
-	      ["3", "1", "1", "19",  [],  ["player" ] ],
-	      ["3", "0", "19", "0",  [],  [] ],
-	      ["3", "6", "19", "6",  [],  [] ],
-	      ["3", "14", "19", "14",  [],  [] ],
-	      ["3", "22", "19", "22",  [],  [] ],
-	      ["3", "30", "19", "30",  [],  [] ],
-	      ["3", "3", "19", "3",  [],  [] ],
-	      ["3", "11", "19", "11",  [],  [] ],
-	      ["3", "19", "19", "19",  [],  [] ],
-	      ["3", "27", "19", "27",  [],  [] ],
-	      ["3", "5", "19", "5",  [],  [] ],
-	      ["3", "13", "19", "13",  [],  [] ],
-	      ["3", "21", "19", "21",  [],  [] ],
-	      ["3", "29", "19", "29",  [],  [] ],
-	      ["11", "2", "1", "19",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["11", "4", "19", "4",  [],  [] ],
-	      ["11", "1", "1", "19",  [],  ["player" ] ],
-	      ["11", "0", "19", "0",  [],  [] ],
-	      ["11", "6", "19", "6",  [],  [] ],
-	      ["11", "14", "19", "14",  [],  [] ],
-	      ["11", "22", "19", "22",  [],  [] ],
-	      ["11", "30", "19", "30",  [],  [] ],
-	      ["11", "3", "19", "3",  [],  [] ],
-	      ["11", "11", "19", "11",  [],  [] ],
-	      ["11", "19", "19", "19",  [],  [] ],
-	      ["11", "27", "19", "27",  [],  [] ],
-	      ["11", "5", "19", "5",  [],  [] ],
-	      ["11", "13", "19", "13",  [],  [] ],
-	      ["11", "21", "19", "21",  [],  [] ],
-	      ["11", "29", "19", "29",  [],  [] ],
-	      ["19", "2", "1", "19",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["19", "4", "19", "4",  [],  [] ],
-	      ["19", "1", "1", "19",  [],  ["player" ] ],
-	      ["19", "0", "19", "0",  [],  [] ],
-	      ["19", "6", "19", "6",  [],  [] ],
-	      ["19", "14", "19", "14",  [],  [] ],
-	      ["19", "22", "19", "22",  [],  [] ],
-	      ["19", "30", "19", "30",  [],  [] ],
-	      ["19", "3", "19", "3",  [],  [] ],
-	      ["19", "11", "19", "11",  [],  [] ],
-	      ["19", "19", "19", "19",  [],  [] ],
-	      ["19", "27", "19", "27",  [],  [] ],
-	      ["19", "5", "19", "5",  [],  [] ],
-	      ["19", "13", "19", "13",  [],  [] ],
-	      ["19", "21", "19", "21",  [],  [] ],
-	      ["19", "29", "19", "29",  [],  [] ],
-	      ["27", "2", "1", "19",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["27", "4", "19", "4",  [],  [] ],
-	      ["27", "1", "1", "19",  [],  ["player" ] ],
-	      ["27", "0", "19", "0",  [],  [] ],
-	      ["27", "6", "19", "6",  [],  [] ],
-	      ["27", "14", "19", "14",  [],  [] ],
-	      ["27", "22", "19", "22",  [],  [] ],
-	      ["27", "30", "19", "30",  [],  [] ],
-	      ["27", "3", "19", "3",  [],  [] ],
-	      ["27", "11", "19", "11",  [],  [] ],
-	      ["27", "19", "19", "19",  [],  [] ],
-	      ["27", "27", "19", "27",  [],  [] ],
-	      ["27", "5", "19", "5",  [],  [] ],
-	      ["27", "13", "19", "13",  [],  [] ],
-	      ["27", "21", "19", "21",  [],  [] ],
-	      ["27", "29", "19", "29",  [],  [] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,go(2),2)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":13, "interval":7, "kind":"repeat"}
-	  ]
-	},
-	"key":"left"
-      },
-      {
-	"code":"ArrowRight",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":0,
-	    "op":"keypress",
-	    "table": [
-	      ["3", "2", "1", "3",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["3", "4", "3", "4",  [],  [] ],
-	      ["3", "1", "1", "3",  [],  ["player" ] ],
-	      ["3", "0", "3", "0",  [],  [] ],
-	      ["3", "6", "3", "6",  [],  [] ],
-	      ["3", "14", "3", "14",  [],  [] ],
-	      ["3", "22", "3", "22",  [],  [] ],
-	      ["3", "30", "3", "30",  [],  [] ],
-	      ["3", "3", "3", "3",  [],  [] ],
-	      ["3", "11", "3", "11",  [],  [] ],
-	      ["3", "19", "3", "19",  [],  [] ],
-	      ["3", "27", "3", "27",  [],  [] ],
-	      ["3", "5", "3", "5",  [],  [] ],
-	      ["3", "13", "3", "13",  [],  [] ],
-	      ["3", "21", "3", "21",  [],  [] ],
-	      ["3", "29", "3", "29",  [],  [] ],
-	      ["11", "2", "1", "3",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["11", "4", "3", "4",  [],  [] ],
-	      ["11", "1", "1", "3",  [],  ["player" ] ],
-	      ["11", "0", "3", "0",  [],  [] ],
-	      ["11", "6", "3", "6",  [],  [] ],
-	      ["11", "14", "3", "14",  [],  [] ],
-	      ["11", "22", "3", "22",  [],  [] ],
-	      ["11", "30", "3", "30",  [],  [] ],
-	      ["11", "3", "3", "3",  [],  [] ],
-	      ["11", "11", "3", "11",  [],  [] ],
-	      ["11", "19", "3", "19",  [],  [] ],
-	      ["11", "27", "3", "27",  [],  [] ],
-	      ["11", "5", "3", "5",  [],  [] ],
-	      ["11", "13", "3", "13",  [],  [] ],
-	      ["11", "21", "3", "21",  [],  [] ],
-	      ["11", "29", "3", "29",  [],  [] ],
-	      ["19", "2", "1", "3",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["19", "4", "3", "4",  [],  [] ],
-	      ["19", "1", "1", "3",  [],  ["player" ] ],
-	      ["19", "0", "3", "0",  [],  [] ],
-	      ["19", "6", "3", "6",  [],  [] ],
-	      ["19", "14", "3", "14",  [],  [] ],
-	      ["19", "22", "3", "22",  [],  [] ],
-	      ["19", "30", "3", "30",  [],  [] ],
-	      ["19", "3", "3", "3",  [],  [] ],
-	      ["19", "11", "3", "11",  [],  [] ],
-	      ["19", "19", "3", "19",  [],  [] ],
-	      ["19", "27", "3", "27",  [],  [] ],
-	      ["19", "5", "3", "5",  [],  [] ],
-	      ["19", "13", "3", "13",  [],  [] ],
-	      ["19", "21", "3", "21",  [],  [] ],
-	      ["19", "29", "3", "29",  [],  [] ],
-	      ["27", "2", "1", "3",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["27", "4", "3", "4",  [],  [] ],
-	      ["27", "1", "1", "3",  [],  ["player" ] ],
-	      ["27", "0", "3", "0",  [],  [] ],
-	      ["27", "6", "3", "6",  [],  [] ],
-	      ["27", "14", "3", "14",  [],  [] ],
-	      ["27", "22", "3", "22",  [],  [] ],
-	      ["27", "30", "3", "30",  [],  [] ],
-	      ["27", "3", "3", "3",  [],  [] ],
-	      ["27", "11", "3", "11",  [],  [] ],
-	      ["27", "19", "3", "19",  [],  [] ],
-	      ["27", "27", "3", "27",  [],  [] ],
-	      ["27", "5", "3", "5",  [],  [] ],
-	      ["27", "13", "3", "13",  [],  [] ],
-	      ["27", "21", "3", "21",  [],  [] ],
-	      ["27", "29", "3", "29",  [],  [] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,go(0),0)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":13, "interval":7, "kind":"repeat"}
-	  ]
-	},
-	"key":"right"
-      },
-      {
-	"code":"ArrowUp",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":3,
-	    "op":"keypress",
-	    "table": [
-	      ["3", "2", "1", "27",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["3", "4", "27", "4",  [],  [] ],
-	      ["3", "1", "1", "27",  [],  ["player" ] ],
-	      ["3", "0", "27", "0",  [],  [] ],
-	      ["3", "6", "27", "6",  [],  [] ],
-	      ["3", "14", "27", "14",  [],  [] ],
-	      ["3", "22", "27", "22",  [],  [] ],
-	      ["3", "30", "27", "30",  [],  [] ],
-	      ["3", "3", "27", "3",  [],  [] ],
-	      ["3", "11", "27", "11",  [],  [] ],
-	      ["3", "19", "27", "19",  [],  [] ],
-	      ["3", "27", "27", "27",  [],  [] ],
-	      ["3", "5", "27", "5",  [],  [] ],
-	      ["3", "13", "27", "13",  [],  [] ],
-	      ["3", "21", "27", "21",  [],  [] ],
-	      ["3", "29", "27", "29",  [],  [] ],
-	      ["11", "2", "1", "27",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["11", "4", "27", "4",  [],  [] ],
-	      ["11", "1", "1", "27",  [],  ["player" ] ],
-	      ["11", "0", "27", "0",  [],  [] ],
-	      ["11", "6", "27", "6",  [],  [] ],
-	      ["11", "14", "27", "14",  [],  [] ],
-	      ["11", "22", "27", "22",  [],  [] ],
-	      ["11", "30", "27", "30",  [],  [] ],
-	      ["11", "3", "27", "3",  [],  [] ],
-	      ["11", "11", "27", "11",  [],  [] ],
-	      ["11", "19", "27", "19",  [],  [] ],
-	      ["11", "27", "27", "27",  [],  [] ],
-	      ["11", "5", "27", "5",  [],  [] ],
-	      ["11", "13", "27", "13",  [],  [] ],
-	      ["11", "21", "27", "21",  [],  [] ],
-	      ["11", "29", "27", "29",  [],  [] ],
-	      ["19", "2", "1", "27",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["19", "4", "27", "4",  [],  [] ],
-	      ["19", "1", "1", "27",  [],  ["player" ] ],
-	      ["19", "0", "27", "0",  [],  [] ],
-	      ["19", "6", "27", "6",  [],  [] ],
-	      ["19", "14", "27", "14",  [],  [] ],
-	      ["19", "22", "27", "22",  [],  [] ],
-	      ["19", "30", "27", "30",  [],  [] ],
-	      ["19", "3", "27", "3",  [],  [] ],
-	      ["19", "11", "27", "11",  [],  [] ],
-	      ["19", "19", "27", "19",  [],  [] ],
-	      ["19", "27", "27", "27",  [],  [] ],
-	      ["19", "5", "27", "5",  [],  [] ],
-	      ["19", "13", "27", "13",  [],  [] ],
-	      ["19", "21", "27", "21",  [],  [] ],
-	      ["19", "29", "27", "29",  [],  [] ],
-	      ["27", "2", "1", "27",  [ ["gold", 1 ] ],  ["player" ] ],
-	      ["27", "4", "27", "4",  [],  [] ],
-	      ["27", "1", "1", "27",  [],  ["player" ] ],
-	      ["27", "0", "27", "0",  [],  [] ],
-	      ["27", "6", "27", "6",  [],  [] ],
-	      ["27", "14", "27", "14",  [],  [] ],
-	      ["27", "22", "27", "22",  [],  [] ],
-	      ["27", "30", "27", "30",  [],  [] ],
-	      ["27", "3", "27", "3",  [],  [] ],
-	      ["27", "11", "27", "11",  [],  [] ],
-	      ["27", "19", "27", "19",  [],  [] ],
-	      ["27", "27", "27", "27",  [],  [] ],
-	      ["27", "5", "27", "5",  [],  [] ],
-	      ["27", "13", "27", "13",  [],  [] ],
-	      ["27", "21", "27", "21",  [],  [] ],
-	      ["27", "29", "27", "29",  [],  [] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,go(3),3)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":13, "interval":7, "kind":"repeat"}
-	  ]
-	},
-	"key":"up"
-      },
-      {
-	"code":" ",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":0,
-	    "op":"keypress",
-	    "table": [ ["3", "1", "3", "6",  [ ["bolts", -1 ] ],  [] ] ]
-	  }
-	],
-	"goal":"keypress(player,fire,0)",
-	"guard": {"kind":"pressed"},
-	"key":"space"
-      },
-      {
-	"code":" ",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":1,
-	    "op":"keypress",
-	    "table": [ ["11", "1", "11", "14",  [ ["bolts", -1 ] ],  [] ] ]
-	  }
-	],
-	"goal":"keypress(player,fire,1)",
-	"guard": {"kind":"pressed"},
-	"key":"space"
-      },
-      {
-	"code":" ",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":2,
-	    "op":"keypress",
-	    "table": [ ["19", "1", "19", "22",  [ ["bolts", -1 ] ],  [] ] ]
-	  }
-	],
-	"goal":"keypress(player,fire,2)",
-	"guard": {"kind":"pressed"},
-	"key":"space"
-      },
-      {
-	"code":" ",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":3,
-	    "op":"keypress",
-	    "table": [ ["27", "1", "27", "30",  [ ["bolts", -1 ] ],  [] ] ]
-	  }
-	],
-	"goal":"keypress(player,fire,3)",
-	"guard": {"kind":"pressed"},
-	"key":"space"
-      }
+      {"code":"ArrowDown", "key":"down", "latch_ms":250},
+      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
+      {"code":"ArrowRight", "key":"right", "latch_ms":250},
+      {"code":" ", "key":"space", "latch_ms":250},
+      {"code":"ArrowUp", "key":"up", "latch_ms":250}
     ],
+    "may_be_unresponsive": [],
     "meters": [
       {"initial":0, "kind":"stock", "max":999, "min":0, "name":"gold"},
       {"cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"2"} ], "kind":"count", "name":"left"},
-      {"initial":0, "kind":"stock", "max":99999, "min":0, "name":"score"},
-      {"initial":3, "kind":"stock", "max":3, "min":0, "name":"lives"},
-      {"initial":5, "kind":"stock", "max":5, "min":0, "name":"bolts"}
+      {"initial":0, "kind":"stock", "max":99999, "min":0, "name":"score"}
     ],
+    "observed_meters": [],
     "paint_fast": [],
     "paint_tools": [],
-    "rewards": [],
-    "rotations": [
-      ["6", 0, -135 ],
-      ["14", 1, -135 ],
-      ["22", 2, -135 ],
-      ["30", 3, -135 ],
-      ["3", 0, -135 ],
-      ["11", 1, -135 ],
-      ["19", 2, -135 ],
-      ["27", 3, -135 ],
-      ["5", 0, -90 ],
-      ["13", 1, -90 ],
-      ["21", 2, -90 ],
-      ["29", 3, -90 ]
+    "remember": [
+      "4",
+      "260",
+      "516",
+      "36",
+      "292",
+      "548",
+      "68",
+      "324",
+      "580",
+      "100",
+      "356",
+      "612",
+      "132",
+      "388",
+      "644",
+      "164",
+      "420",
+      "676",
+      "12",
+      "268",
+      "524",
+      "44",
+      "300",
+      "556",
+      "76",
+      "332",
+      "588",
+      "108",
+      "364",
+      "620",
+      "140",
+      "396",
+      "652",
+      "172",
+      "428",
+      "684",
+      "20",
+      "276",
+      "532",
+      "52",
+      "308",
+      "564",
+      "84",
+      "340",
+      "596",
+      "116",
+      "372",
+      "628",
+      "148",
+      "404",
+      "660",
+      "180",
+      "436",
+      "692",
+      "28",
+      "284",
+      "540",
+      "60",
+      "316",
+      "572",
+      "92",
+      "348",
+      "604",
+      "124",
+      "380",
+      "636",
+      "156",
+      "412",
+      "668",
+      "188",
+      "444",
+      "700"
     ],
+    "remove_unresponsive":false,
+    "responsive": [],
+    "rewards": [],
     "show": [
       {
 	"corner":"top_left",
@@ -627,179 +1631,795 @@
 	"label":"SCORE",
 	"meter":"score",
 	"style": {"digits":4, "kind":"number"}
-      },
-      {
-	"corner":"bottom_left",
-	"label":"LIVES",
-	"meter":"lives",
-	"style": {"color":"#7fe0ff", "kind":"pips", "max":3}
-      },
-      {
-	"corner":"bottom_right",
-	"label":"BOLTS",
-	"meter":"bolts",
-	"style": {"color":"#fff2a8", "kind":"pips", "max":5}
       }
     ],
-    "sights": [ {"cursor":"player", "radius":8, "remember":true} ],
+    "sights": [
+      ["4", 8 ],
+      ["260", 8 ],
+      ["516", 8 ],
+      ["36", 8 ],
+      ["292", 8 ],
+      ["548", 8 ],
+      ["68", 8 ],
+      ["324", 8 ],
+      ["580", 8 ],
+      ["100", 8 ],
+      ["356", 8 ],
+      ["612", 8 ],
+      ["132", 8 ],
+      ["388", 8 ],
+      ["644", 8 ],
+      ["164", 8 ],
+      ["420", 8 ],
+      ["676", 8 ],
+      ["12", 8 ],
+      ["268", 8 ],
+      ["524", 8 ],
+      ["44", 8 ],
+      ["300", 8 ],
+      ["556", 8 ],
+      ["76", 8 ],
+      ["332", 8 ],
+      ["588", 8 ],
+      ["108", 8 ],
+      ["364", 8 ],
+      ["620", 8 ],
+      ["140", 8 ],
+      ["396", 8 ],
+      ["652", 8 ],
+      ["172", 8 ],
+      ["428", 8 ],
+      ["684", 8 ],
+      ["20", 8 ],
+      ["276", 8 ],
+      ["532", 8 ],
+      ["52", 8 ],
+      ["308", 8 ],
+      ["564", 8 ],
+      ["84", 8 ],
+      ["340", 8 ],
+      ["596", 8 ],
+      ["116", 8 ],
+      ["372", 8 ],
+      ["628", 8 ],
+      ["148", 8 ],
+      ["404", 8 ],
+      ["660", 8 ],
+      ["180", 8 ],
+      ["436", 8 ],
+      ["692", 8 ],
+      ["28", 8 ],
+      ["284", 8 ],
+      ["540", 8 ],
+      ["60", 8 ],
+      ["316", 8 ],
+      ["572", 8 ],
+      ["92", 8 ],
+      ["348", 8 ],
+      ["604", 8 ],
+      ["124", 8 ],
+      ["380", 8 ],
+      ["636", 8 ],
+      ["156", 8 ],
+      ["412", 8 ],
+      ["668", 8 ],
+      ["188", 8 ],
+      ["444", 8 ],
+      ["700", 8 ]
+    ],
     "size": [36, 36 ],
+    "spectators":"whole_board",
     "transparent": [
       {"keys": [], "ma":"7", "rows": [0 ], "va":"1"},
       {"keys": [], "ma":"7", "rows": [0 ], "va":"2"},
-      {"keys": [], "ma":"7", "rows": [0 ], "va":"3"},
+      {"keys": [], "ma":"7", "rows": [0 ], "va":"4"},
       {"keys": [], "ma":"7", "rows": [0 ], "va":"5"},
       {"keys": [], "ma":"7", "rows": [0 ], "va":"6"},
-      {"keys": [], "ma":"7", "rows": [0 ], "va":"4"}
+      {"keys": [], "ma":"7", "rows": [0 ], "va":"3"}
     ],
     "triggers": [
-      {
-	"fast": [ {"meter":"bolts", "n": {"k":"num", "v":1}, "op":"gain"} ],
-	"owner":"bolts",
-	"rate":0.01,
-	"shape":"inf"
-      },
-      {
-	"fast": [
-	  {"meter":"lives", "op":"measure", "reg":0},
-	  {"a": {"k":"reg", "r":0}, "b": {"k":"num", "v":0}, "op":"test", "test":"=<"},
-	  {"op":"finish", "text":"The wolves got you"}
-	],
-	"owner":"lost",
-	"rate":20,
-	"shape":"inf"
-      },
       {
 	"fast": [
 	  {"codes": ["2" ], "op":"count", "reg":0},
 	  {"a": {"k":"reg", "r":0}, "b": {"k":"num", "v":0}, "op":"test", "test":"=:="},
 	  {"op":"finish", "text":"All the gold is yours"}
 	],
+	"kind":"world",
 	"owner":"won",
 	"rate":20,
 	"shape":"inf"
       },
       {
-	"fast": [
-	  {"cursor":"player", "op":"locate", "x":0, "y":1},
-	  {
-	    "codes": ["4" ],
-	    "op":"read",
-	    "reg":2,
-	    "x": {"k":"reg", "r":0},
-	    "y": {"k":"reg", "r":1}
-	  },
-	  {
-	    "code": {"k":"code", "v":"1"},
-	    "op":"write",
-	    "x": {"k":"reg", "r":0},
-	    "y": {"k":"reg", "r":1}
-	  },
-	  {
-	    "code": {"k":"code", "v":"3"},
-	    "op":"write",
-	    "x": {"k":"num", "v":3},
-	    "y": {"k":"num", "v":3}
-	  },
-	  {"cursor":"player", "op":"place", "x": {"k":"num", "v":3}, "y": {"k":"num", "v":3}}
-	],
-	"owner":"respawn",
+	"fast": [ {"op":"self"},  {"op":"removed"},  {"op":"finish", "text":"The wolves got you"} ],
+	"kind":"terminal",
+	"owner":"lost",
 	"rate":20,
 	"shape":"inf"
       }
     ],
-    "turns":"player",
-    "views": [ {"cursor":"player", "radius":9} ]
+    "views": [
+      ["4", 9 ],
+      ["260", 9 ],
+      ["516", 9 ],
+      ["36", 9 ],
+      ["292", 9 ],
+      ["548", 9 ],
+      ["68", 9 ],
+      ["324", 9 ],
+      ["580", 9 ],
+      ["100", 9 ],
+      ["356", 9 ],
+      ["612", 9 ],
+      ["132", 9 ],
+      ["388", 9 ],
+      ["644", 9 ],
+      ["164", 9 ],
+      ["420", 9 ],
+      ["676", 9 ],
+      ["12", 9 ],
+      ["268", 9 ],
+      ["524", 9 ],
+      ["44", 9 ],
+      ["300", 9 ],
+      ["556", 9 ],
+      ["76", 9 ],
+      ["332", 9 ],
+      ["588", 9 ],
+      ["108", 9 ],
+      ["364", 9 ],
+      ["620", 9 ],
+      ["140", 9 ],
+      ["396", 9 ],
+      ["652", 9 ],
+      ["172", 9 ],
+      ["428", 9 ],
+      ["684", 9 ],
+      ["20", 9 ],
+      ["276", 9 ],
+      ["532", 9 ],
+      ["52", 9 ],
+      ["308", 9 ],
+      ["564", 9 ],
+      ["84", 9 ],
+      ["340", 9 ],
+      ["596", 9 ],
+      ["116", 9 ],
+      ["372", 9 ],
+      ["628", 9 ],
+      ["148", 9 ],
+      ["404", 9 ],
+      ["660", 9 ],
+      ["180", 9 ],
+      ["436", 9 ],
+      ["692", 9 ],
+      ["28", 9 ],
+      ["284", 9 ],
+      ["540", 9 ],
+      ["60", 9 ],
+      ["316", 9 ],
+      ["572", 9 ],
+      ["92", 9 ],
+      ["348", 9 ],
+      ["604", 9 ],
+      ["124", 9 ],
+      ["380", 9 ],
+      ["636", 9 ],
+      ["156", 9 ],
+      ["412", 9 ],
+      ["668", 9 ],
+      ["188", 9 ],
+      ["444", 9 ],
+      ["700", 9 ]
+    ]
   },
-  "grid_offset":82032,
+  "grid_offset":24224,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
-    {"comps": [ ["a@3:2 4->4", "b@0:5 31->17" ] ], "origins": [ [3 ] ], "unit_sizes": [68 ], "units":1},
-    {"comps": [ ["a@3:2 4->4", "b@0:5 31->17" ] ], "origins": [ [3, 5 ] ], "unit_sizes": [68 ], "units":1},
-    {"comps": [ ["a@3:2 4->4", "b@0:5 31->17" ] ], "origins": [ [3, 4 ] ], "unit_sizes": [68 ], "units":1},
-    {"comps": [ ["b@0:5 31->12" ] ], "origins": [ [2 ] ], "unit_sizes": [12 ], "units":1},
-    {"comps": [ ["b@0:5 31->12" ] ], "origins": [ [0, 2 ] ], "unit_sizes": [12 ], "units":1},
-    {"comps": [ ["b@0:5 31->12" ] ], "origins": [ [1, 2 ] ], "unit_sizes": [12 ], "units":1}
-  ],
-  "icons": [
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"0"} ],
-      "color":"#7d756c",
-      "src":"game-icons:delapouite/brick-wall"
+      "comps": [ ["a@3:2 4->1", "a@5:3 6->2", "a@8:2 3->1", "b@61:3 8->5" ] ],
+      "origins": [ [0, 26, 51, 76, 101 ] ],
+      "unit_sizes": [10 ],
+      "units":1
     },
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"2"} ],
-      "color":"#f2c14e",
-      "src":"game-icons:delapouite/two-coins"
+      "comps": [ ["a@3:2 4->4", "a@5:3 6->3", "a@8:2 3->1", "b@61:3 8->5" ] ],
+      "origins": [ [1, 31, 56, 81, 106, 24, 49, 74, 99 ] ],
+      "unit_sizes": [60 ],
+      "units":1
     },
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"3"} ],
-      "color":"#7fe0ff",
-      "src":"game-icons:lorc/arrowhead"
+      "comps": [ ["a@3:2 4->1", "a@5:3 6->2", "a@8:2 3->1", "b@61:3 8->5" ] ],
+      "origins": [ [2, 25, 50, 75, 100 ] ],
+      "unit_sizes": [10 ],
+      "units":1
     },
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"4"} ],
-      "color":"#ff8080",
-      "src":"game-icons:lorc/dread-skull"
+      "comps": [ ["a@3:2 4->1", "a@5:3 6->2", "a@8:2 3->1", "b@61:3 8->5" ] ],
+      "origins": [ [3, 27, 52, 77, 102 ] ],
+      "unit_sizes": [10 ],
+      "units":1
     },
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"5"} ],
-      "color":"#d9a3ff",
-      "src":"game-icons:lorc/wolf-head"
+      "comps": [
+	["a@5:3 6->2", "a@8:2 3->1", "b@3:2 4->1", "b@5:3 6->1", "b@8:2 3->1" ],
+	["a@3:2 4->1", "a@5:3 6->1", "a@8:2 3->1", "b@3:2 4->1", "b@5:3 6->1", "b@8:2 3->1" ],
+	["a@3:2 4->1", "a@5:3 6->1", "a@8:2 3->1", "b@3:2 4->1", "b@5:3 6->1", "b@8:2 3->1" ],
+	["a@3:2 4->1", "a@5:3 6->1", "a@8:2 3->1", "b@3:2 4->1", "b@5:3 6->1", "b@8:2 3->1" ],
+	["a@3:2 4->1", "a@5:3 6->1", "a@8:2 3->1", "b@3:2 4->1", "b@5:3 6->1", "b@8:2 3->1" ]
+      ],
+      "origins": [ [4 ],  [28 ],  [53 ],  [78 ],  [103 ] ],
+      "unit_sizes": [2, 1, 1, 1, 1 ],
+      "units":5
     },
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"6"} ],
-      "color":"#fff2a8",
-      "src":"game-icons:lorc/barbed-arrow"
+      "comps": [ ["a@3:2 4->1", "a@5:3 6->2", "a@8:2 3->1", "b@3:2 4->1", "b@61:3 8->5" ] ],
+      "origins": [ [5, 29, 54, 79, 104 ] ],
+      "unit_sizes": [10 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->1", "a@5:3 6->2", "a@8:2 3->1", "b@3:2 4->1", "b@61:3 8->5" ] ],
+      "origins": [ [6, 30, 55, 80, 105 ] ],
+      "unit_sizes": [10 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [15, 40, 65, 90 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [14, 16, 39, 41, 64, 66, 89, 91 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [17, 42, 67, 92 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [18, 43, 68, 93 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@3:2 4->1", "b@5:3 6->1", "b@8:2 4->3", "b@61:3 8->5" ] ],
+      "origins": [ [19, 44, 69, 94, 22, 47, 72, 97, 23, 48, 73, 98 ] ],
+      "unit_sizes": [60 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@3:2 4->1", "b@61:3 8->5" ] ],
+      "origins": [ [20, 45, 70, 95 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@3:2 4->1", "b@61:3 8->5" ] ],
+      "origins": [ [21, 46, 71, 96 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [9, 34, 59, 84 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [7, 32, 57, 82 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [10, 35, 60, 85 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [11, 36, 61, 86 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@3:2 4->1", "b@5:3 6->1", "b@8:2 3->1", "b@61:3 8->5" ] ],
+      "origins": [ [12, 37, 62, 87 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [8, 33, 58, 83 ] ],
+      "unit_sizes": [20 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@3:2 4->4", "b@3:2 4->1", "b@61:3 8->5" ] ],
+      "origins": [ [13, 38, 63, 88 ] ],
+      "unit_sizes": [20 ],
+      "units":1
     }
   ],
+  "icons": {
+    "images": [
+      "game-icons:delapouite/two-coins",
+      "game-icons:lorc/dread-skull",
+      "game-icons:delapouite/brick-wall",
+      "game-icons:lorc/barbed-arrow",
+      "game-icons:lorc/wolf-head",
+      "game-icons:lorc/arrowhead"
+    ],
+    "states": [
+      [
+	"2",
+	[ {"color":"#f2c14e", "dx":0, "dy":0, "face":null, "image":0, "scale":1, "turn":0} ]
+      ],
+      [
+	"3",
+	[ {"color":"#ff8080", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"0",
+	[ {"color":"#7d756c", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"6",
+	[ {"color":"#fff2a8", "dx":0, "dy":0, "face":0, "image":3, "scale":1, "turn":-135} ]
+      ],
+      [
+	"14",
+	[ {"color":"#fff2a8", "dx":0, "dy":0, "face":1, "image":3, "scale":1, "turn":-135} ]
+      ],
+      [
+	"22",
+	[ {"color":"#fff2a8", "dx":0, "dy":0, "face":2, "image":3, "scale":1, "turn":-135} ]
+      ],
+      [
+	"30",
+	[ {"color":"#fff2a8", "dx":0, "dy":0, "face":3, "image":3, "scale":1, "turn":-135} ]
+      ],
+      [
+	"5",
+	[ {"color":"#d9a3ff", "dx":0, "dy":0, "face":0, "image":4, "scale":1, "turn":-90} ]
+      ],
+      [
+	"13",
+	[ {"color":"#d9a3ff", "dx":0, "dy":0, "face":1, "image":4, "scale":1, "turn":-90} ]
+      ],
+      [
+	"21",
+	[ {"color":"#d9a3ff", "dx":0, "dy":0, "face":2, "image":4, "scale":1, "turn":-90} ]
+      ],
+      [
+	"29",
+	[ {"color":"#d9a3ff", "dx":0, "dy":0, "face":3, "image":4, "scale":1, "turn":-90} ]
+      ],
+      [
+	"4",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"260",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"516",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"36",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"292",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"548",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"68",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"324",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"580",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"100",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"356",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"612",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"132",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"388",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"644",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"164",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"420",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"676",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":0, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"12",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"268",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"524",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"44",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"300",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"556",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"76",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"332",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"588",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"108",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"364",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"620",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"140",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"396",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"652",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"172",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"428",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"684",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":1, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"20",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"276",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"532",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"52",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"308",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"564",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"84",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"340",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"596",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"116",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"372",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"628",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"148",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"404",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"660",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"180",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"436",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"692",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":2, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"28",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"284",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"540",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"60",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"316",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"572",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"92",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"348",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"604",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"124",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"380",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"636",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"156",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"412",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"668",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"188",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"444",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ],
+      [
+	"700",
+	[ {"color":"#7fe0ff", "dx":0, "dy":0, "face":3, "image":5, "scale":1, "turn":-135} ]
+      ]
+    ]
+  },
+  "indicators": {
+    "info": [
+      {"code":"ArrowDown", "key":"down", "latch_ms":250},
+      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
+      {"code":"ArrowRight", "key":"right", "latch_ms":250},
+      {"code":" ", "key":"space", "latch_ms":250},
+      {"code":"ArrowUp", "key":"up", "latch_ms":250}
+    ],
+    "keys": ["down", "left", "right", "space", "up" ],
+    "slot":24216
+  },
   "init": [],
-  "initial_pages":2,
-  "inputs": [],
-  "kernel": {"kind":"clocked"},
+  "initial_pages":1,
+  "kernel": {"kind":"uniformized"},
   "mean_field": {
-    "exact_rates":false,
-    "mean_field":"autonomous",
+    "exact_rates":true,
+    "mean_field":"time-dependent",
     "notes": [
-      "clock shapes [30.0]: waiting times are not exponential, both closures ignore clock memory",
-      "dir/3: mean field unchanged; the pair approximation uses one pair law for all directions"
+      "rates depend on time: no fixed points, trajectories only",
+      "r/6: mean field takes each pair's rates averaged over the directions; the pair approximation uses one pair law for all directions"
     ],
     "pair":"approximate",
-    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction); both approximate (clock shapes [30.0] are not exponential)"
+    "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":89041,
-  "moves": {"cursors": [], "offset":82032},
+  "module_bytes":42846,
   "plan": {
-    "analyser_bound":6.0,
-    "cases":6,
+    "analyser_bound":64.0025,
+    "cases":107,
     "dispatch":"ab",
-    "group_bound":12.0,
-    "groups":7,
-    "max_units_per_group":1,
-    "table_entries":240,
-    "units":6
+    "group_bound":24.0025,
+    "groups":22,
+    "max_units_per_group":5,
+    "table_entries":436,
+    "units":25
   },
   "profile":false,
   "profile_bins":4096,
   "profile_offset":0,
   "site_reactions":false,
   "source":"dungeon.pl",
-  "state_bits":5,
-  "states":16,
+  "state_bits":10,
+  "states":84,
   "sweep":null,
-  "table_bytes":81776,
-  "time_mode":null,
-  "time_rates": [],
-  "tools": {"explicit_palette":true, "particles": []},
+  "table_bytes":23968,
+  "time_mode": {"kind":"thinning"},
+  "time_rates": ["6* $key(right)", "6* $key(down)", "6* $key(left)", "6* $key(up)", "10* $key(space)" ],
+  "tools":null,
   "unfolding": [
-    "clause 1 (line 20): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 2.1 (line 21): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 2 (line 21): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 3 (line 22): unfolded slow/2 into 1 branch(es), est. table 63 -> 63",
-    "clause 4 (line 25): unfolded slow/2 into 1 branch(es), est. table 156 -> 156",
-    "clause 5.1 (line 26): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 5 (line 26): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 6.4 (line 54): unfolded slow/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 6 (line 54): unfolded command/6 into 1 branch(es), est. table 993 -> 36"
+    "clause 1 (line 38): unfolded cell/1 into 7 branch(es), est. table 12,650 -> 1,736",
+    "clause 2 (line 18): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 3.1 (line 19): unfolded all_gain/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 3 (line 19): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 4.7 (line 20): unfolded slow/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 4.6 (line 20): unfolded slow/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 4.5 (line 20): unfolded slow/2 into 1 branch(es), est. table 104 -> 104",
+    "clause 4.4 (line 20): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 4.3 (line 20): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 4.2 (line 20): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 4.1 (line 20): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 4 (line 20): unfolded cell/1 into 7 branch(es), est. table 733 -> 308",
+    "clause 5 (line 24): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 6.7 (line 25): unfolded slow/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.6 (line 25): unfolded slow/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.5 (line 25): unfolded slow/2 into 1 branch(es), est. table 104 -> 104",
+    "clause 6.4 (line 25): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 6.3 (line 25): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 6.2 (line 25): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 6.1 (line 25): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 6 (line 25): unfolded cell/1 into 7 branch(es), est. table 733 -> 308",
+    "clause 7 (line 26): unfolded slow/2 into 1 branch(es), est. table 35 -> 35",
+    "clause 8.1 (line 27): unfolded remove/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 8 (line 27): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 9.3 (line 36): unfolded cell/1 into 7 branch(es), est. table 50,504 -> 6,272",
+    "clause 9.3.1.1 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.1 (line 36): unfolded key_dir/2 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.2.1 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.2 (line 36): unfolded key_dir/2 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.3.1 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.3 (line 36): unfolded key_dir/2 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.4.1 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.4 (line 36): unfolded key_dir/2 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.5.1 (line 36): unfolded cell/1 into 1 branch(es), est. table 5,216 -> 5,216",
+    "clause 9.3.5 (line 36): unfolded key_dir/2 into 1 branch(es), est. table 5,216 -> 5,216",
+    "clause 9.3.6.1 (line 36): unfolded cell/1 into 1 branch(es), est. table 320 -> 320",
+    "clause 9.3.6 (line 36): unfolded key_dir/2 into 1 branch(es), est. table 320 -> 320",
+    "clause 9.3.7.1 (line 36): unfolded cell/1 into 1 branch(es), est. table 320 -> 320",
+    "clause 9.3.7 (line 36): unfolded key_dir/2 into 1 branch(es), est. table 320 -> 320",
+    "clause 9.2 (line 36): unfolded key_dir/2 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.2.1.5 (line 36): unfolded swap/0 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.2.1 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.1 (line 36): unfolded key_dir/2 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.1.1.5 (line 36): unfolded swap/0 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.1.1 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9 (line 36): unfolded go/5 into 3 branch(es), est. table 491,433 -> 50,712",
+    "clause 10 (line 37): unfolded key/2 into 1 branch(es), est. table 38 -> 38",
+    "clause 9.3.1.2 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.2.2 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.3.2 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.4.2 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.5.2 (line 36): unfolded cell/1 into 1 branch(es), est. table 5,216 -> 5,216",
+    "clause 9.3.6.2 (line 36): unfolded cell/1 into 1 branch(es), est. table 320 -> 320",
+    "clause 9.3.7.2 (line 36): unfolded cell/1 into 1 branch(es), est. table 320 -> 320",
+    "clause 9.2.2.5 (line 36): unfolded swap/0 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.2.2 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.1.2.5 (line 36): unfolded swap/0 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.1.2 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.1.3 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.2.3 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.3.3 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.4.3 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.5.3 (line 36): unfolded cell/1 into 1 branch(es), est. table 5,216 -> 5,216",
+    "clause 9.3.6.3 (line 36): unfolded cell/1 into 1 branch(es), est. table 320 -> 320",
+    "clause 9.3.7.3 (line 36): unfolded cell/1 into 1 branch(es), est. table 320 -> 320",
+    "clause 9.2.3.5 (line 36): unfolded swap/0 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.2.3 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.1.3.5 (line 36): unfolded swap/0 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.1.3 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.1.4 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.2.4 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.3.4 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.4.4 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.3.5.4 (line 36): unfolded cell/1 into 1 branch(es), est. table 5,216 -> 5,216",
+    "clause 9.3.6.4 (line 36): unfolded cell/1 into 1 branch(es), est. table 320 -> 320",
+    "clause 9.3.7.4 (line 36): unfolded cell/1 into 1 branch(es), est. table 320 -> 320",
+    "clause 9.2.4.5 (line 36): unfolded swap/0 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.2.4 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.1.4.5 (line 36): unfolded swap/0 into 1 branch(es), est. table 104 -> 104",
+    "clause 9.1.4 (line 36): unfolded cell/1 into 1 branch(es), est. table 104 -> 104"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

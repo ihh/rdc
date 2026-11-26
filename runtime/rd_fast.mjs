@@ -1,16 +1,17 @@
-// Straight-line trigger programs (lib/rd_pattern.pl): the bodies games write
+// Straight-line script programs (lib/rd_pattern.pl): the bodies games write
 // most often, run in JavaScript instead of Prolog. runFast returns the
-// effects in rd_play's format ([["write", x, y, code], ["gain", m, n], ...])
+// effects in rd_play's format ([["write", x, y, code], ["gain", t, m, n], ...])
 // or null if a step fails (a failed body: no effects).
 //
-// env: cell(x, y) -> BigInt code; locate(id) -> [x, y] or null;
-// meter(name) -> number or undefined; count(Set of codes) -> number;
-// offsets: the world's [dx, dy] per direction; regs: preset registers
-// (paint/3: x, y).
+// env: self (the running terminal's id, null in a world timer); cell(x, y)
+// -> BigInt code; locate() -> the terminal's cursor [x, y] (its last site
+// once removed) or null; removed() -> true once a reaction or the terminal
+// removed it; cursorAt(x, y) -> a terminal id or -1; meter(name) -> the
+// terminal's meter or undefined; count(Set of codes) -> number; stage;
+// regs: preset registers (paint/3: x, y).
 
 export function runFast(prog, env) {
   const regs = env.regs ? env.regs.slice() : [], out = [];
-  const cur = n => n === '$playing' ? env.playing : n;     // playing/1: the key goal's channel's cursor
   const ev = e => {
     switch (e.k) {
       case 'num': return e.v;
@@ -39,9 +40,11 @@ export function runFast(prog, env) {
   try {
     for (const s of prog) {
       switch (s.op) {
-        case 'playing': if (!env.playing) return null; break;
+        case 'self': if (env.self === null || env.self === undefined) return null; break;
         case 'stage': regs[s.reg] = env.stage; break;
-        case 'locate': { const p = cur(s.cursor) && env.locate(cur(s.cursor)); if (!p) return null; regs[s.x] = p[0]; regs[s.y] = p[1]; break; }
+        case 'locate': { const p = env.locate(); if (!p) return null; regs[s.x] = p[0]; regs[s.y] = p[1]; break; }
+        case 'removed': if (!env.removed()) return null; break;
+        case 'cursor_at': { const t = env.cursorAt(ev(s.x), ev(s.y)); if (t < 0) return null; regs[s.reg] = t; break; }
         case 'read': {
           const c = env.cell(ev(s.x), ev(s.y));
           if (!(s.set || (s.set = new Set(s.codes))).has(String(c))) return null;
@@ -58,22 +61,11 @@ export function runFast(prog, env) {
           break;
         }
         case 'write': out.push(['write', ev(s.x), ev(s.y), code(s.code)]); break;
-        case 'place': if (!cur(s.cursor)) return null; out.push(['place', cur(s.cursor), ev(s.x), ev(s.y)]); break;
-        case 'gain': out.push(['gain', s.meter, ev(s.n)]); break;
+        case 'place': out.push(['place', env.self, ev(s.x), ev(s.y)]); break;
+        case 'remove_cursor': out.push(['remove_cursor', env.self]); break;
+        case 'gain': out.push(['gain', env.self, s.meter, ev(s.n)]); break;
+        case 'all_gain': out.push(['all_gain', s.meter, ev(s.n)]); break;
         case 'say': case 'pause': case 'finish': out.push([s.op, s.text]); break;
-        case 'keypress': {
-          // keypress/3 (models/lib/game.pl): the first answer of command/6 for the
-          // cursor's cell and its neighbour, its gains and moves, then the writes
-          const p = cur(s.cursor) && env.locate(cur(s.cursor)); if (!p) return null;
-          const [dx, dy] = env.offsets[s.dir], [x, y] = p, x2 = x + dx, y2 = y + dy;
-          const a = String(env.cell(x, y)), b = String(env.cell(x2, y2));
-          if (!s.index) s.index = new Map(s.table.map(r => [r[0] + '|' + r[1], r]));
-          const r = s.index.get(a + '|' + b); if (!r) return null;
-          for (const [m, n] of r[4]) out.push(['gain', m, n]);
-          for (const u of r[5]) out.push(['move', u, x, y, x2, y2]);
-          if (r[2] !== a || r[3] !== b) { out.push(['write', x, y, r[2]]); out.push(['write', x2, y2, r[3]]); }
-          break;
-        }
         default: throw new Error('unknown step ' + s.op);
       }
     }

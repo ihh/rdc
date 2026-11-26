@@ -98,6 +98,7 @@
     {"clause":3, "keys": [], "line":16, "ma":"3", "rows": [ [0, 7530146 ] ], "va":"2"},
     {"clause":4, "keys": [], "line":17, "ma":"3", "rows": [ [0, 6860287 ] ], "va":"1"}
   ],
+  "cursors":null,
   "directional":false,
   "directions":"isotropic (no dir/3)",
   "epoch_batch":0,
@@ -122,6 +123,7 @@
     }
   ],
   "icons":null,
+  "indicators":null,
   "init": [
     {"code":"1", "term":"blue", "weight":1.0},
     {"code":"0", "term":"empty", "weight":2.0},
@@ -129,7 +131,6 @@
     {"code":"3", "term":"red", "weight":1.0}
   ],
   "initial_pages":1,
-  "inputs": [],
   "kernel": {"kind":"uniformized"},
   "mean_field": {
     "exact_rates":true,
@@ -152,9 +153,11 @@
   "profile":true,
   "profile_bins":4096,
   "profile_offset":11160,
+  "site_reactions":false,
   "source":"rps.pl",
   "state_bits":2,
   "states":4,
+  "sweep":null,
   "table_bytes":10904,
   "time_mode":null,
   "time_rates": [],

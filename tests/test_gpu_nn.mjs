@@ -112,7 +112,7 @@ const held = Array.from({ length: 12 }, (_, i) => 9001 + i);
 let best = 0;
 for (const s of held) {
   vEnvs[0].reset(s);
-  best += Math.abs([...vEnvs[0].sim.grid()].findIndex(x => decode(meta.cell_type, x) === 'coin') - vEnvs[0].game.byId.get('player').site);
+  best += Math.abs([...vEnvs[0].sim.grid()].findIndex(x => decode(meta.cell_type, x) === 'coin') - vEnvs[0].game.terminal(0).site);
 }
 best /= held.length;
 const run = new PPO(corridor, envs, new GpuLearner(device, corridor, initialParams(corridor, corridor.learn.seed)));

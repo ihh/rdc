@@ -20,7 +20,7 @@ import { Net, gae, pressLogp, sigmoid, rng32 } from './rd_nn_ref.mjs';
 // Can this model's games run without Prolog, given begin scripts?
 export function prologFree(meta) {
   const g = meta.game;
-  return !!g && g.triggers.every(t => t.fast) && g.keys.every(k => k.fast) && !(meta.callbacks && meta.callbacks.texts.length);
+  return !!g && g.triggers.every(t => t.fast);
 }
 
 export class Rollout {
@@ -62,8 +62,8 @@ export class Rollout {
       cells.set(o.cells, i * net.cellsLen); side.set(o.side, i * net.sideLen);
       const pr = Uint8Array.from(f.logits, x => rng() < sigmoid(x) ? 1 : 0);
       presses.set(pr, i * nk); oldLogp[i] = pressLogp(f.logits, pr); values[i] = f.value;
-      const r = g.env.step(new Map([[a.channel, pr]]));
-      rewards[i] = r.rewards.get(a.channel) ?? 0; done[i] = r.done ? 1 : 0;
+      const r = g.env.step(new Map([[a.terminal, pr]]));
+      rewards[i] = r.rewards.get(a.terminal) ?? 0; done[i] = r.done ? 1 : 0;
       g.ret += rewards[i]; g.length++;
       if (r.done || g.length >= L.episode_limit) {
         finished.push({ ret: g.ret, length: g.length, ended: r.done });

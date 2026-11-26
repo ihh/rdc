@@ -1,22 +1,18 @@
 // What the viewer draws for a state (viewer/viewer.mjs, drawTiles): its
 // background colour (color/2, or a colour hashed from the code when no
-// clause matches), its icon (icon/2,3) and the icon's tint (the icon's own
-// colour, or black or white by the background's lightness), and the angle the
-// icon is turned to (rotate/2,3). The agents' atlases (runtime/rd_env.mjs,
-// runtime/rd_atlas.mjs) draw from this, so that an agent sees what a player
-// sees.
-import { prepareCases, matches } from './rd_tools.mjs';
+// clause matches) and its icons (icon/3: every matching clause, in order),
+// each with its tint (color(C), or black or white by the background's
+// lightness), scale, offset in cells and angle (turn(Deg) and face(Dir); icons
+// face up). The agents' atlases (runtime/rd_env.mjs, runtime/rd_atlas.mjs)
+// draw from this, so that an agent sees what a player sees.
 
 export function appearance(meta) {
   const cols = meta.colors.map(c => ({ MA: BigInt(c.ma), VA: BigInt(c.va), table: new Map(c.rows),
     ks: c.keys.map(k => ({ off: BigInt(k.off), mask: (1n << BigInt(k.width)) - 1n, radix: k.radix, stride: k.stride })) }));
-  const icons = (meta.icons || []).map(ic => ({ src: ic.src, color: ic.color, cases: prepareCases(ic.cases) }));
-  const g = meta.game, hex = (meta.world.shear || 0) === 2;
+  const ic = meta.icons || { images: [], states: [] }, hex = (meta.world.shear || 0) === 2;
   const screenVec = (dq, dr) => hex ? [dq + dr / 2, dr * Math.sqrt(3) / 2] : [dq, dr];
-  const angles = new Map((g && g.rotations || []).map(([c, d, deg]) => {
-    const [sx, sy] = screenVec(...meta.world.neighbours[d]);
-    return [BigInt(c), Math.atan2(sy, sx) + Math.PI / 2 + deg * Math.PI / 180];
-  }));
+  const faceAngle = d => { const [sx, sy] = screenVec(...meta.world.neighbours[d]); return Math.atan2(sy, sx) + Math.PI / 2; };
+  const table = new Map(ic.states.map(([c, ds]) => [BigInt(c), ds]));
   const rgbOf = code => {
     for (const c of cols) {
       if ((code & c.MA) !== c.VA) continue;
@@ -28,17 +24,31 @@ export function appearance(meta) {
     }
     return hashColor(code);
   };
-  // the icon and its tint, or null
-  const iconOf = code => {
-    const k = icons.findIndex(ic => matches(ic.cases, code));
-    if (k < 0) return null;
-    const bg = rgbOf(code), lum = (0.3 * (bg >> 16) + 0.59 * ((bg >> 8) & 255) + 0.11 * (bg & 255)) / 255;
-    return { index: k, src: icons[k].src, color: icons[k].color || (lum > 0.5 ? '#000000' : '#ffffff') };
+  // the state's icons, in drawing order: {index, src, color, scale, dx, dy, angle}
+  // (angle in radians, clockwise, or undefined: unturned)
+  const cache = new Map();
+  const drawsOf = code => {
+    let r = cache.get(code); if (r) return r;
+    const ds = table.get(code) || [];
+    const bg = ds.length ? rgbOf(code) : 0, lum = (0.3 * (bg >> 16) + 0.59 * ((bg >> 8) & 255) + 0.11 * (bg & 255)) / 255;
+    r = ds.map(d => {
+      const a = (d.face === null ? 0 : faceAngle(d.face)) + d.turn * Math.PI / 180;
+      return { index: d.image, src: ic.images[d.image], color: d.color || (lum > 0.5 ? '#000000' : '#ffffff'),
+               scale: d.scale, dx: d.dx, dy: d.dy, angle: d.face === null && d.turn === 0 ? undefined : a };
+    });
+    cache.set(code, r);
+    return r;
   };
-  const angleOf = code => angles.get(code);
-  // the tints each icon can be drawn in: its own colour, or black and white
-  const tints = icons.map(ic => ic.color ? [ic.color] : ['#000000', '#ffffff']);
-  return { rgbOf, iconOf, angleOf, icons, tints };
+  const iconOf = code => drawsOf(code)[0] || null;      // the first icon, or null
+  // the tints each image can be drawn in: its colours, and black and white if
+  // some clause leaves the colour to the background
+  const tints = ic.images.map((_, k) => {
+    const set = new Set();
+    for (const [, ds] of ic.states) for (const d of ds) if (d.image === k) { if (d.color) set.add(d.color); else { set.add('#000000'); set.add('#ffffff'); } }
+    return [...set];
+  });
+  const icons = ic.images.map(src => ({ src }));
+  return { rgbOf, drawsOf, iconOf, icons, tints };
 }
 
 // a colour for a state no color/2 clause covers: hue from the code

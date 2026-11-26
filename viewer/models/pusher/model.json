@@ -1,53 +1,416 @@
 {
-  "alt_bounds": [0.0, 12.5 ],
-  "bound":12.5,
-  "callbacks": {"offset":10052, "texts": []},
+  "alt_bounds": [0.0, 72.025 ],
+  "bound":72.025,
   "case_info": [
     {
       "clause":"1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
-      "head":"r(c(G,imp(_)),c(H,none),c(G,none),c(H,box),12.5)",
+      "head":"r(c(G,walker),c(H,p(B,L)),c(G,walker),c(H,down(B,L1)),1.0)",
       "id":0,
-      "key_components":0,
-      "key_fields": [],
-      "line":23,
+      "key_components":1,
+      "key_fields": ["L" ],
+      "line":31,
       "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
+      "nonempty_rows":2,
+      "table_size":3
     },
     {
       "clause":"2.1",
-      "copies":1,
+      "copies":2,
       "demoted": [],
-      "head":"r(c(G,imp(_)),wall,c(G,box),wall,12.5)",
+      "head":"r(c(G,walker),c(H,p(_,1)),c(G,walker),c(H,none),1.0)",
       "id":1,
       "key_components":0,
       "key_fields": [],
-      "line":24,
+      "line":32,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
-    },
-    {
-      "clause":"2.2",
-      "copies":1,
-      "demoted": [],
-      "head":"r(c(G,imp(_)),c(_,_),c(G,box),c(_,_),12.5)",
-      "id":2,
-      "key_components":2,
-      "key_fields": ["b@1", "b@2" ],
-      "line":24,
-      "max_row":1,
-      "nonempty_rows":26,
-      "table_size":62
     },
     {
       "clause":"3.1",
       "copies":2,
-      "demoted": [],
-      "head":"r(c(G,wait(_)),c(H,none),c(G,none),c(H,player),12.5)",
+      "demoted": ["L" ],
+      "head":"r(c(G,down(B,L)),wall,c(G,p(B,L)),wall,0.125)",
+      "id":2,
+      "key_components":1,
+      "key_fields": ["L" ],
+      "line":33,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"3.2.1",
+      "copies":2,
+      "demoted": ["L" ],
+      "head":"r(c(G,down(B,L)),c(_,none),c(G,p(B,L)),c(_,none),0.125)",
       "id":3,
+      "key_components":2,
+      "key_fields": ["b@1", "L" ],
+      "line":33,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"3.2.2",
+      "copies":2,
+      "demoted": ["L" ],
+      "head":"r(c(G,down(B,L)),c(_,box),c(G,p(B,L)),c(_,box),0.125)",
+      "id":4,
+      "key_components":2,
+      "key_fields": ["b@1", "L" ],
+      "line":33,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"3.2.3",
+      "copies":2,
+      "demoted": ["L" ],
+      "head":"r(c(G,down(B,L)),c(_,walker),c(G,p(B,L)),c(_,walker),0.125)",
+      "id":5,
+      "key_components":2,
+      "key_fields": ["b@1", "L" ],
+      "line":33,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"3.2.4",
+      "copies":2,
+      "demoted": ["L" ],
+      "head":"r(c(G,down(B,L)),c(_,block),c(G,p(B,L)),c(_,block),0.125)",
+      "id":6,
+      "key_components":2,
+      "key_fields": ["b@1", "L" ],
+      "line":33,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"3.2.5",
+      "copies":2,
+      "demoted": ["L" ],
+      "head":"r(c(G,down(B,L)),c(_,p(_,_)),c(G,p(B,L)),c(_,p(_,_)),0.125)",
+      "id":7,
+      "key_components":4,
+      "key_fields": ["b@1", "b@5", "b@7", "L" ],
+      "line":33,
+      "max_row":1,
+      "nonempty_rows":48,
+      "table_size":48
+    },
+    {
+      "clause":"3.2.6",
+      "copies":2,
+      "demoted": ["L" ],
+      "head":"r(c(G,down(B,L)),c(_,down(_,_)),c(G,p(B,L)),c(_,down(_,_)),0.125)",
+      "id":8,
+      "key_components":4,
+      "key_fields": ["b@1", "b@5", "b@7", "L" ],
+      "line":33,
+      "max_row":1,
+      "nonempty_rows":32,
+      "table_size":32
+    },
+    {
+      "clause":"3.2.7",
+      "copies":2,
+      "demoted": ["L" ],
+      "head":"r(c(G,down(B,L)),c(_,imp(_)),c(G,p(B,L)),c(_,imp(_)),0.125)",
+      "id":9,
+      "key_components":3,
+      "key_fields": ["b@1", "b@5", "L" ],
+      "line":33,
+      "max_row":1,
+      "nonempty_rows":16,
+      "table_size":16
+    },
+    {
+      "clause":"3.2.8",
+      "copies":2,
+      "demoted": ["L" ],
+      "head":"r(c(G,down(B,L)),c(_,wait(_,_,_)),c(G,p(B,L)),c(_,wait(_,_,_)),0.125)",
+      "id":10,
+      "key_components":5,
+      "key_fields": ["b@1", "b@5", "b@7", "b@9", "L" ],
+      "line":33,
+      "max_row":1,
+      "nonempty_rows":192,
+      "table_size":192
+    },
+    {
+      "clause":"4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p(B,L)),wall,c(G,p(B1,L)),wall,0.025)",
+      "id":11,
+      "key_components":3,
+      "key_fields": ["G", "B", "L" ],
+      "line":86,
+      "max_row":1,
+      "nonempty_rows":18,
+      "table_size":24
+    },
+    {
+      "clause":"4.2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p(B,L)),c(_,none),c(G,p(B1,L)),c(_,none),0.025)",
+      "id":12,
+      "key_components":4,
+      "key_fields": ["G", "B", "L", "b@1" ],
+      "line":86,
+      "max_row":1,
+      "nonempty_rows":36,
+      "table_size":48
+    },
+    {
+      "clause":"4.2.2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p(B,L)),c(_,box),c(G,p(B1,L)),c(_,box),0.025)",
+      "id":13,
+      "key_components":4,
+      "key_fields": ["G", "B", "L", "b@1" ],
+      "line":86,
+      "max_row":1,
+      "nonempty_rows":36,
+      "table_size":48
+    },
+    {
+      "clause":"4.2.3",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p(B,L)),c(_,walker),c(G,p(B1,L)),c(_,walker),0.025)",
+      "id":14,
+      "key_components":4,
+      "key_fields": ["G", "B", "L", "b@1" ],
+      "line":86,
+      "max_row":1,
+      "nonempty_rows":36,
+      "table_size":48
+    },
+    {
+      "clause":"4.2.4",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p(B,L)),c(_,block),c(G,p(B1,L)),c(_,block),0.025)",
+      "id":15,
+      "key_components":4,
+      "key_fields": ["G", "B", "L", "b@1" ],
+      "line":86,
+      "max_row":1,
+      "nonempty_rows":36,
+      "table_size":48
+    },
+    {
+      "clause":"4.2.5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p(B,L)),c(_,p(_,_)),c(G,p(B1,L)),c(_,p(_,_)),0.025)",
+      "id":16,
+      "key_components":6,
+      "key_fields": ["G", "B", "L", "b@1", "b@5", "b@7" ],
+      "line":86,
+      "max_row":1,
+      "nonempty_rows":432,
+      "table_size":576
+    },
+    {
+      "clause":"4.2.6",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p(B,L)),c(_,down(_,_)),c(G,p(B1,L)),c(_,down(_,_)),0.025)",
+      "id":17,
+      "key_components":6,
+      "key_fields": ["G", "B", "L", "b@1", "b@5", "b@7" ],
+      "line":86,
+      "max_row":1,
+      "nonempty_rows":288,
+      "table_size":384
+    },
+    {
+      "clause":"4.2.7",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p(B,L)),c(_,imp(_)),c(G,p(B1,L)),c(_,imp(_)),0.025)",
+      "id":18,
+      "key_components":5,
+      "key_fields": ["G", "B", "L", "b@1", "b@5" ],
+      "line":86,
+      "max_row":1,
+      "nonempty_rows":144,
+      "table_size":192
+    },
+    {
+      "clause":"4.2.8",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p(B,L)),c(_,wait(_,_,_)),c(G,p(B1,L)),c(_,wait(_,_,_)),0.025)",
+      "id":19,
+      "key_components":7,
+      "key_fields": ["G", "B", "L", "b@1", "b@5", "b@7", "b@9" ],
+      "line":86,
+      "max_row":1,
+      "nonempty_rows":1728,
+      "table_size":2304
+    },
+    {
+      "clause":"5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,walker),c(H,none),c(G,none),c(H,walker),0.5)",
+      "id":20,
+      "key_components":2,
+      "key_fields": ["G", "H" ],
+      "line":89,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),c(H,none),c(G,none),c(H,box),50.0)",
+      "id":21,
+      "key_components":0,
+      "key_fields": [],
+      "line":21,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"7.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),wall,c(G,box),wall,50.0)",
+      "id":22,
+      "key_components":0,
+      "key_fields": [],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"7.2.2",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),c(_,box),c(G,box),c(_,box),50.0)",
+      "id":23,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.3",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),c(_,walker),c(G,box),c(_,walker),50.0)",
+      "id":24,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.4",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),c(_,block),c(G,box),c(_,block),50.0)",
+      "id":25,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.5",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),c(_,p(_,_)),c(G,box),c(_,p(_,_)),50.0)",
+      "id":26,
+      "key_components":3,
+      "key_fields": ["b@1", "b@5", "b@7" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":24,
+      "table_size":24
+    },
+    {
+      "clause":"7.2.6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),c(_,down(_,_)),c(G,box),c(_,down(_,_)),50.0)",
+      "id":27,
+      "key_components":3,
+      "key_fields": ["b@1", "b@5", "b@7" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":16,
+      "table_size":16
+    },
+    {
+      "clause":"7.2.7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),c(_,imp(_)),c(G,box),c(_,imp(_)),50.0)",
+      "id":28,
+      "key_components":2,
+      "key_fields": ["b@1", "b@5" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":8,
+      "table_size":8
+    },
+    {
+      "clause":"7.2.8",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),c(_,wait(_,_,_)),c(G,box),c(_,wait(_,_,_)),50.0)",
+      "id":29,
+      "key_components":4,
+      "key_fields": ["b@1", "b@5", "b@7", "b@9" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":96,
+      "table_size":96
+    },
+    {
+      "clause":"8.1",
+      "copies":4,
+      "demoted": [],
+      "head":"r(c(G,wait(0,B,L)),c(H,none),c(G,none),c(H,p(B,L)),50.0)",
+      "id":30,
+      "key_components":0,
+      "key_fields": [],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(0,B,L)),wall,c(G,p(B,L)),wall,50.0)",
+      "id":31,
       "key_components":0,
       "key_fields": [],
       "line":27,
@@ -56,85 +419,748 @@
       "table_size":1
     },
     {
-      "clause":"4.1",
-      "copies":1,
+      "clause":"9.2",
+      "copies":3,
       "demoted": [],
-      "head":"r(c(G,wait(_)),wall,c(G,player),wall,12.5)",
-      "id":4,
-      "key_components":0,
-      "key_fields": [],
-      "line":28,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"4.2",
-      "copies":1,
-      "demoted": [],
-      "head":"r(c(G,wait(_)),c(_,box),c(G,player),c(_,box),12.5)",
-      "id":5,
+      "head":"r(c(G,wait(0,B,L)),c(_,box),c(G,p(B,L)),c(_,box),50.0)",
+      "id":32,
       "key_components":1,
       "key_fields": ["b@1" ],
-      "line":28,
+      "line":27,
       "max_row":1,
       "nonempty_rows":2,
       "table_size":2
     },
     {
-      "clause":"4.3",
-      "copies":1,
+      "clause":"9.3",
+      "copies":3,
       "demoted": [],
-      "head":"r(c(G,wait(_)),c(_,walker),c(G,player),c(_,walker),12.5)",
-      "id":6,
+      "head":"r(c(G,wait(0,B,L)),c(_,walker),c(G,p(B,L)),c(_,walker),50.0)",
+      "id":33,
       "key_components":1,
       "key_fields": ["b@1" ],
-      "line":28,
+      "line":27,
       "max_row":1,
       "nonempty_rows":2,
       "table_size":2
     },
     {
-      "clause":"4.4",
-      "copies":1,
+      "clause":"9.4",
+      "copies":3,
       "demoted": [],
-      "head":"r(c(G,wait(_)),c(_,block),c(G,player),c(_,block),12.5)",
-      "id":7,
+      "head":"r(c(G,wait(0,B,L)),c(_,block),c(G,p(B,L)),c(_,block),50.0)",
+      "id":34,
       "key_components":1,
       "key_fields": ["b@1" ],
-      "line":28,
+      "line":27,
       "max_row":1,
       "nonempty_rows":2,
       "table_size":2
     },
     {
-      "clause":"5.1",
+      "clause":"10.1.1.1.1",
       "copies":2,
       "demoted": [],
-      "head":"r(c(G,walker),c(H,player),c(G,walker),c(H,caught),1.0)",
-      "id":8,
-      "key_components":0,
-      "key_fields": [],
-      "line":31,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
-    },
-    {
-      "clause":"6.4",
-      "copies":0,
-      "demoted": [],
-      "head":"r(c(_,walker),c(_,none),c(_,none),c(_,walker),0.5)",
-      "id":9,
+      "head":"r(c(_,p(_,_)),c(_,none),c(_,none),c(_,p(_,_)),R)",
+      "id":35,
       "key_components":2,
       "key_fields": ["a@1", "b@1" ],
       "line":84,
       "max_row":1,
       "nonempty_rows":4,
       "table_size":4
+    },
+    {
+      "clause":"10.2.1.1.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(_,box),c(_,wait(0,_,_)),c(_,imp(0)),R)",
+      "id":36,
+      "key_components":2,
+      "key_fields": ["a@1", "b@1" ],
+      "line":84,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"11.1.1.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(plain,none),c(_,p(_,_)),c(plain,block),R)",
+      "id":37,
+      "key_components":2,
+      "key_fields": ["a@1", "a@5" ],
+      "line":85,
+      "max_row":1,
+      "nonempty_rows":6,
+      "table_size":8
+    },
+    {
+      "clause":"6",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),c(H,none),c(G,none),c(H,box),50.0)",
+      "id":38,
+      "key_components":0,
+      "key_fields": [],
+      "line":21,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"7.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),wall,c(G,box),wall,50.0)",
+      "id":39,
+      "key_components":0,
+      "key_fields": [],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"7.2.2",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),c(_,box),c(G,box),c(_,box),50.0)",
+      "id":40,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.3",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),c(_,walker),c(G,box),c(_,walker),50.0)",
+      "id":41,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.4",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),c(_,block),c(G,box),c(_,block),50.0)",
+      "id":42,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.5",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),c(_,p(_,_)),c(G,box),c(_,p(_,_)),50.0)",
+      "id":43,
+      "key_components":3,
+      "key_fields": ["b@1", "b@5", "b@7" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":24,
+      "table_size":24
+    },
+    {
+      "clause":"7.2.6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),c(_,down(_,_)),c(G,box),c(_,down(_,_)),50.0)",
+      "id":44,
+      "key_components":3,
+      "key_fields": ["b@1", "b@5", "b@7" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":16,
+      "table_size":16
+    },
+    {
+      "clause":"7.2.7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),c(_,imp(_)),c(G,box),c(_,imp(_)),50.0)",
+      "id":45,
+      "key_components":2,
+      "key_fields": ["b@1", "b@5" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":8,
+      "table_size":8
+    },
+    {
+      "clause":"7.2.8",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),c(_,wait(_,_,_)),c(G,box),c(_,wait(_,_,_)),50.0)",
+      "id":46,
+      "key_components":4,
+      "key_fields": ["b@1", "b@5", "b@7", "b@9" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":96,
+      "table_size":96
+    },
+    {
+      "clause":"8.1",
+      "copies":4,
+      "demoted": [],
+      "head":"r(c(G,wait(1,B,L)),c(H,none),c(G,none),c(H,p(B,L)),50.0)",
+      "id":47,
+      "key_components":0,
+      "key_fields": [],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(1,B,L)),wall,c(G,p(B,L)),wall,50.0)",
+      "id":48,
+      "key_components":0,
+      "key_fields": [],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.2",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(1,B,L)),c(_,box),c(G,p(B,L)),c(_,box),50.0)",
+      "id":49,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"9.3",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(1,B,L)),c(_,walker),c(G,p(B,L)),c(_,walker),50.0)",
+      "id":50,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"9.4",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(1,B,L)),c(_,block),c(G,p(B,L)),c(_,block),50.0)",
+      "id":51,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"10.1.2.2.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(_,none),c(_,none),c(_,p(_,_)),R)",
+      "id":52,
+      "key_components":2,
+      "key_fields": ["a@1", "b@1" ],
+      "line":84,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"10.2.2.2.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(_,box),c(_,wait(1,_,_)),c(_,imp(1)),R)",
+      "id":53,
+      "key_components":2,
+      "key_fields": ["a@1", "b@1" ],
+      "line":84,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"11.1.2.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(plain,none),c(_,p(_,_)),c(plain,block),R)",
+      "id":54,
+      "key_components":2,
+      "key_fields": ["a@1", "a@5" ],
+      "line":85,
+      "max_row":1,
+      "nonempty_rows":6,
+      "table_size":8
+    },
+    {
+      "clause":"6",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),c(H,none),c(G,none),c(H,box),50.0)",
+      "id":55,
+      "key_components":0,
+      "key_fields": [],
+      "line":21,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"7.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),wall,c(G,box),wall,50.0)",
+      "id":56,
+      "key_components":0,
+      "key_fields": [],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"7.2.2",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),c(_,box),c(G,box),c(_,box),50.0)",
+      "id":57,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.3",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),c(_,walker),c(G,box),c(_,walker),50.0)",
+      "id":58,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.4",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),c(_,block),c(G,box),c(_,block),50.0)",
+      "id":59,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.5",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),c(_,p(_,_)),c(G,box),c(_,p(_,_)),50.0)",
+      "id":60,
+      "key_components":3,
+      "key_fields": ["b@1", "b@5", "b@7" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":24,
+      "table_size":24
+    },
+    {
+      "clause":"7.2.6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),c(_,down(_,_)),c(G,box),c(_,down(_,_)),50.0)",
+      "id":61,
+      "key_components":3,
+      "key_fields": ["b@1", "b@5", "b@7" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":16,
+      "table_size":16
+    },
+    {
+      "clause":"7.2.7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),c(_,imp(_)),c(G,box),c(_,imp(_)),50.0)",
+      "id":62,
+      "key_components":2,
+      "key_fields": ["b@1", "b@5" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":8,
+      "table_size":8
+    },
+    {
+      "clause":"7.2.8",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),c(_,wait(_,_,_)),c(G,box),c(_,wait(_,_,_)),50.0)",
+      "id":63,
+      "key_components":4,
+      "key_fields": ["b@1", "b@5", "b@7", "b@9" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":96,
+      "table_size":96
+    },
+    {
+      "clause":"8.1",
+      "copies":4,
+      "demoted": [],
+      "head":"r(c(G,wait(2,B,L)),c(H,none),c(G,none),c(H,p(B,L)),50.0)",
+      "id":64,
+      "key_components":0,
+      "key_fields": [],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(2,B,L)),wall,c(G,p(B,L)),wall,50.0)",
+      "id":65,
+      "key_components":0,
+      "key_fields": [],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.2",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(2,B,L)),c(_,box),c(G,p(B,L)),c(_,box),50.0)",
+      "id":66,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"9.3",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(2,B,L)),c(_,walker),c(G,p(B,L)),c(_,walker),50.0)",
+      "id":67,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"9.4",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(2,B,L)),c(_,block),c(G,p(B,L)),c(_,block),50.0)",
+      "id":68,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"10.1.3.3.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(_,none),c(_,none),c(_,p(_,_)),R)",
+      "id":69,
+      "key_components":2,
+      "key_fields": ["a@1", "b@1" ],
+      "line":84,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"10.2.3.3.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(_,box),c(_,wait(2,_,_)),c(_,imp(2)),R)",
+      "id":70,
+      "key_components":2,
+      "key_fields": ["a@1", "b@1" ],
+      "line":84,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"11.1.3.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(plain,none),c(_,p(_,_)),c(plain,block),R)",
+      "id":71,
+      "key_components":2,
+      "key_fields": ["a@1", "a@5" ],
+      "line":85,
+      "max_row":1,
+      "nonempty_rows":6,
+      "table_size":8
+    },
+    {
+      "clause":"6",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),c(H,none),c(G,none),c(H,box),50.0)",
+      "id":72,
+      "key_components":0,
+      "key_fields": [],
+      "line":21,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"7.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),wall,c(G,box),wall,50.0)",
+      "id":73,
+      "key_components":0,
+      "key_fields": [],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"7.2.2",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),c(_,box),c(G,box),c(_,box),50.0)",
+      "id":74,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.3",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),c(_,walker),c(G,box),c(_,walker),50.0)",
+      "id":75,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.4",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),c(_,block),c(G,box),c(_,block),50.0)",
+      "id":76,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"7.2.5",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),c(_,p(_,_)),c(G,box),c(_,p(_,_)),50.0)",
+      "id":77,
+      "key_components":3,
+      "key_fields": ["b@1", "b@5", "b@7" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":24,
+      "table_size":24
+    },
+    {
+      "clause":"7.2.6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),c(_,down(_,_)),c(G,box),c(_,down(_,_)),50.0)",
+      "id":78,
+      "key_components":3,
+      "key_fields": ["b@1", "b@5", "b@7" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":16,
+      "table_size":16
+    },
+    {
+      "clause":"7.2.7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),c(_,imp(_)),c(G,box),c(_,imp(_)),50.0)",
+      "id":79,
+      "key_components":2,
+      "key_fields": ["b@1", "b@5" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":8,
+      "table_size":8
+    },
+    {
+      "clause":"7.2.8",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),c(_,wait(_,_,_)),c(G,box),c(_,wait(_,_,_)),50.0)",
+      "id":80,
+      "key_components":4,
+      "key_fields": ["b@1", "b@5", "b@7", "b@9" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":96,
+      "table_size":96
+    },
+    {
+      "clause":"8.1",
+      "copies":4,
+      "demoted": [],
+      "head":"r(c(G,wait(3,B,L)),c(H,none),c(G,none),c(H,p(B,L)),50.0)",
+      "id":81,
+      "key_components":0,
+      "key_fields": [],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(3,B,L)),wall,c(G,p(B,L)),wall,50.0)",
+      "id":82,
+      "key_components":0,
+      "key_fields": [],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.2",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(3,B,L)),c(_,box),c(G,p(B,L)),c(_,box),50.0)",
+      "id":83,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"9.3",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(3,B,L)),c(_,walker),c(G,p(B,L)),c(_,walker),50.0)",
+      "id":84,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"9.4",
+      "copies":3,
+      "demoted": [],
+      "head":"r(c(G,wait(3,B,L)),c(_,block),c(G,p(B,L)),c(_,block),50.0)",
+      "id":85,
+      "key_components":1,
+      "key_fields": ["b@1" ],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"10.1.4.4.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(_,none),c(_,none),c(_,p(_,_)),R)",
+      "id":86,
+      "key_components":2,
+      "key_fields": ["a@1", "b@1" ],
+      "line":84,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"10.2.4.4.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(_,box),c(_,wait(3,_,_)),c(_,imp(3)),R)",
+      "id":87,
+      "key_components":2,
+      "key_fields": ["a@1", "b@1" ],
+      "line":84,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"11.1.4.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(c(_,p(_,_)),c(plain,none),c(_,p(_,_)),c(plain,block),R)",
+      "id":88,
+      "key_components":2,
+      "key_fields": ["a@1", "a@5" ],
+      "line":85,
+      "max_row":1,
+      "nonempty_rows":6,
+      "table_size":8
     }
   ],
-  "cases":10,
+  "cases":89,
   "cell_type": {
     "alts": [
       {"fields": [], "skeleton":"wall"},
@@ -156,7 +1182,34 @@
 	      "alts": [
 		{"fields": [], "skeleton":"block"},
 		{"fields": [], "skeleton":"box"},
-		{"fields": [], "skeleton":"caught"},
+		{
+		  "fields": [
+		    {
+		      "holes": ["§0§" ],
+		      "offset":0,
+		      "sub": {
+			"alts": [
+			  {"fields": [], "skeleton":"0"},
+			  {"fields": [], "skeleton":"1"},
+			  {"fields": [], "skeleton":"2"},
+			  {"fields": [], "skeleton":"3"}
+			],
+			"tag_width":2,
+			"width":2
+		      }
+		    },
+		    {
+		      "holes": ["§1§" ],
+		      "offset":2,
+		      "sub": {
+			"alts": [ {"fields": [], "skeleton":"1"},  {"fields": [], "skeleton":"2"} ],
+			"tag_width":1,
+			"width":1
+		      }
+		    }
+		  ],
+		  "skeleton":"down(§0§,§1§)"
+		},
 		{
 		  "fields": [
 		    {
@@ -177,7 +1230,6 @@
 		  "skeleton":"imp(§0§)"
 		},
 		{"fields": [], "skeleton":"none"},
-		{"fields": [], "skeleton":"player"},
 		{
 		  "fields": [
 		    {
@@ -193,14 +1245,73 @@
 			"tag_width":2,
 			"width":2
 		      }
+		    },
+		    {
+		      "holes": ["§1§" ],
+		      "offset":2,
+		      "sub": {
+			"alts": [
+			  {"fields": [], "skeleton":"1"},
+			  {"fields": [], "skeleton":"2"},
+			  {"fields": [], "skeleton":"3"}
+			],
+			"tag_width":2,
+			"width":2
+		      }
 		    }
 		  ],
-		  "skeleton":"wait(§0§)"
+		  "skeleton":"p(§0§,§1§)"
+		},
+		{
+		  "fields": [
+		    {
+		      "holes": ["§0§" ],
+		      "offset":0,
+		      "sub": {
+			"alts": [
+			  {"fields": [], "skeleton":"0"},
+			  {"fields": [], "skeleton":"1"},
+			  {"fields": [], "skeleton":"2"},
+			  {"fields": [], "skeleton":"3"}
+			],
+			"tag_width":2,
+			"width":2
+		      }
+		    },
+		    {
+		      "holes": ["§1§" ],
+		      "offset":2,
+		      "sub": {
+			"alts": [
+			  {"fields": [], "skeleton":"0"},
+			  {"fields": [], "skeleton":"1"},
+			  {"fields": [], "skeleton":"2"},
+			  {"fields": [], "skeleton":"3"}
+			],
+			"tag_width":2,
+			"width":2
+		      }
+		    },
+		    {
+		      "holes": ["§2§" ],
+		      "offset":4,
+		      "sub": {
+			"alts": [
+			  {"fields": [], "skeleton":"1"},
+			  {"fields": [], "skeleton":"2"},
+			  {"fields": [], "skeleton":"3"}
+			],
+			"tag_width":2,
+			"width":2
+		      }
+		    }
+		  ],
+		  "skeleton":"wait(§0§,§1§,§2§)"
 		},
 		{"fields": [], "skeleton":"walker"}
 	      ],
 	      "tag_width":3,
-	      "width":5
+	      "width":9
 	    }
 	  }
 	],
@@ -208,255 +1319,74 @@
       }
     ],
     "tag_width":1,
-    "width":7
+    "width":11
   },
   "certificate": {
-    "attempt_worst_case":143,
-    "epoch_gap_extra":0,
+    "attempt_worst_case":2513,
+    "epoch_gap_extra":972,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":1,
-    "per_attempt_overhead":301,
+    "per_attempt_overhead":1178,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":444,
+    "total_worst_case_per_attempt":3691,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":504, "per_tree_level":163, "tree_levels_assumed":8},
-  "clocks": {
-    "classes": [
-      {"alt_bound":0.0, "mean":null, "shape":1.0},
-      {"alt_bound":12.5, "mean":null, "shape":1.0},
-      {"alt_bound":1.0, "mean":null, "shape":1.0}
-    ],
-    "valid":true
-  },
+  "clock_cost":null,
+  "clocks":null,
   "colors": [
-    {"clause":1, "keys": [], "line":40, "ma":"1", "rows": [ [0, 5857387 ] ], "va":"0"},
-    {"clause":2, "keys": [], "line":41, "ma":"31", "rows": [ [0, 1383204 ] ], "va":"19"},
-    {"clause":3, "keys": [], "line":42, "ma":"31", "rows": [ [0, 2902586 ] ], "va":"17"},
-    {"clause":4, "keys": [], "line":43, "ma":"31", "rows": [ [0, 15909198 ] ], "va":"5"},
-    {"clause":5, "keys": [], "line":44, "ma":"31", "rows": [ [0, 15909198 ] ], "va":"13"},
-    {"clause":6, "keys": [], "line":45, "ma":"29", "rows": [ [0, 10514490 ] ], "va":"5"},
-    {"clause":7, "keys": [], "line":46, "ma":"29", "rows": [ [0, 10514490 ] ], "va":"13"},
-    {"clause":8, "keys": [], "line":47, "ma":"29", "rows": [ [0, 6280168 ] ], "va":"21"},
-    {"clause":9, "keys": [], "line":48, "ma":"29", "rows": [ [0, 6280168 ] ], "va":"25"},
-    {"clause":10, "keys": [], "line":49, "ma":"29", "rows": [ [0, 13920984 ] ], "va":"29"},
-    {"clause":11, "keys": [], "line":50, "ma":"29", "rows": [ [0, 16731469 ] ], "va":"9"},
-    {"clause":12, "keys": [], "line":51, "ma":"29", "rows": [ [0, 1383204 ] ], "va":"1"}
+    {"clause":1, "keys": [], "line":42, "ma":"1", "rows": [ [0, 5857387 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":43, "ma":"31", "rows": [ [0, 1383204 ] ], "va":"19"},
+    {"clause":3, "keys": [], "line":44, "ma":"31", "rows": [ [0, 2902586 ] ], "va":"17"},
+    {"clause":4, "keys": [], "line":45, "ma":"31", "rows": [ [0, 15909198 ] ], "va":"5"},
+    {"clause":5, "keys": [], "line":46, "ma":"31", "rows": [ [0, 15909198 ] ], "va":"13"},
+    {"clause":6, "keys": [], "line":47, "ma":"29", "rows": [ [0, 10514490 ] ], "va":"5"},
+    {"clause":7, "keys": [], "line":48, "ma":"29", "rows": [ [0, 10514490 ] ], "va":"13"},
+    {"clause":8, "keys": [], "line":49, "ma":"29", "rows": [ [0, 6280168 ] ], "va":"21"},
+    {"clause":9, "keys": [], "line":50, "ma":"29", "rows": [ [0, 6280168 ] ], "va":"25"},
+    {"clause":10, "keys": [], "line":51, "ma":"29", "rows": [ [0, 4030348 ] ], "va":"9"},
+    {"clause":11, "keys": [], "line":52, "ma":"29", "rows": [ [0, 13920984 ] ], "va":"29"},
+    {"clause":12, "keys": [], "line":53, "ma":"29", "rows": [ [0, 1383204 ] ], "va":"1"}
   ],
+  "cursors": {"cur_slot":76040, "pos":75912, "slots":32, "term_gains":75656},
   "directional":true,
-  "directions": {"vn":"6 distribution classes"},
-  "epoch_batch":0,
-  "epochs":"mean",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":3888},
+  "directions":"isotropic (no dir/3)",
+  "epoch_batch":64,
+  "epochs":"batch",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":69496},
   "format":"rd-wasm-v3",
-  "gains": {"meters": ["lives" ], "offset":10040},
+  "gains": {"meters": ["moves" ], "offset":75648},
   "game": {
     "begin":true,
     "blank":"0",
-    "clocked": [],
+    "characters": [ {"agents":0, "name":"pusher", "spawns": [ [4, 3 ],  [13, 7 ] ], "state":"375"} ],
     "drive": [],
-    "input_keys": [],
     "keys": [
-      {
-	"code":"ArrowDown",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":1,
-	    "op":"keypress",
-	    "table": [
-	      ["21", "5", "57", "45",  [ ["moves", 1 ] ],  [] ],
-	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["21", "7", "57", "47",  [ ["moves", 1 ] ],  [] ],
-	      ["21", "19", "17", "23",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["23", "5", "59", "45",  [ ["moves", 1 ] ],  [] ],
-	      ["23", "17", "19", "21",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["23", "7", "59", "47",  [ ["moves", 1 ] ],  [] ],
-	      ["23", "19", "19", "23",  [ ["moves", 1 ] ],  ["player" ] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,go(1),1)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":11, "interval":5, "kind":"repeat"}
-	  ]
-	},
-	"key":"down"
-      },
-      {
-	"code":"ArrowLeft",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":2,
-	    "op":"keypress",
-	    "table": [
-	      ["21", "5", "89", "77",  [ ["moves", 1 ] ],  [] ],
-	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["21", "7", "89", "79",  [ ["moves", 1 ] ],  [] ],
-	      ["21", "19", "17", "23",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["23", "5", "91", "77",  [ ["moves", 1 ] ],  [] ],
-	      ["23", "17", "19", "21",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["23", "7", "91", "79",  [ ["moves", 1 ] ],  [] ],
-	      ["23", "19", "19", "23",  [ ["moves", 1 ] ],  ["player" ] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,go(2),2)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":11, "interval":5, "kind":"repeat"}
-	  ]
-	},
-	"key":"left"
-      },
-      {
-	"code":"ArrowRight",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":0,
-	    "op":"keypress",
-	    "table": [
-	      ["21", "5", "25", "13",  [ ["moves", 1 ] ],  [] ],
-	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["21", "7", "25", "15",  [ ["moves", 1 ] ],  [] ],
-	      ["21", "19", "17", "23",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["23", "5", "27", "13",  [ ["moves", 1 ] ],  [] ],
-	      ["23", "17", "19", "21",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["23", "7", "27", "15",  [ ["moves", 1 ] ],  [] ],
-	      ["23", "19", "19", "23",  [ ["moves", 1 ] ],  ["player" ] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,go(0),0)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":11, "interval":5, "kind":"repeat"}
-	  ]
-	},
-	"key":"right"
-      },
-      {
-	"code":"ArrowUp",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":3,
-	    "op":"keypress",
-	    "table": [
-	      ["21", "5", "121", "109",  [ ["moves", 1 ] ],  [] ],
-	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["21", "7", "121", "111",  [ ["moves", 1 ] ],  [] ],
-	      ["21", "19", "17", "23",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["23", "5", "123", "109",  [ ["moves", 1 ] ],  [] ],
-	      ["23", "17", "19", "21",  [ ["moves", 1 ] ],  ["player" ] ],
-	      ["23", "7", "123", "111",  [ ["moves", 1 ] ],  [] ],
-	      ["23", "19", "19", "23",  [ ["moves", 1 ] ],  ["player" ] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,go(3),3)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":11, "interval":5, "kind":"repeat"}
-	  ]
-	},
-	"key":"up"
-      },
-      {
-	"code":"a",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":2,
-	    "op":"keypress",
-	    "table": [
-	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
-	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,drop(2),2)",
-	"guard": {"kind":"pressed"},
-	"key":"a"
-      },
-      {
-	"code":"d",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":0,
-	    "op":"keypress",
-	    "table": [
-	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
-	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,drop(0),0)",
-	"guard": {"kind":"pressed"},
-	"key":"d"
-      },
-      {
-	"code":"s",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":1,
-	    "op":"keypress",
-	    "table": [
-	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
-	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,drop(1),1)",
-	"guard": {"kind":"pressed"},
-	"key":"s"
-      },
-      {
-	"code":"w",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":3,
-	    "op":"keypress",
-	    "table": [
-	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
-	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
-	    ]
-	  }
-	],
-	"goal":"keypress(player,drop(3),3)",
-	"guard": {"kind":"pressed"},
-	"key":"w"
-      }
+      {"code":"a", "key":"a", "latch_ms":250},
+      {"code":"d", "key":"d", "latch_ms":250},
+      {"code":"ArrowDown", "key":"down", "latch_ms":250},
+      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
+      {"code":"ArrowRight", "key":"right", "latch_ms":250},
+      {"code":"s", "key":"s", "latch_ms":250},
+      {"code":"ArrowUp", "key":"up", "latch_ms":250},
+      {"code":"w", "key":"w", "latch_ms":250}
     ],
+    "may_be_unresponsive": [],
     "meters": [
       {
 	"cases": [ {"keys": [], "ma":"31", "rows": [0 ], "va":"7"} ],
 	"kind":"count",
 	"name":"boxes"
       },
-      {"initial":0, "kind":"stock", "max":99999, "min":0, "name":"moves"},
-      {"initial":3, "kind":"stock", "max":3, "min":0, "name":"lives"},
-      {"initial":3, "kind":"stock", "max":3, "min":0, "name":"blocks"}
+      {"initial":0, "kind":"stock", "max":99999, "min":0, "name":"moves"}
     ],
+    "observed_meters": [],
     "paint_fast": [],
     "paint_tools": [],
+    "remember": [],
+    "remove_unresponsive":false,
+    "responsive": [],
     "rewards": [],
-    "rotations":null,
     "show": [
       {
 	"corner":"top_left",
@@ -469,181 +1399,1003 @@
 	"label":"MOVES",
 	"meter":"moves",
 	"style": {"digits":4, "kind":"number"}
-      },
-      {
-	"corner":"bottom_left",
-	"label":"LIVES",
-	"meter":"lives",
-	"style": {"color":"#5fd3e8", "kind":"pips", "max":3}
-      },
-      {
-	"corner":"bottom_right",
-	"label":"BLOCKS",
-	"meter":"blocks",
-	"style": {"color":"#c9b99a", "kind":"pips", "max":3}
       }
     ],
     "sights": [],
     "size": [16, 16 ],
+    "spectators":"whole_board",
     "transparent":null,
     "triggers": [
       {
-	"fast": [ {"meter":"blocks", "n": {"k":"num", "v":1}, "op":"gain"} ],
-	"owner":"blocks",
-	"rate":0.1,
-	"shape":"inf"
-      },
-      {
 	"fast": [
-	  {"meter":"lives", "op":"measure", "reg":0},
-	  {"a": {"k":"reg", "r":0}, "b": {"k":"num", "v":0}, "op":"test", "test":"=<"},
-	  {"op":"finish", "text":"Caught by a wanderer, with no lives left"}
-	],
-	"owner":"lost",
-	"rate":20,
-	"shape":"inf"
-      },
-      {
-	"fast": [
-	  {"meter":"boxes", "op":"measure", "reg":0},
+	  {"codes": ["7" ], "op":"count", "reg":0},
 	  {"a": {"k":"reg", "r":0}, "b": {"k":"num", "v":0}, "op":"test", "test":"=:="},
 	  {"op":"finish", "text":"Every box is on a goal"}
 	],
+	"kind":"world",
 	"owner":"won",
 	"rate":20,
 	"shape":"inf"
       },
       {
 	"fast": [
-	  {"cursor":"player", "op":"locate", "x":0, "y":1},
-	  {
-	    "codes": ["11", "9" ],
-	    "op":"read",
-	    "reg":2,
-	    "x": {"k":"reg", "r":0},
-	    "y": {"k":"reg", "r":1}
-	  },
-	  {
-	    "code": {"k":"tab", "map": {"11":"19", "9":"17"}, "r":2},
-	    "op":"write",
-	    "x": {"k":"reg", "r":0},
-	    "y": {"k":"reg", "r":1}
-	  },
-	  {
-	    "code": {"k":"code", "v":"23"},
-	    "op":"write",
-	    "x": {"k":"num", "v":4},
-	    "y": {"k":"num", "v":3}
-	  },
-	  {"cursor":"player", "op":"place", "x": {"k":"num", "v":4}, "y": {"k":"num", "v":3}}
+	  {"op":"self"},
+	  {"op":"removed"},
+	  {"op":"finish", "text":"Caught by a wanderer, with no lives left"}
 	],
-	"owner":"respawn",
+	"kind":"terminal",
+	"owner":"caught",
 	"rate":20,
 	"shape":"inf"
       }
     ],
-    "turns":null,
-    "views": []
+    "views": [
+      ["9", 8 ],
+      ["137", 8 ],
+      ["41", 8 ],
+      ["169", 8 ],
+      ["73", 8 ],
+      ["201", 8 ],
+      ["105", 8 ],
+      ["233", 8 ],
+      ["21", 8 ],
+      ["149", 8 ],
+      ["277", 8 ],
+      ["53", 8 ],
+      ["181", 8 ],
+      ["309", 8 ],
+      ["85", 8 ],
+      ["213", 8 ],
+      ["341", 8 ],
+      ["117", 8 ],
+      ["245", 8 ],
+      ["373", 8 ],
+      ["25", 8 ],
+      ["537", 8 ],
+      ["1049", 8 ],
+      ["153", 8 ],
+      ["665", 8 ],
+      ["1177", 8 ],
+      ["281", 8 ],
+      ["793", 8 ],
+      ["1305", 8 ],
+      ["409", 8 ],
+      ["921", 8 ],
+      ["1433", 8 ],
+      ["57", 8 ],
+      ["569", 8 ],
+      ["1081", 8 ],
+      ["185", 8 ],
+      ["697", 8 ],
+      ["1209", 8 ],
+      ["313", 8 ],
+      ["825", 8 ],
+      ["1337", 8 ],
+      ["441", 8 ],
+      ["953", 8 ],
+      ["1465", 8 ],
+      ["89", 8 ],
+      ["601", 8 ],
+      ["1113", 8 ],
+      ["217", 8 ],
+      ["729", 8 ],
+      ["1241", 8 ],
+      ["345", 8 ],
+      ["857", 8 ],
+      ["1369", 8 ],
+      ["473", 8 ],
+      ["985", 8 ],
+      ["1497", 8 ],
+      ["121", 8 ],
+      ["633", 8 ],
+      ["1145", 8 ],
+      ["249", 8 ],
+      ["761", 8 ],
+      ["1273", 8 ],
+      ["377", 8 ],
+      ["889", 8 ],
+      ["1401", 8 ],
+      ["505", 8 ],
+      ["1017", 8 ],
+      ["1529", 8 ],
+      ["11", 8 ],
+      ["139", 8 ],
+      ["43", 8 ],
+      ["171", 8 ],
+      ["75", 8 ],
+      ["203", 8 ],
+      ["107", 8 ],
+      ["235", 8 ],
+      ["23", 8 ],
+      ["151", 8 ],
+      ["279", 8 ],
+      ["55", 8 ],
+      ["183", 8 ],
+      ["311", 8 ],
+      ["87", 8 ],
+      ["215", 8 ],
+      ["343", 8 ],
+      ["119", 8 ],
+      ["247", 8 ],
+      ["375", 8 ],
+      ["27", 8 ],
+      ["539", 8 ],
+      ["1051", 8 ],
+      ["155", 8 ],
+      ["667", 8 ],
+      ["1179", 8 ],
+      ["283", 8 ],
+      ["795", 8 ],
+      ["1307", 8 ],
+      ["411", 8 ],
+      ["923", 8 ],
+      ["1435", 8 ],
+      ["59", 8 ],
+      ["571", 8 ],
+      ["1083", 8 ],
+      ["187", 8 ],
+      ["699", 8 ],
+      ["1211", 8 ],
+      ["315", 8 ],
+      ["827", 8 ],
+      ["1339", 8 ],
+      ["443", 8 ],
+      ["955", 8 ],
+      ["1467", 8 ],
+      ["91", 8 ],
+      ["603", 8 ],
+      ["1115", 8 ],
+      ["219", 8 ],
+      ["731", 8 ],
+      ["1243", 8 ],
+      ["347", 8 ],
+      ["859", 8 ],
+      ["1371", 8 ],
+      ["475", 8 ],
+      ["987", 8 ],
+      ["1499", 8 ],
+      ["123", 8 ],
+      ["635", 8 ],
+      ["1147", 8 ],
+      ["251", 8 ],
+      ["763", 8 ],
+      ["1275", 8 ],
+      ["379", 8 ],
+      ["891", 8 ],
+      ["1403", 8 ],
+      ["507", 8 ],
+      ["1019", 8 ],
+      ["1531", 8 ]
+    ]
   },
-  "grid_offset":10056,
+  "grid_offset":76056,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
-    {"comps": [ ["a@2:3 8->3" ] ], "origins": [ [1, 4 ] ], "unit_sizes": [3 ], "units":1},
     {
-      "comps": [ ["a@1:1 2->1", "a@2:3 8->4", "b@1:1 2->1", "b@2:5 32->11" ] ],
-      "origins": [ [0, 3, 8, 5, 6, 7, 9, 2 ] ],
-      "unit_sizes": [44 ],
-      "units":1
+      "comps": [ ["a@1:1 2->1", "a@2:3 8->3", "a@5:2 4->4", "a@7:2 4->4" ],  ["a@2:5 32->9", "b@61:3 8->5" ] ],
+      "origins": [ [2, 11 ],  [22, 31, 39, 48, 56, 65, 73, 82 ] ],
+      "unit_sizes": [48, 45 ],
+      "units":2
+    },
+    {
+      "comps": [
+	["a@1:1 2->1", "a@2:3 8->3", "a@7:1 2->2", "b@1:1 2->1", "b@2:3 8->6", "b@7:2 4->4" ],
+	["a@2:3 8->2", "a@7:1 2->2", "b@1:1 2->1", "b@2:3 8->4", "b@5:2 4->4", "b@7:2 4->4" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:2 4->4", "b@9:2 3->3", "a@7:1 2->2" ],
+	["a@1:1 2->1", "a@2:3 8->2", "a@5:2 4->4", "a@7:2 3->3", "b@1:1 2->1", "b@2:3 8->5" ],
+	["a@1:1 2->1", "a@5:2 4->4", "a@7:2 3->3", "b@1:1 2->1", "b@5:2 4->4", "b@7:2 3->3" ],
+	["a@1:1 2->1", "a@5:2 4->4", "a@7:2 3->3", "b@1:1 2->1", "b@5:2 4->4", "b@7:1 2->2" ],
+	["a@1:1 2->1", "a@5:2 4->4", "a@7:2 3->3", "b@1:1 2->1", "b@5:2 4->4" ],
+	[
+	  "a@1:1 2->1",
+	  "a@5:2 4->4",
+	  "a@7:2 3->3",
+	  "b@1:1 2->1",
+	  "b@5:2 4->4",
+	  "b@7:2 4->4",
+	  "b@9:2 3->3"
+	],
+	["a@2:5 32->9", "b@1:1 2->1", "b@2:3 8->5", "b@61:3 8->5" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:2 3->3" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:1 2->2" ],
+	["b@1:1 2->1", "b@5:2 4->4" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:2 4->4", "b@9:2 3->3" ],
+	["a@1:1 2->1", "a@2:3 8->2", "b@1:1 2->1", "b@2:3 8->3", "b@61:3 8->5" ],
+	["a@1:1 2->1", "a@5:2 4->4" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:2 3->3" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:1 2->2" ],
+	["b@1:1 2->1", "b@5:2 4->4" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:2 4->4", "b@9:2 3->3" ],
+	["a@1:1 2->1", "a@5:2 4->4" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:2 3->3" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:1 2->2" ],
+	["b@1:1 2->1", "b@5:2 4->4" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:2 4->4", "b@9:2 3->3" ],
+	["a@1:1 2->1", "a@5:2 4->4" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:2 3->3" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:1 2->2" ],
+	["b@1:1 2->1", "b@5:2 4->4" ],
+	["b@1:1 2->1", "b@5:2 4->4", "b@7:2 4->4", "b@9:2 3->3" ],
+	["a@1:1 2->1", "a@5:2 4->4" ]
+      ],
+      "origins": [
+	[0, 1, 3, 4, 5, 6, 20 ],
+	[7, 8, 9 ],
+	[10 ],
+	[12, 13, 14, 15 ],
+	[16 ],
+	[17 ],
+	[18 ],
+	[19 ],
+	[
+	  21,
+	  30,
+	  38,
+	  47,
+	  55,
+	  64,
+	  72,
+	  81,
+	  23,
+	  24,
+	  25,
+	  32,
+	  33,
+	  34,
+	  40,
+	  41,
+	  42,
+	  49,
+	  50,
+	  51,
+	  57,
+	  58,
+	  59,
+	  66,
+	  67,
+	  68,
+	  74,
+	  75,
+	  76,
+	  83,
+	  84,
+	  85
+	],
+	[26 ],
+	[27 ],
+	[28 ],
+	[29 ],
+	[35, 36, 52, 53, 69, 70, 86, 87 ],
+	[37 ],
+	[43 ],
+	[44 ],
+	[45 ],
+	[46 ],
+	[54 ],
+	[60 ],
+	[61 ],
+	[62 ],
+	[63 ],
+	[71 ],
+	[77 ],
+	[78 ],
+	[79 ],
+	[80 ],
+	[88 ]
+      ],
+      "unit_sizes": [
+	144,
+	256,
+	96,
+	120,
+	144,
+	96,
+	48,
+	576,
+	225,
+	12,
+	8,
+	4,
+	48,
+	30,
+	4,
+	12,
+	8,
+	4,
+	48,
+	4,
+	12,
+	8,
+	4,
+	48,
+	4,
+	12,
+	8,
+	4,
+	48,
+	4
+      ],
+      "units":30
     }
   ],
-  "icons": [
-    {
-      "cases": [ {"keys": [], "ma":"1", "rows": [0 ], "va":"0"} ],
-      "color":"#8a919c",
-      "src":"game-icons:delapouite/brick-wall"
-    },
-    {
-      "cases": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"5"} ],
-      "color":"#3b2a14",
-      "src":"game-icons:delapouite/wooden-crate"
-    },
-    {
-      "cases": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"13"} ],
-      "color":"#3b2a14",
-      "src":"game-icons:delapouite/wooden-crate"
-    },
-    {
-      "cases": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"21"} ],
-      "color":"#0d2a30",
-      "src":"game-icons:delapouite/person"
-    },
-    {
-      "cases": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"25"} ],
-      "color":"#0d2a30",
-      "src":"game-icons:delapouite/person"
-    },
-    {
-      "cases": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"29"} ],
-      "color":"#2a0d2b",
-      "src":"game-icons:lorc/ghost"
-    },
-    {
-      "cases": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"9"} ],
-      "color":"#2a0000",
-      "src":"game-icons:lorc/dread-skull"
-    },
-    {
-      "cases": [ {"keys": [], "ma":"29", "rows": [0 ], "va":"1"} ],
-      "color":"#c9b99a",
-      "src":"game-icons:lorc/stone-block"
-    },
-    {
-      "cases": [ {"keys": [], "ma":"31", "rows": [0 ], "va":"17"} ],
-      "color":"#4f8a6a",
-      "src":"game-icons:lorc/targeting"
-    }
-  ],
-  "init": [],
-  "initial_pages":1,
-  "inputs": [],
-  "kernel": {
-    "clocked_worst_case":2311,
-    "direct_worst_case":null,
-    "hysteresis":1.5,
-    "kind":"switching",
-    "sum_tree_worst_case":2076,
-    "uniformized_worst_case":444
+  "icons": {
+    "images": [
+      "game-icons:delapouite/brick-wall",
+      "game-icons:lorc/stone-block",
+      "game-icons:delapouite/wooden-crate",
+      "game-icons:lorc/targeting",
+      "game-icons:lorc/ghost",
+      "game-icons:delapouite/person"
+    ],
+    "states": [
+      [
+	"0",
+	[ {"color":"#8a919c", "dx":0, "dy":0, "face":null, "image":0, "scale":1, "turn":0} ]
+      ],
+      [
+	"1",
+	[ {"color":"#c9b99a", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"5",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"17",
+	[ {"color":"#4f8a6a", "dx":0, "dy":0, "face":null, "image":3, "scale":1, "turn":0} ]
+      ],
+      [
+	"29",
+	[ {"color":"#2a0d2b", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0} ]
+      ],
+      [
+	"13",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"45",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"77",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"109",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"9",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"137",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"41",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"169",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"73",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"201",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"105",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"233",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"21",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"149",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"277",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"53",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"181",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"309",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"85",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"213",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"341",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"117",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"245",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"373",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"25",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"537",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1049",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"153",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"665",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1177",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"281",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"793",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1305",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"409",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"921",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1433",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"57",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"569",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1081",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"185",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"697",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1209",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"313",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"825",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1337",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"441",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"953",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1465",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"89",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"601",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1113",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"217",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"729",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1241",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"345",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"857",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1369",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"473",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"985",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1497",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"121",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"633",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1145",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"249",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"761",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1273",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"377",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"889",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1401",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"505",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1017",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1529",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"3",
+	[ {"color":"#c9b99a", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"7",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"31",
+	[ {"color":"#2a0d2b", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0} ]
+      ],
+      [
+	"15",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"47",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"79",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"111",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"11",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"139",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"43",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"171",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"75",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"203",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"107",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"235",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":90} ]
+      ],
+      [
+	"23",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"151",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"279",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"55",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"183",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"311",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"87",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"215",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"343",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"119",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"247",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"375",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"27",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"539",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1051",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"155",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"667",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1179",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"283",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"795",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1307",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"411",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"923",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1435",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"59",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"571",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1083",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"187",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"699",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1211",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"315",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"827",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1339",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"443",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"955",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1467",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"91",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"603",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1115",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"219",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"731",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1243",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"347",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"859",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1371",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"475",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"987",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1499",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"123",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"635",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1147",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"251",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"763",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1275",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"379",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"891",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1403",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"507",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1019",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ],
+      [
+	"1531",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":5, "scale":1, "turn":0} ]
+      ]
+    ]
   },
+  "indicators": {
+    "info": [
+      {"code":"a", "key":"a", "latch_ms":250},
+      {"code":"d", "key":"d", "latch_ms":250},
+      {"code":"ArrowDown", "key":"down", "latch_ms":250},
+      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
+      {"code":"ArrowRight", "key":"right", "latch_ms":250},
+      {"code":"s", "key":"s", "latch_ms":250},
+      {"code":"ArrowUp", "key":"up", "latch_ms":250},
+      {"code":"w", "key":"w", "latch_ms":250}
+    ],
+    "keys": ["a", "d", "down", "left", "right", "s", "up", "w" ],
+    "slot":76048
+  },
+  "init": [],
+  "initial_pages":2,
+  "kernel": {"kind":"uniformized"},
   "mean_field": {
     "exact_rates":true,
-    "mean_field":"autonomous",
-    "notes": ["dir/3: mean field unchanged; the pair approximation uses one pair law for all directions" ],
+    "mean_field":"time-dependent",
+    "notes": [
+      "rates depend on time: no fixed points, trajectories only",
+      "r/6: mean field takes each pair's rates averaged over the directions; the pair approximation uses one pair law for all directions"
+    ],
     "pair":"approximate",
-    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
+    "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":16882,
-  "moves": {"cursors": ["player" ], "offset":10048},
+  "module_bytes":99026,
   "plan": {
-    "analyser_bound":25.0,
-    "cases":10,
+    "analyser_bound":72.025,
+    "cases":89,
     "dispatch":"ab",
-    "group_bound":12.5,
+    "group_bound":899.375,
     "groups":3,
-    "max_units_per_group":1,
-    "table_entries":47,
-    "units":2
+    "max_units_per_group":30,
+    "table_entries":2132,
+    "units":32
   },
   "profile":false,
   "profile_bins":4096,
   "profile_offset":0,
   "site_reactions":false,
   "source":"pusher.pl",
-  "state_bits":7,
-  "states":29,
+  "state_bits":11,
+  "states":153,
   "sweep":null,
-  "table_bytes":9796,
-  "time_mode":null,
-  "time_rates": [],
+  "table_bytes":75800,
+  "time_mode": {"kind":"thinning"},
+  "time_rates": [
+    "8* $key(right)",
+    "8* $key(down)",
+    "8* $key(left)",
+    "8* $key(up)",
+    "10* $key(d)",
+    "10* $key(s)",
+    "10* $key(a)",
+    "10* $key(w)"
+  ],
   "tools": {
     "explicit_palette":true,
     "particles": [
@@ -678,7 +2430,7 @@
 	"code":"19",
 	"overwrites": [
 	  {
-	    "keys": [ {"off":0, "radix":124, "stride":1, "width":7} ],
+	    "keys": [ {"off":0, "radix":1532, "stride":1, "width":11} ],
 	    "ma":"0",
 	    "rows": [
 	      1,
@@ -697,18 +2449,142 @@
 	      27,
 	      29,
 	      31,
+	      41,
+	      43,
 	      45,
 	      47,
+	      53,
+	      55,
 	      57,
 	      59,
+	      73,
+	      75,
 	      77,
 	      79,
+	      85,
+	      87,
 	      89,
 	      91,
+	      105,
+	      107,
 	      109,
 	      111,
+	      117,
+	      119,
 	      121,
-	      123
+	      123,
+	      137,
+	      139,
+	      149,
+	      151,
+	      153,
+	      155,
+	      169,
+	      171,
+	      181,
+	      183,
+	      185,
+	      187,
+	      201,
+	      203,
+	      213,
+	      215,
+	      217,
+	      219,
+	      233,
+	      235,
+	      245,
+	      247,
+	      249,
+	      251,
+	      277,
+	      279,
+	      281,
+	      283,
+	      309,
+	      311,
+	      313,
+	      315,
+	      341,
+	      343,
+	      345,
+	      347,
+	      373,
+	      375,
+	      377,
+	      379,
+	      409,
+	      411,
+	      441,
+	      443,
+	      473,
+	      475,
+	      505,
+	      507,
+	      537,
+	      539,
+	      569,
+	      571,
+	      601,
+	      603,
+	      633,
+	      635,
+	      665,
+	      667,
+	      697,
+	      699,
+	      729,
+	      731,
+	      761,
+	      763,
+	      793,
+	      795,
+	      825,
+	      827,
+	      857,
+	      859,
+	      889,
+	      891,
+	      921,
+	      923,
+	      953,
+	      955,
+	      985,
+	      987,
+	      1017,
+	      1019,
+	      1049,
+	      1051,
+	      1081,
+	      1083,
+	      1113,
+	      1115,
+	      1145,
+	      1147,
+	      1177,
+	      1179,
+	      1209,
+	      1211,
+	      1241,
+	      1243,
+	      1273,
+	      1275,
+	      1305,
+	      1307,
+	      1337,
+	      1339,
+	      1369,
+	      1371,
+	      1401,
+	      1403,
+	      1433,
+	      1435,
+	      1465,
+	      1467,
+	      1497,
+	      1499,
+	      1529,
+	      1531
 	    ],
 	    "va":"0"
 	  },
@@ -723,11 +2599,40 @@
     ]
   },
   "unfolding": [
-    "clause 2 (line 24): unfolded blocks/1 into 2 branch(es), est. table 156 -> 127",
-    "clause 3 (line 27): unfolded move/1 into 1 branch(es), est. table 33 -> 33",
-    "clause 4 (line 28): unfolded settled/1 into 4 branch(es), est. table 156 -> 135",
-    "clause 5 (line 31): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 6 (line 84): unfolded command/6 into 1 branch(es), est. table 15,408 -> 36"
+    "clause 2 (line 32): unfolded remove/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 3.2 (line 33): unfolded obj/1 into 8 branch(es), est. table 798 -> 408",
+    "clause 3 (line 33): unfolded cell/1 into 2 branch(es), est. table 1,564 -> 831",
+    "clause 4.2 (line 86): unfolded obj/1 into 8 branch(es), est. table 18,416 -> 3,904",
+    "clause 4 (line 86): unfolded cell/1 into 2 branch(es), est. table 36,800 -> 18,472",
+    "clause 7.2 (line 22): unfolded obj/1 into 8 branch(es), est. table 798 -> 408",
+    "clause 7 (line 22): unfolded blocks/1 into 2 branch(es), est. table 1,564 -> 831",
+    "clause 8 (line 26): unfolded swap/0 into 1 branch(es), est. table 33 -> 33",
+    "clause 9 (line 27): unfolded settled/1 into 4 branch(es), est. table 1,564 -> 135",
+    "clause 10.2 (line 84): unfolded key_dir/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.2.1.1 (line 84): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.2.1 (line 84): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.1 (line 84): unfolded key_dir/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.1.1.1 (line 84): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.1.1 (line 84): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 10 (line 84): unfolded go/5 into 2 branch(es), est. table 2,347,056 -> 72",
+    "clause 11.1 (line 85): unfolded drop_key/2 into 1 branch(es), est. table 40 -> 40",
+    "clause 11.1.1 (line 85): unfolded key/2 into 1 branch(es), est. table 40 -> 40",
+    "clause 11 (line 85): unfolded drop/4 into 1 branch(es), est. table 2,347,056 -> 40",
+    "clause 10.2.2.2 (line 84): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.2.2 (line 84): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.1.2.2 (line 84): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.1.2 (line 84): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 11.1.2 (line 85): unfolded key/2 into 1 branch(es), est. table 40 -> 40",
+    "clause 10.2.3.3 (line 84): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.2.3 (line 84): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.1.3.3 (line 84): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.1.3 (line 84): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 11.1.3 (line 85): unfolded key/2 into 1 branch(es), est. table 40 -> 40",
+    "clause 10.2.4.4 (line 84): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.2.4 (line 84): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.1.4.4 (line 84): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 10.1.4 (line 84): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 11.1.4 (line 85): unfolded key/2 into 1 branch(es), est. table 40 -> 40"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

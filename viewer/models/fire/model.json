@@ -110,6 +110,7 @@
     {"clause":3, "keys": [], "line":20, "ma":"3", "rows": [ [0, 16742938 ] ], "va":"2"},
     {"clause":4, "keys": [], "line":20, "ma":"3", "rows": [ [0, 4868682 ] ], "va":"3"}
   ],
+  "cursors":null,
   "directional":false,
   "directions":"isotropic (no dir/3)",
   "epoch_batch":0,
@@ -127,9 +128,9 @@
     {"comps": [ ["a@0:2 4->4", "b@0:2 4->4" ] ], "origins": [ [0, 3 ] ], "unit_sizes": [16 ], "units":1}
   ],
   "icons":null,
+  "indicators":null,
   "init": [ {"code":"1", "term":"g", "weight":1.0} ],
   "initial_pages":1,
-  "inputs": [],
   "kernel": {
     "clocked_worst_case":2245,
     "direct_worst_case":13245,
@@ -159,9 +160,11 @@
   "profile":false,
   "profile_bins":4096,
   "profile_offset":0,
+  "site_reactions":false,
   "source":"fire.pl",
   "state_bits":2,
   "states":4,
+  "sweep":null,
   "table_bytes":13904,
   "time_mode":null,
   "time_rates": [],

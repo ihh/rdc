@@ -1,5 +1,5 @@
 // Rollouts without Prolog (runtime/rd_rollout.mjs): a begin script replayed
-// without Prolog builds the same game as begin/0 (board, cursors, meters), for
+// without Prolog builds the same game as begin/0 (board, terminals, meters), for
 // gems and the corridor; and the trainer learns the corridor from two
 // rollout workers (run in-process here; Web Workers on the trainer page).
 // tests/test_rollout.mjs OUT_GEMS OUT_CORRIDOR
@@ -21,7 +21,7 @@ const load = dir => ({ meta: JSON.parse(fs.readFileSync(`${dir}/model.json`)), w
 // begin scripts: the same game, for several seeds and stages
 for (const [file, dir] of [['models/games/gems.pl', gemsDir], ['models/test/corridor.pl', corridorDir]]) {
   const { meta, wasm } = load(dir);
-  assert.ok(prologFree(meta), `${file}: every trigger and key goal has a straight-line program`);
+  assert.ok(prologFree(meta), `${file}: every timer has a straight-line program`);
   rdc.play.load(file);
   const withP = new Env(await instantiate(wasm, meta), meta, rdc.play), without = new Env(await instantiate(wasm, meta), meta, null);
   for (const [seed, stage] of [[1, 1], [2, 1], [77, 2]]) {
@@ -29,11 +29,11 @@ for (const [file, dir] of [['models/games/gems.pl', gemsDir], ['models/test/corr
     without.reset(seed, stage, withP.game.beginScript);
     assert.deepEqual([...without.sim.grid()], [...withP.sim.grid()], `${file} seed ${seed}: the same board`);
     assert.deepEqual(without.game.cursors.map(c => [c.id, c.site]), withP.game.cursors.map(c => [c.id, c.site]), 'the same cursors');
-    assert.deepEqual([...without.game.meters], [...withP.game.meters], 'the same meters');
+    assert.deepEqual([...without.game.metersOf(0)], [...withP.game.metersOf(0)], 'the same meters');
     // and the same play from there: a few decisions of the same presses
     for (let k = 0; k < 20; k++) {
       const bits = Array.from({ length: withP.keys.length }, (_, j) => (k * 7 + j * 3) % 5 < 2 ? 1 : 0);
-      const a = withP.step(new Map([['player', bits]])), b = without.step(new Map([['player', bits]]));
+      const a = withP.step(new Map([[0, bits]])), b = without.step(new Map([[0, bits]]));
       assert.deepEqual([...b.rewards], [...a.rewards]); assert.equal(b.done, a.done);
     }
     assert.deepEqual([...without.sim.grid()], [...withP.sim.grid()], `${file} seed ${seed}: the same board after 20 decisions`);

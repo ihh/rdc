@@ -1,22 +1,48 @@
 {
-  "alt_bounds": [0.0, 1.0, 0.0 ],
-  "bound":1.0,
+  "alt_bounds": [0.0, 3.0, 0.0 ],
+  "bound":3.0,
   "case_info": [
     {
-      "clause":"1",
+      "clause":"3.1",
       "copies":0,
       "demoted": [],
-      "head":"r(sand,empty,empty,sand,1.0)",
+      "head":"r(sand,empty,empty,sand,0.5)",
       "id":0,
       "key_components":0,
       "key_fields": [],
-      "line":11,
+      "line":9,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(sand,empty,empty,sand,3.0)",
+      "id":1,
+      "key_components":0,
+      "key_fields": [],
+      "line":8,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3.2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(sand,empty,empty,sand,0.5)",
+      "id":2,
+      "key_components":0,
+      "key_fields": [],
+      "line":9,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
     }
   ],
-  "cases":1,
+  "cases":3,
   "cell_type": {
     "alts": [
       {"fields": [], "skeleton":"empty"},
@@ -27,19 +53,19 @@
     "width":2
   },
   "certificate": {
-    "attempt_worst_case":71,
+    "attempt_worst_case":77,
     "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":1,
-    "per_attempt_overhead":338,
+    "per_attempt_overhead":188,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":409,
+    "total_worst_case_per_attempt":265,
     "unit":"wasm instructions executed (static count)"
   },
   "clock_cost": {"fixed":504, "per_tree_level":163, "tree_levels_assumed":8},
   "clocks": {
-    "classes": [ {"alt_bound":0.0, "mean":null, "shape":1.0},  {"alt_bound":1.0, "mean":null, "shape":1.0} ],
+    "classes": [ {"alt_bound":0.0, "mean":null, "shape":1.0},  {"alt_bound":3.0, "mean":null, "shape":1.0} ],
     "valid":true
   },
   "colors": [
@@ -47,63 +73,73 @@
     {"clause":2, "keys": [], "line":6, "ma":"3", "rows": [ [0, 15188605 ] ], "va":"1"},
     {"clause":3, "keys": [], "line":7, "ma":"3", "rows": [ [0, 7041664 ] ], "va":"2"}
   ],
+  "cursors":null,
   "directional":true,
-  "directions": {"side":"2 distribution classes"},
+  "directions":"isotropic (no dir/3)",
   "epoch_batch":0,
   "epochs":"mean",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":2488},
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":2472},
   "format":"rd-wasm-v3",
-  "gains": {"meters": [], "offset":8640},
+  "gains": {"meters": [], "offset":8624},
   "game":null,
-  "grid_offset":8640,
+  "grid_offset":8624,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
-    {"comps": [ [] ], "origins": [ [0 ] ], "unit_sizes": [1 ], "units":1}
+    {"comps": [ ["b@61:3 8->3" ] ], "origins": [ [0, 1, 2 ] ], "unit_sizes": [3 ], "units":1}
   ],
   "icons":null,
+  "indicators":null,
   "init": [
     {"code":"0", "term":"empty", "weight":60.0},
     {"code":"1", "term":"sand", "weight":30.0},
     {"code":"2", "term":"stone", "weight":10.0}
   ],
   "initial_pages":1,
-  "inputs": [],
   "kernel": {
-    "clocked_worst_case":2276,
-    "direct_worst_case":null,
+    "clocked_worst_case":2134,
+    "direct_worst_case":9392,
     "hysteresis":1.5,
     "kind":"switching",
-    "sum_tree_worst_case":2041,
-    "uniformized_worst_case":409
+    "sum_tree_worst_case":1899,
+    "uniformized_worst_case":265
   },
   "mean_field": {
     "exact_rates":true,
     "mean_field":"autonomous",
-    "notes": ["dir/3: mean field unchanged; the pair approximation uses one pair law for all directions" ],
+    "notes": [
+      "r/6: mean field takes each pair's rates averaged over the directions; the pair approximation uses one pair law for all directions"
+    ],
     "pair":"approximate",
-    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
+    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":14463,
+  "module_bytes":15288,
   "plan": {
-    "analyser_bound":1.0,
-    "cases":1,
+    "analyser_bound":3.0,
+    "cases":3,
     "dispatch":"ab",
-    "group_bound":1.0,
+    "group_bound":3.0,
     "groups":2,
     "max_units_per_group":1,
-    "table_entries":1,
+    "table_entries":3,
     "units":1
   },
   "profile":false,
   "profile_bins":4096,
   "profile_offset":0,
+  "site_reactions":false,
   "source":"sand.pl",
   "state_bits":2,
   "states":3,
-  "table_bytes":8384,
+  "sweep":null,
+  "table_bytes":8368,
   "time_mode":null,
   "time_rates": [],
   "tools":null,
-  "unfolding": [],
+  "unfolding": [
+    "clause 2 (line 8): unfolded is_down/1 into 0 branch(es), est. table 33 -> 0",
+    "clause 3 (line 9): unfolded is_level/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 2 (line 8): unfolded is_down/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 3 (line 9): unfolded is_level/1 into 0 branch(es), est. table 33 -> 0"
+  ],
   "world": {"degree":4, "name":"side", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

@@ -149,27 +149,24 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     length(SegBytes, NSegBytes),
     ZigOff is (SegOff + NSegBytes + 7) // 8 * 8, nb_setval(rd_zig_off, ZigOff),
     zig_table_bytes(ZigBytes), length(ZigBytes, NZig), ZigEnd is ZigOff + NZig,
-    % gain(Meter, N) counters: one f64 per meter, added to when an outcome of
-    % a clause with gains fires; the game layer reads and clears them
-    % the meters named by the outcomes' gains, in order: counter k is meter k
+    % Reaction effects, messages to terminals: gain(M, N) (to the terminal
+    % whose cursor is at A), all_gain(M, N) (to every terminal), swap,
+    % remove(source), remove(target). The meters they name, in order: meter k.
+    % all_gain counters: an f64 per meter at GainOff. With cursor effects
+    % (gain/2, swap, remove/1): per terminal slot an f64 per meter, a site per
+    % slot (-1 none, -2 removed), and the address of the per-site cursor map
+    % (slot + 1 at each site, 0 none), which the runtime places.
     findall(Me, ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)),
-                  member(P, Progs), member(gain(Me, _), P) ), Ms0),
+                  member(P, Progs), ( member(gain(Me, _), P) ; member(all_gain(Me, _), P) ) ), Ms0),
     sort(Ms0, GainMeters), nb_setval(rd_gain_meters, GainMeters),
     length(GainMeters, NGain), GainOff is (ZigEnd + 7) // 8 * 8, nb_setval(rd_gain_off, GainOff),
-    % move(Cursor) slots: one i32 per cursor, the cursor's site (the game layer
-    % writes it before a slice and reads it after; -1: no site)
-    findall(Cu, ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)),
-                  member(P, Progs), member(move(Cu), P) ), Cus0),
-    sort(Cus0, MoveCursors), nb_setval(rd_move_cursors, MoveCursors),
-    length(MoveCursors, NMove), MoveOff is GainOff + 8 * NGain, nb_setval(rd_move_off, MoveOff),
-    % callback(Text) (a reaction whose rest runs when it fires): one id per
-    % text; the slot holds id + 1 and the two sites (0: none since the game
-    % layer last read it), and the event kernel stops there
-    findall(Tx, ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)),
-                  member(P, Progs), member(callback(Tx), P) ), Tx0),
-    sort(Tx0, Callbacks), nb_setval(rd_callbacks, Callbacks),
-    CallOff is MoveOff + 4 * NMove, nb_setval(rd_call_off, CallOff),
-    ( Callbacks == [] -> End1a = CallOff ; End1a is CallOff + 12 ),
+    (   \+ \+ ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)), member(P, Progs),
+                ( member(gain(_, _), P) ; memberchk(swap, P) ; member(remove(_), P) ) )   % (binding nothing)
+    ->  CursorFx = true, cursor_slots(NSlots),
+        TGainOff is GainOff + 8 * NGain, PosOff is TGainOff + 8 * NGain * NSlots,
+        CurSlot is (PosOff + 4 * NSlots + 7) // 8 * 8, End1a is CurSlot + 8
+    ;   CursorFx = false, TGainOff = 0, PosOff = 0, CurSlot = 0, End1a is GainOff + 8 * NGain ),
+    nb_setval(rd_cursor_fx, CursorFx), nb_setval(rd_tgain_off, TGainOff), nb_setval(rd_pos_off, PosOff), nb_setval(rd_cur_slot, CurSlot),
     % key and idle indicators: an i32 slot holding the address of the
     % per-site indicator masks (the runtime places them and writes it)
     (   Ind == true -> KSlot is (End1a + 7) // 8 * 8, End1 is KSlot + 8
@@ -194,9 +191,6 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         ( SSpike = spike(_, _, POmax1) -> nb_setval(rd_sweep_layout, sl(SiteBits, SpikeRows, SK2, POmax1)) ; nb_setval(rd_sweep_layout, none) ),
         SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes), data(SpikeRows, PRowBytes)]
     ;   End = End1, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []) ),
-    ( Callbacks \== [], Switch \== true, ClockSpec1 == none
-    -> rd_error(callback_needs_an_event_kernel, 'a reaction that reads or changes the game when it fires needs the event-driven kernels: rates may not depend on time')
-    ; true ),
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -371,7 +365,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 % 36: base of the direct kernel's bond totals
                 global(i32, true, i32_const(0)) | MoveGlobals ],
     % 37, 38: the sites of the attempt being fired (only with move/1)
-    ( MoveCursors == [], Callbacks == [], Ind == false -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
+    ( CursorFx == false, Ind == false -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -432,18 +426,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   PMode = pl(PP, PXs) -> nb_getval(rd_pl_env, PMs),
         TMode = _{ kind: "piecewise", period: PP, knots: PXs, attempt_rate: PMs, constant_bound: Bound0 }
     ;   TMode = _{ kind: "thinning" } ),
-    ( nb_current(rd_input_names, INs) -> true ; INs = [] ),
-    findall(S, ( member(N, INs), atom_string(N, S) ), InputsJ),
     nb_getval(rd_indicators, IndJ0), nb_getval(rd_key_names, KNs), nb_getval(rd_kappa_slot, KSl),
     findall(S, ( member(N, KNs), atom_string(N, S) ), KNsJ),
     ( IndJ0 == true -> IndicatorsJ = _{ slot: KSl, keys: KNsJ } ; IndicatorsJ = null ),
     findall(S, ( member(N, GainMeters), atom_string(N, S) ), GainMetersJ),
-    nb_getval(rd_move_cursors, MoveCursors), nb_getval(rd_move_off, MoveOff),
-    nb_getval(rd_callbacks, CallbacksJ0), nb_getval(rd_call_off, CallOffJ),
+    ( CursorFx == true -> cursor_slots(NSl), CursorsJ = _{ slots: NSl, pos: PosOff, cur_slot: CurSlot, term_gains: TGainOff } ; CursorsJ = null ),
     ( nb_getval(rd_site_layout, none) -> SiteJ = false ; SiteJ = true ),
     ( nb_getval(rd_site, site(_, _, _, _, _, _, spike(SwP, _, _), _)-_) -> SweepJ = _{ period: SwP } ; SweepJ = null ),
-    findall(S, ( member(N, CallbacksJ0), atom_string(N, S) ), CallbacksJ),
-    findall(S, ( member(N, MoveCursors), atom_string(N, S) ), MoveCursorsJ),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
     ( nb_getval(rd_epochs, batch(_)) -> EpochsJ = batch ; nb_getval(rd_epochs, EpochsJ) ),
@@ -453,7 +442,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode, inputs: InputsJ, indicators: IndicatorsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, moves: _{ offset: MoveOff, cursors: MoveCursorsJ }, callbacks: _{ offset: CallOffJ, texts: CallbacksJ }, site_reactions: SiteJ, sweep: SweepJ, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
+              time_mode: TMode, indicators: IndicatorsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, cursors: CursorsJ, site_reactions: SiteJ, sweep: SweepJ, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds, kernel: KernelJ,
               certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -780,10 +769,10 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
 
 fire_attempt(Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
-    gain_instrs(Copies, GI), move_instrs(Copies, MI), callback_instrs(Copies, KI), unlatch_instrs(Copies, UI),
+    gain_instrs(Copies, GI), all_gain_instrs(Copies, AI), unlatch_instrs(Copies, UI), remove_instrs(Copies, RI), swap_instrs(Copies, SI),
     append([ [i32_const(0), local_get(4), i64_load(8)], CC,
              [i64_store(0), i32_const(0), local_get(4), i64_load(16)], CD,
-             [i64_store(8)], GI, UI, MI, KI, [i32_const(1), return] ], Body).   % (unlatch before the mask moves)
+             [i64_store(8)], GI, AI, UI, RI, SI, [i32_const(1), return] ], Body).   % (gains to A's terminal before the cursors move)
 
 % unlatch: an outcome whose rate read a key fired at the source site, which
 % has processed its keys: its latched taps (mask bits 16 and up) are released
@@ -795,26 +784,6 @@ unlatch_instrs(Copies, Is) :-
 % the address of the indicator mask of the site in global G
 kappa_addr(G, [i32_const(S), i32_load(0), global_get(G), i32_const(2), i32_shl, i32_add]) :-
     nb_getval(rd_kappa_slot, S).
-
-% with indicators, a cursor's mask moves with it from the site in global F to
-% the one in global T
-kappa_move(F, T, Is) :-
-    (   nb_current(rd_indicators, true)
-    ->  kappa_addr(T, AT), kappa_addr(F, AF),
-        append([AT, AF, [i32_load(0), i32_store(0)], AF, [i32_const(0), i32_store(0)]], Is)
-    ;   Is = [] ).
-
-% callback(Text): record id + 1 and the two sites, and stop the event kernel
-% at this event (stop time := now)
-callback_instrs(Copies, Is) :-
-    (   member(callback(Tx), Copies)
-    ->  nb_getval(rd_callbacks, Ts), nth0(K, Ts, Tx), Id is K + 1,
-        nb_getval(rd_call_off, Off), O4 is Off + 4, O8 is Off + 8,
-        Is = [i32_const(Off), i32_const(Id), i32_store(0),
-              i32_const(O4), global_get(37), i32_store(0),
-              i32_const(O8), global_get(38), i32_store(0),
-              global_get(9), global_set(35)]
-    ;   Is = [] ).
 
 % Site reactions (lib/rd_site.pl): u past the pair bound P is a site attempt
 % at site i (local 2, state in local 6): count the neighbours whose state
@@ -899,12 +868,12 @@ site_write(SiteLocal, GridOff, Load, Is) :-
         append([A, A, [i32_load(0), i32_const(0xFFFF), i32_and, i32_store(0)]], Rel)
     ;   append([[local_get(SiteLocal), i32_const(3), i32_shl], Load, [i64_store(GridOff)]], Is) ).
 
-% With move/1, callbacks or key and idle indicators, each kernel's call of the
+% With cursor effects or key and idle indicators, each kernel's call of the
 % attempt function (call(1)) first records the two sites in globals 37 and 38,
 % where the fired program and the indicators find them; without them the
 % kernels are unchanged.
 fire_calls(Is0, Is) :-
-    (   nb_getval(rd_move_cursors, []), nb_getval(rd_callbacks, []), \+ nb_getval(rd_indicators, true) -> Is = Is0
+    (   \+ nb_getval(rd_cursor_fx, true), \+ nb_getval(rd_indicators, true) -> Is = Is0
     ;   maplist(fire_call, Is0, Iss), append(Iss, Is) ).
 fire_call(call(1), [local_get(2), global_set(37), local_get(4), global_set(38), call(1)]) :- !.
 fire_call(block(B), [block(B1)]) :- !, fire_calls(B, B1).
@@ -914,24 +883,55 @@ fire_call(if(T), [if(T1)]) :- !, fire_calls(T, T1).
 fire_call(if(T, E), [if(T1, E1)]) :- !, fire_calls(T, T1), fire_calls(E, E1).
 fire_call(I, [I]).
 
-% For each move(Cursor) the outcome carries (Cursor is cursor k): if the
-% cursor is on one of the two sites, it moves to the other
-move_instrs(Copies, Is) :-
-    kappa_move(37, 38, K78), kappa_move(38, 37, K87),
-    findall(I, ( member(move(Cu), Copies), nb_getval(rd_move_cursors, Cs), nth0(K, Cs, Cu),
-                 nb_getval(rd_move_off, Off), A is Off + 4 * K,
-                 I = [i32_const(A), i32_load(0), global_get(37), i32_eq,
-                      if([i32_const(A), global_get(38), i32_store(0) | K78],
-                         [i32_const(A), i32_load(0), global_get(38), i32_eq,
-                          if([i32_const(A), global_get(37), i32_store(0) | K87])])] ), Iss),
+% Terminal slots: the most terminals a game has at once.
+cursor_slots(32).
+
+% the address of the cursor-map entry of the site in global G
+cur_addr(G, [i32_const(S), i32_load(0), global_get(G), i32_const(2), i32_shl, i32_add]) :- nb_getval(rd_cur_slot, S).
+
+% gain(M, N): to the terminal whose cursor is at A (global 37), if any:
+% term_gains[(slot) * NGain + k] += N. Local 3 holds the slot + 1.
+gain_instrs(Copies, Is) :-
+    findall(I, ( member(gain(Me, N), Copies), nb_getval(rd_gain_meters, Ms), nth0(K, Ms, Me), length(Ms, NG),
+                 nb_getval(rd_tgain_off, Off), A is Off + 8 * K - 8 * NG, Stride is 8 * NG, F is float(N),
+                 cur_addr(37, CA),
+                 Addr = [local_get(3), i32_const(Stride), i32_mul, i32_const(A), i32_add],
+                 append([CA, [i32_load(0), local_tee(3), if(Body)]], I),
+                 append([Addr, Addr, [f64_load(0), f64_const(F), f64_add, f64_store(0)]], Body) ), Iss),
     append(Iss, Is).
 
-% counter[k] += N for each gain(Meter, N) the outcome carries (Meter is meter k)
-gain_instrs(Copies, Is) :-
-    findall(I, ( member(gain(Me, N), Copies), nb_getval(rd_gain_meters, Ms), nth0(K, Ms, Me),
+% all_gain(M, N): counter[k] += N, read by the game layer for every terminal
+all_gain_instrs(Copies, Is) :-
+    findall(I, ( member(all_gain(Me, N), Copies), nb_getval(rd_gain_meters, Ms), nth0(K, Ms, Me),
                  nb_getval(rd_gain_off, Off), A is Off + 8 * K, F is float(N),
                  I = [i32_const(A), i32_const(A), f64_load(0), f64_const(F), f64_add, f64_store(0)] ), Iss),
     append(Iss, Is).
+
+% remove(source), remove(target): the cursor at A (global 37) or B (38) is
+% removed: its slot's site becomes -2, the map and its indicator mask clear
+remove_instrs(Copies, Is) :-
+    findall(I, ( member(remove(W), Copies), ( W == source -> G = 37 ; G = 38 ),
+                 cur_addr(G, CA), nb_getval(rd_pos_off, PO), PO4 is PO - 4,
+                 ( nb_current(rd_indicators, true) -> kappa_addr(G, KA), append(KA, [i32_const(0), i32_store(0)], KC) ; KC = [] ),
+                 append([ [local_get(3), i32_const(4), i32_mul, i32_const(-2), i32_store(PO4)], CA, [i32_const(0), i32_store(0)], KC ], Then),
+                 append([CA, [i32_load(0), local_tee(3), if(Then)]], I) ), Iss),
+    append(Iss, Is).
+
+% swap: the cursors at A and B change places (each slot's site follows, and
+% each cursor's indicator mask). Locals 3 and 5 hold the two slots + 1.
+swap_instrs(Copies, Is) :-
+    (   memberchk(swap, Copies)
+    ->  cur_addr(37, CA), cur_addr(38, CB), nb_getval(rd_pos_off, PO), PO4 is PO - 4,
+        (   nb_current(rd_indicators, true)
+        ->  kappa_addr(37, KA), kappa_addr(38, KB),
+            append([KA, [i32_load(0), local_set(3)], KA, KB, [i32_load(0), i32_store(0)], KB, [local_get(3), i32_store(0)]], KS)
+        ;   KS = [] ),
+        append([ CA, [i32_load(0), local_set(3)], CB, [i32_load(0), local_set(5)],
+                 CA, [local_get(5), i32_store(0)], CB, [local_get(3), i32_store(0)],
+                 [ local_get(3), if([local_get(3), i32_const(4), i32_mul, global_get(38), i32_store(PO4)]),
+                   local_get(5), if([local_get(5), i32_const(4), i32_mul, global_get(37), i32_store(PO4)]) ],
+                 KS ], Is)
+    ;   Is = [] ).
 
 fire_enumerate(Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),

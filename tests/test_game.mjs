@@ -1,13 +1,17 @@
-// The game layer: keys and guards, key goals applying actions (keypress/3) at the cursor, NPCs in plain
-// Prolog, gain/2 and move/1 (counted and tracked by every kernel), meters, endings, the
-// push whose reaction moves the cursor, respawn, and the compile-time
-// rejections. tests/test_game.mjs OUT_GAME OUT_PUSHER
+// The game layer (rate_unification_plan.md): terminals joining as
+// characters (spawning writes the character and places the cursor), keys
+// read by rates, cursors carried by swap, gain/2 to the terminal at A,
+// all_gain/2 to every terminal, death by remove/1 and by unresponsiveness,
+// world and terminal timers, per-state views and icons, sight, replay, paint
+// tools, two terminals, and the compile-time rejections.
+// tests/test_game.mjs OUT_GAME OUT_PUSHER OUT_HEADED OUT_GEMS OUT_ARCADE OUT_HEX
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { instantiate, decode, randomState } from '../runtime/rd_runtime.mjs';
 import { ToolBox } from '../runtime/rd_tools.mjs';
 import { Game } from '../runtime/rd_game.mjs';
+import { appearance } from '../runtime/rd_appearance.mjs';
 import { createRequire } from 'node:module';
 
 // the triggers run on the WebAssembly build of SWI-Prolog, as in the viewer
@@ -32,152 +36,154 @@ async function setup(dir, seed = 1) {
   const N = game.levelSize(); sim.configure(N, N); sim.seed(seed);
   game.box = new ToolBox(meta, { decode, randomState });
   game.seed = seed; game.start();
-  return { sim, game, meta, N, term: i => decode(meta.cell_type, sim.grid()[i]) };
+  const code = t => { for (let c = 0n; c < 4096n; c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } throw new Error('no state ' + t); };
+  return { sim, game, meta, N, code, term: i => decode(meta.cell_type, sim.grid()[i]) };
 }
+// join a terminal and let it spawn
+const joined = (game, character, kind) => { const id = game.join(character, kind); game.tick(); return game.terminal(id); };
+// hold a key until cond holds (at most two seconds), then release it
+const holdUntil = (game, id, key, cond) => {
+  game.keyDown(key, id);
+  for (let k = 0; k < 120 && !cond(); k++) game.tick();
+  game.keyUp(key, id); game.tick();
+  return cond();
+};
 const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir] = process.argv.slice(2);
 const R = 'ArrowRight', U = 'ArrowUp';
 
-// --- keys, guards and the cursor
+// --- a terminal joins, keys move its player, its cursor follows (swap)
 {
   const { sim, game, N, term } = await setup(gameDir);
-  const me = game.byId.get('player');
-  assert.equal(me.site, 2 * N + 4, 'cursor starts on the first me');
-  assert.equal(term(me.site), 'me');
-  // hold right for 60 ticks: repeat(180, 90) at 60 Hz fires at 0, 11, 16, ..., 56
-  game.keyDown(R);
+  assert.deepEqual(game.cursors, [], 'no cursors before a terminal joins');
+  const me = joined(game, 'player');
+  assert.equal(me.site, 2 * N + 4, 'it spawned at the spawn cell');
+  assert.equal(term(me.site), 'me', 'and wrote the character there');
+  // no key: the player stays
   for (let k = 0; k < 60; k++) game.tick();
-  assert.equal(game.meters.get('steps'), 11, 'press, then auto-repeat after 180 ms every 90 ms');
-  assert.equal(me.site, 2 * N + 15);
+  assert.equal(me.site, 2 * N + 4, 'no key, no move');
+  // hold right for a second: about ten steps, each one counted
+  game.keyDown(R, me.id);
+  for (let k = 0; k < 60; k++) game.tick();
+  game.keyUp(R, me.id); game.tick();
+  const steps = me.meters.get('steps');
+  assert.ok(steps >= 4 && steps <= 18, `held right a second: ${steps} steps at 10 a second`);
+  assert.equal(me.site, 2 * N + 4 + steps, 'the cursor followed every step');
+  assert.equal(term(me.site), 'me');
   assert.equal(term(2 * N + 4), 'empty', 'the cell left behind is empty');
-  // press up while right is held: only the latest key acts
-  const y0 = Math.floor(me.site / N), x0 = me.site % N;
-  game.keyDown(U); game.tick();
-  assert.equal(me.site, (y0 - 1) * N + x0, 'up moved, right did not');
   for (let k = 0; k < 30; k++) game.tick();
-  assert.equal(me.site % N, x0, 'while up is the latest, right does nothing');
-  game.keyUp(U); game.keyUp(R);
-  for (let k = 0; k < 30; k++) game.tick();
-  // blocked: walking into a wall writes nothing and spends the press
-  const before = me.site, steps = game.meters.get('steps');
-  for (let k = 0; k < 4; k++) { game.keyDown(U); game.tick(); game.keyUp(U); game.tick(); }
-  assert.equal(Math.floor(before / N), 1, 'one row below the wall');
-  assert.equal(me.site, before, 'pressing into the wall does not move');
-  assert.equal(game.meters.get('steps'), steps, 'and gains nothing');
+  assert.equal(me.meters.get('steps'), steps, 'released: no more steps');
+  // a tap: one step up (the latch is released when the cell processes it)
+  const x0 = me.site % N;
+  game.keyDown(U, me.id); game.tick(); game.keyUp(U, me.id);
+  for (let k = 0; k < 60; k++) game.tick();
+  assert.equal(me.site, 1 * N + x0, 'a tap: one step up');
+  // into the wall: no move, no step counted
+  game.keyDown(U, me.id); for (let k = 0; k < 60; k++) game.tick(); game.keyUp(U, me.id); game.tick();
+  assert.equal(me.site, 1 * N + x0, 'pressing into the wall does not move');
+  assert.equal(me.meters.get('steps'), steps + 1, 'and counts nothing');
 }
 
-// --- NPC walkers, whose rule calls the walking action, wander; the walker of
-// the player's kind, with no such rule, stays put
+// --- NPC walkers wander; the walker of the player's kind, which no one
+// plays and no reaction moves, stays put
 {
-  const { sim, game, N, term } = await setup(gameDir, 7);
+  const { game, N, term } = await setup(gameDir, 7);
   const others0 = [5 * N + 4, 7 * N + 19];
   for (let k = 0; k < 300 && !game.over; k++) game.tick();
-  assert.equal(term(6 * N + 2), 'w(me)', 'the walker without a random rule never moved');
+  assert.equal(term(6 * N + 2), 'w(me)', 'the walker without a reaction never moved');
   assert.ok(others0.some(i => term(i) !== 'w(npc)'), 'NPC walkers moved');
 }
 
-// --- gain/2 in a reaction and endings: NPCs eat the coins, 10 points each, then win
+// --- all_gain/2 in a reaction and a world ending: NPCs eat the coins, 10
+// points to every terminal each, then the world ends
 {
   const { game } = await setup(gameDir, 3);
+  const a = joined(game, 'player'), b = joined(game, 'player');
+  assert.ok(b.site < 0 && a.site >= 0, 'a second player finds the only spawn cell taken: it watches');
   let k = 0;
   while (game.tick() && k < 60 * 600) k++;
-  assert.ok(game.over, 'the game ended');
+  assert.ok(game.over, 'the world ended');
   if (game.over.message === 'All coins eaten') {
-    assert.equal(game.meters.get('coins'), 0);
-    assert.equal(game.meters.get('score'), 20, 'two coins, 10 each, counted once');
+    assert.equal(game.metersOf(a.id).get('coins'), 0);
+    assert.equal(a.meters.get('score'), 20, 'two coins, 10 each, to every terminal');
+    assert.equal(b.meters.get('score'), 20);
   } else assert.equal(game.over.message, 'Out of time');
-  console.log(`game: "${game.over.message}" after ${k + 1} ticks, score ${game.meters.get('score')}`);
+  console.log(`game: "${game.over.message}" after ${k + 1} ticks, score ${a.meters.get('score')}`);
 }
 
 // --- the push: an impulse moves the box, and the reaction that brings the
-// player after it moves the cursor (move/1)
+// player after it carries the cursor (swap)
 {
   const { sim, game, N, term } = await setup(pusherDir, 11);
-  // keep the wanderers away from this test: walls where they stand
   const g = sim.grid(), wall = g[0];
-  for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { g[i] = wall; sim.touch(i); }
-  const me = game.byId.get('player');
+  for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { g[i] = wall; sim.touch(i); }   // no wanderers
+  const me = joined(game, 'pusher');
   assert.equal(me.site, 3 * N + 4);
-  const press = () => { game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 20; k++) game.tick(); };
-  press(); press();                           // walk to (6,3), next to the box at (7,3)
-  assert.equal(me.site, 3 * N + 6);
-  press();                                    // push
+  assert.equal(term(me.site), 'c(plain,p(3,3))');
+  const right = to => assert.ok(holdUntil(game, me.id, R, () => me.site === to), `stepped right to ${to % N}`);
+  right(3 * N + 5); right(3 * N + 6);                 // next to the box at (7,3)
+  assert.ok(holdUntil(game, me.id, R, () => term(3 * N + 8) === 'c(plain,box)' && me.site === 3 * N + 7), 'push');
+  for (let k = 0; k < 10; k++) game.tick();
   assert.equal(term(3 * N + 8), 'c(plain,box)', 'the box moved one cell');
   assert.equal(me.site, 3 * N + 7, 'the cursor followed the player');
-  assert.equal(term(me.site), 'c(plain,player)');
-  assert.equal(game.meters.get('moves'), 3);
-  assert.equal(game.meters.get('boxes'), 4);
-  // push the box against the wall-free run until it stops at the walker's old spot (now a wall)
-  press(); assert.equal(term(3 * N + 9), 'c(plain,box)');
-  press();                                    // (10,3) is a wall now: the impulse fizzles
-  assert.equal(term(3 * N + 9), 'c(plain,box)', 'blocked: the box stays');
-  assert.equal(me.site, 3 * N + 8, 'and the player stays');
-  assert.equal(term(me.site), 'c(plain,player)', 'back from waiting');
+  assert.equal(term(me.site), 'c(plain,p(3,3))');
+  assert.equal(me.meters.get('moves'), 3);
+  assert.equal(game.metersOf(me.id).get('boxes'), 4);
 }
 
-// --- an action with a cost (gain/2, refill/2); respawn, with lives a meter
-// that the catching reaction takes from
+// --- blocks carried in the player's state; knocked down twice, and the
+// third time caught: the reaction removes the cursor, and the terminal's
+// timer ends its session (the world goes on)
 {
-  const { sim, game, N, term } = await setup(pusherDir, 5);
+  const { sim, game, N, term, code } = await setup(pusherDir, 5);
   const g = sim.grid(), wall = g[0];
-  let walker = null;
-  for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { walker = g[i]; g[i] = wall; sim.touch(i); }
-  const me = game.byId.get('player'), start = me.site;
-  const tap = k => { game.keyDown(k); game.tick(); game.keyUp(k); game.tick(); };
-  assert.equal(Math.floor(game.meters.get('blocks')), 3);
-  game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();
-  game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();
-  assert.equal(me.site, start + 2, 'two steps right, next to a box');
-  tap('w');                                         // drop a block above the player
-  assert.equal(term(me.site - N), 'c(plain,block)');
-  assert.equal(Math.floor(game.meters.get('blocks')), 2, 'a drop takes one from the stock (gain/2)');
-  tap('w');                                         // occupied now: overwrites/2 refuses
-  assert.equal(Math.floor(game.meters.get('blocks')), 2, 'a drop that cannot happen costs nothing');
-  tap('s'); tap('a');
-  assert.equal(Math.floor(game.meters.get('blocks')), 0);
-  const none = g[start - 1];                          // (empty floor, left of the start)
-  assert.equal(term(start - 1), 'c(plain,none)');
-  g[me.site - N] = none; sim.touch(me.site - N);      // clear it
-  tap('w');
-  assert.equal(term(me.site - N), 'c(plain,none)', 'no stock: nothing placed');
-  // a wanderer beside the player catches them: the reaction takes a life,
-  // and the player respawns at the start while lives remain
-  const catchMe = () => {
-    const lives = game.meters.get('lives');
-    for (let k = 0; k < 6000 && game.meters.get('lives') === lives && !game.over; k++) {
-      const nb = [0, 1, 2, 3].map(d => game.neighbour(me.site, d));
-      if (!nb.some(j => term(j).includes('walker'))) {
-        const j = nb.find(j => /none/.test(term(j))); if (j !== undefined) { g[j] = walker; sim.touch(j); }
+  for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { g[i] = wall; sim.touch(i); }
+  const me = joined(game, 'pusher'), start = me.site;
+  const drop = (key, at) => holdUntil(game, me.id, key, () => term(at) === 'c(plain,block)');
+  assert.ok(drop('w', start - N), 'a block dropped above');
+  assert.equal(term(start), 'c(plain,p(2,3))', 'from the three carried');
+  assert.ok(drop('d', start + 1) && drop('a', start - 1));   // (below is a wall)
+  assert.equal(term(start), 'c(plain,p(0,3))');
+  g[start - N] = code('c(plain,none)'); sim.touch(start - N);
+  game.keyDown('w', me.id);
+  for (let k = 0; k < 60 && term(start) === 'c(plain,p(0,3))'; k++) { game.tick(); assert.equal(term(start - N), 'c(plain,none)', 'none carried: nothing dropped'); }
+  game.keyUp('w', me.id); game.tick();
+  // a wanderer beside the player
+  const catchMe = want => {
+    for (let k = 0; k < 6000 && !want() && !me.over; k++) {
+      if (me.site >= 0) {
+        const nb = [0, 1, 2, 3].map(d => game.neighbour(me.site, d));
+        if (!nb.some(j => term(j).includes('walker'))) { const j = nb.find(j => /none/.test(term(j))); if (j !== undefined) { g[j] = code('c(plain,walker)'); sim.touch(j); } }
       }
       game.tick();
     }
+    for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { g[i] = code('c(plain,none)'); sim.touch(i); }
   };
-  for (let life = 2; life >= 1; life--) {
-    game.keyDown(R); game.tick(); game.keyUp(R); for (let k = 0; k < 10; k++) game.tick();   // off the start
-    catchMe();
-    assert.equal(game.meters.get('lives'), life, 'the catch took one life');
-    for (let i = 0; i < g.length; i++) if (term(i).includes('walker')) { g[i] = none; sim.touch(i); }   // no second catch
-    for (let k = 0; k < 4; k++) game.tick();          // the respawn clock rings twenty times a second
-    assert.equal(me.site, start, 'respawned at the start');
-    assert.equal(term(start), 'c(plain,player)');
-  }
-  catchMe();
+  catchMe(() => /down\(\d,2\)/.test(term(me.site)));
+  assert.match(term(me.site), /down\(\d,2\)/, 'knocked down: a life lost');
+  for (let k = 0; k < 600 && !/p\(\d,2\)/.test(term(me.site)); k++) game.tick();
+  assert.match(term(me.site), /p\(\d,2\)/, 'and back up');
+  catchMe(() => /down\(\d,1\)/.test(term(me.site)));
+  for (let k = 0; k < 600 && !/p\(\d,1\)/.test(term(me.site)); k++) game.tick();
+  catchMe(() => me.removed);
+  assert.ok(me.removed && me.site === -1, 'the third catch removed the cursor');
   for (let k = 0; k < 4; k++) game.tick();
-  assert.equal(game.meters.get('lives'), 0);
-  assert.ok(game.over && game.over.message === 'Caught by a wanderer, with no lives left', 'no lives left: the game is over');
-  assert.equal(term(me.site), 'c(plain,caught)', 'and no respawn after the end');
+  assert.deepEqual(me.over, { message: 'Caught by a wanderer, with no lives left' }, 'its terminal timer ended its session');
+  assert.equal(game.over, null, 'the world goes on');
 }
 
-// --- NPC bugs crawl along their heading (a reaction calling their action, with
-// dir/3 weights); the player's bug, with no such reaction, moves by a key
+// --- NPC bugs crawl along their heading (r/6); the player's bug crawls
+// only while t is held, and only along its heading
 {
   const meta = JSON.parse(fs.readFileSync(`${headedDir}/model.json`));
   const code = t => { for (let c = 0n; c < 64n; c++) if (decode(meta.cell_type, c) === t) return c; };
   const E = code('empty'), H = code('h(npc,0)'), N = 64;
-  for (const k of ['uniformized', 'clocked', 'sum']) {
+  // (rates that read keys keep the module to the uniformized kernel)
+  const kernels = meta.kernel.kind === 'switching' ? ['uniformized', 'clocked', 'sum'] : [meta.kernel.kind];
+  for (const k of kernels) {
     let east = 0, side = 0; const n = 300;
     for (let s = 0; s < n; s++) {
       const sim = await instantiate(fs.readFileSync(`${headedDir}/model.wasm`), meta);
-      sim.configure(N, N); sim.seed(s + 1); sim.setKernel(k);
+      sim.configure(N, N); sim.seed(s + 1); if (kernels.length > 1) sim.setKernel(k);
       const g = sim.grid(); g.fill(E); g[32 * N + 10] = H; sim.runUntil(1);
       const i = sim.grid().findIndex(c => c === H);
       east += i % N - 10; side += Math.abs(Math.floor(i / N) - 32);
@@ -185,88 +191,91 @@ const R = 'ArrowRight', U = 'ArrowUp';
     assert.ok(Math.abs(east / n - 4) < 0.5, `${k}: a bug crawls 4 per unit time along its heading (${east / n})`);
     assert.equal(side, 0, `${k}: and never sideways`);
   }
-  const { sim, game, N: M, term } = await setup(headedDir, 2);
-  const me = game.byId.get('player');
+  const { game, N: M, term } = await setup(headedDir, 2);
+  const me = joined(game, 'bug');
   assert.equal(term(me.site), 'h(me,1)');
   for (let k = 0; k < 120; k++) game.tick();
-  assert.equal(me.site, 5 * M + 5, 'the player\'s bug takes no random steps');
+  assert.equal(me.site, 5 * M + 5, 'the player\'s bug takes no steps of its own');
   assert.notEqual(term(8 * M + 20), 'h(npc,0)', 'the NPC bug crawled');
-  game.keyDown('t'); game.tick(); game.keyUp('t'); game.tick();
-  assert.equal(me.site, 6 * M + 5, 'the key moved it the way it faces (down): crawling exists only along its heading');
+  assert.ok(holdUntil(game, me.id, 't', () => me.site !== 5 * M + 5));
+  assert.equal(me.site % M, 5, 't moved it the way it faces (down)');
+  assert.ok(Math.floor(me.site / M) > 5);
 }
 
-// --- replay: the seed and the logged keys and paint reproduce the game
+// --- replay: the seed and the logged joins, keys and paint reproduce the game
 {
   const play = async (rec) => {
     const s = await setup(gameDir, 99);
-    if (rec) s.game.replay(rec);
+    if (rec) s.game.replay(rec); else s.game.join('player');
     let x = 12345; const rnd = () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648;
     const keys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], held = new Set();
     for (let k = 0; k < 600; k++) {
       if (!rec) {
-        if (rnd() < 0.1) { const key = keys[Math.floor(rnd() * 4)]; if (held.has(key)) { s.game.keyUp(key); held.delete(key); } else { s.game.keyDown(key); held.add(key); } }
+        if (rnd() < 0.1) { const key = keys[Math.floor(rnd() * 4)]; if (held.has(key)) { s.game.keyUp(key, 0); held.delete(key); } else { s.game.keyDown(key, 0); held.add(key); } }
         if (k === 100) s.game.paint(3 * s.N + 20, s.game.box.particles[0].code);
       }
       if (!s.game.tick()) break;
     }
-    return { grid: Array.from(s.sim.grid(), String).join(','), meters: [...s.game.meters], rec: s.game.record(), sites: s.game.cursors.map(c => c.site) };
+    return { grid: Array.from(s.sim.grid(), String).join(','), meters: [...s.game.metersOf(0)], rec: s.game.record(), sites: s.game.cursors.map(c => c.site) };
   };
   const a = await play(null), b = await play(a.rec);
   assert.ok(a.rec.events.length > 20, 'keys were logged');
+  assert.ok(a.rec.events.some(e => e[1] === 'join'), 'the join was logged');
   assert.ok(a.rec.events.some(e => e[1] === 'paint'), 'paint was logged');
   assert.equal(b.grid, a.grid, 'replay: the same board');
   assert.deepEqual(b.meters, a.meters); assert.deepEqual(b.sites, a.sites);
 }
 
-// --- a generated level, a view and icons
+// --- a generated level, views by state, several icons on a cell
 {
-  const { game, term, N } = await setup(gemsDir, 1);
+  const { game, term, N, meta, code } = await setup(gemsDir, 1);
   assert.equal(N, 40);
-  assert.equal(term(2 * N + 2), 'player', 'begin/0 placed the player and the cursor');
-  assert.equal(game.byId.get('player').site, 2 * N + 2);
   assert.equal(term(0), 'rock');
-  assert.equal(game.views.get('player'), 7);
-  assert.ok(game.meters.get('left') > 0);
-  const meta = JSON.parse(fs.readFileSync(`${gemsDir}/model.json`));
-  assert.equal(meta.icons.length, 5);
-  assert.equal(meta.icons[0].src, 'game-icons:delapouite/person');
+  const me = joined(game, 'explorer');
+  assert.equal(me.site, 2 * N + 2);
+  assert.equal(term(me.site), 'player(3,3)', 'spawned as the character');
+  assert.equal(game.viewOf(me.id), 7, 'the view of the state under the cursor');
+  assert.ok(game.metersOf(me.id).get('left') > 0);
+  const ap = appearance(meta), draws = c => ap.drawsOf(code(c)).map(d => [d.src, d.scale]);
+  assert.deepEqual(draws('player(3,3)'), [['game-icons:delapouite/person', 1], ['game-icons:lorc/stone-block', 0.35]], 'a player with stones: two icons');
+  assert.deepEqual(draws('player(0,3)'), [['game-icons:delapouite/person', 1]], 'without: one');
+  assert.ok(Math.abs(ap.drawsOf(code('h(1)'))[0].angle - Math.PI) < 1e-12, 'a hunter faces its heading (down: a half turn)');
+  assert.equal(ap.drawsOf(code('stunned(3,2)'))[0].angle, Math.PI / 2, 'turn(90)');
+  // unresponsive: a cursor on rock (no key read there) is removed
+  const you = joined(game, 'explorer');
+  assert.ok(you.site >= 0 && you.site !== me.site, 'a second explorer spawns at the next free cell');
+  const g = game.sim.grid(); g[you.site] = code('rock'); game.sim.touch(you.site); game.tick();
+  assert.ok(you.removed, 'a cursor on a state that reads no key is removed');
+  g[me.site] = code('stunned(3,2)'); game.sim.touch(me.site); game.tick();
+  assert.ok(!me.removed, 'unless may_be_unresponsive/1 spares it');
 }
 
-// --- a gain(ammo, -1) with a refill, sight, and an input key
+// --- a shot from ammunition carried in the state, refilled by a reaction;
+// sight through transparent/1 cells
 {
-  const { sim, game, N, term } = await setup(arcadeDir, 4);
-  const tap = k => { game.keyDown(k); game.tick(); game.keyUp(k); game.tick(); };
-  const me = game.byId.get('player');
+  const { sim, game, N, term, code } = await setup(arcadeDir, 4);
+  const me = joined(game, 'shooter');
   const vis = game.visible(me, 6);
   assert.ok(vis.has(8 * N + 8) && !vis.has(8 * N + 9), 'sight: the wall is seen, not what is behind it');
-  tap('f');
-  assert.equal(term(me.site + 1), 'spark', 'the shot fires');
-  assert.equal(game.meters.get('ammo') < 1.1, true, 'the shot cost one round');
-  tap('z');                                       // the last round, westward
-  assert.equal(term(me.site - 1), 'spark');
-  const ammo = game.meters.get('ammo');
-  assert.ok(ammo < 1, `out of ammunition (${ammo.toFixed(3)})`);
-  sim.grid()[me.site - 1] = sim.grid()[me.site + 2]; sim.touch(me.site - 1);   // clear the west cell
-  tap('z');
-  assert.equal(term(me.site - 1), 'empty', 'no round: no shot');
-  for (let k = 0; k < 120; k++) game.tick();       // two units of time at 0.5 a unit
-  assert.ok(game.meters.get('ammo') >= 1, 'the stock refilled');
-  tap('z');
-  assert.equal(term(me.site - 1), 'spark', 'and the shot fires again');
-  // input: the raft moves only while g is held
-  const raft = () => sim.grid().findIndex((c, i) => term(i).includes('raft'));
-  const r0 = raft();
-  for (let k = 0; k < 60; k++) game.tick();
-  assert.equal(raft(), r0, 'no wind, no drift');
-  const places = new Set([r0]);
-  game.keyDown('g'); for (let k = 0; k < 60; k++) { game.tick(); places.add(raft()); } game.keyUp('g');
-  assert.ok(places.size > 1, 'the wind drives it (it visited more than one cell)');
+  assert.equal(game.sightOf(me.id).visible.size, vis.size, 'sight/2 by the state under the cursor');
+  const fire = (key, at) => holdUntil(game, me.id, key, () => term(at) === 'spark');
+  assert.ok(fire('f', me.site + 1), 'the shot fires east');
+  assert.equal(term(me.site), 'me(1)', 'one shot spent');
+  assert.ok(fire('z', me.site - 1), 'and west');
+  assert.equal(term(me.site), 'me(0)');
+  const empty = code('empty'), g = sim.grid();
+  g[me.site - 1] = empty; sim.touch(me.site - 1);
+  game.keyDown('z', me.id); for (let k = 0; k < 6 && term(me.site) === 'me(0)'; k++) game.tick(); game.keyUp('z', me.id);
+  assert.equal(term(me.site - 1), 'empty', 'no shot left: nothing fires');
+  for (let k = 0; k < 600 && term(me.site) === 'me(0)'; k++) game.tick();
+  assert.equal(term(me.site), 'me(1)', 'a shot back');
+  assert.ok(fire('z', me.site - 1), 'and it fires again');
 }
 
-// --- a hex world: line of sight along hex lines, and rotation angles
+// --- a hex world: line of sight along hex lines, and icons facing their direction
 {
-  const { sim, game } = await setup(hexDir, 1);
-  const me = game.byId.get('player'), at = (dq, dr) => game.offsetSite(me.site, dq, dr);
+  const { sim, game, code } = await setup(hexDir, 1);
+  const me = joined(game, 'looker'), at = (dq, dr) => game.offsetSite(me.site, dq, dr);
   const vis = game.visible(me, 4);
   assert.ok(vis.has(at(2, 0)), 'the wall is seen');
   assert.ok(!vis.has(at(3, 0)) && !vis.has(at(4, 0)), 'what lies behind it along the row is not');
@@ -277,21 +286,21 @@ const R = 'ArrowRight', U = 'ArrowUp';
   // half-height of 0.58)
   assert.ok(!vis.has(at(4, -1)) && !vis.has(at(3, 1)) && vis.has(at(4, -2)) && vis.has(at(2, 2)));
   assert.equal(vis.size, 1 + 6 * (1 + 2 + 3 + 4) - 4, 'every other cell within distance 4 is seen');
-  const meta = sim.meta, ang = d => game.rotations.get(BigInt(meta.game.rotations.find(([c, dd]) => dd === d)[0]));
+  const ap = appearance(sim.meta), ang = d => ap.drawsOf(code(`me(${d})`))[0].angle;
   assert.ok(Math.abs(ang(0) - Math.PI / 2) < 1e-12, 'east: a quarter turn');
   assert.ok(Math.abs(ang(1) - (Math.PI / 3 + Math.PI / 2)) < 1e-12, 'direction 1 (down and right) is 60 degrees below east');
   assert.deepEqual(game.relDelta(me.site, at(-3, 5)), [-3, 5]);
 }
 
-// --- an NPC in plain Prolog: a reaction calling a direction-free action gives
+// --- an NPC in plain Prolog: a reaction calling a direction-free helper gives
 // each bond the step at the clause's rate (set semantics: the directions
 // count once), so x has variance t (hops along x at rate 1)
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-walk-'));
   fs.writeFileSync(`${tmp}/walk.pl`, [
     'cell(empty). cell(walker).',
-    'command(step, D, walker, empty, empty, walker) :- direction(D).',
-    'r(A, B, C, D, 0.5) :- A = walker, command(step, _, A, B, C, D).', ''].join('\n'));
+    'step(D, walker, empty, empty, walker) :- direction(D).',
+    'r(A, B, C, D, 0.5) :- A = walker, step(_, A, B, C, D).', ''].join('\n'));
   const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/walk.pl`, `${tmp}/walk`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const meta = JSON.parse(fs.readFileSync(`${tmp}/walk/model.json`));
@@ -310,11 +319,11 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.rmSync(tmp, { recursive: true });
 }
 
-// --- gain/2 in a reaction is counted exactly by every kernel: when every
+// --- all_gain/2 in a reaction is counted exactly by every kernel: when every
 // cell of a board has decayed once, the meter holds the number of cells
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-gain-'));
-  fs.writeFileSync(`${tmp}/g.pl`, 'cell(a). cell(b).\nr(a, X, b, X, 0.3) :- cell(X), gain(decays, 1).\n');
+  fs.writeFileSync(`${tmp}/g.pl`, 'cell(a). cell(b).\nr(a, X, b, X, 0.3) :- cell(X), all_gain(decays, 1).\n');
   const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/g.pl`, `${tmp}/g`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const meta = JSON.parse(fs.readFileSync(`${tmp}/g/model.json`));
@@ -331,37 +340,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.rmSync(tmp, { recursive: true });
 }
 
-// --- move/1 in a reaction is tracked exactly by every kernel: a cursor set
-// on the walker stays on it through every hop, and one on a rock it cannot
-// enter stays put
-{
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-move-'));
-  fs.writeFileSync(`${tmp}/m.pl`, 'cell(empty). cell(walker). cell(rock).\nr(walker, empty, empty, walker, 1.0) :- move(player), move(other).\n');
-  const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/m.pl`, `${tmp}/m`], { encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`));
-  assert.deepEqual(meta.moves.cursors, ['other', 'player']);
-  const code = t => { for (let c = 0n; c < 4n; c++) if (decode(meta.cell_type, c) === t) return c; };
-  const E = code('empty'), Wk = code('walker'), Rk = code('rock');
-  for (const k of ['uniformized', 'clocked', 'sum', 'direct']) {
-    const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
-    sim.configure(16, 16); sim.seed(3); sim.setKernel(k);
-    const g = sim.grid(); g.fill(E); g[100] = Wk; g[7] = Rk; sim.touch(100);
-    sim.setCursor('player', 100); sim.setCursor('other', 7);
-    let hops = 0, last = 100;
-    for (let t = 1; t <= 40; t++) {
-      sim.runUntil(t * 0.5);
-      const at = sim.grid().findIndex(c => c === Wk);
-      if (at !== last) hops++; last = at;
-      assert.equal(sim.getCursor('player'), at, `${k}: the cursor is on the walker`);
-    }
-    assert.ok(hops > 20, `${k}: the walker moved in most slices (${hops})`);
-    assert.equal(sim.getCursor('other'), 7, `${k}: a cursor on no site the walker fires on never moved`);
-  }
-  fs.rmSync(tmp, { recursive: true });
-}
-
-// --- gain/2 anywhere a goal can go: proofs that reach one outcome with
+// --- all_gain/2 anywhere a goal can go: proofs that reach one outcome with
 // different gains are different events (their rates add; a firing takes one,
 // with its gains), and a helper predicate can score
 {
@@ -369,8 +348,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.writeFileSync(`${tmp}/g.pl`, [
     'cell(a). cell(b). cell(v(K)) :- member(K, [small, big]).',
     'points(small, 1). points(big, 5).',
-    'score_of(V) :- points(V, P), gain(score, P).',
-    'r(a, X, b, X, 0.15) :- cell(X), ( gain(m, 1) ; gain(m, 2) ).',
+    'score_of(V) :- points(V, P), all_gain(score, P).',
+    'r(a, X, b, X, 0.15) :- cell(X), ( all_gain(m, 1) ; all_gain(m, 2) ).',
     'r(v(K), X, b, X, 0.3) :- cell(X), score_of(K).', ''].join('\n'));
   const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/g.pl`, `${tmp}/g`, '--check'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
@@ -398,33 +377,9 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.rmSync(tmp, { recursive: true });
 }
 
-// --- a reaction whose rest runs in Prolog when it fires: each event kernel
-// stops at the event, the rest reads the meter and writes far away; while it
-// fails nothing happens, so exactly five of ten seeds go
-{
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-react-'));
-  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/react.pl', `${tmp}/m`], { encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`));
-  assert.equal(meta.callbacks.texts.length, 3);
-  rdc.play.load('models/test/react.pl');
-  for (const k of ['clocked', 'sum', 'direct']) {
-    const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
-    const game = new Game(sim, meta, null, rdc.play); game.checkFast = true; games.push(game);
-    const N = game.levelSize(); sim.configure(N, N); sim.seed(4); game.seed = 4; game.start();
-    sim.setKernel(k);
-    for (let t = 0; t < 600; t++) game.tick();
-    const g = sim.grid(), seeds = [...g].filter(c => decode(meta.cell_type, c) === 'seed').length;
-    assert.equal(game.meters.get('score'), 5, `${k}: five scored`);
-    assert.equal(seeds, 5, `${k}: five seeds left (the rest failed for them)`);
-    assert.equal(decode(meta.cell_type, g[0]), 'flower', `${k}: the rest wrote far away`);
-  }
-  fs.rmSync(tmp, { recursive: true });
-}
-
 // --- a tool written in Prolog (paint/3) beside the built-in ones: it writes
-// a plus of five cells, spends from a stock, and refuses an occupied spot;
-// the built-in tool for block still places one cell
+// a plus of five cells and refuses an occupied spot; the built-in tool for
+// block still places one cell
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-stamp-'));
   const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/stamp.pl', `${tmp}/m`], { encoding: 'utf8' });
@@ -440,60 +395,58 @@ const R = 'ArrowRight', U = 'ArrowUp';
   game.paintWith(5 * N + 5, 'plus'); game.tick();
   assert.equal(blocks(), 5, 'one stamp: five blocks');
   assert.equal(term(4 * N + 5), 'block'); assert.equal(term(5 * N + 6), 'block');
-  assert.equal(game.meters.get('stamps'), 1, 'it spent one');
   game.paintWith(6 * N + 5, 'plus'); game.tick();
   assert.equal(blocks(), 5, 'an occupied spot: refused');
   game.paintWith(10 * N + 10, 'plus'); game.tick();
-  assert.equal(blocks(), 10); assert.equal(game.meters.get('stamps'), 0);
+  assert.equal(blocks(), 10);
   for (let k = 0; k < 8; k++) game.tick();
   assert.ok(game.modal && game.modal.text === 'full', 'count_type/2 saw ten blocks among 256 sites');
   game.ack(); game.tick();
-  game.paintWith(2 * N + 12, 'plus'); game.tick();
-  assert.equal(blocks(), 10, 'no stock: nothing stamped');
   game.box = new ToolBox(meta, { decode, randomState });
   game.paint(0, block); game.tick();
   assert.equal(blocks(), 11, 'the built-in tool places one block');
   fs.rmSync(tmp, { recursive: true });
 }
 
-// --- channels: two keyboards, each moving the cursor its channel plays
-// (playing/1); the default channel plays no cursor here; the stage reaches
-// begin/0; replay keeps each event's channel; drive/3 and reward/2 compiled
+// --- two terminals, each with its own keyboard and meters: a coin pays the
+// terminal whose player picked it up (gain/2 goes to the terminal at A); the
+// stage reaches begin/0; replay keeps each event's terminal; drive/3 and
+// reward/2 compiled
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-duo-'));
   const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/duo.pl', `${tmp}/m`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`));
-  assert.deepEqual(meta.game.rewards, [{ channel: 'p1', meter: 'score1' }, { channel: 'p2', meter: 'score2' }]);
+  assert.deepEqual(meta.game.rewards, [{ policy: 'seeker', meter: 'score' }]);
   assert.equal(meta.game.drive[0].policy, 'seeker'); assert.equal(meta.game.drive[0].states.length, 2);
-  assert.ok(meta.game.keys.every(k => k.fast), 'key goals with playing/1 compile');
+  assert.deepEqual(meta.game.characters.map(c => [c.name, c.spawns]), [['one', [[2, 2]]], ['two', [[8, 8]]]]);
   rdc.play.load('models/test/duo.pl');
   const run = async (script, replay) => {
     const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
     const game = new Game(sim, meta, null, rdc.play); game.checkFast = true; games.push(game);
     game.stage = 2;
     const N = game.levelSize(); sim.configure(N, N); sim.seed(1); game.seed = 1; game.start();
-    if (replay) game.replay(replay); else script(game);
-    for (let k = 0; k < 30; k++) game.tick();
+    if (replay) { game.replay(replay); for (let k = 0; k < replay.ticks; k++) game.tick(); }
+    else await script(game, N);
     return { game, sim, N };
   };
-  const press = (game, key, ch) => { game.keyDown(key, ch); game.tick(); game.keyUp(key, ch); game.tick(); };
-  const { game, sim, N } = await run(g => {
-    press(g, 'ArrowRight', 'p1');                   // p1 onto the coin at (3, 2)
-    press(g, 'ArrowDown', 'p2');                    // p2 down
-    press(g, 'ArrowLeft', 'player');                // the default channel plays no cursor
+  const { game, sim, N } = await run(async (g, N) => {
+    const one = joined(g, 'one'), two = joined(g, 'two');
+    assert.ok(holdUntil(g, one.id, 'ArrowRight', () => one.site === 2 * N + 3), 'one onto the coin at (3, 2)');
+    assert.ok(holdUntil(g, two.id, 'ArrowDown', () => two.site === 9 * N + 8), 'two down');
+    for (let k = 0; k < 10; k++) g.tick();
   });
   const term = i => decode(meta.cell_type, sim.grid()[i]);
-  assert.equal(game.byId.get('p1').site, 2 * N + 3, 'p1 moved right');
-  assert.equal(game.byId.get('p2').site, 9 * N + 8, 'p2 moved down, on its own channel');
+  assert.equal(game.terminal(0).site, 2 * N + 3, 'one moved right');
+  assert.equal(game.terminal(1).site, 9 * N + 8, 'two moved down, on its own keyboard');
   assert.equal(term(2 * N + 3), 'p(1)'); assert.equal(term(9 * N + 8), 'p(2)');
-  assert.equal(game.meters.get('score1'), 1, 'stage 2 put a coin there, and p1 scored it');
-  assert.equal(game.meters.get('score2'), 0);
+  assert.equal(game.terminal(0).meters.get('score'), 1, 'stage 2 put a coin there, and one scored it');
+  assert.equal(game.terminal(1).meters.get('score'), 0);
   const rec = game.record();
-  assert.ok(rec.events.some(e => e[3] === 'p2'), 'the log keeps the channel');
+  assert.ok(rec.events.some(e => e[1] === 'down' && e[2] === 1), 'the log keeps the terminal');
   const again = await run(null, rec);
-  assert.equal(again.game.byId.get('p2').site, 9 * N + 8, 'replay: the same moves on the same channels');
-  assert.equal(again.game.meters.get('score1'), 1);
+  assert.equal(again.game.terminal(1).site, 9 * N + 8, 'replay: the same moves on the same terminals');
+  assert.equal(again.game.terminal(0).meters.get('score'), 1);
   fs.rmSync(tmp, { recursive: true });
 }
 
@@ -506,29 +459,32 @@ const R = 'ArrowRight', U = 'ArrowUp';
     assert.ok(r.status !== 0 && r.stderr.includes(kind), `${name}: expected ${kind}, got ${r.stderr.slice(0, 200)}`);
   };
   const base = 'cell(a). cell(b(D)) :- direction(D). r(a, a, a, a, 1.0).\n';
-  reject('undef', base + 'key(x, pressed, jump(1)).\n', 'key_goal_undefined');
-  reject('guard', base + 'go :- true.\nkey(x, soon, go).\n', 'bad_key_guard');
+  reject('keybinding', base + 'go :- true.\nkey(x, pressed, go).\n', 'game_predicate_removed');
+  reject('rotate', base + 'rotate(b(D), D) :- direction(D).\n', 'game_predicate_removed');
   reject('happen', base + 'happen(inf, x, R) :- R = 1.\n', 'happen_head_not_a_clock');
-  reject('rateread', base + 'r(a, b(0), a, a, R) :- measure(m, R).\n', 'rate_not_numeric');
+  reject('rateread', base + 'r(a, b(0), a, a, 1.0) :- measure(t, m, R), R > 1.\n', 'reaction_reads_the_game');
   reject('writedef', base + 'write(1, 2, 3).\n', 'reserved_predicate');
-  reject('icon', base + 'icon(a, ghost).\n', 'bad_icon');
-  reject('input', base + 'q(X) :- input(w, X).\n', 'input_outside_reaction');
+  reject('icon2', base + 'icon(a, \'lorc/ghost\').\n', 'icon_needs_options');
+  reject('iconopt', base + 'icon(a, \'lorc/ghost\', [glow]).\n', 'bad_icon_option');
+  reject('input', base + 'r(a, b(0), a, a, R) :- input(w, R).\n', 'input_removed');
   reject('gainnum', base + 'r(a, b(0), a, a, 1.0) :- gain(m, lots).\n', 'gain_needs_a_meter_and_a_number');
   reject('gaindef', base + 'gain(x, 1).\n', 'reserved_predicate');
-  reject('movearg', base + 'r(a, b(0), a, a, 1.0) :- move(3).\n', 'move_needs_a_cursor');
-  reject('movedef', base + 'move(x).\n', 'reserved_predicate');
+  reject('removearg', base + 'r(a, b(0), a, a, 1.0) :- remove(both).\n', 'remove_needs_source_or_target');
+  reject('swapdef', base + 'swap.\n', 'reserved_predicate');
+  reject('move', base + 'r(a, b(0), a, a, 1.0) :- move(player).\n', 'predicate_not_allowed');
+  reject('spawnless', base + 'character(hero, a).\n', 'character_without_spawn');
   reject('drivefeat', base + 'drive(p, a, [1]). drive(p, b(D), [1, 2]) :- direction(D).\n', 'drive_features_of_different_lengths');
   reject('drivebad', base + 'drive(p, a, x).\n', 'bad_drive');
-  reject('rewardmeter', base + 'reward(player, nothing).\n', 'reward_meter_undeclared');
+  reject('rewardmeter', base + 'reward(p, nothing).\n', 'reward_meter_undeclared');
   reject('stagedef', base + 'stage(1).\n', 'reserved_predicate');
   reject('tallypair', base + 'twice(N) :- tally(a, N).\nr(a, b(0), a, a, R) :- twice(N), R is N.\n', 'line(3,r(a,b(0)');   // tally_outside_a_site_reaction, with the line
   fs.rmSync(tmp, { recursive: true });
 }
-// every happen/3 clause and key goal of the bundled games compiles (rd_pattern)
+// every happen/3 clause of the bundled games compiles (rd_pattern)
 for (const dir of [pusherDir, gemsDir]) {
   const g = JSON.parse(fs.readFileSync(`${dir}/model.json`)).game;
-  assert.ok(g.triggers.every(t => t.fast) && g.keys.every(k => k.fast), `${dir}: every trigger and key goal compiled`);
+  assert.ok(g.triggers.every(t => t.fast), `${dir}: every timer compiled`);
 }
 const checks = games.reduce((n, g) => n + (g.fastChecks || 0), 0);
-assert.ok(checks > 1000, `straight-line programs checked against Prolog: ${checks}`);
-console.log(`game layer: all checks passed (${checks} trigger runs agreed with Prolog)`);
+assert.ok(checks > 500, `straight-line programs checked against Prolog: ${checks}`);
+console.log(`game layer: all checks passed (${checks} timer runs agreed with Prolog)`);

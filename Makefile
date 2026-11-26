@@ -135,6 +135,9 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/indicators_site.pl out/test_indicators_site --check --vectors=all > /dev/null
 	node tests/test_wasm.mjs out/test_indicators_site
 	node tests/test_indicators.mjs out/test_indicators out/test_indicators_game out/test_indicators_site
+	$(SWIPL) rdc.pl -- models/test/cursor_effects.pl out/test_cursor_effects --check --vectors=all > /dev/null
+	node tests/test_wasm.mjs out/test_cursor_effects
+	node tests/test_cursor_effects.mjs out/test_cursor_effects
 	node tests/test_wasm.mjs out/cavern_tiny
 	node tests/test_wasm.mjs out/cavern_large
 	for m in cavern_tiny cavern_large; do node tests/harvest.mjs $$m && \
@@ -218,7 +221,7 @@ viewer: all out/runtumble-hex/model.wasm
 	@mkdir -p viewer/models/dungeon; $(SWIPL) rdc.pl -- models/games/dungeon.pl viewer/models/dungeon > /dev/null
 	@mkdir -p viewer/models/hexsight; $(SWIPL) rdc.pl -- models/test/hexsight.pl viewer/models/hexsight > /dev/null
 	@mkdir -p viewer/models/fire; $(SWIPL) rdc.pl -- models/bench/fire.pl viewer/models/fire > /dev/null
-	@printf '[\n {"name":"hexsight","title":"Hex world: line of sight (test)","source":"models/test/hexsight.pl","world":"hex"},\n {"name":"dungeon","title":"Game: Dungeon (turn-based; arrows, space fires)","source":"models/games/dungeon.pl"},\n {"name":"gems","title":"Game: Gems (arrows move, WASD drop stones)","source":"models/games/gems.pl"},\n {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},\n {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},\n {"name":"sand","title":"Falling sand (side-view world)","profile":true},\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true,"source":"models/runtumble.pl","world":"hex"},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
+	@printf '[\n {"name":"hexsight","title":"Hex world: line of sight (test)","source":"models/test/hexsight.pl","world":"hex"},\n {"name":"dungeon","title":"Game: Dungeon (arrows, space fires)","source":"models/games/dungeon.pl"},\n {"name":"gems","title":"Game: Gems (arrows move, WASD drop stones)","source":"models/games/gems.pl"},\n {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},\n {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},\n {"name":"sand","title":"Falling sand (side-view world)","profile":true},\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true,"source":"models/runtumble.pl","world":"hex"},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
 	@rm -f viewer/models/index.json.tmp
 	@node tools/web_bundle.mjs
 	@du -sh viewer/models

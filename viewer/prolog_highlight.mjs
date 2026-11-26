@@ -1,12 +1,13 @@
 // Prolog syntax highlighting for the model editor: source text -> HTML spans.
 // Words with a meaning in rdc (the reaction language, the tools and the game
 // layer) get their own class.
-const RESERVED = new Set(`r cell species color init dir faces clock time input world include rate
-  time_basis basis direction num_dirs is_next_dir is_opposite offset
+const RESERVED = new Set(`r cell species color init clock time world include rate
+  time_basis basis direction num_dirs is_next_dir is_opposite offset tally
   palette tool tool_radius tool_rate overwrites supply icon
-  command keypress key key_code move begin happen world_size
-  write read place locate measure count_type playing stage say pause finish drive reward
-  meter gain show view input_key transparent sight remember turns rotate`.split(/\s+/));
+  key idle swap remove gain all_gain key_code key_latch begin happen paint world_size
+  write read place remove_cursor locate removed cursor_at self measure count_type stage say pause finish
+  character spawn agents spectators remove_cursor_if_unresponsive may_be_unresponsive drive reward
+  meter show view transparent sight remember`.split(/\s+/));
 const TOKENS = [
   ['comment', /%[^\n]*|\/\*[\s\S]*?(\*\/|$)/y],
   ['string', /'(?:[^'\\\n]|\\.|'')*'?|"(?:[^"\\\n]|\\.)*"?/y],

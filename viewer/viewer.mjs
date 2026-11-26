@@ -4,6 +4,7 @@
 import { instantiate, decode, randomState, readProfile, resetProfile } from '../runtime/rd_runtime.mjs';
 import { ToolBox, prepareCases, matches } from '../runtime/rd_tools.mjs';
 import { Game, TICKS } from '../runtime/rd_game.mjs';
+import { appearance } from '../runtime/rd_appearance.mjs';
 import { highlight, errorLine } from './prolog_highlight.mjs';
 
 const $ = id => document.getElementById(id);
@@ -12,6 +13,7 @@ let cat = [], entry = null, sim = null, fast = null, prof = null, meta = null;
 let N = 128, S = 1, running = true, image = null, pix = null;
 let colorCache = new Map(), box = null, lastSimTime = 0;
 let game = null, gameWall = 0;          // the game layer (meta.game), and the wall time of its tick 0
+let me = null;                          // this page's terminal (null: watching)
 let pendingReplay = null;               // a record to play back after the next reset
 // Tile drawing (icons, or a window around a cursor): T pixels per cell, a
 // window of V x V cells whose top-left cell is (vx, vy).
@@ -87,7 +89,7 @@ function useBuild() {
   $('profile').disabled = !prof; $('profile').checked = false;
   sim = fast; meta = fast.meta;
   prepareColors(meta);
-  colorCache = new Map(); iconOf.clear(); resetAnimation();
+  colorCache = new Map(); iconOf.clear(); look = appearance(meta); resetAnimation();
   box = new ToolBox(meta, { decode, randomState });
   // tools written in Prolog (paint/3): palette entries beside the built-in ones
   for (const name of (meta.game && meta.game.paint_tools) || [])
@@ -135,8 +137,8 @@ function reset() {
   canvas.width = S * N; canvas.height = N;
   // icons, views and sight draw cells as tiles: squares, or hexagons on a hex
   // world. A view is a square of 2R + 1 cell widths around the camera.
-  const viewR = game && game.views.size ? Math.min(...game.views.values()) : 0;
-  const sighted = !!(game && game.sights.size);
+  const viewR = game && game.viewBy.size ? Math.max(...game.viewBy.values()) : 0;
+  const sighted = !!(game && game.sightBy.size);
   tiles = viewR > 0 || sighted || (!!meta.icons && N <= 64);
   hexTiles = S === 2;
   V = viewR > 0 ? 2 * viewR + 1 : N;
@@ -163,12 +165,20 @@ function reset() {
   if (game) {                           // the level replaces the initial state; cursors, meters, keys
     if (sim !== fast) swapTo(fast);
     game.box = box; game.seed = seed; game.start(); gameWall = performance.now();
-    if (pendingReplay) { game.replay(pendingReplay); pendingReplay = null; }
+    // this page's terminal: it joins as the chosen character (a replay
+    // brings its own joins; the first is this page's)
+    const sel = $('character'), chars = meta.game.characters.map(c => c.name);
+    if (sel.dataset.model !== meta.source) {
+      sel.innerHTML = chars.map(c => `<option>${esc(c)}</option>`).join('') + '<option value="">(watch)</option>';
+      sel.dataset.model = meta.source;
+    }
+    if (pendingReplay) { game.replay(pendingReplay); me = pendingReplay.events.some(e => e[1] === 'join') ? 0 : null; pendingReplay = null; }
+    else me = sel.value ? game.join(sel.value) : null;
   }
   $('replay-row').hidden = !game;
   // credit the game-icons.net authors whose icons this model uses (CC BY 3.0)
-  const authors = [...new Set((tiles && meta.icons || []).filter(i => i.src.startsWith('game-icons:'))
-                    .map(i => i.src.slice(11).split('/')[0]))].map(a => a[0].toUpperCase() + a.slice(1));
+  const authors = [...new Set((tiles && meta.icons ? meta.icons.images : []).filter(src => src.startsWith('game-icons:'))
+                    .map(src => src.slice(11).split('/')[0]))].map(a => a[0].toUpperCase() + a.slice(1));
   $('icon-credit').hidden = !authors.length;
   if (authors.length) $('icon-credit').innerHTML = `Icons by ${esc(authors.join(' and '))}, <a href="https://game-icons.net">game-icons.net</a>, under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.`;
   renderHud(); resetAnimation();
@@ -290,18 +300,16 @@ function iconImage(src, color) {
   }).catch(() => {});                   // no icon: the cell keeps its colour
   return entry;
 }
+// A state's icons (icon/3), each with its image entry, or null if it has
+// none; key names the art and colours (two states with one key show "the
+// same icon", for animation), angle is the first icon's.
+let look = null;
 function iconFor(code) {
   if (!meta.icons) return null;
   if (iconOf.has(code)) return iconOf.get(code);
-  let res = null;
-  for (const ic of meta.icons) {
-    if (!ic.prepared) ic.prepared = prepareCases(ic.cases);
-    if (matches(ic.prepared, code)) {
-      const bg = rgbOf(code), lum = (0.3 * (bg >> 16) + 0.59 * ((bg >> 8) & 255) + 0.11 * (bg & 255)) / 255;
-      res = iconImage(ic.src, ic.color || (lum > 0.5 ? '#000000' : '#ffffff'));
-      break;
-    }
-  }
+  const ds = look.drawsOf(code);
+  const res = ds.length ? { key: ds.map(d => d.src + '|' + d.color + '|' + d.scale + '|' + d.dx + '|' + d.dy).join(';'),
+                            angle: ds[0].angle, draws: ds.map(d => ({ ...d, entry: iconImage(d.src, d.color) })) } : null;
   iconOf.set(code, res);
   return res;
 }
@@ -334,7 +342,7 @@ function cellPath(px, py) {               // one cell, centred at (px, py)
 // ---------------------------------------------------------------- animation
 // Inferred from successive frames, never from the simulation: an icon that
 // leaves a cell and appears in exactly one neighbouring cell slides there, and
-// an icon whose rotate/2,3 angle changes turns. "The same icon" means the same
+// an icon whose angle (icon/3: face, turn) changes turns. "The same icon" means the same
 // art and colour, so a move that changes the state but keeps the icon (a wolf
 // that turns as it steps) still slides. Anything else jumps.
 const ANIM_MS = 90;
@@ -344,7 +352,7 @@ const anims = new Map();                // destination site -> {fx, fy, a0, t0}
 function resetAnimation() { prevCodes = null; anims.clear(); }
 // for browser tests: the live animations and the game
 window.rdcDebug = { anims, get game() { return game; }, get sim() { return sim; } };
-const angleOf = code => game && game.rotations ? game.rotations.get(code) : undefined;
+const angleOf = code => { const ic = iconFor(code); return ic ? ic.angle : undefined; };
 function animState(a, now) {            // where an animation's icon is now: [x, y, angle, done]
   const p = Math.min(1, (now - a.t0) / ANIM_MS), e = p * (2 - p);   // ease out
   return [a.fx + (a.tx - a.fx) * e, a.fy + (a.ty - a.fy) * e,
@@ -362,7 +370,7 @@ function detectMoves(placed, now) {
     const icOld = iconFor(old);
     if (!icOld) continue;
     const icNew = iconFor(code);
-    if (icNew === icOld) {               // same icon in place: a turn, if its angle changed
+    if (icNew && icNew.key === icOld.key) {               // same icon in place: a turn, if its angle changed
       const a0 = angleOf(old), a1 = angleOf(code);
       if (a0 !== undefined && a1 !== undefined && a0 !== a1 && !anims.has(i))
         anims.set(i, { fx: px, fy: py, tx: px, ty: py, a0, a1: turnTo(a0, a1), t0: now });
@@ -374,7 +382,7 @@ function detectMoves(placed, now) {
       const j = offsetSiteV(i, dq, dr), pj = placed.get(j);
       if (!pj) continue;
       const oj = prevCodes.get(j);
-      if (iconFor(pj[2]) === icOld && (oj === undefined || iconFor(oj) !== icOld)) { dest = [j, pj]; n++; }
+      if (iconFor(pj[2])?.key === icOld.key && (oj === undefined || iconFor(oj)?.key !== icOld.key)) { dest = [j, pj]; n++; }
     }
     if (n !== 1 || Math.hypot(dest[1][0] - px, dest[1][1] - py) > 1.5 * T) continue;
     // start from where the icon is drawn now, if it was still sliding into i
@@ -387,12 +395,18 @@ function detectMoves(placed, now) {
 }
 
 function drawTiles() {
-  const g = sim.grid(), sight = game ? game.sightOf() : null, now = performance.now();
+  const g = sim.grid(), sight = game && me !== null ? game.sightOf(me) : null, now = performance.now();
   const cursorSites = new Set(game && game.cursors ? game.cursors.map(c => c.site) : []);
   const z = hexTiles ? T * 0.78 : T - 4;
-  const drawIcon = (img, x, y, a) => {
-    ctx.save(); ctx.translate(x, y); if (a !== undefined) ctx.rotate(a);   // rotate/2,3
-    ctx.drawImage(img, -z / 2, -z / 2, z, z); ctx.restore();
+  // a state's icons at (x, y), all turned by a - (the first's angle) if a is given
+  const drawIcon = (ic, x, y, a) => {
+    const da = a === undefined || ic.angle === undefined ? 0 : a - ic.angle;
+    for (const d of ic.draws) {
+      if (!d.entry.img) continue;
+      const zz = z * d.scale, ang = (d.angle || 0) + da;
+      ctx.save(); ctx.translate(x + d.dx * T, y + d.dy * T); if (ang) ctx.rotate(ang);
+      ctx.drawImage(d.entry.img, -zz / 2, -zz / 2, zz, zz); ctx.restore();
+    }
   };
   // 1. where each site is drawn and what it shows (sight/2: unseen cells are
   // dark; with remember/1, cells seen before are drawn as last seen, dimmed)
@@ -405,10 +419,12 @@ function drawTiles() {
     }
     placed.set(i, [px, py, code, dim, dark]);
   };
-  if (V !== N || (game && game.views.size)) {
-    // a view: cells around the camera, at their screen offsets from it
-    const c = game && (game.cursors.find(c => game.views.has(c.id)) || game.cursors[0]);
-    const { base, fq, fr } = c ? follow(c.site, now) : { base: 0, fq: 0, fr: 0 };
+  if (V !== N || (game && game.viewBy.size)) {
+    // a view: cells around the camera, at their screen offsets from it (this
+    // terminal's cursor, or where it was last; watching, the first cursor)
+    const t = game && me !== null ? game.terminal(me) : null;
+    const at = t ? (t.site >= 0 ? t.site : t.last) : game && game.cursors.length ? game.cursors[0].site : undefined;
+    const { base, fq, fr } = at !== undefined ? follow(at, now) : { base: 0, fq: 0, fr: 0 };
     const [cx0, cy0] = screenVec(fq, fr), h = V / 2, cx = canvas.width / 2, cy = canvas.height / 2;
     tileView = { base, fq, fr, cx, cy };
     const rows = Math.ceil((h + 1) / (hexTiles ? SQ3 / 2 : 1)) + 1;
@@ -438,17 +454,17 @@ function drawTiles() {
     ctx.globalAlpha = dim ? 0.35 : 1;
     cellPath(px, py); ctx.fillStyle = css(rgbOf(code)); ctx.fill();
     const ic = iconFor(code);
-    if (ic && ic.img && !anims.has(i)) drawIcon(ic.img, px, py, angleOf(code));
+    if (ic && !anims.has(i)) drawIcon(ic, px, py);
     ctx.globalAlpha = 1;
     if (cursorSites.has(i)) { cellPath(px, py); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); }
   }
   // 4. the sliding and turning icons, on top
   for (const [j, a] of anims) {
     const p = placed.get(j), ic = p && iconFor(p[2]);
-    if (!p || !ic || !ic.img) { anims.delete(j); continue; }
+    if (!p || !ic) { anims.delete(j); continue; }
     a.tx = p[0]; a.ty = p[1];             // the destination may have scrolled
     const [x, y, ang, done] = animState(a, now);
-    drawIcon(ic.img, x, y, ang);
+    drawIcon(ic, x, y, ang);
     if (done) anims.delete(j);
   }
 }
@@ -613,21 +629,21 @@ $('run').onclick = () => {
 // ---------------------------------------------------------------- game layer
 // Keys go to the game when it binds them (and not while typing in the editor).
 const gameKey = ev => game && ev.target.tagName !== 'TEXTAREA' && ev.target.tagName !== 'INPUT'
-                      && (game.g.keys.some(k => k.code === ev.key) || game.g.input_keys.some(k => k.code === ev.key));
-$('hud-msg-ok').onclick = () => { if (game && game.modal) game.ack(); };
+                      && me !== null && game.g.keys.some(k => k.code === ev.key);
+$('hud-msg-ok').onclick = () => { if (game && game.modalFor(me)) game.ack(me); };
 window.addEventListener('keydown', ev => {
-  if (game && game.modal && !game.over && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); game.ack(); }
+  if (game && game.modalFor(me) && !game.over && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); game.ack(me); }
 });
-window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (!ev.repeat) game.keyDown(ev.key); } });
-window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); game.keyUp(ev.key); } });
+window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (!ev.repeat) game.keyDown(ev.key, me); } });
+window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); game.keyUp(ev.key, me); } });
 // Meters in their corners, the cursors as outlines, and the ending.
 function renderHud() {
   const hud = $('hud');
   if (!game) { hud.hidden = true; return; }
   hud.hidden = false;
-  const corners = { top_left: [], top_right: [], bottom_left: [], bottom_right: [] };
+  const corners = { top_left: [], top_right: [], bottom_left: [], bottom_right: [] }, meters = game.metersOf(me);
   for (const sh of game.g.show) {
-    const v = Math.floor((game.meters.get(sh.meter) ?? 0) + 1e-9), st = sh.style;   // a refilling stock shows whole units
+    const v = Math.floor((meters.get(sh.meter) ?? 0) + 1e-9), st = sh.style;   // a refilling stock shows whole units
     let body;
     if (st.kind === 'number') body = `<b>${String(v).padStart(st.digits, '0')}</b>`;
     else if (st.kind === 'bar') body = `<span class="bar"><i style="width:${Math.max(0, Math.min(100, 100 * v / st.max))}%;background:${st.color}"></i></span>`;
@@ -639,17 +655,18 @@ function renderHud() {
   $('hud-cursors').innerHTML = S !== 1 || tiles ? '' : game.cursors.filter(c => !tiles || V === N || (
       ((c.site % N - vx) % N + N) % N < V && ((Math.floor(c.site / N) - vy) % N + N) % N < V)).map(c => {
     const x = tiles ? ((c.site % N - vx) % N + N) % N : c.site % N, y = tiles ? ((Math.floor(c.site / N) - vy) % N + N) % N : Math.floor(c.site / N);
-    return `<i style="left:${r.left - b.left + x * cw - 1}px;top:${r.top - b.top + y * chh - 1}px;width:${cw}px;height:${chh}px${c.lost ? ';border-style:dashed' : ''}"></i>`;
+    return `<i style="left:${r.left - b.left + x * cw - 1}px;top:${r.top - b.top + y * chh - 1}px;width:${cw}px;height:${chh}px${c.id !== me ? ';border-style:dashed' : ''}"></i>`;
   }).join('');
-  const msg = !game.over && game.modal;          // say/1, pause/1: acknowledged with OK (or Enter)
+  const msg = !game.over && game.modalFor(me);   // say/1, pause/1: acknowledged with OK (or Enter)
   $('hud-msg').hidden = !msg;
   if (msg && $('hud-msg-text').textContent !== msg.text) $('hud-msg-text').textContent = msg.text;
-  const o = game.over;
+  const o = game.over || (me !== null && game.terminal(me) && game.terminal(me).over);
   $('hud-over').hidden = !o;
   if (o) $('hud-over').innerHTML = `<p>${esc(o.message)}</p><p class="note">Reset to play again</p>`;
 }
 $('step').onclick = () => { sim.run(N * N); draw(); };
 $('reset').onclick = reset;
+$('character').onchange = reset;
 // Replays: the seed and the tick-stamped key and paint events of this game.
 $('replay').onclick = () => { if (game) { pendingReplay = game.record(); reset(); } };
 $('save-replay').onclick = () => {

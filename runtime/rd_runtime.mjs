@@ -53,12 +53,20 @@ export class Simulation {
     // address in the module's slot (bit 0 a cursor is there, bit k + 1 key k
     // held, bit k + 16 key k tapped and latched; meta.indicators.keys)
     if (this.meta.indicators) { this.kappaPtr = Math.ceil(need / 8) * 8; need = this.kappaPtr + 4 * w * h; }
+    if (this.meta.cursors) { this.curPtr = Math.ceil(need / 8) * 8; need = this.curPtr + 4 * w * h; }
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
     if (this.meta.indicators) {
       new Uint32Array(this.x.memory.buffer, this.meta.indicators.slot, 1)[0] = this.kappaPtr;
       new Uint32Array(this.x.memory.buffer, this.kappaPtr, w * h).fill(0);
     }
+    if (this.meta.cursors) {
+      new Uint32Array(this.x.memory.buffer, this.meta.cursors.cur_slot, 1)[0] = this.curPtr;
+      new Uint32Array(this.x.memory.buffer, this.curPtr, w * h).fill(0);
+      new Int32Array(this.x.memory.buffer, this.meta.cursors.pos, this.meta.cursors.slots).fill(-1);
+      new Float64Array(this.x.memory.buffer, this.meta.cursors.term_gains, this.meta.cursors.slots * this.meta.gains.meters.length).fill(0);
+    }
+    this.sites0 = null;
     this.x.configure(w, h, 0);
     this.w = w; this.h = h; this.deg = this.meta.world.degree;
     this.attempts = 0; this.events = 0;
@@ -176,9 +184,6 @@ export class Simulation {
         const n = this.x.set_stop && this.clocked ? cells
                 : Math.max(1, Math.min(cells, Math.round((T - this.time()) * rate)));
         e += this.run(n);
-        // a reaction whose rest runs when it fires stopped the kernel there:
-        // hand it to the game layer, then go on to T
-        if (this.takeCallback()) this.x.set_stop(T);
       }
     } finally { if (this.x.set_stop) this.x.set_stop(Infinity); }
     if (!Number.isFinite(this.time()) && Number.isFinite(T)) this.idleFrom = T;  // nothing happened after T
@@ -279,27 +284,53 @@ export class Simulation {
     gm.meters.forEach((m, k) => { if (f[k]) out[m] = f[k]; f[k] = 0; });
     return out;
   }
-  // A pending callback (an outcome whose rest runs in Prolog when it fires):
-  // onCallback(text, i, j) runs it; the slot is cleared. True if there was one.
-  takeCallback() {
-    const cb = this.meta.callbacks;
-    if (!cb || !cb.texts.length) return false;
-    const s = new Int32Array(this.x.memory.buffer, cb.offset, 3);
-    if (!s[0]) return false;
-    const text = cb.texts[s[0] - 1], i = s[1], j = s[2];
-    s[0] = 0;
-    if (this.onCallback) this.onCallback(text, i, j);
+  // Terminals' cursors (meta.cursors, with reaction effects gain/2, swap,
+  // remove/1): the cursor map (slot + 1 at a site, 0 none) and each slot's
+  // site (-1 none, -2 removed by a reaction). The game layer places and
+  // clears cursors between slices; reactions move and remove them during
+  // them. Without cursor effects a cursor never moves in a slice, and these
+  // are no-ops beyond the record kept here.
+  cursorView() {
+    const c = this.meta.cursors;
+    return c && { map: new Uint32Array(this.x.memory.buffer, this.curPtr, this.w * this.h), pos: new Int32Array(this.x.memory.buffer, c.pos, c.slots) };
+  }
+  // Put slot's cursor on site i; false if another cursor is there.
+  placeCursor(slot, i) {
+    const v = this.cursorView();
+    if (!v) { this.sites0 ??= new Map(); if ([...this.sites0.values()].includes(i)) return false; this.sites0.set(slot, i); return true; }
+    if (v.map[i] && v.map[i] !== slot + 1) return false;
+    if (v.pos[slot] >= 0) v.map[v.pos[slot]] = 0;
+    v.map[i] = slot + 1; v.pos[slot] = i;
     return true;
   }
-  // The site of cursor `id` as reactions with move(Cursor) see it: a slot in
-  // module memory that such a firing on the cursor's site moves to the other
-  // site. -1: no site. Null if no reaction moves the cursor.
-  cursorSlot(id) {
-    const mm = this.meta.moves, k = mm ? mm.cursors.indexOf(id) : -1;
-    return k < 0 ? null : new Int32Array(this.x.memory.buffer, mm.offset + 4 * k, 1);
+  // Take slot's cursor off the board (by the terminal; -1, not -2).
+  clearCursor(slot) {
+    const v = this.cursorView();
+    if (!v) { if (this.sites0) this.sites0.delete(slot); return; }
+    if (v.pos[slot] >= 0) v.map[v.pos[slot]] = 0;
+    v.pos[slot] = -1;
   }
-  setCursor(id, site) { const s = this.cursorSlot(id); if (s) s[0] = site; }
-  getCursor(id) { const s = this.cursorSlot(id); return s ? s[0] : null; }
+  // slot's site: a site, -1 (none) or -2 (a reaction removed it)
+  cursorSite(slot) {
+    const v = this.cursorView();
+    if (!v) return this.sites0 && this.sites0.has(slot) ? this.sites0.get(slot) : -1;
+    return v.pos[slot];
+  }
+  // the slot whose cursor is on site i, or -1
+  cursorAtSite(i) {
+    const v = this.cursorView();
+    if (!v) { if (this.sites0) for (const [k, s] of this.sites0) if (s === i) return k; return -1; }
+    return v.map[i] - 1;
+  }
+  // What gain/2 has added to slot's meters since the last call, as {meter:
+  // total}; cleared.
+  takeTerminalGains(slot) {
+    const c = this.meta.cursors, gm = this.meta.gains, out = {};
+    if (!c || !gm || !gm.meters.length) return out;
+    const n = gm.meters.length, f = new Float64Array(this.x.memory.buffer, c.term_gains + 8 * n * slot, n);
+    gm.meters.forEach((m, k) => { if (f[k]) out[m] = f[k]; f[k] = 0; });
+    return out;
+  }
   // The time of site i's next clock event under the clocked kernel (its leaf
   // in the event tree), building the tree if need be; null when the clocked
   // kernel is not the one running (a switching module on another kernel, or a
@@ -311,14 +342,6 @@ export class Simulation {
       if (this.tree !== 'clocked') { this.x.clock_init(); this.tree = 'clocked'; }
     } else if (!this.clocksReady) this.initClocks();
     return this.x.clock_at(i);
-  }
-  // Game inputs (input/2 in reaction bodies): values in [0, 1], read by the
-  // kernel at f64 address 192 + 8 i. They should change only between runs.
-  setInput(name, v) {
-    const i = (this.meta.inputs || []).indexOf(name);
-    if (i < 0) throw RangeError(`no input ${name}`);
-    if (!(v >= 0 && v <= 1)) throw RangeError('an input is in [0, 1]');
-    new Float64Array(this.x.memory.buffer, 192, 8)[i] = v;
   }
   // Set the global clock (for tests of time-dependent rates).
   setTime(t) { this.x.set_now(t); if (this.switching) { this.tBase = t; this.aBase = this.attempts; } }

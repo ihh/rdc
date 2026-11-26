@@ -42,6 +42,7 @@
     {"clause":1, "keys": [], "line":6, "ma":"1", "rows": [ [0, 15182183 ] ], "va":"0"},
     {"clause":2, "keys": [], "line":6, "ma":"1", "rows": [ [0, 2438728 ] ], "va":"1"}
   ],
+  "cursors":null,
   "directional":false,
   "directions":"isotropic (no dir/3)",
   "epoch_batch":0,
@@ -56,9 +57,9 @@
     {"comps": [], "origins": [], "unit_sizes": [], "units":0}
   ],
   "icons":null,
+  "indicators":null,
   "init": [ {"code":"0", "term":"a", "weight":1.0} ],
   "initial_pages":1,
-  "inputs": [],
   "kernel": {
     "clocked_worst_case":2085,
     "direct_worst_case":9125,
@@ -88,9 +89,11 @@
   "profile":false,
   "profile_bins":4096,
   "profile_offset":0,
+  "site_reactions":false,
   "source":"decay.pl",
   "state_bits":1,
   "states":2,
+  "sweep":null,
   "table_bytes":8312,
   "time_mode":null,
   "time_rates": [],

@@ -121,8 +121,8 @@ export class PPO {
         const g = this.games[e], i = t * N + e, a = obs.agents[e], z = f.logits.subarray(e * nk, (e + 1) * nk);
         const pr = Uint8Array.from(z, x => this.rng() < sigmoid(x) ? 1 : 0);
         presses.set(pr, i * nk); oldLogp[i] = pressLogp(z, pr); values[i] = f.values[e];
-        const r = g.env.step(new Map([[a.channel, pr]]));
-        rewards[i] = r.rewards.get(a.channel) ?? 0; done[i] = r.done ? 1 : 0;
+        const r = g.env.step(new Map([[a.terminal, pr]]));
+        rewards[i] = r.rewards.get(a.terminal) ?? 0; done[i] = r.done ? 1 : 0;
         g.ret += rewards[i]; g.length++; this.step++;
         if (r.done || g.length >= L.episode_limit) {
           this.finished.push({ ret: g.ret, length: g.length, ended: r.done });
@@ -176,8 +176,8 @@ export class PPO {
       for (let n = 0; n < this.learn.episode_limit && live.length; n++) {
         const o = this.observeAll(live), f = await this.learner.forward(o.cells, o.side, live.length), nk = this.net.nk;
         for (let k = live.length - 1; k >= 0; k--) {
-          const r = live[k].step(new Map([[o.agents[k].channel, Uint8Array.from(f.logits.subarray(k * nk, (k + 1) * nk), z => z > 0 ? 1 : 0)]]));
-          ret += r.rewards.get(o.agents[k].channel) ?? 0; length++;
+          const r = live[k].step(new Map([[o.agents[k].terminal, Uint8Array.from(f.logits.subarray(k * nk, (k + 1) * nk), z => z > 0 ? 1 : 0)]]));
+          ret += r.rewards.get(o.agents[k].terminal) ?? 0; length++;
           if (r.done) live.splice(k, 1);
         }
       }

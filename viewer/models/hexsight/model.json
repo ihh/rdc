@@ -1,9 +1,48 @@
 {
-  "alt_bounds": [0.0, 0.0, 0.0 ],
-  "bound":0.0,
-  "callbacks": {"offset":8496, "texts": []},
-  "case_info": [],
-  "cases":0,
+  "alt_bounds": [0.0, 0.0, 5.0 ],
+  "bound":5.0,
+  "case_info": [
+    {
+      "clause":"2.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(D),empty,me(E),empty,R)",
+      "id":0,
+      "key_components":1,
+      "key_fields": ["D" ],
+      "line":5,
+      "max_row":5,
+      "nonempty_rows":6,
+      "table_size":6
+    },
+    {
+      "clause":"2.2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(D),wall,me(E),wall,R)",
+      "id":1,
+      "key_components":1,
+      "key_fields": ["D" ],
+      "line":5,
+      "max_row":5,
+      "nonempty_rows":6,
+      "table_size":6
+    },
+    {
+      "clause":"2.3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(me(D),me(_),me(E),me(_),R)",
+      "id":2,
+      "key_components":2,
+      "key_fields": ["D", "b@2" ],
+      "line":5,
+      "max_row":5,
+      "nonempty_rows":36,
+      "table_size":36
+    }
+  ],
+  "cases":3,
   "cell_type": {
     "alts": [
       {"fields": [], "skeleton":"empty"},
@@ -34,99 +73,118 @@
     "width":5
   },
   "certificate": {
-    "attempt_worst_case":14,
-    "epoch_gap_extra":0,
+    "attempt_worst_case":237,
+    "epoch_gap_extra":972,
     "heap_allocation_per_attempt":0,
-    "max_outcomes_per_row":0,
-    "per_attempt_overhead":199,
+    "max_outcomes_per_row":5,
+    "per_attempt_overhead":1189,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":213,
+    "total_worst_case_per_attempt":1426,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":504, "per_tree_level":163, "tree_levels_assumed":8},
-  "clocks": {"classes": [ {"alt_bound":0.0, "mean":null, "shape":1.0} ], "valid":true},
+  "clock_cost":null,
+  "clocks":null,
   "colors": [
-    {"clause":1, "keys": [], "line":11, "ma":"3", "rows": [ [0, 1450027 ] ], "va":"0"},
-    {"clause":2, "keys": [], "line":11, "ma":"3", "rows": [ [0, 8028039 ] ], "va":"1"},
-    {"clause":3, "keys": [], "line":11, "ma":"3", "rows": [ [0, 1450027 ] ], "va":"2"}
+    {"clause":1, "keys": [], "line":12, "ma":"3", "rows": [ [0, 1450027 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":12, "ma":"3", "rows": [ [0, 8028039 ] ], "va":"1"},
+    {"clause":3, "keys": [], "line":12, "ma":"3", "rows": [ [0, 1450027 ] ], "va":"2"}
   ],
+  "cursors":null,
   "directional":true,
   "directions":"isotropic (no dir/3)",
-  "epoch_batch":0,
-  "epochs":"mean",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":2344},
+  "epoch_batch":64,
+  "epochs":"batch",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":5432},
   "format":"rd-wasm-v3",
-  "gains": {"meters": [], "offset":8496},
+  "gains": {"meters": [], "offset":11584},
   "game": {
     "begin":true,
     "blank":"0",
-    "clocked": [],
-    "input_keys": [],
-    "keys": [],
+    "characters": [ {"agents":0, "name":"looker", "spawns": [ [8, 8 ] ], "state":"2"} ],
+    "drive": [],
+    "keys": [ {"code":"t", "key":"t", "latch_ms":250} ],
+    "may_be_unresponsive": [],
     "meters": [],
-    "rotations": [ ["2", 0, 0 ],  ["6", 1, 0 ],  ["10", 2, 0 ],  ["14", 3, 0 ],  ["18", 4, 0 ],  ["22", 5, 0 ] ],
+    "observed_meters": [],
+    "paint_fast": [],
+    "paint_tools": [],
+    "remember": [],
+    "remove_unresponsive":false,
+    "responsive": [],
+    "rewards": [],
     "show": [],
-    "sights": [ {"cursor":"player", "radius":4, "remember":false} ],
+    "sights": [ ["2", 4 ],  ["6", 4 ],  ["10", 4 ],  ["14", 4 ],  ["18", 4 ],  ["22", 4 ] ],
     "size": [16, 16 ],
+    "spectators":"whole_board",
     "transparent": [
       {"keys": [], "ma":"3", "rows": [0 ], "va":"0"},
       {"keys": [], "ma":"3", "rows": [0 ], "va":"2"}
     ],
     "triggers": [],
-    "turns":null,
     "views": []
   },
-  "grid_offset":8496,
-  "groups": [ {"comps": [], "origins": [], "unit_sizes": [], "units":0} ],
-  "icons": [
-    {
-      "cases": [ {"keys": [], "ma":"3", "rows": [0 ], "va":"2"} ],
-      "color":null,
-      "src":"game-icons:lorc/arrowhead"
-    }
+  "grid_offset":11592,
+  "groups": [
+    {"comps": [], "origins": [], "unit_sizes": [], "units":0},
+    {"comps": [ ["a@2:3 6->6" ] ], "origins": [ [0 ] ], "unit_sizes": [6 ], "units":1},
+    {"comps": [ ["a@2:3 6->6" ] ], "origins": [ [1 ] ], "unit_sizes": [6 ], "units":1},
+    {"comps": [ ["a@2:3 6->6", "b@2:3 6->1" ] ], "origins": [ [2 ] ], "unit_sizes": [6 ], "units":1}
   ],
+  "icons": {
+    "images": ["game-icons:lorc/arrowhead" ],
+    "states": [
+      ["2",  [ {"color":null, "dx":0, "dy":0, "face":0, "image":0, "scale":1, "turn":0} ] ],
+      ["6",  [ {"color":null, "dx":0, "dy":0, "face":1, "image":0, "scale":1, "turn":0} ] ],
+      ["10",  [ {"color":null, "dx":0, "dy":0, "face":2, "image":0, "scale":1, "turn":0} ] ],
+      ["14",  [ {"color":null, "dx":0, "dy":0, "face":3, "image":0, "scale":1, "turn":0} ] ],
+      ["18",  [ {"color":null, "dx":0, "dy":0, "face":4, "image":0, "scale":1, "turn":0} ] ],
+      ["22",  [ {"color":null, "dx":0, "dy":0, "face":5, "image":0, "scale":1, "turn":0} ] ]
+    ]
+  },
+  "indicators": {"info": [ {"code":"t", "key":"t", "latch_ms":250} ], "keys": ["t" ], "slot":11584},
   "init": [],
   "initial_pages":1,
-  "inputs": [],
-  "kernel": {
-    "clocked_worst_case":2082,
-    "direct_worst_case":15976,
-    "hysteresis":1.5,
-    "kind":"switching",
-    "sum_tree_worst_case":1847,
-    "uniformized_worst_case":213
-  },
+  "kernel": {"kind":"uniformized"},
   "mean_field": {
     "exact_rates":true,
-    "mean_field":"autonomous",
-    "notes": ["dir/3: mean field unchanged; the pair approximation uses one pair law for all directions" ],
+    "mean_field":"time-dependent",
+    "notes": [
+      "rates depend on time: no fixed points, trajectories only",
+      "r/6: mean field takes each pair's rates averaged over the directions; the pair approximation uses one pair law for all directions"
+    ],
     "pair":"approximate",
-    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
+    "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":14995,
-  "moves": {"cursors": [], "offset":8496},
+  "module_bytes":16021,
   "plan": {
-    "analyser_bound":0.0,
-    "cases":0,
+    "analyser_bound":5.0,
+    "cases":3,
     "dispatch":"ab",
-    "group_bound":0.0,
-    "groups":1,
-    "max_units_per_group":0,
-    "table_entries":0,
-    "units":0
+    "group_bound":5.0,
+    "groups":4,
+    "max_units_per_group":1,
+    "table_entries":18,
+    "units":3
   },
   "profile":false,
   "profile_bins":4096,
   "profile_offset":0,
+  "site_reactions":false,
   "source":"hexsight.pl",
   "state_bits":5,
   "states":8,
-  "table_bytes":8240,
-  "time_mode":null,
-  "time_rates": [],
+  "sweep":null,
+  "table_bytes":11336,
+  "time_mode": {"kind":"thinning"},
+  "time_rates": ["$key(t)" ],
   "tools":null,
-  "unfolding": [],
+  "unfolding": [
+    "clause 2.3 (line 5): unfolded key/2 into 1 branch(es), est. table 68 -> 68",
+    "clause 2.2 (line 5): unfolded key/2 into 1 branch(es), est. table 38 -> 38",
+    "clause 2.1 (line 5): unfolded key/2 into 1 branch(es), est. table 38 -> 38",
+    "clause 2 (line 5): unfolded cell/1 into 3 branch(es), est. table 170 -> 144"
+  ],
   "world": {
     "degree":6,
     "name":"hex",

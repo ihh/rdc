@@ -10,10 +10,12 @@ game's drive/3), its network and how it learns:
 
 The input is not written in Layers: it comes from the game, as the training
 environment (runtime/rd_env.mjs) builds it. The cells are the view of
-view/2, (2R+1) x (2R+1), each 3 r^2 + 2 channels for the patch size r of
-cells(patch(r)); the side vector holds three numbers per key of the key/3
-answers, one per shown meter (show/4), the message flag and the policy's
-drive/3 features. Each layer's shape follows from the one before:
+view/2 for the states the policy plays, (2R+1) x (2R+1), each 3 r^2 + 2
+channels for the patch size r of cells(patch(r)); the side vector holds one
+number per observed meter (the meters terminal scripts read with
+measure/3, then the count meters), the message flag and the policy's drive/3
+features. The policy's actions are the keys that rates read (key/2), in the
+kernel's order. Each layer's shape follows from the one before:
 
   cells(patch(R))      the cell input (first)
   embed(E)             1 x 1 convolution to E channels, ReLU
@@ -63,20 +65,22 @@ policy_json(Model, Game, PMs, P-Layers, J) :-
     % the states it plays, and its features
     (   member(D, Game.drive), get_dict(policy, D, PS) -> get_dict(features, D, NF)
     ;   rd_error(policy_plays_no_state, P-'no drive/3 answer names it') ),
-    % the view: one radius among the game's view/2 cursors
-    findall(R, ( member(V, Game.views), get_dict(radius, V, R) ), Rs0), sort(Rs0, Rs),
+    % the view: one radius among the view/2 answers for the states it plays
+    findall(R, ( member(V, Game.views), V = [C, R], member(D1, Game.drive), get_dict(policy, D1, PS),
+                 member([C, _], D1.states) ), Rs0), sort(Rs0, Rs),
     (   Rs = [Rad] -> true
     ;   Rs == [] -> rd_error(policy_without_a_view, P-'agents see the view of view/2')
     ;   rd_error(policy_view_ambiguous, P-Rs) ),
-    % the keys (distinct, in the order of the key/3 answers) and the shown meters
-    findall(K, ( member(B, Game.keys), get_dict(key, B, K) ), Ks0), distinct_in_order(Ks0, Ks),
+    % the keys (those rates read, in the kernel's order) and the observed
+    % meters: those terminal scripts read, then the count meters
+    findall(K, ( member(B, Game.keys), get_dict(key, B, K) ), Ks),
     length(Ks, NK),
-    findall(_{ meter: MS, range: Range },
-            ( member(S, Game.show), get_dict(meter, S, MS),
-              member(Me, Game.meters), get_dict(name, Me, MS), meter_range(Me, Range) ),
-            Meters),
+    findall(Me, ( member(MS, Game.observed_meters), member(Me, Game.meters), get_dict(name, Me, MS) ), Ob1),
+    findall(Me, ( member(Me, Game.meters), get_dict(kind, Me, "count"), \+ memberchk(Me, Ob1) ), Ob2),
+    append(Ob1, Ob2, Obs),
+    findall(_{ meter: MS, range: Range }, ( member(Me, Obs), get_dict(name, Me, MS), meter_range(Me, Range) ), Meters),
     length(Meters, NM),
-    NSide is 3 * NK + NM + 1 + NF,
+    NSide is NM + 1 + NF,
     % the layers
     (   Layers = [cells(patch(Pa))|Rest], integer(Pa), Pa >= 1
     ->  true

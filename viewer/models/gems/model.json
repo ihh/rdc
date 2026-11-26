@@ -1,57 +1,570 @@
 {
-  "alt_bounds": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.9 ],
-  "bound":4.9,
-  "callbacks": {"offset":23816, "texts": []},
+  "alt_bounds": [0.0, 0.0, 0.0, 0.025, 0.0, 20.525624999999998, 0.125, 30.400000000000006 ],
+  "bound":30.400000000000006,
   "case_info": [
     {
       "clause":"1",
-      "copies":0,
-      "demoted": [],
-      "head":"r(h(D),X,h(E),X,0.3)",
+      "copies":1,
+      "demoted": ["L" ],
+      "head":"r(stunned(S,L),X,player(S,L),X,0.125)",
       "id":0,
       "key_components":2,
-      "key_fields": ["D", "X" ],
-      "line":12,
-      "max_row":3,
-      "nonempty_rows":40,
-      "table_size":124
+      "key_fields": ["X", "L" ],
+      "line":20,
+      "max_row":1,
+      "nonempty_rows":58,
+      "table_size":188
     },
     {
-      "clause":"2.1",
+      "clause":"2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(stone,X,floor,X,0.025)",
+      "id":1,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":29,
+      "table_size":94
+    },
+    {
+      "clause":"3.1",
       "copies":1,
       "demoted": [],
-      "head":"r(h(D),player,h(D),hurt,4.0)",
-      "id":1,
+      "head":"r(player(S,L),rock,player(S1,L),rock,0.015625)",
+      "id":2,
+      "key_components":1,
+      "key_fields": ["S" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":3,
+      "table_size":4
+    },
+    {
+      "clause":"3.2",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(S,L),floor,player(S1,L),floor,0.015625)",
+      "id":3,
+      "key_components":1,
+      "key_fields": ["S" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":3,
+      "table_size":4
+    },
+    {
+      "clause":"3.3",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(S,L),gem,player(S1,L),gem,0.015625)",
+      "id":4,
+      "key_components":1,
+      "key_fields": ["S" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":3,
+      "table_size":4
+    },
+    {
+      "clause":"3.4",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(S,L),stone,player(S1,L),stone,0.015625)",
+      "id":5,
+      "key_components":1,
+      "key_fields": ["S" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":3,
+      "table_size":4
+    },
+    {
+      "clause":"3.5",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(S,L),remains,player(S1,L),remains,0.015625)",
+      "id":6,
+      "key_components":1,
+      "key_fields": ["S" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":3,
+      "table_size":4
+    },
+    {
+      "clause":"3.6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(S,L),player(_,_),player(S1,L),player(_,_),0.015625)",
+      "id":7,
+      "key_components":3,
+      "key_fields": ["S", "b@3", "b@5" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":36,
+      "table_size":48
+    },
+    {
+      "clause":"3.7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(S,L),stunned(_,_),player(S1,L),stunned(_,_),0.015625)",
+      "id":8,
+      "key_components":3,
+      "key_fields": ["S", "b@3", "b@5" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":24,
+      "table_size":32
+    },
+    {
+      "clause":"3.8",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(S,L),h(_),player(S1,L),h(_),0.015625)",
+      "id":9,
+      "key_components":2,
+      "key_fields": ["S", "b@3" ],
+      "line":37,
+      "max_row":1,
+      "nonempty_rows":12,
+      "table_size":16
+    },
+    {
+      "clause":"4",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(0),floor,floor,h(0),2.0)",
+      "id":10,
       "key_components":0,
       "key_fields": [],
-      "line":13,
+      "line":15,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
     },
     {
-      "clause":"3.3",
+      "clause":"5",
       "copies":0,
       "demoted": [],
-      "head":"r(h(_),floor,floor,h(_),0.5)",
-      "id":2,
+      "head":"r(h(0),X,h(E),X,1.2)",
+      "id":11,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":16,
+      "max_row":3,
+      "nonempty_rows":29,
+      "table_size":94
+    },
+    {
+      "clause":"6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(h(0),player(S,L),h(0),stunned(S,L1),16.0)",
+      "id":12,
+      "key_components":1,
+      "key_fields": ["L" ],
+      "line":17,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":3
+    },
+    {
+      "clause":"7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(0),player(_,1),h(0),remains,16.0)",
+      "id":13,
+      "key_components":0,
+      "key_fields": [],
+      "line":18,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.1.1.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(player(_,_),floor,floor,player(_,_),R)",
+      "id":14,
+      "key_components":0,
+      "key_fields": [],
+      "line":33,
+      "max_row":2,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.2.1.1.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(player(_,_),gem,floor,player(_,_),R)",
+      "id":15,
+      "key_components":0,
+      "key_fields": [],
+      "line":33,
+      "max_row":2,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(_,_),floor,player(_,_),stone,R)",
+      "id":16,
       "key_components":1,
       "key_fields": ["a@3" ],
-      "line":31,
+      "line":35,
+      "max_row":2,
+      "nonempty_rows":3,
+      "table_size":4
+    },
+    {
+      "clause":"4",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(1),floor,floor,h(1),2.0)",
+      "id":17,
+      "key_components":0,
+      "key_fields": [],
+      "line":15,
       "max_row":1,
-      "nonempty_rows":4,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(1),X,h(E),X,1.2)",
+      "id":18,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":16,
+      "max_row":3,
+      "nonempty_rows":29,
+      "table_size":94
+    },
+    {
+      "clause":"6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(h(1),player(S,L),h(1),stunned(S,L1),16.0)",
+      "id":19,
+      "key_components":1,
+      "key_fields": ["L" ],
+      "line":17,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":3
+    },
+    {
+      "clause":"7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(1),player(_,1),h(1),remains,16.0)",
+      "id":20,
+      "key_components":0,
+      "key_fields": [],
+      "line":18,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.1.1.2",
+      "copies":2,
+      "demoted": [],
+      "head":"r(player(_,_),floor,floor,player(_,_),R)",
+      "id":21,
+      "key_components":0,
+      "key_fields": [],
+      "line":33,
+      "max_row":2,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.2.1.1.2",
+      "copies":2,
+      "demoted": [],
+      "head":"r(player(_,_),gem,floor,player(_,_),R)",
+      "id":22,
+      "key_components":0,
+      "key_fields": [],
+      "line":33,
+      "max_row":2,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1.2",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(_,_),floor,player(_,_),stone,R)",
+      "id":23,
+      "key_components":1,
+      "key_fields": ["a@3" ],
+      "line":35,
+      "max_row":2,
+      "nonempty_rows":3,
+      "table_size":4
+    },
+    {
+      "clause":"4",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(2),floor,floor,h(2),2.0)",
+      "id":24,
+      "key_components":0,
+      "key_fields": [],
+      "line":15,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(2),X,h(E),X,1.2)",
+      "id":25,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":16,
+      "max_row":3,
+      "nonempty_rows":29,
+      "table_size":94
+    },
+    {
+      "clause":"6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(h(2),player(S,L),h(2),stunned(S,L1),16.0)",
+      "id":26,
+      "key_components":1,
+      "key_fields": ["L" ],
+      "line":17,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":3
+    },
+    {
+      "clause":"7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(2),player(_,1),h(2),remains,16.0)",
+      "id":27,
+      "key_components":0,
+      "key_fields": [],
+      "line":18,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.1.1.3",
+      "copies":2,
+      "demoted": [],
+      "head":"r(player(_,_),floor,floor,player(_,_),R)",
+      "id":28,
+      "key_components":0,
+      "key_fields": [],
+      "line":33,
+      "max_row":2,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.2.1.1.3",
+      "copies":2,
+      "demoted": [],
+      "head":"r(player(_,_),gem,floor,player(_,_),R)",
+      "id":29,
+      "key_components":0,
+      "key_fields": [],
+      "line":33,
+      "max_row":2,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1.3",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(_,_),floor,player(_,_),stone,R)",
+      "id":30,
+      "key_components":1,
+      "key_fields": ["a@3" ],
+      "line":35,
+      "max_row":2,
+      "nonempty_rows":3,
+      "table_size":4
+    },
+    {
+      "clause":"4",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(3),floor,floor,h(3),2.0)",
+      "id":31,
+      "key_components":0,
+      "key_fields": [],
+      "line":15,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"5",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(3),X,h(E),X,1.2)",
+      "id":32,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":16,
+      "max_row":3,
+      "nonempty_rows":29,
+      "table_size":94
+    },
+    {
+      "clause":"6",
+      "copies":1,
+      "demoted": [],
+      "head":"r(h(3),player(S,L),h(3),stunned(S,L1),16.0)",
+      "id":33,
+      "key_components":1,
+      "key_fields": ["L" ],
+      "line":17,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":3
+    },
+    {
+      "clause":"7.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(h(3),player(_,1),h(3),remains,16.0)",
+      "id":34,
+      "key_components":0,
+      "key_fields": [],
+      "line":18,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.1.1.4",
+      "copies":2,
+      "demoted": [],
+      "head":"r(player(_,_),floor,floor,player(_,_),R)",
+      "id":35,
+      "key_components":0,
+      "key_fields": [],
+      "line":33,
+      "max_row":2,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.2.1.1.4",
+      "copies":2,
+      "demoted": [],
+      "head":"r(player(_,_),gem,floor,player(_,_),R)",
+      "id":36,
+      "key_components":0,
+      "key_fields": [],
+      "line":33,
+      "max_row":2,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"9.1.4",
+      "copies":1,
+      "demoted": [],
+      "head":"r(player(_,_),floor,player(_,_),stone,R)",
+      "id":37,
+      "key_components":1,
+      "key_fields": ["a@3" ],
+      "line":35,
+      "max_row":2,
+      "nonempty_rows":3,
       "table_size":4
     }
   ],
-  "cases":3,
+  "cases":38,
   "cell_type": {
     "alts": [
       {"fields": [], "skeleton":"rock"},
       {"fields": [], "skeleton":"floor"},
       {"fields": [], "skeleton":"gem"},
       {"fields": [], "skeleton":"stone"},
-      {"fields": [], "skeleton":"player"},
-      {"fields": [], "skeleton":"hurt"},
+      {"fields": [], "skeleton":"remains"},
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"0"},
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"},
+		{"fields": [], "skeleton":"3"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  },
+	  {
+	    "holes": ["§1§" ],
+	    "offset":2,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"},
+		{"fields": [], "skeleton":"3"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  }
+	],
+	"skeleton":"player(§0§,§1§)"
+      },
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"0"},
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"},
+		{"fields": [], "skeleton":"3"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  },
+	  {
+	    "holes": ["§1§" ],
+	    "offset":2,
+	    "sub": {
+	      "alts": [ {"fields": [], "skeleton":"1"},  {"fields": [], "skeleton":"2"} ],
+	      "tag_width":1,
+	      "width":1
+	    }
+	  }
+	],
+	"skeleton":"stunned(§0§,§1§)"
+      },
       {
 	"fields": [
 	  {
@@ -73,194 +586,85 @@
       }
     ],
     "tag_width":3,
-    "width":5
+    "width":7
   },
   "certificate": {
-    "attempt_worst_case":155,
-    "epoch_gap_extra":0,
+    "attempt_worst_case":521,
+    "epoch_gap_extra":972,
     "heap_allocation_per_attempt":0,
-    "max_outcomes_per_row":4,
-    "per_attempt_overhead":527,
+    "max_outcomes_per_row":5,
+    "per_attempt_overhead":1178,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":682,
+    "total_worst_case_per_attempt":1699,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":687, "per_tree_level":163, "tree_levels_assumed":8},
-  "clocks": {
-    "classes": [ {"alt_bound":0.0, "mean":null, "shape":1.0},  {"alt_bound":4.9, "mean":null, "shape":1.0} ],
-    "valid":true
-  },
+  "clock_cost":null,
+  "clocks":null,
   "colors": [
-    {"clause":1, "keys": [], "line":15, "ma":"7", "rows": [ [0, 3817287 ] ], "va":"0"},
-    {"clause":2, "keys": [], "line":15, "ma":"7", "rows": [ [0, 1185309 ] ], "va":"1"},
-    {"clause":3, "keys": [], "line":15, "ma":"7", "rows": [ [0, 1185309 ] ], "va":"2"},
-    {"clause":4, "keys": [], "line":16, "ma":"7", "rows": [ [0, 5985096 ] ], "va":"3"},
-    {"clause":5, "keys": [], "line":16, "ma":"7", "rows": [ [0, 1185309 ] ], "va":"4"},
-    {"clause":6, "keys": [], "line":17, "ma":"7", "rows": [ [0, 5904922 ] ], "va":"5"},
-    {"clause":7, "keys": [], "line":17, "ma":"7", "rows": [ [0, 1185309 ] ], "va":"6"}
+    {"clause":1, "keys": [], "line":39, "ma":"7", "rows": [ [0, 3817287 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":39, "ma":"7", "rows": [ [0, 1185309 ] ], "va":"1"},
+    {"clause":3, "keys": [], "line":39, "ma":"7", "rows": [ [0, 1185309 ] ], "va":"2"},
+    {"clause":4, "keys": [], "line":40, "ma":"7", "rows": [ [0, 5985096 ] ], "va":"3"},
+    {"clause":5, "keys": [], "line":40, "ma":"7", "rows": [ [0, 1185309 ] ], "va":"5"},
+    {"clause":6, "keys": [], "line":40, "ma":"7", "rows": [ [0, 3807770 ] ], "va":"6"},
+    {"clause":7, "keys": [], "line":41, "ma":"7", "rows": [ [0, 5904922 ] ], "va":"4"},
+    {"clause":8, "keys": [], "line":41, "ma":"7", "rows": [ [0, 1185309 ] ], "va":"7"}
   ],
+  "cursors": {"cur_slot":48056, "pos":47928, "slots":32, "term_gains":47672},
   "directional":true,
-  "directions": {"vn":"5 distribution classes"},
-  "epoch_batch":0,
-  "epochs":"mean",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":17656},
+  "directions":"isotropic (no dir/3)",
+  "epoch_batch":64,
+  "epochs":"batch",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":41512},
   "format":"rd-wasm-v3",
-  "gains": {"meters": ["lives" ], "offset":23808},
+  "gains": {"meters": ["gems" ], "offset":47664},
   "game": {
     "begin":true,
     "blank":"0",
-    "clocked": [],
-    "drive": [ {"features":0, "policy":"gem_seeker", "states": [ ["4",  [] ] ]} ],
-    "input_keys": [],
-    "keys": [
+    "characters": [ {"agents":3, "name":"explorer", "spawns": [ [2, 2 ],  [2, 3 ],  [3, 2 ],  [3, 3 ] ], "state":"93"} ],
+    "drive": [
       {
-	"code":"ArrowDown",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":1,
-	    "op":"keypress",
-	    "table": [ ["4", "1", "1", "4",  [],  ["player" ] ],  ["4", "2", "1", "4",  [ ["gems", 1 ] ],  ["player" ] ] ]
-	  }
-	],
-	"goal":"keypress(player,go(1),1)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":10, "interval":5, "kind":"repeat"}
-	  ]
-	},
-	"key":"down"
-      },
-      {
-	"code":"ArrowLeft",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":2,
-	    "op":"keypress",
-	    "table": [ ["4", "1", "1", "4",  [],  ["player" ] ],  ["4", "2", "1", "4",  [ ["gems", 1 ] ],  ["player" ] ] ]
-	  }
-	],
-	"goal":"keypress(player,go(2),2)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":10, "interval":5, "kind":"repeat"}
-	  ]
-	},
-	"key":"left"
-      },
-      {
-	"code":"ArrowRight",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":0,
-	    "op":"keypress",
-	    "table": [ ["4", "1", "1", "4",  [],  ["player" ] ],  ["4", "2", "1", "4",  [ ["gems", 1 ] ],  ["player" ] ] ]
-	  }
-	],
-	"goal":"keypress(player,go(0),0)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":10, "interval":5, "kind":"repeat"}
-	  ]
-	},
-	"key":"right"
-      },
-      {
-	"code":"ArrowUp",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":3,
-	    "op":"keypress",
-	    "table": [ ["4", "1", "1", "4",  [],  ["player" ] ],  ["4", "2", "1", "4",  [ ["gems", 1 ] ],  ["player" ] ] ]
-	  }
-	],
-	"goal":"keypress(player,go(3),3)",
-	"guard": {
-	  "kind":"all",
-	  "of": [
-	    {"keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight" ], "kind":"latest"},
-	    {"delay":10, "interval":5, "kind":"repeat"}
-	  ]
-	},
-	"key":"up"
-      },
-      {
-	"code":"a",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":2,
-	    "op":"keypress",
-	    "table": [ ["4", "1", "4", "3",  [ ["stones", -1 ] ],  [] ] ]
-	  }
-	],
-	"goal":"keypress(player,drop(2),2)",
-	"guard": {"kind":"pressed"},
-	"key":"a"
-      },
-      {
-	"code":"d",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":0,
-	    "op":"keypress",
-	    "table": [ ["4", "1", "4", "3",  [ ["stones", -1 ] ],  [] ] ]
-	  }
-	],
-	"goal":"keypress(player,drop(0),0)",
-	"guard": {"kind":"pressed"},
-	"key":"d"
-      },
-      {
-	"code":"s",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":1,
-	    "op":"keypress",
-	    "table": [ ["4", "1", "4", "3",  [ ["stones", -1 ] ],  [] ] ]
-	  }
-	],
-	"goal":"keypress(player,drop(1),1)",
-	"guard": {"kind":"pressed"},
-	"key":"s"
-      },
-      {
-	"code":"w",
-	"fast": [
-	  {
-	    "cursor":"player",
-	    "dir":3,
-	    "op":"keypress",
-	    "table": [ ["4", "1", "4", "3",  [ ["stones", -1 ] ],  [] ] ]
-	  }
-	],
-	"goal":"keypress(player,drop(3),3)",
-	"guard": {"kind":"pressed"},
-	"key":"w"
+	"features":0,
+	"policy":"gem_seeker",
+	"states": [
+	  ["5",  [] ],
+	  ["37",  [] ],
+	  ["69",  [] ],
+	  ["13",  [] ],
+	  ["45",  [] ],
+	  ["77",  [] ],
+	  ["21",  [] ],
+	  ["53",  [] ],
+	  ["85",  [] ],
+	  ["29",  [] ],
+	  ["61",  [] ],
+	  ["93",  [] ]
+	]
       }
     ],
+    "keys": [
+      {"code":"a", "key":"a", "latch_ms":250},
+      {"code":"d", "key":"d", "latch_ms":250},
+      {"code":"ArrowDown", "key":"down", "latch_ms":250},
+      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
+      {"code":"ArrowRight", "key":"right", "latch_ms":250},
+      {"code":"s", "key":"s", "latch_ms":250},
+      {"code":"ArrowUp", "key":"up", "latch_ms":250},
+      {"code":"w", "key":"w", "latch_ms":250}
+    ],
+    "may_be_unresponsive": ["6", "38", "14", "46", "22", "54", "30", "62" ],
     "meters": [
       {"initial":0, "kind":"stock", "max":999, "min":0, "name":"gems"},
-      {"cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"2"} ], "kind":"count", "name":"left"},
-      {"initial":3, "kind":"stock", "max":3, "min":0, "name":"lives"},
-      {"initial":3, "kind":"stock", "max":3, "min":0, "name":"stones"}
+      {"cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"2"} ], "kind":"count", "name":"left"}
     ],
+    "observed_meters": [],
     "paint_fast": [],
     "paint_tools": [],
-    "rewards": [ {"channel":"player", "meter":"gems"} ],
-    "rotations":null,
+    "remember": [],
+    "remove_unresponsive":true,
+    "responsive": ["5", "37", "69", "13", "45", "77", "21", "53", "85", "29", "61", "93" ],
+    "rewards": [ {"meter":"gems", "policy":"gem_seeker"} ],
     "show": [
       {
 	"corner":"top_left",
@@ -273,161 +677,397 @@
 	"label":"LEFT",
 	"meter":"left",
 	"style": {"digits":3, "kind":"number"}
-      },
-      {
-	"corner":"bottom_left",
-	"label":"LIVES",
-	"meter":"lives",
-	"style": {"color":"#5fd3e8", "kind":"pips", "max":3}
-      },
-      {
-	"corner":"bottom_right",
-	"label":"STONES",
-	"meter":"stones",
-	"style": {"color":"#c9b99a", "kind":"pips", "max":3}
       }
     ],
     "sights": [],
     "size": [40, 40 ],
+    "spectators":"whole_board",
     "transparent":null,
     "triggers": [
-      {
-	"fast": [ {"meter":"stones", "n": {"k":"num", "v":1}, "op":"gain"} ],
-	"owner":"stones",
-	"rate":0.25,
-	"shape":"inf"
-      },
-      {
-	"fast": [
-	  {"meter":"lives", "op":"measure", "reg":0},
-	  {"a": {"k":"reg", "r":0}, "b": {"k":"num", "v":0}, "op":"test", "test":"=<"},
-	  {"op":"finish", "text":"The hunters caught you"}
-	],
-	"owner":"lost",
-	"rate":20,
-	"shape":"inf"
-      },
       {
 	"fast": [
 	  {"codes": ["2" ], "op":"count", "reg":0},
 	  {"a": {"k":"reg", "r":0}, "b": {"k":"num", "v":0}, "op":"test", "test":"=:="},
 	  {"op":"finish", "text":"Every gem collected"}
 	],
+	"kind":"world",
 	"owner":"won",
 	"rate":20,
 	"shape":"inf"
       },
       {
-	"fast": [
-	  {"cursor":"player", "op":"locate", "x":0, "y":1},
-	  {
-	    "codes": ["5" ],
-	    "op":"read",
-	    "reg":2,
-	    "x": {"k":"reg", "r":0},
-	    "y": {"k":"reg", "r":1}
-	  },
-	  {
-	    "code": {"k":"code", "v":"1"},
-	    "op":"write",
-	    "x": {"k":"reg", "r":0},
-	    "y": {"k":"reg", "r":1}
-	  },
-	  {
-	    "code": {"k":"code", "v":"4"},
-	    "op":"write",
-	    "x": {"k":"num", "v":2},
-	    "y": {"k":"num", "v":2}
-	  },
-	  {"cursor":"player", "op":"place", "x": {"k":"num", "v":2}, "y": {"k":"num", "v":2}}
-	],
-	"owner":"respawn",
+	"fast": [ {"op":"self"},  {"op":"removed"},  {"op":"finish", "text":"The hunters caught you"} ],
+	"kind":"terminal",
+	"owner":"caught",
 	"rate":20,
 	"shape":"inf"
       }
     ],
-    "turns":null,
-    "views": [ {"cursor":"player", "radius":7} ]
+    "views": [
+      ["5", 7 ],
+      ["37", 7 ],
+      ["69", 7 ],
+      ["13", 7 ],
+      ["45", 7 ],
+      ["77", 7 ],
+      ["21", 7 ],
+      ["53", 7 ],
+      ["85", 7 ],
+      ["29", 7 ],
+      ["61", 7 ],
+      ["93", 7 ],
+      ["6", 7 ],
+      ["38", 7 ],
+      ["14", 7 ],
+      ["46", 7 ],
+      ["22", 7 ],
+      ["54", 7 ],
+      ["30", 7 ],
+      ["62", 7 ]
+    ]
   },
-  "grid_offset":23816,
+  "grid_offset":48072,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
-    {"comps": [ ["a@3:2 4->4", "b@0:5 31->11" ] ], "origins": [ [0 ] ], "unit_sizes": [44 ], "units":1},
-    {"comps": [ ["a@3:2 4->4", "b@0:5 31->11" ] ], "origins": [ [0, 2 ] ], "unit_sizes": [44 ], "units":1},
-    {"comps": [ ["a@3:2 4->4", "b@0:5 31->11" ] ], "origins": [ [0, 1 ] ], "unit_sizes": [44 ], "units":1}
-  ],
-  "icons": [
+    {"comps": [ ["b@0:7 94->30" ] ], "origins": [ [1 ] ], "unit_sizes": [30 ], "units":1},
+    {"comps": [ ["a@3:2 4->2" ] ], "origins": [ [2 ] ], "unit_sizes": [2 ], "units":1},
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"4"} ],
-      "color":"#5fd3e8",
-      "src":"game-icons:delapouite/person"
+      "comps": [ ["a@3:2 4->3", "b@61:3 8->5" ] ],
+      "origins": [ [3, 14, 21, 28, 35, 16, 23, 30, 37 ] ],
+      "unit_sizes": [15 ],
+      "units":1
     },
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"2"} ],
-      "color":"#7fd4ff",
-      "src":"game-icons:lorc/cut-diamond"
+      "comps": [ ["a@3:2 4->2", "b@61:3 8->5" ] ],
+      "origins": [ [4, 15, 22, 29, 36 ] ],
+      "unit_sizes": [10 ],
+      "units":1
+    },
+    {"comps": [ ["a@3:2 4->2" ] ], "origins": [ [5 ] ], "unit_sizes": [2 ], "units":1},
+    {"comps": [ ["a@3:2 4->2" ] ], "origins": [ [6 ] ], "unit_sizes": [2 ], "units":1},
+    {
+      "comps": [ ["a@3:2 4->2", "b@3:2 4->1", "b@5:2 3->1" ] ],
+      "origins": [ [7 ] ],
+      "unit_sizes": [2 ],
+      "units":1
     },
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"3"} ],
-      "color":"#c9b99a",
-      "src":"game-icons:lorc/stone-block"
+      "comps": [ ["a@3:2 4->2", "b@3:2 4->1", "b@5:1 2->1" ] ],
+      "origins": [ [8 ] ],
+      "unit_sizes": [2 ],
+      "units":1
+    },
+    {"comps": [ ["a@3:2 4->2", "b@3:2 4->1" ] ], "origins": [ [9 ] ], "unit_sizes": [2 ], "units":1},
+    {"comps": [ ["b@0:7 94->30", "a@5:1 2->2" ] ], "origins": [ [0 ] ], "unit_sizes": [60 ], "units":1},
+    {
+      "comps": [ ["b@0:7 94->30" ],  ["b@0:7 94->30" ],  ["b@0:7 94->30" ],  ["b@0:7 94->30" ] ],
+      "origins": [ [11 ],  [18 ],  [25 ],  [32 ] ],
+      "unit_sizes": [30, 30, 30, 30 ],
+      "units":4
     },
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"5"} ],
-      "color":"#ff8080",
-      "src":"game-icons:lorc/dread-skull"
+      "comps": [
+	["a@3:2 4->4", "b@61:3 8->5" ],
+	["b@0:7 94->30" ],
+	["b@0:7 94->30" ],
+	["b@0:7 94->30" ],
+	["b@0:7 94->30" ]
+      ],
+      "origins": [ [10, 17, 24, 31 ],  [11 ],  [18 ],  [25 ],  [32 ] ],
+      "unit_sizes": [20, 30, 30, 30, 30 ],
+      "units":5
     },
     {
-      "cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"6"} ],
-      "color":"#e07ae6",
-      "src":"game-icons:lorc/ghost"
+      "comps": [
+	["b@0:7 94->30" ],
+	["a@3:2 4->4", "b@5:2 4->4", "b@61:3 8->5" ],
+	["b@0:7 94->30" ],
+	["b@0:7 94->30" ],
+	["b@0:7 94->30" ]
+      ],
+      "origins": [ [11 ],  [12, 19, 26, 33, 13, 20, 27, 34 ],  [18 ],  [25 ],  [32 ] ],
+      "unit_sizes": [30, 80, 30, 30, 30 ],
+      "units":5
     }
   ],
+  "icons": {
+    "images": [
+      "game-icons:lorc/cut-diamond",
+      "game-icons:lorc/dread-skull",
+      "game-icons:lorc/stone-block",
+      "game-icons:lorc/ghost",
+      "game-icons:delapouite/person"
+    ],
+    "states": [
+      [
+	"2",
+	[ {"color":"#7fd4ff", "dx":0, "dy":0, "face":null, "image":0, "scale":1, "turn":0} ]
+      ],
+      [
+	"4",
+	[ {"color":"#ff8080", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"3",
+	[ {"color":"#c9b99a", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      ["7",  [ {"color":"#e07ae6", "dx":0, "dy":0, "face":0, "image":3, "scale":1, "turn":0} ] ],
+      ["15",  [ {"color":"#e07ae6", "dx":0, "dy":0, "face":1, "image":3, "scale":1, "turn":0} ] ],
+      ["23",  [ {"color":"#e07ae6", "dx":0, "dy":0, "face":2, "image":3, "scale":1, "turn":0} ] ],
+      ["31",  [ {"color":"#e07ae6", "dx":0, "dy":0, "face":3, "image":3, "scale":1, "turn":0} ] ],
+      [
+	"5",
+	[ {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0} ]
+      ],
+      [
+	"37",
+	[ {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0} ]
+      ],
+      [
+	"69",
+	[ {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0} ]
+      ],
+      [
+	"13",
+	[
+	  {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0},
+	  {
+	    "color":"#c9b99a",
+	    "dx":0.3,
+	    "dy":0.3,
+	    "face":null,
+	    "image":2,
+	    "scale":0.35,
+	    "turn":0
+	  }
+	]
+      ],
+      [
+	"45",
+	[
+	  {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0},
+	  {
+	    "color":"#c9b99a",
+	    "dx":0.3,
+	    "dy":0.3,
+	    "face":null,
+	    "image":2,
+	    "scale":0.35,
+	    "turn":0
+	  }
+	]
+      ],
+      [
+	"77",
+	[
+	  {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0},
+	  {
+	    "color":"#c9b99a",
+	    "dx":0.3,
+	    "dy":0.3,
+	    "face":null,
+	    "image":2,
+	    "scale":0.35,
+	    "turn":0
+	  }
+	]
+      ],
+      [
+	"21",
+	[
+	  {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0},
+	  {
+	    "color":"#c9b99a",
+	    "dx":0.3,
+	    "dy":0.3,
+	    "face":null,
+	    "image":2,
+	    "scale":0.35,
+	    "turn":0
+	  }
+	]
+      ],
+      [
+	"53",
+	[
+	  {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0},
+	  {
+	    "color":"#c9b99a",
+	    "dx":0.3,
+	    "dy":0.3,
+	    "face":null,
+	    "image":2,
+	    "scale":0.35,
+	    "turn":0
+	  }
+	]
+      ],
+      [
+	"85",
+	[
+	  {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0},
+	  {
+	    "color":"#c9b99a",
+	    "dx":0.3,
+	    "dy":0.3,
+	    "face":null,
+	    "image":2,
+	    "scale":0.35,
+	    "turn":0
+	  }
+	]
+      ],
+      [
+	"29",
+	[
+	  {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0},
+	  {
+	    "color":"#c9b99a",
+	    "dx":0.3,
+	    "dy":0.3,
+	    "face":null,
+	    "image":2,
+	    "scale":0.35,
+	    "turn":0
+	  }
+	]
+      ],
+      [
+	"61",
+	[
+	  {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0},
+	  {
+	    "color":"#c9b99a",
+	    "dx":0.3,
+	    "dy":0.3,
+	    "face":null,
+	    "image":2,
+	    "scale":0.35,
+	    "turn":0
+	  }
+	]
+      ],
+      [
+	"93",
+	[
+	  {"color":"#5fd3e8", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":0},
+	  {
+	    "color":"#c9b99a",
+	    "dx":0.3,
+	    "dy":0.3,
+	    "face":null,
+	    "image":2,
+	    "scale":0.35,
+	    "turn":0
+	  }
+	]
+      ],
+      [
+	"6",
+	[ {"color":"#5f8a98", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":90} ]
+      ],
+      [
+	"38",
+	[ {"color":"#5f8a98", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":90} ]
+      ],
+      [
+	"14",
+	[ {"color":"#5f8a98", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":90} ]
+      ],
+      [
+	"46",
+	[ {"color":"#5f8a98", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":90} ]
+      ],
+      [
+	"22",
+	[ {"color":"#5f8a98", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":90} ]
+      ],
+      [
+	"54",
+	[ {"color":"#5f8a98", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":90} ]
+      ],
+      [
+	"30",
+	[ {"color":"#5f8a98", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":90} ]
+      ],
+      [
+	"62",
+	[ {"color":"#5f8a98", "dx":0, "dy":0, "face":null, "image":4, "scale":1, "turn":90} ]
+      ]
+    ]
+  },
+  "indicators": {
+    "info": [
+      {"code":"a", "key":"a", "latch_ms":250},
+      {"code":"d", "key":"d", "latch_ms":250},
+      {"code":"ArrowDown", "key":"down", "latch_ms":250},
+      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
+      {"code":"ArrowRight", "key":"right", "latch_ms":250},
+      {"code":"s", "key":"s", "latch_ms":250},
+      {"code":"ArrowUp", "key":"up", "latch_ms":250},
+      {"code":"w", "key":"w", "latch_ms":250}
+    ],
+    "keys": ["a", "d", "down", "left", "right", "s", "up", "w" ],
+    "slot":48064
+  },
   "init": [],
   "initial_pages":1,
-  "inputs": [],
-  "kernel": {
-    "clocked_worst_case":2732,
-    "direct_worst_case":null,
-    "hysteresis":1.5,
-    "kind":"switching",
-    "sum_tree_worst_case":2497,
-    "uniformized_worst_case":682
-  },
+  "kernel": {"kind":"uniformized"},
   "mean_field": {
     "exact_rates":true,
-    "mean_field":"autonomous",
-    "notes": ["dir/3: mean field unchanged; the pair approximation uses one pair law for all directions" ],
+    "mean_field":"time-dependent",
+    "notes": [
+      "rates depend on time: no fixed points, trajectories only",
+      "r/6: mean field takes each pair's rates averaged over the directions; the pair approximation uses one pair law for all directions"
+    ],
     "pair":"approximate",
-    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (dir/3: bonds differ by direction)"
+    "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":31106,
-  "moves": {"cursors": [], "offset":23816},
+  "module_bytes":62096,
   "plan": {
-    "analyser_bound":4.9,
-    "cases":3,
+    "analyser_bound":82.055625,
+    "cases":38,
     "dispatch":"ab",
-    "group_bound":4.9,
-    "groups":4,
-    "max_units_per_group":1,
-    "table_entries":132,
-    "units":3
+    "group_bound":30.400000000000006,
+    "groups":14,
+    "max_units_per_group":5,
+    "table_entries":587,
+    "units":24
   },
   "profile":false,
   "profile_bins":4096,
   "profile_offset":0,
   "site_reactions":false,
   "source":"gems.pl",
-  "state_bits":5,
-  "states":10,
+  "state_bits":7,
+  "states":29,
   "sweep":null,
-  "table_bytes":23560,
-  "time_mode":null,
-  "time_rates": [],
-  "tools": {"explicit_palette":true, "particles": []},
+  "table_bytes":47816,
+  "time_mode": {"kind":"thinning"},
+  "time_rates": [
+    "0.5* $idle",
+    "10* $key(right)",
+    "0.01* $idle",
+    "10* $key(d)",
+    "10* $key(down)",
+    "10* $key(s)",
+    "10* $key(left)",
+    "10* $key(a)",
+    "10* $key(up)",
+    "10* $key(w)"
+  ],
+  "tools":null,
   "unfolding": [
-    "clause 2 (line 13): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 3 (line 31): unfolded command/6 into 1 branch(es), est. table 993 -> 36"
+    "clause 3 (line 37): unfolded cell/1 into 8 branch(es), est. table 408 -> 372",
+    "clause 7 (line 18): unfolded remove/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 8.2 (line 33): unfolded swap/0 into 1 branch(es), est. table 33 -> 33",
+    "clause 8.2.1.1 (line 33): unfolded direction/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 8.2.1 (line 33): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 8.1 (line 33): unfolded swap/0 into 1 branch(es), est. table 33 -> 33",
+    "clause 8.1.1 (line 33): unfolded direction/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 8 (line 33): unfolded step/4 into 2 branch(es), est. table 8,868 -> 66",
+    "clause 9.1 (line 35): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 9 (line 35): unfolded drop/4 into 1 branch(es), est. table 8,868 -> 36"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

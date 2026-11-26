@@ -1574,6 +1574,7 @@
       "va":"1"
     }
   ],
+  "cursors":null,
   "directional":false,
   "directions":"isotropic (no dir/3)",
   "epoch_batch":0,
@@ -1629,6 +1630,7 @@
     }
   ],
   "icons":null,
+  "indicators":null,
   "init": [
     {"code":"0", "term":"c(cave,none,s(0,0,0))", "weight":55.0},
     {"code":"193", "term":"c(cave,person(0,builder,6),s(0,0,0))", "weight":1.0},
@@ -1651,7 +1653,6 @@
     {"code":"4", "term":"c(rock,none,s(0,0,0))", "weight":30.0}
   ],
   "initial_pages":2,
-  "inputs": [],
   "kernel": {
     "clocked_worst_case":2580,
     "direct_worst_case":25481,
@@ -1681,9 +1682,11 @@
   "profile":false,
   "profile_bins":4096,
   "profile_offset":0,
+  "site_reactions":false,
   "source":"cavern_large.pl",
   "state_bits":19,
   "states":263680,
+  "sweep":null,
   "table_bytes":77288,
   "time_mode":null,
   "time_rates": [],

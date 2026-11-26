@@ -1,30 +1,36 @@
-% Pusher: push every box onto a goal while wanderers roam the floor.
-% The game layer (lib/rd_game.pl) binds the player's cursor to the arrow keys;
-% a push is an impulse given to the box, which then moves if the cell beyond
-% it is free, and the player follows into the vacated cell (a reaction that
-% moves the cursor with move/2). Wanderers take the
-% player's own kind of walking command at random; one that bumps into the
-% player catches them. Three lives; WASD drops a block, from a small stock,
-% to fence the wanderers out.
+% Pusher: push every box onto a goal while wanderers roam the floor. The
+% player's cell steps toward a held arrow key (a rate that reads key/2); a
+% push is an impulse given to the box, which then moves if the cell beyond
+% it is free, and the player follows into the vacated cell, carrying its
+% cursor (swap). Wanderers walk at random; one that bumps into the player
+% knocks them down, and the third time catches them. WASD drops a block,
+% from the three the player carries, to fence the wanderers out. Two can
+% play.
 
 cell(wall).
 cell(c(G, O)) :- tile(G), obj(O).
 tile(plain). tile(goal).
-obj(none). obj(box). obj(player). obj(walker). obj(caught). obj(block).
+obj(none). obj(box). obj(walker). obj(block).
+obj(p(B, L)) :- between(0, 3, B), between(1, 3, L).        % the player: blocks in hand, lives
+obj(down(B, L)) :- between(0, 3, B), between(1, 2, L).     % knocked down, getting up
 obj(imp(D)) :- direction(D).        % a box carrying an impulse toward D
-obj(wait(D)) :- direction(D).       % the player, waiting to follow in direction D
+obj(wait(D, B, L)) :- direction(D), between(0, 3, B), between(1, 3, L).   % the player, waiting to follow toward D
 
 % the impulse moves the box, or fizzles if the cell beyond is occupied (50 a
 % unit on the bond toward the impulse)
 r(c(G, imp(D)), c(H, none), c(G, none), c(H, box), 50.0, D).
 r(c(G, imp(D)), X, c(G, box), X, 50.0, D) :- blocks(X).
 
-% the player follows into the vacated cell, or stays if the box did not move
-r(c(G, wait(D)), c(H, none), c(G, none), c(H, player), 50.0, D) :- move(player).
-r(c(G, wait(D)), X, c(G, player), X, 50.0, D) :- settled(X).
+% the player follows into the vacated cell (its cursor with it), or stays if
+% the box did not move
+r(c(G, wait(D, B, L)), c(H, none), c(G, none), c(H, p(B, L)), 50.0, D) :- swap.
+r(c(G, wait(D, B, L)), X, c(G, p(B, L)), X, 50.0, D) :- settled(X).
 
-% a wanderer next to the player catches them
-r(c(G, walker), c(H, player), c(G, walker), c(H, caught), 1.0) :- gain(lives, -1).
+% a wanderer next to the player knocks them down (they get up in two seconds
+% or so), and the third time catches them
+r(c(G, walker), c(H, p(B, L)), c(G, walker), c(H, down(B, L1)), 1.0) :- L > 1, L1 is L - 1.
+r(c(G, walker), c(H, p(_, 1)), c(G, walker), c(H, none), 1.0) :- remove(target).
+r(c(G, down(B, L)), X, c(G, p(B, L)), X, 0.125) :- cell(X).
 
 blocks(wall).
 blocks(c(T, O)) :- tile(T), obj(O), O \== none.
@@ -40,21 +46,21 @@ color(c(goal, box), '#f2c14e').
 color(c(goal, imp(_)), '#f2c14e').
 color(c(_, box), '#a0703a').
 color(c(_, imp(_)), '#a0703a').
-color(c(_, player), '#5fd3e8').
-color(c(_, wait(_)), '#5fd3e8').
+color(c(_, p(_, _)), '#5fd3e8').
+color(c(_, wait(_, _, _)), '#5fd3e8').
+color(c(_, down(_, _)), '#3d7f8c').
 color(c(_, walker), '#d46ad8').
-color(c(_, caught), '#ff4d4d').
 color(c(_, block), '#151b24').
 
-icon(wall, 'delapouite/brick-wall', '#8a919c').
-icon(c(_, box), 'delapouite/wooden-crate', '#3b2a14').
-icon(c(_, imp(_)), 'delapouite/wooden-crate', '#3b2a14').
-icon(c(_, player), 'delapouite/person', '#0d2a30').
-icon(c(_, wait(_)), 'delapouite/person', '#0d2a30').
-icon(c(_, walker), 'lorc/ghost', '#2a0d2b').
-icon(c(_, caught), 'lorc/dread-skull', '#2a0000').
-icon(c(_, block), 'lorc/stone-block', '#c9b99a').
-icon(c(goal, none), 'lorc/targeting', '#4f8a6a').
+icon(wall, 'delapouite/brick-wall', [color('#8a919c')]).
+icon(c(_, box), 'delapouite/wooden-crate', [color('#3b2a14')]).
+icon(c(_, imp(_)), 'delapouite/wooden-crate', [color('#3b2a14')]).
+icon(c(_, p(_, _)), 'delapouite/person', [color('#0d2a30')]).
+icon(c(_, wait(_, _, _)), 'delapouite/person', [color('#0d2a30')]).
+icon(c(_, down(_, _)), 'delapouite/person', [color('#0d2a30'), turn(90)]).
+icon(c(_, walker), 'lorc/ghost', [color('#2a0d2b')]).
+icon(c(_, block), 'lorc/stone-block', [color('#c9b99a')]).
+icon(c(goal, none), 'lorc/targeting', [color('#4f8a6a')]).
 
 % --- game layer ---------------------------------------------------------
 
@@ -66,50 +72,39 @@ overwrites(c(_, none), X) :- X \== wall.       % clear anything but walls
 overwrites(wall, c(_, none)).
 overwrites(c(G, _), c(G, none)).                % objects go on empty floor of their tile
 
-% blocks, dropped by the player from a stock of three that refills slowly
-command(drop(D), D, c(G, player), c(plain, none), c(G, player), c(plain, block)) :-
-    tile(G), direction(D), gain(blocks, -1).
-
-% walking (by key; every move counts), and wandering (by a reaction, below)
-command(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player)) :-
-    tile(G), tile(H), direction(D), gain(moves, 1), move(player).
-command(go(D), D, c(G, player), c(H, box), c(G, wait(D)), c(H, imp(D))) :-
-    tile(G), tile(H), direction(D), gain(moves, 1).
-command(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker)) :-
-    tile(G), tile(H), direction(D).
-r(A, B, C, D, 0.5) :- A = c(_, walker), command(wander, _, A, B, C, D).   % wanderers take it at random
-
+% the player walks toward a held (or tapped) arrow at 8 a second (every move
+% counts), pushes a box by giving it an impulse and waiting, and drops a
+% block toward a WASD key; with no one playing it stands still. A block is
+% back in hand every ten seconds or so (0.025 on each of four bonds).
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
-key(K, all([latest([up, down, left, right]), repeat(180, 90)]), keypress(player, go(D), D)) :- key_dir(K, D).
 drop_key(d, 0). drop_key(s, 1). drop_key(a, 2). drop_key(w, 3).
-key(K, pressed, keypress(player, drop(D), D)) :- drop_key(K, D).
+go(c(G, p(B, L)), c(H, none), c(G, none), c(H, p(B, L)), D) :- tile(G), tile(H), direction(D), gain(moves, 1), swap.
+go(c(G, p(B, L)), c(H, box), c(G, wait(D, B, L)), c(H, imp(D)), D) :- tile(G), tile(H), direction(D), gain(moves, 1).
+drop(c(G, p(B, L)), c(plain, none), c(G, p(B1, L)), c(plain, block)) :- tile(G), B > 0, B1 is B - 1.
+r(A, B, C, D, R, Dir) :- key_dir(K, Dir), go(A, B, C, D, Dir), key(K, G), R = 8 * G.
+r(A, B, C, D, R, Dir) :- drop_key(K, Dir), drop(A, B, C, D), key(K, G), R = 10 * G.
+r(c(G, p(B, L)), X, c(G, p(B1, L)), X, 0.025) :- tile(G), cell(X), B < 3, B1 is B + 1, between(1, 3, L).
 
+% wanderers walk at random
+r(c(G, walker), c(H, none), c(G, none), c(H, walker), 0.5) :- tile(G), tile(H).
 
 meter(boxes, count(c(plain, box))).
 meter(moves, stock(0, 0, 99999)).
 show(boxes, number(2), 'BOXES LEFT', top_left).
 show(moves, number(4), 'MOVES', top_right).
-meter(lives, stock(3, 0, 3)).
-meter(blocks, stock(3, 0, 3)).
-show(lives, pips(3, '#5fd3e8'), 'LIVES', bottom_left).
-show(blocks, pips(3, '#c9b99a'), 'BLOCKS', bottom_right).
+
+character(pusher, c(plain, p(3, 3))).
+spawn(pusher, X, Y) :- rows(Rows), find_in_rows(Rows, '@', X, Y).
+spawn(pusher, X, Y) :- rows(Rows), find_in_rows(Rows, '&', X, Y).
+view(c(_, p(_, _)), 8). view(c(_, wait(_, _, _)), 8). view(c(_, down(_, _)), 8).
+
+happen(inf, world(won), 20) :- count_type(c(plain, box), 0), finish('Every box is on a goal').
+happen(inf, terminal(caught), 20) :- self(T), removed(T), finish('Caught by a wanderer, with no lives left').
 
 % the board, from rows of characters (models/lib/rows.pl)
-include('../lib/game.pl').   % keypress/3
 include('../lib/rows.pl').   % draw_rows/1
 world_size(16, 16).
 begin :- rows(Rows), draw_rows(Rows).
-begin :- start(X, Y), place(player, X, Y).
-start(X, Y) :- rows(Rows), find_in_rows(Rows, '@', X, Y).
-
-% a block back in stock every ten seconds; the endings; and a caught player
-% back at the start (twenty checks a second)
-happen(inf, blocks, 0.1) :- gain(blocks, 1).
-happen(inf, lost, 20) :- measure(lives, V), V =< 0, finish('Caught by a wanderer, with no lives left').
-happen(inf, won, 20) :- measure(boxes, 0), finish('Every box is on a goal').
-happen(inf, respawn, 20) :-
-    locate(player, X, Y), read(X, Y, c(G, caught)), write(X, Y, c(G, none)),
-    start(SX, SY), write(SX, SY, c(plain, player)), place(player, SX, SY).
 
 rows(['################',
        '#      #       #',
@@ -118,7 +113,7 @@ rows(['################',
        '#  ##      ##  #',
        '#   .   $    . #',
        '#      ###     #',
-       '#  w        $  #',
+       '#  w        $& #',
        '#   .   #      #',
        '#      ##      #',
        '#              #',
@@ -131,5 +126,6 @@ legend('#', wall).
 legend(' ', c(plain, none)).
 legend('.', c(goal, none)).
 legend('$', c(plain, box)).
-legend('@', c(plain, player)).
+legend('@', c(plain, none)).            % where the players start
+legend('&', c(plain, none)).
 legend('w', c(plain, walker)).

@@ -109,6 +109,7 @@ canvas#hist{width:100%;height:70px;display:block;background:#08121d;border-radiu
       <button id="reset">Reset</button>
       <label class="ctl" title="Slide icons that move to a neighbouring cell, and turn icons that rotate (inferred from the frames)"><input type="checkbox" id="animate" checked> animate</label>
       <span id="replay-row" hidden>
+        <label class="ctl" title="The character your terminal plays (character/2), or none to watch">Play <select id="character"></select></label>
         <button id="replay" title="Play this game again from its start, with the same seed and inputs">Replay</button>
         <button id="save-replay">Save replay</button>
         <label class="ctl"><input id="load-replay" type="file" accept="application/json" style="width:180px" aria-label="Load a replay"></label>

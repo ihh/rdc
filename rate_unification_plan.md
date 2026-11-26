@@ -344,3 +344,12 @@ the dungeon becomes real-time.
    conditional requests, the line spray, characters and the agent budget.
 6. Models migrated; the corridor and gems retrained; agents start from the
    idle rates.
+
+## Status (2026-11-26)
+
+Done: 1 to 4; 5 except `spray/6` and the networked requests; 6 except
+gems' retraining and agents' starting policy from the idle rates. Removed
+along the way: deferred reactions (a reaction whose body ran script goals
+when it fired, which let a reaction read the game) and `input/2`. Rates
+that read indicators keep a module to the uniformized kernel, so gems,
+pusher and dungeon now run there.

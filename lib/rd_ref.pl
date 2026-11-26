@@ -102,6 +102,4 @@ ref_generator(Model, Entries) :-
 bind_time(V, _, V) :- var(V), !.
 bind_time((A,B), N, (A1,B1)) :- !, bind_time(A, N, A1), bind_time(B, N, B1).
 bind_time(time(T), N, T = N) :- !.
-bind_time(input(I, V), _, V = X) :- !,                   % the current game input, 0 unless set
-    ( nb_current(rd_input_values, Vs), memberchk(I-X0, Vs) -> X = X0 ; X = 0.0 ).
 bind_time(G, _, G).

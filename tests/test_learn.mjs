@@ -103,7 +103,7 @@ const vEnv = await mkEnv(), held = Array.from({ length: 12 }, (_, i) => 9001 + i
 let best = 0;
 for (const s of held) {
   vEnv.reset(s);
-  const grid = vEnv.sim.grid(), me = vEnv.game.byId.get('player').site;
+  const grid = vEnv.sim.grid(), me = vEnv.game.terminal(0).site;
   best += Math.abs([...grid].findIndex(x => decode(meta.cell_type, x) === 'coin') - me);
 }
 best /= held.length;
@@ -113,8 +113,8 @@ let rLen = 0, rRet = 0;
 for (const s of held) {
   vEnv.reset(s);
   for (let n = 0; n < policy.learn.episode_limit; n++) {
-    const a = vEnv.agents()[0], r = vEnv.step(new Map([[a.channel, [rng() < 0.5, rng() < 0.5]]]));
-    rRet += r.rewards.get(a.channel); rLen++; if (r.done) break;
+    const a = vEnv.agents()[0], r = vEnv.step(new Map([[a.terminal, [rng() < 0.5, rng() < 0.5]]]));
+    rRet += r.rewards.get(a.terminal); rLen++; if (r.done) break;
   }
 }
 const vEnvs = [vEnv]; for (let i = 0; i < 3; i++) vEnvs.push(await mkEnv());

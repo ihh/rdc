@@ -61,23 +61,17 @@
     function playLoad(path, text) {
       log = [];
       if (text !== undefined) write('/rdc/' + path, text);
-      const r = swipl.prolog.query('catch((atom_string(F, P), rd_play:play_load(F, C), C = _{begin: B, happen: H, key: K}), E, (print_message(error, E), fail))', { P: path }).once();
+      const r = swipl.prolog.query('catch((atom_string(F, P), rd_play:play_load(F, C), C = _{begin: B, happen: H}), E, (print_message(error, E), fail))', { P: path }).once();
       if (!r.success) throw new Error('could not load the model for play\n' + log.slice(-5).join('\n'));
-      return (play.counts = { begin: r.B, happen: r.H, key: r.K });
+      return (play.counts = { begin: r.B, happen: r.H });
     }
     function playSeed(seed) { swipl.prolog.query('rd_play:play_seed(S)', { S: seed }).once(); }
-    function playRun(kind, i) {
-      const r = swipl.prolog.query('rd_play:play_run(K, I, J)', { K: kind, I: i }).once();
+    // a script for terminal `self` (-1: the world)
+    function playRun(kind, i, self = -1) {
+      const r = swipl.prolog.query('rd_play:play_run(K, I, S, J)', { K: kind, I: i, S: self }).once();
       if (!r.success) throw new Error(`${kind} ${i} failed: ` + log.slice(-3).join(' '));
       const out = JSON.parse(String(r.J));
       if (!Array.isArray(out)) throw new Error(`${kind} ${i}: ${out.error}`);
-      return out;
-    }
-    function playReact(text, x1, y1, x2, y2) {
-      const r = swipl.prolog.query('rd_play:play_react(T, X1, Y1, X2, Y2, J)', { T: text, X1: x1, Y1: y1, X2: x2, Y2: y2 }).once();
-      if (!r.success) throw new Error('reaction failed: ' + log.slice(-3).join(' '));
-      const out = JSON.parse(String(r.J));
-      if (!Array.isArray(out)) throw new Error('reaction: ' + out.error);
       return out;
     }
     function playPaint(tool, x, y) {
@@ -87,7 +81,7 @@
       if (!Array.isArray(out)) throw new Error('paint: ' + out.error);
       return out;
     }
-    const play = { load: playLoad, seed: playSeed, run: playRun, react: playReact, paint: playPaint, counts: { begin: 0, happen: 0, key: 0 } };
+    const play = { load: playLoad, seed: playSeed, run: playRun, paint: playPaint, counts: { begin: 0, happen: 0 } };
     return { compile, query, play };
   }
   const api = { create };

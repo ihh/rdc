@@ -866,8 +866,8 @@ and `model.json` equal up to how SWI-Prolog versions spell floats.
 When cells are drawn as tiles (icons, a view, or sight), the viewer animates
 what it can infer from one frame to the next, and nothing in the simulation
 changes for it: an icon that leaves a cell and appears in exactly one
-neighbouring cell slides there over 90 ms, and an icon whose `rotate/2,3`
-angle changes turns. "The same icon" means the same art and colour, so a move
+neighbouring cell slides there over 90 ms, and an icon whose angle
+(`icon/3`'s `face/1` and `turn/1`) changes turns. "The same icon" means the same art and colour, so a move
 that also changes the state but keeps the icon still slides. Moves it cannot
 pair up (several hops between frames, crossings, a change of icon) jump as
 before. The "animate" box turns it off, as does the browser's reduced-motion
@@ -909,17 +909,16 @@ gives the exact rules.
 `palette/1` limits the built-in tools to the states it lists. Beside them, a
 model may write tools in Prolog: each name in `paint(Tool, X, Y) :- Body` is
 a palette entry, and its body runs at each site its brush or spray covers,
-with the reads and effects of a trigger (all or none). The built-in tools,
-with `overwrites/2` and `supply/3`, could themselves be written this way, at
-a cost: a model with `paint/3` is a game (it ticks in real time and runs its
-triggers in Prolog), and each site costs a Prolog call (about 0.1 ms). In
-`models/test/stamp.pl` a tool named `plus` stamps a plus of five blocks, if
-all five cells are empty, and spends one from a stock meter:
+with the reads and effects of a world script (all or none). The built-in
+tools, with `overwrites/2` and `supply/3`, could themselves be written this
+way, at a cost: a model with `paint/3` is a game (it ticks in real time and
+runs its scripts in Prolog), and each site costs a Prolog call (about 0.1
+ms). In `models/test/stamp.pl` a tool named `plus` stamps a plus of five
+blocks, if all five cells are empty:
 
 ```prolog
 paint(plus, X, Y) :-
     forall(plus(DX, DY), ( X1 is X + DX, Y1 is Y + DY, read(X1, Y1, empty) )),
-    gain(stamps, -1),
     forall(plus(DX, DY), ( X1 is X + DX, Y1 is Y + DY, write(X1, Y1, block) )).
 ```
 
@@ -928,136 +927,162 @@ A stamp is best used with brush radius 0, which runs it once per click.
 ### Games
 
 The game layer, like the painting tools, edits the board between simulation
-slices and leaves `model.wasm` unchanged (spec section H; design study in
-`spec/game-layer-design.md`). `models/games/pusher.pl` is a playable example,
-listed first in the viewer: arrow keys push boxes onto goals while wanderers,
-whose own rule takes the same kind of walking command at random, roam the
-floor.
+slices and leaves `model.wasm` unchanged (spec section H; the design is
+`rate_unification_plan.md`). The world is the board, its reactions and the
+world timers. Terminals connect to it, each with a cursor, meters, a
+keyboard, a memory of what it has seen and timers of its own, driven by a
+person, an agent or a script. Reactions never see a terminal. They read the
+keys of the terminal whose cursor stands on their source cell through
+indicators in their rates, and reach terminals only through side effects.
+`models/games/pusher.pl` is a playable example: arrow keys push boxes onto
+goals while wanderers roam the floor.
 
 ```prolog
-command(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player)) :-
-    tile(G), tile(H), direction(D), move(player).   % a named two-cell rewrite; the cursor goes along
-command(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker)) :-
-    tile(G), tile(H), direction(D).
-r(A, B, C, D, 0.5) :-                               % an NPC: a reaction calling its action
-    A = c(_, walker), command(wander, _, A, B, C, D).
-r(c(G, wait(_)), c(H, none), c(G, none), c(H, player), 12.5) :-
-    move(player).                                   % after a push, the player steps into the gap
-key(K, all([latest([up, down, left, right]), repeat(180, 90)]), keypress(player, go(D), D)) :-
-    key_dir(K, D).                                  % a key's goal applies the command at the cursor
-meter(boxes, count(c(plain, box))).
-world_size(16, 16).
-begin :- rows(Rows), draw_rows(Rows).               % when the game starts
-begin :- start(X, Y), place(player, X, Y).
-happen(inf, won, 20) :- measure(boxes, 0), finish('Every box is on a goal').
+go(c(G, p(B, L)), c(H, none), c(G, none), c(H, p(B, L)), D) :-   % a step; the cursor goes along
+    tile(G), tile(H), direction(D), gain(moves, 1), swap.
+go(c(G, p(B, L)), c(H, box), c(G, wait(D, B, L)), c(H, imp(D)), D) :-   % a push
+    tile(G), tile(H), direction(D), gain(moves, 1).
+r(A, B, C, D, R, Dir) :- key_dir(K, Dir), go(A, B, C, D, Dir), key(K, G), R = 8 * G.
+r(c(G, wait(D, B, L)), c(H, none), c(G, none), c(H, p(B, L)), 50.0, D) :- swap.   % into the gap
+r(c(G, walker), c(H, p(_, 1)), c(G, walker), c(H, none), 1.0) :- remove(target).  % caught
+character(pusher, c(plain, p(3, 3))).
+spawn(pusher, X, Y) :- rows(Rows), find_in_rows(Rows, '@', X, Y).
+happen(inf, world(won), 20) :- count_type(c(plain, box), 0), finish('Every box is on a goal').
+happen(inf, terminal(caught), 20) :- self(T), removed(T), finish('Caught by a wanderer, with no lives left').
 ```
 
-Game logic is ordinary Prolog in triggers. `begin :- Body` runs when the game
-starts, each clause on the board the previous one left. `happen(Shape, Owner,
-Rate) :- Body` runs when the owner's clock rings: gamma waits of shape Shape
-(`inf` is regular, 1 exponential) and mean 1/Rate. A trigger's body may read
-the game with `read(X, Y, State)` (the board; with X and Y unbound, every
-site that matches), `locate(Cursor, X, Y)`, `measure(Meter, Value)` and
-`count_type(Pattern, N)` (the number of sites in states matching Pattern), and
-act with `write(X, Y, State)`, `place(Cursor, X, Y)` (a cursor is made the
-first time it is placed), `gain(Meter, N)`, `say(Text)` (a message the player
-must acknowledge while the world runs on), `pause(Text)` (likewise, with the
-world stopped) and `finish(Text)` (the game ends with Text). The effects are
-performed as Prolog output is, in the order they are called, so effects
-inside `forall/2` count; they apply if the body succeeds, all of them or
-none (none if a stock meter would go below its minimum). The triggers run
-while the game is played, on the WebAssembly build of SWI-Prolog that also
-compiles models in the browser (`lib/rd_play.pl`, through
-`viewer/compiler/rdc_core.js`): about 0.1 ms a run, with the board, cursors
-and meters reached through functions the game provides.
+A player is a state whose rates read keys. `key(K, G)` and `idle(G)` in a
+reaction's proof give G = 1 where a cursor stands and its terminal has key K
+active, or where no cursor stands, so one clause can say what a cell does
+when steered and when not (`models/test/indicators.pl`):
+
+```prolog
+r(me, empty, empty, me, R, Dir) :- direction(Dir), swap,
+    ( key_dir(K, Dir), key(K, G), R = 10 * G ; idle(G), R = 0.5 * G ).
+```
+
+A key is active while held, or after a tap until the cell processes it (an
+outcome whose rate reads a key fires there, releasing every latch at the
+cell) or the latch expires (`key_latch(K, Ms)`, 250 ms by default). Each
+site has a mask (cursor, keys held, keys latched) that the game layer writes
+before each slice and the kernel reads at an attempt's source site. Rates
+that read indicators are thinned against their bound with each indicator at
+1, on the uniformized kernel. `tests/test_indicators.mjs` checks the kernel
+(idle wandering, a cursor without keys standing still, a held key stepping
+at 10 a unit with its mask following, a tap giving one step) and the game
+layer (holding, releasing and tapping arrow keys). Site reactions read them
+too (`models/test/indicators_site.pl`): rows are tabulated per corner (each
+indicator the site clauses read at 0 or 1), the kernel finds a site's corner
+from its mask, and a spike coefficient gated by a key acts only where the key
+is active. Build such a rate with `=` (`R = 5 * G`), not `is`, as with
+`basis/2`.
+
+Reactions affect terminals through four side effects, recorded in the proof
+like any other part of an outcome's identity. When the outcome fires on
+sites (i, j): `gain(Meter, N)` adds N to the meter of the terminal whose
+cursor is at i (the source; nothing if there is none), `all_gain(Meter, N)`
+adds it to every terminal's, `swap` moves a cursor at i to j and one at j to
+i, taking their masks along, and `remove(source)` or `remove(target)` takes
+the cursor there off the board for good. There is no gain to the target, and
+reactions never read meters, so meters are not hidden simulation state. The
+kernel keeps a cursor map and each terminal's site in module memory and
+counts the gains when such outcomes fire (6 instructions per gain, only for
+those outcomes); the layer reads the cursors back and collects the gains
+after each slice (`tests/test_cursor_effects.mjs`, on every kernel).
+`gain/2` may be called anywhere in a reaction's proof, helper predicates
+included, and proofs that reach the same new states with different gains are
+different events: their rates add, and a firing commits to one of them, with
+its gains (`( all_gain(m, 1) ; all_gain(m, 2) )` scores 1 or 2 at random).
+
+A terminal joins as a character: `character(Name, State)` with
+`spawn(Name, X, Y)`, in order of preference, puts its cursor on the first
+spawn cell holding no cursor and writes the character's state there, as one
+act. Cursors never share a cell, and a terminal that finds no free spawn
+cell watches (`spectators(whole_board)`, the default). `agents(Name, N)`
+allows N agent terminals of a character. Death is permanent: a removed
+cursor plays no more, and lives belong in the cell's state (gems'
+`player(Stones, Lives)`). With `remove_cursor_if_unresponsive`, a cursor on a
+state none of whose rates reads a key is removed, unless
+`may_be_unresponsive(State)` spares it (gems' stunned player, who gets up
+again).
+
+Game logic is ordinary Prolog in scripts. `begin :- Body` runs when the
+world starts, each clause on the board the previous one left.
+`happen(Shape, Owner, Rate) :- Body` runs when the owner's clock rings:
+gamma waits of shape Shape (`inf` is regular, 1 exponential) and mean
+1/Rate, for `world(Name)` one clock, for `terminal(Name)` one per terminal,
+whose body runs with `self(T)` its terminal. A script may read the game with
+`read(X, Y, State)` (the board; with X and Y unbound, every site that
+matches), `self(T)`, `locate(T, X, Y)`, `removed(T)`, `cursor_at(X, Y, T)`,
+`measure(T, Meter, Value)`, `count_type(Pattern, N)` and `stage(S)`, and act
+with `write(X, Y, State)`, `place(T, X, Y)`, `remove_cursor(T)`,
+`gain(T, Meter, N)`, `all_gain(Meter, N)`, `say(Text)` (a message to
+acknowledge while the world runs on), `pause(Text)` (likewise, with the world
+stopped) and `finish(Text)` (in a terminal timer, that terminal's session
+ends; in a world timer, the world). A script acts only on its own terminal.
+The effects are performed as Prolog output is, in the order they are called,
+so effects inside `forall/2` count; they apply if the body succeeds, all of
+them or none (none if a stock meter would go below its minimum or a cursor
+would land on another's cell). The scripts run while the game is played, on
+the WebAssembly build of SWI-Prolog that also compiles models in the browser
+(`lib/rd_play.pl`, through `viewer/compiler/rdc_core.js`): about 0.1 ms a
+run, with the board, terminals and meters reached through functions the game
+provides.
 
 The bodies games write most often never reach Prolog. The pattern compiler
-(`lib/rd_pattern.pl`) turns a trigger whose body is a straight line of
-deterministic steps (find a cursor, read a cell there with a pattern, test a
-meter or a count, compute, write, place, gain, show a message, or apply an
-command with `keypress/3`) into a small program the game runs in JavaScript
+(`lib/rd_pattern.pl`) turns a script whose body is a straight line of
+deterministic steps (read the terminal or its cursor, read a cell with a
+pattern, test a meter or a count, compute, write, place, gain, show a
+message) into a small program the game runs in JavaScript
 (`runtime/rd_fast.mjs`). A variable bound by a read pattern becomes a table
 from the code read, and a call to a pure predicate with one answer is
-evaluated at compile time. Every happen/3 clause and key goal of the bundled
-games compiles; 3,000 ticks of pusher take 43 ms instead of 362. Anything
-else runs in Prolog as before, and `tests/test_game.mjs` runs both ways on
-every trigger and checks that the effects agree.
-
-A reaction may use them too. Its body is split at the first top-level goal
-that reads or changes the game: the goals before it are tabulated as usual
-and must fix the rate, and the rest runs in Prolog when the outcome fires, on
-the board as it is then, writing C and D at the two sites if it succeeds.
-While the rest fails, nothing happens, which is the same law as thinning. The
-event-driven kernel stops at each such event (the outcome records its two
-sites and sets the stop time to now) and the game layer runs the rest before
-going on, so the law stays exact; the module is held to an event-driven
-kernel. In `models/test/react.pl` a seed scores and puts a flower at the
-origin only while the score is below 5:
-
-```prolog
-r(seed, X, empty, X, 1.0) :- cell(X), measure(score, V), V < 5, gain(score, 1), write(0, 0, flower).
-```
-
-A rate that depends on the game (bound only by the rest) is rejected for
-now.
+evaluated at compile time. Every timer of the bundled games compiles.
+Anything else runs in Prolog, and `tests/test_game.mjs` runs both ways on
+every script and checks that the effects agree. Reactions cannot call
+scripts' goals: a reaction that reads the game is rejected.
 
 `models/games/gems.pl` uses the rest of the layer: a 40×40 cave generated by
 a `begin/0` clause that writes every site from a hash of its coordinates,
-seen through `view(player, 7)` and drawn with icons (`icon(gem,
-'lorc/cut-diamond', '#7fd4ff')`, from game-icons.net under CC BY 3.0, fetched
-from a fixed commit of their repository); hunters that crawl along their
-heading (an `r/6` reaction calling their action, the heading as its
-direction); stones dropped with WASD, an ordinary command that spends from a
-stock meter (`gain(stones, -1)` in its body, refused when the stock is
-empty), refilled by a trigger (`happen(inf, stones, 0.25) :- gain(stones,
-1).`); and three lives, a stock meter that the catching reaction takes from
-(`r(h(D), player, h(D), hurt, 4.0) :- gain(lives, -1).`). Two more triggers,
-checked twenty times a second, end the game and put a caught player back at
-the start:
+seen through `view(player(_, _), 7)` (what a terminal sees follows the state
+under its cursor) and drawn with icons from game-icons.net under CC BY 3.0,
+fetched from a fixed commit of their repository. `icon(State, Icon,
+Options)` draws every matching clause, so the player carries a small stone
+while it has one:
 
 ```prolog
-happen(inf, lost, 20) :- measure(lives, V), V =< 0, finish('The hunters caught you').
-happen(inf, respawn, 20) :-
-    locate(player, X, Y), read(X, Y, hurt), write(X, Y, floor), write(2, 2, player), place(player, 2, 2).
+icon(player(_, _), 'delapouite/person', [color('#5fd3e8')]).
+icon(player(S, _), 'lorc/stone-block', [color('#c9b99a'), scale(0.35), at(0.3, 0.3)]) :- S > 0.
+icon(h(D), 'lorc/ghost', [color('#e07ae6'), face(D)]).
 ```
 
-Clauses that ring at the same moment run in clause order, so the ending
-comes before the respawn.
+Hunters crawl along their heading (`r/6`, the heading as the direction),
+stun the player they face and catch them the third time
+(`r(h(D), player(_, 1), h(D), remains, 16.0, D) :- remove(target).`);
+stones dropped with WASD come from the player's state. A terminal timer ends
+a caught player's session, and a world timer ends the world when the gems
+are gone. 7,200 ticks with two terminals take 0.2 ms a tick.
 
-Key presses arrive on channels. A channel is who is acting: a keyboard now,
-a pointer and painting tools later. By default each cursor has a channel of
-its own name, which plays it, and the viewer's keyboard is the channel
-`player`, so a single-player game needs nothing more. Each channel has its
-own key state, the key bindings are evaluated for each, and a key's goal
-finds the cursor its channel plays with `playing(Cursor)`; the replay log
-keeps each event's channel. In `models/test/duo.pl` two keyboards move two
-players with the same keys and command:
-
-```prolog
-key(K, pressed, ( playing(C), keypress(C, go(D), D) )) :- key_dir(K, D).
-```
-
-For learned agents (`agent_training_plan.md`; training is being built,
-`agent_implementation_plan.md`),
+For learned agents (`agent_training_plan.md`),
 `drive(Policy, State, Features)` says which policy plays a state and what it
-knows of itself, and `reward(Channel, Meter)` the meter an agent on that
-channel maximizes; both compile into `model.json`. `stage(S)` reads the
-trainer's curriculum stage (1 in ordinary play). `runtime/rd_env.mjs` runs a
-game as a training environment, headless: an agent (a channel) observes its
-cursor's view, each cell an r x r patch of what the display draws with
-visible and remembered flags, and a side vector of its keys (held, time since
-pressed, time since released), the shown meters and a waiting message; it
-acts by holding keys for a decision interval (six ticks), and its reward is
-its meter's change (`tests/test_env.mjs`, on gems, with `gem_seeker`).
-A trainer file includes a game and declares, per policy, its network,
-`policy_value(Policy, Layers)`, and how it learns, `learn(Policy, ppo(Options))`;
-compiling it (`models/games/gems_train.pl`) also writes `agent.json`
-(`lib/rd_agent.pl`): the input inferred from the game (the view, the keys, the
-shown meters and their ranges, the features), every layer's shape and
-parameters (43,049 for gem_seeker), the memory to train, the options with
-defaults filled and schedule predicates such as `rate_at(Step, R)` tabulated
-every thousand steps, and an interface signature, a hash of what the network's
-shape depends on, so that an agent loads only into worlds where it fits
+knows of itself, and `reward(Policy, Meter)` the meter whose gains reward
+it; both compile into `model.json`. `stage(S)` reads the trainer's
+curriculum stage (1 in ordinary play). `runtime/rd_env.mjs` runs a game as a
+training environment, headless: an agent is a terminal, joined as each
+character a policy plays. It observes its cursor's view, each cell an r x r
+patch of what the display draws with visible and remembered flags, and a
+side vector of the meters terminal scripts read with `measure/3`, the count
+meters and a waiting message; it acts by holding the keys rates read for a
+decision interval (six ticks), and its reward is its reward meter's change
+(`tests/test_env.mjs`, on gems, with `gem_seeker`). A trainer file includes
+a game and declares, per policy, its network, `policy_value(Policy,
+Layers)`, and how it learns, `learn(Policy, ppo(Options))`; compiling it
+(`models/games/gems_train.pl`) also writes `agent.json` (`lib/rd_agent.pl`):
+the input inferred from the game (the view, the keys, the observed meters
+and their ranges, the features), every layer's shape and parameters (41,321
+for gem_seeker), the memory to train, the options with defaults filled and
+schedule predicates such as `rate_at(Step, R)` tabulated every thousand
+steps, and an interface signature, a hash of what the network's shape
+depends on, so that an agent loads only into worlds where it fits
 (`tests/test_agent.mjs`). The CPU reference of learning is
 `runtime/rd_nn_ref.mjs` (the network's forward and backward passes, the
 clipped PPO loss over key presses, advantages, Adam, written one observation
@@ -1067,8 +1092,8 @@ when its logit is positive). `lib/rd_learn_ref.pl` writes the forward pass,
 the loss and the advantages again in Prolog. `tests/test_learn.mjs` checks the
 gradients against finite differences and the JavaScript against the Prolog on
 tiny networks, then trains `models/test/corridor.pl`, a corridor with the coin
-at either end: the walker reaches the coin in the fewest moves after about
-2,000 decisions (a second or two), against 18 for a random presser.
+at either end: the walker reaches the coin in close to the fewest moves after
+about 3,000 decisions (two seconds), against 11 for a random presser.
 `runtime/rd_gpu_nn.mjs` runs the same network on the GPU: WGSL generated
 from `agent.json`, one kernel per layer and pass, the gradient summed over
 the batch in partial sums (no atomics), then the clip and Adam. It takes any
@@ -1080,9 +1105,7 @@ reference, for tiny networks, the corridor's and gem_seeker's, then runs the
 whole training loop on the GPU in node and learns the corridor.
 `rd_ppo.mjs` takes either learner (`CpuLearner`, `GpuLearner`) and acts on
 all its games as one batch. `node tools/train_bench.mjs gpu|cpu` measures
-training speed on gem_seeker: 1,260 decisions a second with the GPU against
-170 on the CPU reference, of which the games themselves take 1.2 s per
-2,048 decisions on one thread.
+training speed on gem_seeker.
 `viewer/train.html` is the trainer page (linked from the viewer): pick a
 trainer file (any bundled model with `policy_value/2`), and a worker
 (`viewer/train-worker.js`) compiles it and trains its policy with
@@ -1093,105 +1116,41 @@ positive), and keeps checkpoints: the best validation is saved in the
 browser's IndexedDB automatically, and checkpoints download and load as
 files; one restores only into the same network (signature and layer list).
 The agent's tiles are drawn as the viewer draws them (`runtime/rd_appearance.mjs`:
-colour, hashed where `color/2` is silent, icon, tint, angle), by
-`runtime/rd_atlas.mjs` on an OffscreenCanvas in the worker, from icon bitmaps
-the page decodes. `tests/test_trainer.mjs` tests the trainer under node;
-`tests/test_train_page.mjs` drives the page in headless Chrome (with the
-`puppeteer-core` test dependency; skipped without it or without Chrome):
-the corridor learns in the browser on the GPU and resumes from IndexedDB in
-a fresh page. The games can run in rollout workers (`viewer/rollout-worker.js`,
-`runtime/rd_rollout.mjs`), which have no Prolog: when every trigger and key
-goal has a straight-line program, the trainer's worker runs `begin/0` for
-each new game and sends the worker its effects as a begin script
-(`Game.beginScript`), which rebuilds the same board; each worker acts with its
-own CPU copy of the network and sends one rollout per update
-(`tests/test_rollout.mjs`). Replay plays a game again from its seed (which also
-seeds the triggers' clocks and Prolog's random numbers) and its log of keys,
-acknowledgements and painting; Save replay writes that log as JSON.
-`models/lib/rows.pl` draws a board from rows of characters with the model's
-`legend(Char, State)`, in Prolog that any model can include.
+colour, hashed where `color/2` is silent, and each icon with its tint, scale,
+offset and angle), by `runtime/rd_atlas.mjs` on an OffscreenCanvas in the
+worker, from icon bitmaps the page decodes. `tests/test_trainer.mjs` tests the
+trainer under node; `tests/test_train_page.mjs` drives the page in headless
+Chrome (with the `puppeteer-core` test dependency; skipped without it or
+without Chrome): the corridor learns in the browser on the GPU and resumes
+from IndexedDB in a fresh page. The games can run in rollout workers
+(`viewer/rollout-worker.js`, `runtime/rd_rollout.mjs`), which have no Prolog:
+when every timer has a straight-line program, the trainer's worker runs
+`begin/0` for each new game and sends the worker its effects as a begin
+script (`Game.beginScript`), which rebuilds the same board; each worker acts
+with its own CPU copy of the network and sends one rollout per update
+(`tests/test_rollout.mjs`). Replay plays a game again from its seed (which
+also seeds the timers' clocks and Prolog's random numbers) and its log of
+joins, keys, acknowledgements and painting; Save replay writes that log as
+JSON. `models/lib/rows.pl` draws a board from rows of characters with the
+model's `legend(Char, State)`, in Prolog that any model can include.
 
-`models/games/dungeon.pl` gives your cell a clock
-(`clock(me(_), 30, 1.25)`). A rate of 1 is once a second of real time; the
-dungeon runs at a fifth of its natural speed because its rates go through
-`slow(R0, R) :- R is R0 / 5.`, which is ordinary Prolog. A
-clock of shape 1 gives exponential waits, so a player can update at an NPC's
-rate with a clock computed from that rate in Prolog. It is drawn with line of sight
-(`sight/2`, `transparent/1`, `remember/1`) and icons that turn with their
-heading (`rotate/3`). Space fires a bolt the way you face: four bindings,
-`key(space, pressed, keypress(player, fire, D)) :- direction(D)`, of which only the
-one for your heading finds a `fire` command. A command is an ordinary
-relation the model defines; `keypress(Cursor, Name, Dir)` (`models/lib/game.pl`,
-plain Prolog) applies its first answer at the cursor, so a player's edit is a
-two-cell rewrite the kernel could make itself, and an NPC of the same kind can
-do anything a player can. A key's goal can be any trigger, and the answers of
-`key/3` are found at compile time. Meters belong to the game layer, so NPCs
-pay no costs.
-Game inputs:
-`input(wind, W)` in a rate with `input_key(wind, g)` makes a rate follow a
-held key (thinning, exact because inputs change only between ticks).
-`models/test/arcade.pl` exercises it.
-
-Key and idle indicators: `key(K, G)` and `idle(G)` in a reaction's proof
-give G = 1 where a cursor stands and its channel has key K active, or where
-no cursor stands, so one clause can say what a cell does when steered and
-when not (`models/test/indicators.pl`):
-
-```prolog
-r(me, empty, empty, me, R, Dir) :- direction(Dir), move(player),
-    ( key_dir(K, Dir), key(K, G), R = 10 * G ; idle(G), R = 0.5 * G ).
-```
-
-A key is active while held, or after a tap until the cell processes it (an
-outcome whose rate reads a key fires there, releasing every latch at the
-cell) or the latch expires (`key_latch(K, Ms)`, 250 ms by default). Each
-site has a mask (cursor, keys held, keys latched) that the game layer writes
-between slices and the kernel reads at an attempt's source site; a cursor
-that moves with an outcome carries its mask at once. Rates that read
-indicators are thinned against their bound with each indicator at 1, on the
-uniformized kernel. `tests/test_indicators.mjs` checks the kernel (idle
-wandering, a cursor without keys standing still, a held key stepping at 10 a
-unit with its mask following, a tap giving one step) and the game layer
-(holding, releasing and tapping arrow keys). Site reactions read them too
-(`models/test/indicators_site.pl`): rows are tabulated per corner (each
-indicator the site clauses read at 0 or 1), the kernel finds a site's corner
-from its mask, and a spike coefficient gated by a key acts only where the key
-is active. Build such a rate with `=` (`R = 5 * G`), not `is`, as with
-`basis/2`.
+`models/games/dungeon.pl` runs at a fifth of its natural speed because its
+rates go through `slow(R0, R) :- R is R0 / 5.`, which is ordinary Prolog
+(a rate of 1 is once a second of real time). It is drawn with line of sight
+(`sight/2`, `transparent/1`, `remember/1`) and icons that face their
+heading (`icon(wolf(D), 'lorc/wolf-head', [color('#d9a3ff'), face(D),
+turn(-90)])`, the art corrected by `turn/1`). Space fires a bolt the way
+you face: `r(me(D, B, L), floor, me(D, B1, L), bolt(D), R, D) :- B > 0, B1
+is B - 1, key(space, G), R = 10 * G.`, the bolts carried in your state.
 
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On
-hex worlds the viewer draws hexagonal tiles, and sight and icon rotation
-follow the hex geometry.
-
-A cursor is a site held by the layer, independent of the state there. It
-moves when an outcome whose proof called `move(Cursor)` happens on its site,
-in a reaction or a command applied by `keypress/3`: on one of the two sites, it moves to
-the other. A firing elsewhere leaves it alone, so an NPC that shares the
-player's command does not drag the cursor. `place/3` in a trigger also moves
-it. Like gains, moves are part of an outcome's identity. The kernel keeps
-each cursor's site in module memory and moves it as such outcomes fire, so a
-cursor follows every hop within a slice (the attempt's two sites go to two
-globals before each firing, only in modules that use `move/1`). There is no
-notion of control in the simulation: an NPC is a state whose own reactions
-call its commands, and the player is a state of its own kind (`walker(me)`
-beside `walker(npc)`) without them, written in ordinary Prolog.
-`runtime/rd_game.mjs` runs the tick loop (input, key goals, simulation to the
-tick's end with the triggers' clocks ringing on the way, gains, meters) at 60
-ticks a second and has no DOM code.
-
-Scoring is written where it happens: `gain(Meter, N)` is an ordinary goal,
-callable anywhere in a reaction's or action's proof, helper predicates
-included. `r(bolt(_), V, floor, floor, 30.0) :- prey(V, P), gain(score, P).`
-scores each kill by the prey's value. An outcome's identity includes the gains
-of its proof, so proofs that reach the same new states with different gains
-are different events: their rates add, and a firing commits to one of them,
-with its gains (`( gain(m, 1) ; gain(m, 2) )` scores 1 or 2 at random). The
-kernel adds the gains to counters when such an outcome fires (6 instructions
-per gain, only for those outcomes; models without `gain/2` compile to the same
-bytes as before), and the game layer collects them after each slice. In a
-command, `gain(bolts, -1)` spends a bolt, and the key press does nothing when
-the stock is empty.
+hex worlds the viewer draws hexagonal tiles, and sight and icon facing
+follow the hex geometry. The viewer's terminal joins as the character chosen
+in its Play menu, or watches. `runtime/rd_game.mjs` runs the tick loop
+(joins and keys, the simulation to the tick's end with the timers ringing on
+the way, cursors, latches and gains read back after each slice, meters) at
+60 ticks a second and has no DOM code.
 
 ## Pure Prolog simulator
 

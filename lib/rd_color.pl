@@ -68,21 +68,42 @@ compile_init(Model, CT, Init) :-
     ;   Init = [] ).
 
 %!  compile_icons(+Model, +CT, -Json)
-%   icon(Pattern, Icon) and icon(Pattern, Icon, Color), in clause order: the
-%   first clause whose pattern matches a state gives its icon. Icon is a path
-%   in the game-icons.net collection ('lorc/ghost', CC BY 3.0) or url(Address).
-%   The colour defaults to black or white, whichever contrasts with color/2.
+%   icon(State, Icon, Options): every clause matching a state is drawn, in
+%   clause order (and a clause's answers in the order found), so a cell can
+%   carry several icons. Icon is a path in the game-icons.net collection
+%   ('lorc/ghost', CC BY 3.0) or url(Address). Options: color(C) (the icon's
+%   colour; otherwise black or white, whichever contrasts with color/2),
+%   scale(S) (of the cell), at(DX, DY) (offset in cells), turn(Degrees)
+%   (clockwise), face(Dir) (turned from facing up to face direction Dir).
+%   Json: { images: [Src, ...], states: [[Code, [Draw, ...]], ...] }.
 compile_icons(Model, CT, Json) :-
     model_hclauses(Model, hclauses(HCs, _)),
-    findall(hc(H,B,L), ( member(hc(H,B,L), HCs), ( functor(H, icon, 2) ; functor(H, icon, 3) ) ), ICs),
+    forall(( member(hc(H0, _, L0), HCs), functor(H0, icon, 2) ),
+           rd_error(icon_needs_options, line(L0, H0)-'icon(State, Icon, Options), e.g. [color(C)]')),
+    findall(H-B-L, ( member(hc(H,B,L), HCs), functor(H, icon, 3) ), ICs),
     (   ICs == [] -> Json = null
-    ;   findall(_{ cases: Cs, src: Src, color: Col },
-                ( member(hc(H, B, L), ICs), copy_term(H-B, H1-B1),
-                  ( H1 = icon(P, I) -> C = null ; H1 = icon(P, I, C) ),
-                  icon_src(I, L, Src),
-                  ( C == null -> Col = null ; format(string(Col), '~w', [C]) ),
-                  pattern_cases(Model, CT, P, B1, Cs), Cs \== [] ),
-                Json) ).
+    ;   model_module(Model, M),
+        run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
+        findall(S-Ds, ( member(S, Ss),
+                        findall(I-O-L, ( member(H-B-L, ICs), copy_term(H-B, icon(S1, I, O)-B1), \+ S1 \= S, S1 = S,
+                                         run_bounded(Model, findall(I-O, M:B1, IOs), icon/3), member(I-O, IOs) ), Ds),
+                        Ds \== [] ), SDs),
+        findall(Src, ( member(_-Ds, SDs), member(I-_-L, Ds), icon_src(I, L, Src) ), Srcs0), list_to_set(Srcs0, Images),
+        findall([Code, Draws], ( member(S-Ds, SDs), encode(CT, S, C), format(string(Code), '~w', [C]),
+                                 findall(D, ( member(I-O-L, Ds), icon_draw(Images, I, O, L, D) ), Draws) ), States),
+        Json = _{ images: Images, states: States } ).
+
+icon_draw(Images, I, O, L, D) :-
+    icon_src(I, L, Src), nth0(K, Images, Src),
+    ( is_list(O) -> true ; rd_error(bad_icon_options, line(L, O)) ),
+    D0 = _{ image: K, color: null, scale: 1, dx: 0, dy: 0, turn: 0, face: null },
+    foldl(icon_option(L), O, D0, D).
+icon_option(_, color(C), D0, D) :- !, format(string(S), '~w', [C]), D = D0.put(color, S).
+icon_option(_, scale(S), D0, D) :- number(S), S > 0, !, D = D0.put(scale, S).
+icon_option(_, at(X, Y), D0, D) :- number(X), number(Y), !, D = D0.put(_{ dx: X, dy: Y }).
+icon_option(_, turn(T), D0, D) :- number(T), !, D = D0.put(turn, T).
+icon_option(_, face(F), D0, D) :- integer(F), !, D = D0.put(face, F).
+icon_option(L, O, _, _) :- rd_error(bad_icon_option, line(L, O)-'color(C), scale(S), at(DX, DY), turn(Degrees), face(Dir)').
 
 icon_src(url(U), _, S) :- !, format(string(S), '~w', [U]).
 icon_src(I, _, S) :- atom(I), sub_atom(I, _, _, _, '/'), !, format(string(S), 'game-icons:~w', [I]).

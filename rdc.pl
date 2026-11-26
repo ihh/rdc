@@ -115,11 +115,15 @@ compile(Model, Out, Opts) :-
     ->  findall(KA, ( member(KS, Ind0.keys), atom_string(KA, KS) ), KAs), indicator_keys(M, KAs, KInfo),
         Meta0b = Meta0.put(indicators, Ind0.put(info, KInfo))
     ;   Meta0b = Meta0 ),
-    Meta = Meta0b.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: Game, icons: Icons, directional: Dirl,
+    % the game's keys: those rates read, in the kernel's order (agents press them)
+    (   Game == null -> Game1 = null
+    ;   get_dict(indicators, Meta0b, I1), is_dict(I1) -> Game1 = Game.put(keys, I1.info)
+    ;   Game1 = Game.put(keys, []) ),
+    Meta = Meta0b.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: Game1, icons: Icons, directional: Dirl,
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
-    compile_agents(M, CT, Game, Agents),
+    compile_agents(M, CT, Game1, Agents),
     (   Agents == null -> true
     ;   directory_file_path(Out, 'agent.json', AF),
         setup_call_cleanup(open(AF, write, AS), json_write_dict(AS, Agents, [width(100)]), close(AS)) ),
