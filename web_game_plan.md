@@ -88,13 +88,17 @@ certified moves. A move that lasts (a held key, a spray over a time) is a
 start move and an end move, or one move with a duration.
 
 **What the server can and cannot check.** It checks identity, role, tick and
-order. It cannot check anything that depends on the world's state, since it
-never simulates: whether a cursor would land on an occupied cell, or whether
-a cell holds what a write expects. Those rules are part of the world's law
-instead: every client applies a clashing placement as a refusal, the same
-way at the same tick, and the terminal learns of it from its own
-simulation. (A write can carry a precondition on the cell's old state,
-applied the same way.)
+order, and whether the world is paused (rule edits are allowed only while
+the owner has paused it). It cannot check anything that depends on the
+world's state, since it never simulates and cursors move inside the
+simulation (`swap`): whether a spawn or placement would land on an occupied
+cell, or whether a cell satisfies a request's condition. Those checks are
+part of the world's law instead. A request (spawn, write, spray, key
+change) may carry a condition on the cell it concerns, as a conditional
+update does in a database; every client evaluates the condition, and the
+cursor rule, when it applies the certified move, the same way at the same
+tick, and applies the move only if they hold. The requesting terminal
+learns the outcome from its own simulation, at once if it predicted it.
 
 **Clients.** Each client simulates the world predictively: its own moves at
 the tick it asked for, other terminals assumed idle until their moves
@@ -118,10 +122,21 @@ of the replicated world. A terminal's timers run only on the client that
 hosts the terminal, and their effects (a write, a placement) reach the
 others as that terminal's moves. Clients offer to host agent terminals, up
 to the game's budget per client and fewer if their GPU is weak or absent;
-an agent's key presses are certified moves like a person's, so GPU
-nondeterminism never splits the replicas. When a client disconnects, its
-terminals' cursors are removed, and their cells go idle and behave by their
-idle rates.
+an agent's key changes (only changes, never repeated states) are certified
+moves like a person's, so GPU nondeterminism never splits the replicas.
+When a client disconnects, or stays silent past a timeout, its terminals'
+cursors are removed, and their cells go idle and behave by their idle
+rates.
+
+**Ending and restarting.** A terminal's `finish/1` ends its own session; a
+world timer's ends the world for everyone, and only an owner or maintainer
+can restart it. Death is final for a character: a person whose cursor is
+removed chooses a character and spawns again.
+
+**Spectators.** Before it has a cursor, a terminal sees the whole board or
+nothing, as the world says (`spectators/1`, whole board by default). Since
+every client simulates the whole board, fog of war is presentation, not
+security.
 
 **Authentication.** Standard: each request carries a signed token
 identifying the terminal's owner, and terminals are bound to clients.
