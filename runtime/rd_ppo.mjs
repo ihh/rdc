@@ -22,7 +22,8 @@ export const scheduled = (s, step) => typeof s === 'number' ? s : s.values[Math.
 const lossOpts = L => ({ clip: L.clip, valueWeight: L.value_weight, entropyWeight: L.entropy_weight, maxNorm: L.grad_clip });
 
 // A learner: forward(cells, side, n) -> {logits, values}; update(minibatch,
-// rate); stats() -> the last update's loss parts; params().
+// rate); stats() -> the last update's loss parts; params(); getState() and
+// setState(): the parameters and the optimizer's state (checkpoints).
 export class CpuLearner {
   constructor(policy, params) {
     this.net = new Net(policy); this.opts = lossOpts(policy.learn);
@@ -44,6 +45,8 @@ export class CpuLearner {
   }
   async stats() { const { loss, policy, value, entropy, clipFraction, gradNorm } = this.last; return { loss, policy, value, entropy, clipFraction, gradNorm }; }
   async params() { return Float64Array.from(this.p); }
+  async getState() { return { params: Float32Array.from(this.p), m: Float32Array.from(this.adam.m), v: Float32Array.from(this.adam.v), t: this.adam.t }; }
+  setState({ params, m, v, t }) { this.p = Float64Array.from(params); this.adam.m = Float64Array.from(m); this.adam.v = Float64Array.from(v); this.adam.t = t; }
 }
 
 export class GpuLearner {
@@ -56,6 +59,8 @@ export class GpuLearner {
   async update(mb, rate) { this.gpu.update(mb, rate, this.opts); }
   stats() { return this.gpu.stats(this.opts); }
   params() { return this.gpu.getParams(); }
+  getState() { return this.gpu.getState(); }
+  setState(st) { this.gpu.setState(st); }
 }
 
 // The starting parameters of a policy, from a seed (the reference's init).

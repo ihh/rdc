@@ -18,7 +18,7 @@
 // meter scaled by its range; 1 if a message is waiting; the drive/3
 // features.
 import { Game, TICKS } from './rd_game.mjs';
-import { prepareCases, matches } from './rd_tools.mjs';
+import { appearance } from './rd_appearance.mjs';
 
 export class Env {
   constructor(sim, meta, play, { atlas = null, patch = 4, ticksPerDecision = Math.round(0.1 * TICKS) } = {}) {
@@ -118,28 +118,15 @@ export class Env {
 }
 
 // A stand-in atlas without a canvas (tests, node): each state's patch is its
-// background colour (color/2), with its icon's tint (icon/3) in the middle
-// r/2 x r/2 pixels, so that icons on one background stay apart. The browser
-// renders the real icons (stage 2b).
+// background colour (as the viewer draws it: color/2, or a hashed colour),
+// with its icon's tint in the middle r/2 x r/2 pixels, so that icons on one
+// background stay apart. Pages and workers render the real tiles
+// (runtime/rd_atlas.mjs).
 export function colorAtlas(meta, r) {
-  const cols = meta.colors.map(c => ({ MA: BigInt(c.ma), VA: BigInt(c.va), table: new Map(c.rows),
-    ks: c.keys.map(k => ({ off: BigInt(k.off), mask: (1n << BigInt(k.width)) - 1n, radix: k.radix, stride: k.stride })) }));
-  const icons = (meta.icons || []).map(ic => ({ cases: prepareCases(ic.cases), color: ic.color }));
-  const rgbOf = code => {
-    for (const c of cols) {
-      if ((code & c.MA) !== c.VA) continue;
-      let key = 0, ok = true;
-      for (const k of c.ks) { const v = Number((code >> k.off) & k.mask); if (v >= k.radix) { ok = false; break; } key += v * k.stride; }
-      if (ok && c.table.has(key)) return c.table.get(key);
-    }
-    return 0;
-  };
-  const hex = s => parseInt(s.slice(1), 16);
-  const cache = new Map();
+  const ap = appearance(meta), hex = s => parseInt(s.slice(1), 16), cache = new Map();
   return code => {
     let p = cache.get(code); if (p) return p;
-    const bg = rgbOf(code), ic = icons.find(x => matches(x.cases, code));
-    const fg = ic ? (ic.color ? hex(ic.color) : 0xffffff) : bg, lo = r / 4, hi = r - r / 4;
+    const bg = ap.rgbOf(code), ic = ap.iconOf(code), fg = ic ? hex(ic.color) : bg, lo = r / 4, hi = r - r / 4;
     p = new Float32Array(3 * r * r);
     for (let y = 0; y < r; y++) for (let x = 0; x < r; x++) {
       const v = x >= lo && x < hi && y >= lo && y < hi ? fg : bg, o = 3 * (y * r + x);

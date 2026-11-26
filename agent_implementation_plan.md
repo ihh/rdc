@@ -259,6 +259,17 @@ games set the pace, as expected; workers (stage 6) are the next speedup.
 Milestone: gem_seeker collects gems reliably in gems, beating a random
 presser by a clear margin in mean return, from the training page.
 
+Progress (2026-11-26): the page (`viewer/train.html`, `viewer/train-worker.js`,
+`runtime/rd_trainer.mjs`) trains in one worker that runs the games, Prolog
+and the network (the GPU through the worker's `navigator.gpu`), with the
+canvas atlas (2b), validation keeping the best parameters, and checkpoints
+in IndexedDB and as files. Tested in headless Chrome
+(`tests/test_train_page.mjs`). The agent's atlas now follows the viewer's
+appearance exactly (`runtime/rd_appearance.mjs`); before, the stand-in drew
+black where `color/2` was silent, where the viewer hashes a colour. Still
+to come: several rollout workers without Prolog (2c), the CPU fallback's
+smaller network, and the gem_seeker milestone.
+
 ### 7. Playing with learned agents
 
 The viewer loads a checkpoint and binds a policy to a channel: at each

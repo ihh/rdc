@@ -3,6 +3,7 @@
   "private": true,
   "description": "Test dependencies only: Dawn's WebGPU bindings for node (tests/test_gpu_nn.mjs). The compiler and runtime need nothing from npm.",
   "devDependencies": {
+    "puppeteer-core": "^25.19.0",
     "webgpu": "^0.6.2"
   }
 }

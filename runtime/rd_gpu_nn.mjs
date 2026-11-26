@@ -306,6 +306,10 @@ var<workgroup> part: array<f32, 256>;
   }
   getParams() { return this.read(this.P, this.np); }
 
+  // the parameters and the optimizer's state, for a checkpoint
+  async getState() { return { params: await this.read(this.P, this.np), m: await this.read(this.M, this.np), v: await this.read(this.V, this.np), t: this.t }; }
+  setState({ params, m, v, t }) { this.write(this.P, params); this.write(this.M, m); this.write(this.V, v); this.t = t; }
+
   inputs(cells, side, n) {
     if (n > this.B) throw new Error(`batch ${n} > ${this.B}`);
     this.device.queue.writeBuffer(this.CELLS, 0, Float32Array.from(cells.subarray(0, n * this.ref.cellsLen)));

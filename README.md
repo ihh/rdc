@@ -1088,7 +1088,24 @@ whole training loop on the GPU in node and learns the corridor.
 all its games as one batch. `node tools/train_bench.mjs gpu|cpu` measures
 training speed on gem_seeker: 1,260 decisions a second with the GPU against
 170 on the CPU reference, of which the games themselves take 1.2 s per
-2,048 decisions on one thread. Replay plays a game again from its seed (which also
+2,048 decisions on one thread.
+`viewer/train.html` is the trainer page (linked from the viewer): pick a
+trainer file (any bundled model with `policy_value/2`), and a worker
+(`viewer/train-worker.js`) compiles it and trains its policy with
+`runtime/rd_trainer.mjs`, on the GPU where the browser has WebGPU and on the
+CPU reference otherwise. The page charts the return and episode length of
+training and of validation (held-out seeds, keys held where the logit is
+positive), and keeps checkpoints: the best validation is saved in the
+browser's IndexedDB automatically, and checkpoints download and load as
+files; one restores only into the same network (signature and layer list).
+The agent's tiles are drawn as the viewer draws them (`runtime/rd_appearance.mjs`:
+colour, hashed where `color/2` is silent, icon, tint, angle), by
+`runtime/rd_atlas.mjs` on an OffscreenCanvas in the worker, from icon bitmaps
+the page decodes. `tests/test_trainer.mjs` tests the trainer under node;
+`tests/test_train_page.mjs` drives the page in headless Chrome (with the
+`puppeteer-core` test dependency; skipped without it or without Chrome):
+the corridor learns in the browser on the GPU and resumes from IndexedDB in
+a fresh page. Replay plays a game again from its seed (which also
 seeds the triggers' clocks and Prolog's random numbers) and its log of keys,
 acknowledgements and painting; Save replay writes that log as JSON.
 `models/lib/rows.pl` draws a board from rows of characters with the model's
