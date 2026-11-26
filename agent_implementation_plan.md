@@ -163,10 +163,19 @@ Done (`tests/test_learn.mjs`, `runtime/rd_ppo.mjs` for the loop). The
 reference computes in doubles, so gradients check tightly; the GPU's f32
 will be compared within a tolerance. The toy game is
 `models/test/corridor.pl`: the coin at either end, so the walker must look.
-Two things the toy game taught. A longer corridor, where the coin could be
-out of view, trapped PPO in walking always one way (exploration, not a bug).
-A smaller network (`dense(16)`) learned from some seeds and not others. With
-`dense(32)` ten seeds out of ten learn, in 1,500 to 14,000 decisions.
+What the toy game taught: with a smaller network (`dense(16)`), fewer games
+or a weaker entropy bonus, some seeds collapse early to walking always one
+way and never recover. With `dense(32)`, 8 games and entropy weight 0.01,
+ten seeds out of ten learn, in 1,500 to 14,000 decisions. A later check
+(2026-11-26) of a longer corridor (start 2 to 5, coin at 1 or 6, view 5,
+sight 4) learned with and without `remember/1` alike, six seeds each: the
+coin starts in sight and walking toward it keeps it there, and a held key
+(in the side vector) already carries the chosen direction. So the earlier
+failure of the longer corridor was the collapse, not the coin leaving the
+view. Testing `remember/1` needs a game where a cue seen early decides a
+later move after it has gone out of sight (a T-maze), with something that
+breaks the hold-the-key shortcut; a test game for when memory
+(`remember/1`, `memory(gru(N))`) is worked on.
 `learn/2` gained two options: `grad_clip` (0.5, the global-norm clip) and
 `episode_limit` (2,000 decisions, after which an episode is cut and its
 value carried).
