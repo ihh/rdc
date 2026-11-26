@@ -9,8 +9,8 @@ player in `models/games/gems.pl`, trained in the browser on the GPU.
 The setting is a website where people build small worlds and train agents
 to play them, shaping an agent's character by the worlds and levels it
 learns on, on a phone, and share worlds and agents. Training therefore runs
-in the browser, phones included, and an agent must be able to move between
-worlds (see "The agent's body").
+in the browser, phones included, and agents are shared between identical
+or compatible worlds (see "Sharing agents").
 
 The principle is the simulator's: a reference, then a compiled
 implementation checked against it at every stage. Here that is a CPU
@@ -232,25 +232,25 @@ snapshots of earlier opponents later.
 - Validation, not a separate evaluation step: held-out seeds and levels,
   best checkpoint kept (stage 6).
 
-## The agent's body (open, to settle before stage 1)
+## Sharing agents
 
-If an agent's character is shaped by the worlds and levels it trains on,
-and agents are shared, its inputs and outputs must have the same shape in
-every world it plays: the same view, the same keys, the same side vector.
-Today all three come from the game (`view/2`, the keys of `key/3`, the
-meters of `show/4`), so two worlds with different keys or meters would need
-two networks. The agent needs a body, defined with the agent rather than
-the world, onto which each world maps:
+At first an agent is shared between identical worlds, and between
+different but compatible ones: worlds with the same game-level interface,
+which is what the network's shape depends on. Two worlds are compatible for
+a policy when their `agent.json` interfaces agree: the view's size and
+patch resolution, the keys (names and order), the shown meters (names,
+order and ranges), the self-features' length, and the decision interval.
+Appearances may differ (the patches are rendered per world), and so may
+the board, the rules and the levels. The compiler writes an interface
+signature (a hash of those fields) into `agent.json`, and a checkpoint
+loads only where the signature matches.
 
-- view: a fixed radius and patch size per body (radius 7 at r = 4, say);
-  a world's `view/2` would set only what a human sees;
-- keys: a fixed set (four directions and two actions, say), to which each
-  world binds its commands;
-- meters by role rather than name: its reward, its health (lives), perhaps
-  one more, each world saying which of its meters fills each role.
-
-How the body is declared, and how a world maps onto it, decides the
-environment's interface (stage 2) and the compiled `agent.json` (stage 3).
+Deeper portability, an agent moving between worlds with different keys,
+meters or views, would need a standard body that each world maps onto (a
+fixed view, a fixed key set, meters by role). It is on the interesting
+list, after the first working trainer: possible, given that the interface
+already presents one virtual keyboard and display, but it might also be
+limiting.
 
 ## Order of work and size
 
