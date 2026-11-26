@@ -73,10 +73,16 @@ export(File, Out, Opts) :-
     % state's pattern mask (bit j: it matches tallied pattern j)
     infer_cell_type(M, CT), site_tables(M, CT, Site0),
     % (coefficients on a spike basis act synchronously: not in the closure)
-    (   Site0 = site(_, _, _, _, _, _, spike(_, _, _)) -> Swept = true ; Swept = false ),
-    (   Site0 = site(_, _, _, [], _, _, _) -> Site = none ; Site = Site0 ),
+    (   Site0 = site(_, _, _, _, _, _, spike(_, _, _), _) -> Swept = true ; Swept = false ),
+    (   Site0 = site(_, _, _, [], _, _, _, _) -> Site = none ; Site = Site0 ),
     (   Site == none -> SiteJ = null
-    ;   Site = site(Pats, _, _, Rows, _, _, _),
+    ;   Site = site(Pats, _, _, Rows0, _, _, _, SInds),
+        % with key and idle indicators, the rows at the reference's site, which
+        % holds no cursor: idle, no key (and the processed-a-key mark cleared)
+        (   SInds == [] -> Rows = Rows0
+        ;   ( SInds = ['$idle'|_] -> IdleCorner = 1 ; IdleCorner = 0 ),
+            findall(row(Ac, Ns, Os), ( member(row(Ac, Ns1, Os1), Rows0), append(Ns, [IdleCorner], Ns1),
+                                       findall(Cc-R, ( member(Cf-R, Os1), Cc is Cf /\ ((1 << 63) - 1) ), Os) ), Rows) ),
         findall(Mask, ( member(S, Cells),
                         foldl([P, J0-B0, J1-B1]>>( J1 is J0 + 1, ( \+ S \= P -> B1 is B0 \/ (1 << J0) ; B1 = B0 ) ),
                               Pats, 0-0, _-Mask) ), Masks),

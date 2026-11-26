@@ -1152,7 +1152,12 @@ indicators are thinned against their bound with each indicator at 1, on the
 uniformized kernel. `tests/test_indicators.mjs` checks the kernel (idle
 wandering, a cursor without keys standing still, a held key stepping at 10 a
 unit with its mask following, a tap giving one step) and the game layer
-(holding, releasing and tapping arrow keys).
+(holding, releasing and tapping arrow keys). Site reactions read them too
+(`models/test/indicators_site.pl`): rows are tabulated per corner (each
+indicator the site clauses read at 0 or 1), the kernel finds a site's corner
+from its mask, and a spike coefficient gated by a key acts only where the key
+is active. Build such a rate with `=` (`R = 5 * G`), not `is`, as with
+`basis/2`.
 
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On

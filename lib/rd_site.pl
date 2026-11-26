@@ -23,13 +23,21 @@ coefficients total S moves with probability 1 - exp(-S), to an outcome
 chosen in proportion to its coefficient (C = inf: it moves surely). That is
 synchronous: every site reads the old board, and each writes only itself.
 
-Site = site(Pats, K, Incs, Rows, Omax, Ms, Spike): Pats, the tallied patterns;
+A rate may also read the cell's key and idle indicators (key/2, idle/1:
+rd_load). Then the rows are tabulated once for each corner, each indicator
+the site clauses read at 0 or 1, and a row's counts end with its corner (bit
+j: indicator j of Inds); the kernel finds a site's corner from its mask. An
+outcome whose rate read a key carries bit 63 in its new state: the kernel
+releases the site's latched taps when it fires (it has processed a key).
+
+Site = site(Pats, K, Incs, Rows, Omax, Ms, Spike, Inds): Pats, the tallied patterns;
 Incs, Code-Inc for each state that matches one, Inc = sum over the patterns
 j it matches of (K+1)^(m-1-j), so that a row's index is
 Code (K+1)^m + the sum of its neighbours' Incs; Rows, row(Code, Ns, [C-Rate])
 for the rows with outcomes, Ns the counts in pattern order; Omax, the most
 outcomes in a row; Ms, the largest row total (Rows: the asynchronous rates);
-Spike, none or spike(Period, SRows, SOmax), the coefficients likewise.
+Spike, none or spike(Period, SRows, SOmax), the coefficients likewise; Inds,
+the indicators the rates read ('$idle', then key names; [] if none).
 */
 
 :- use_module(rd_load).
@@ -50,7 +58,19 @@ site_tables1(Model, CT, Site) :-
         CT = ct(W, _, _),
         ( W =< 16 -> true ; rd_error(site_reactions_need_at_most_16_state_bits, W) ),
         run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
-        site_fixpoint(Model, M, CT, SCs, Ss, K, [], Pats, Rows0),
+        nb_setval(rd_site_corner, []), nb_setval(rd_site_seen, []),
+        site_fixpoint(Model, M, CT, SCs, Ss, K, [], Pats, RowsD),
+        % the indicators the rates read: then the rows for each corner
+        nb_getval(rd_site_seen, Seen0), sort(Seen0, Seen),
+        ( selectchk('$idle', Seen, Keys) -> Inds = ['$idle'|Keys] ; Inds = Seen ),
+        (   Inds == [] -> Rows0 = RowsD
+        ;   length(Inds, NI), NC1 is (1 << NI) - 1,
+            findall(row(C, Ns1, Os), ( between(0, NC1, Cn),
+                                       findall(I-V, ( nth0(J, Inds, I), V is (Cn >> J) /\ 1 ), Vals),
+                                       nb_setval(rd_site_corner, Vals),
+                                       site_fixpoint(Model, M, CT, SCs, Ss, K, Pats, _, RowsC),
+                                       member(row(C, Ns, Os), RowsC), append(Ns, [Cn], Ns1) ), Rows0),
+            nb_setval(rd_site_corner, []) ),
         findall(row(C, Ns, As), ( member(row(C, Ns, Os), Rows0), findall(X-R, member(X-R-_, Os), As0),
                                   exclude([_-R]>>(R =:= 0), As0, As), As \== [] ), Rows),
         findall(row(C, Ns, Bs), ( member(row(C, Ns, Os), Rows0), findall(X-Q, member(X-_-Q, Os), Bs0),
@@ -67,7 +87,7 @@ site_tables1(Model, CT, Site) :-
         (   Spike0 = period(Per)
         ->  max_or(L2, ( member(row(_, _, Os), SRows), length(Os, L2) ), 0, SOmax), Spike = spike(Per, SRows, SOmax)
         ;   Spike = none ),
-        Site = site(Pats, K, Incs, Rows, Omax, Ms, Spike) ).
+        Site = site(Pats, K, Incs, Rows, Omax, Ms, Spike, Inds) ).
 
 % The spike basis the site reactions use (at most one), and its period.
 spike_basis(Model, M, SCs, SRows, Spike) :-
@@ -103,23 +123,39 @@ max_or(X, G, Default, Max) :-
 % distinct answers adding per C, identities and zero rates left out; New,
 % patterns tallied that are not among Pats.
 site_row(Model, M, CT, SCs, S, Pats, Ns, Outs, New) :-
-    findall(C-RA-RC-New1,
+    findall(C-(RA-Kd)-RC-New1,
             ( member(sc(H, B, L), SCs), copy_term(H-B, r(A, C, R)-B1), A = S,
               run_bounded(Model,
                   findall(C-R-New0, ( b_setval('$rd_tally', tally(Pats, Ns, [])), with_effects(M:B1, Es),
                                       ( Es == [] -> true ; rd_error(site_reaction_with_effects, line(L, Es)) ),
                                       b_getval('$rd_tally', tally(_, _, New0)) ), As),
                   site(L)),
-              member(C-R-New1, As),
+              member(C-R0-New1, As),
               ( ground(C), catch(encode(CT, C, _), _, fail) -> true ; rd_error(site_output_not_a_state, line(L, C)) ),
-              ( lin(R, RA, RC), RA >= 0, RC >= 0 -> true ; rd_error(site_rate_not_a_number, line(L, R)) ) ),
+              indicators_at(R0, R, Kd),
+              ( lin(R, RA, RC), RA >= 0, RC >= 0 -> true ; rd_error(site_rate_not_a_number, line(L, R0)) ) ),
             Raw0),
     findall(P, ( member(_-_-_-Nw, Raw0), member(P, Nw) ), New),
-    findall(C-RA-RC, member(C-RA-RC-_, Raw0), Raw1), sort(Raw1, Raw),    % one event per distinct answer
-    findall(C, ( member(C-RA-RC, Raw), C \== S, ( RA > 0 ; RC > 0 ) ), Cs0), sort(Cs0, Cs),
-    findall(Cc-SA-SC, ( member(C, Cs), findall(RA, member(C-RA-_, Raw), RAs), sum_list(RAs, SA),
-                        findall(RC, member(C-_-RC, Raw), RCs), sum_list(RCs, SC),
-                        encode(CT, C, Cc) ), Outs).
+    findall(C-RA-RC-Kd, ( member(C-RA0-RC0-_, Raw0), RA0 = RA-Kd, RC = RC0 ), Raw1), sort(Raw1, Raw),    % one event per distinct answer
+    findall(C, ( member(C-RA-RC-_, Raw), C \== S, ( RA > 0 ; RC > 0 ) ), Cs0), sort(Cs0, Cs),
+    findall(Cf-SA-SC, ( member(C, Cs), findall(RA, member(C-RA-_-_, Raw), RAs), sum_list(RAs, SA),
+                        findall(RC, member(C-_-RC-_, Raw), RCs), sum_list(RCs, SC),
+                        encode(CT, C, Cc),
+                        % (bit 63: an answer reaching C read a key, and firing processes it)
+                        ( member(C-RA1-RC1-key, Raw), ( RA1 > 0 ; RC1 > 0 ) -> Cf is Cc \/ (1 << 63) ; Cf = Cc ) ), Outs).
+
+% A rate with its indicators at the current corner (unknown ones 0), noting
+% the indicators it reads, and whether it read a key
+indicators_at(R0, R, Kd) :-
+    findall(I, ( sub_term(X, R0), ( X == '$idle' -> I = '$idle' ; compound(X), X = '$key'(I) ) ), Is),
+    (   Is == [] -> R = R0, Kd = none
+    ;   nb_getval(rd_site_seen, S0), append(S0, Is, S1), nb_setval(rd_site_seen, S1),
+        nb_getval(rd_site_corner, Vals), ind_subst(R0, Vals, R),
+        ( member(I, Is), I \== '$idle' -> Kd = key ; Kd = none ) ).
+ind_subst(X, Vals, V) :- X == '$idle', !, ( memberchk('$idle'-V, Vals) -> true ; V = 0 ).
+ind_subst(X, Vals, V) :- compound(X), X = '$key'(K), !, ( memberchk(K-V, Vals) -> true ; V = 0 ).
+ind_subst(X, _, X) :- \+ compound(X), !.
+ind_subst(X, Vals, Y) :- X =.. [F|As], maplist({Vals}/[A, B]>>ind_subst(A, Vals, B), As, Bs), Y =.. [F|Bs].
 
 % A rate as A + C G, G the spike basis ('$basis'(_)): A and C numbers (C may
 % be inf).

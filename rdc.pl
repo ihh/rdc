@@ -66,15 +66,22 @@ compile(Model, Out, Opts) :-
     site_tables(M, CT, Site),
     % Async: site reactions with asynchronous rates; Spike: coefficients on a
     % spike basis, applied to every cell at once at each spike (synchronous)
-    (   Site = site(_, _, _, SRows, _, _, Spike) -> ( SRows == [] -> Async = false ; Async = true )
-    ;   Async = false, Spike = none ),
+    (   Site = site(_, _, _, SRows, _, _, Spike, SInds) -> ( SRows == [] -> Async = false ; Async = true )
+    ;   Async = false, Spike = none, SInds = [] ),
+    % rates that read key and idle indicators (pair or site) keep to the
+    % uniformized kernel; rates that depend on time itself, with site
+    % reactions, are not supported yet
+    ( ( Timed == true ; SInds \== [] ) -> Thinned = true ; Thinned = false ),
+    IR = ir(_, _, ICases, _, _),
+    (   member(case(_,_,_,_,_,TRows,_,_), ICases), member(_-TOs, TRows), member(o(x(_, TE),_,_,_), TOs),
+        sub_term(TX, TE), TX == '$t' -> TimeDep = true ; TimeDep = false ),
     (   Async == false -> true
-    ;   Timed == true -> rd_error(site_reactions_with_time, 'site reactions need constant rates (for now)')
+    ;   TimeDep == true -> rd_error(site_reactions_with_time, 'site reactions need rates that do not depend on time (for now)')
     ;   OwnClocks \== none -> rd_error(site_reactions_with_clocks, 'site reactions run on the uniformized kernel (for now)')
     ;   true ),
     % (a switching module: the runtime keeps site models to the uniformized
     % and direct kernels)
-    (   Async == true, ( Kernel == uniformized ; uniformized_only(Opts) ) -> ForceClk = false, KOpts = []
+    (   Async == true, ( Kernel == uniformized ; uniformized_only(Opts) ; Thinned == true ) -> ForceClk = false, KOpts = []
     ;   Async == true -> ForceClk = true, KOpts = [kernel(auto)]
     ;   Kernel == clocked -> ForceClk = true, KOpts = []
     ;   Kernel == auto, Timed == false, OwnClocks == none, \+ uniformized_only(Opts)

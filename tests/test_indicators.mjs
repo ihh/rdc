@@ -99,3 +99,40 @@ console.log(`indicators: idle wanders, a cursor without keys stays, a held key s
     console.log(`indicators (game layer): held right moved the player ${moved} cells in a second, release stops it, a tap is one step`);
   }
 }
+
+// Site reactions (models/test/indicators_site.pl): idle lamps light only from
+// lit neighbours; a lamp under a cursor lights at 5 a unit while `l` is held
+// and not at all without it; a tap lights it once; `s` held lights it surely
+// at each spike
+{
+  const sdir = process.argv[4];
+  if (sdir) {
+    const sm = JSON.parse(fs.readFileSync(`${sdir}/model.json`)), sw = fs.readFileSync(`${sdir}/model.wasm`);
+    const kk = sm.indicators.keys, held = k => 1 << (kk.indexOf(k) + 1), tap = k => 1 << (kk.indexOf(k) + 16);
+    const DARK = (() => { for (let c = 0n; c < 2n; c++) if (decode(sm.cell_type, c) === 'dark') return c; })(), LIT = 1n - DARK;
+    const mk = async seed => { const s = await instantiate(sw, sm); s.configure(16, 16); s.seed(seed); const g = s.grid(); g.fill(DARK); for (let i = 0; i < g.length; i++) s.touch(i); return s; };
+    // idle, all dark: nothing lights (no lit neighbours)
+    { const s = await mk(1); s.runUntil(0.9); assert.ok([...s.grid()].every(v => v === DARK), 'idle and all dark: nothing lights'); }
+    // a cursor without keys: its lamp stays dark beside lit neighbours
+    { const s = await mk(2), i = 8 * 16 + 8, g = s.grid();
+      for (const j of [i - 1, i + 1, i - 16, i + 16]) { g[j] = LIT; s.touch(j); }
+      s.setIndicators(i, 1); s.runUntil(0.9); assert.equal(s.grid()[i], DARK, 'a cursor, no key: its lamp ignores lit neighbours'); }
+    // l held: lit about 5/6 of the time (sampled at intervals)
+    { const s = await mk(3), i = 5 * 16 + 5; let lit = 0, n = 0;
+      s.setIndicators(i, 1 | held('l'));
+      for (let t = 0.05; t < 0.95; t += 0.003) { s.runUntil(t); n++; if (s.grid()[i] === LIT) lit++; }
+      assert.ok(Math.abs(lit / n - 5 / 6) < 0.15, `l held: lit about 5/6 of the time (${(lit / n).toFixed(2)})`); }
+    // l tapped: lights once, the latch released
+    { const s = await mk(4), i = 3 * 16 + 3;
+      s.setIndicators(i, 1 | tap('l')); s.runUntil(0.9);
+      assert.equal(s.indicators(i), 1, 'l tapped: the latch is released once it lights');
+      const g = s.grid(); g[i] = DARK; s.touch(i); s.runUntil(0.95);
+      assert.equal(s.grid()[i], DARK, 'and it does not light again'); }
+    // s held: lit just after the spike at t = 1; elsewhere no spike lighting
+    { const s = await mk(5), i = 10 * 16 + 2;
+      s.setIndicators(i, 1 | held('s')); s.runUntil(1.0 + 1e-9);
+      assert.equal(s.grid()[i], LIT, 's held: lit at the spike');
+      assert.equal([...s.grid()].filter(v => v === LIT).length, 1, 'and only there'); }
+    console.log('indicators (site reactions): idle lamps need lit neighbours, a cursor lamp lights while l is held (5/6 of the time), a tap lights it once, s held lights it at the spike');
+  }
+}
