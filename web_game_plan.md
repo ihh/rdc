@@ -1,11 +1,173 @@
-The rdc live viewer and compiler page is backed by a REST API over a page store. Rules and world state are both stored. You can publish your rules and others can then use them.
-There are three different roles: Owner, Maintainer, Visitor. Spray and play tools can be subsetted to each.
-Owners are the only ones who can edit rules. Editing rules keeps world state if possible (if the rules destroy a particle type, it is reset to a default value; this value also represents the initialization value for all cells and must be specified).
-All players (in all roles) automatically simulate the world when they arrive, with automatic commits. Each role can undo the commits of the roles beneath it. Checking out a world acquires a short-lived lock. A higher role can overrule a lower roles’ lock.
-Owners are the only ones who can pause. (Only enforced on client.)
+# Web game plan
 
-Server cost is extremely light: authentication, CRUD, popular worlds, popular rule sets, minimal social mechanisms (friend table, invitation tokens/links, message boards on each world moderated by owner & maintainers, announcements). A few scheduled lambda functions (assuming AWS) to update the popularity tables.
+Where the worlds, rules and agents live once they leave one machine, and
+the two forms of networked play, written down now so that the language and
+runtime stay compatible with them (`rate_unification_plan.md` for the
+server and terminal model they rest on). Neither form of networked play is
+being built yet.
 
-Implement some classic social games in this framework: Farmville, Frontierville.
+## Principles
 
-Document the web API so that agents can build to it.
+- The network server is a store, never a simulator: it holds rules,
+  worlds, moves and checkpoints, certifies moves, and enforces roles and
+  locks. It never simulates the board or runs agents. Clients do both.
+- "Server" in the language (the world: board, reactions, clocks, world
+  timers) is a role that every client plays, replicating the same
+  calculation from the same inputs. "Terminal" is one participant: a person
+  or an agent, with a cursor, meters, keys, tools and timers.
+- Everything that changes the world is a **move** made by a terminal: a key
+  pressed or released, a spray along a line over a time, a cursor placed or
+  removed, a cell written, a pause or resume. Given the rules, the seed, the
+  starting world and the move list, every client computes the same world,
+  bit for bit.
+
+## The store
+
+The live viewer and compiler page is backed by a REST API over a page
+store. Rules, world states, move logs and agents are stored. You can publish
+your rules and others can then use them.
+
+There are three roles: Owner, Maintainer, Visitor. Spray and play tools can
+be subsetted to each. Owners alone can edit rules. Editing rules keeps world
+state where possible (a cell whose state the new rules do not have takes the
+default state, which is also every cell's starting state and must be
+specified). Owners alone can pause a shared world.
+
+Server cost is very light: authentication, CRUD with locks that time out,
+permissions, popular worlds and rule sets, minimal social features (a friend
+table, invitation tokens and links, message boards on each world moderated
+by owners and maintainers, announcements), and a few scheduled functions
+(on AWS, Lambda) to update the popularity tables. Classic social games
+(Farmville, Frontierville) are good targets for this framework. The web API
+is documented so that agents can build to it.
+
+## Local play (now)
+
+One program is the server and every terminal: the person's (if any) and the
+agents' (up to the game's budget, `agents/2`). Terminals run their scripts
+each tick in the order they were created, so a replay (seed plus move log)
+is deterministic, apart from GPU reductions in agents' networks, which only
+change which moves an agent makes, not what a move does.
+
+## Asynchronous networked play (future)
+
+One player at a time has the world.
+
+1. **Check out:** a client takes a short-lived lock on the world, which a
+   higher role can break. It downloads the latest committed state (and the
+   rules).
+2. **Play:** the client runs everything: the world, the person's terminal,
+   and every agent terminal in the budget, on its own GPU or CPU. Other
+   clients may watch through a light broadcast of its moves.
+3. **Commit:** it posts the new state with the move log that produced it
+   and a hash of each, and releases the lock. Commits are automatic.
+4. **Undo:** each role can undo the commits of the roles beneath it. With the
+   move log a reviewer can replay a commit before accepting or undoing it.
+
+The store needs only CRUD, locks with timeouts, roles and the broadcast.
+
+## Simultaneous networked play (future)
+
+Several clients share a world in real time. The pattern is a move-certifying,
+timestamping server with a periodic beacon and a chain of client-posted
+checkpoints.
+
+**Time.** World time is counted in integer ticks of fixed simulated length,
+agreed per world. The server maps wall time to ticks while the world runs
+and stops counting while it is paused. Ticks need 64 bits, and travel as
+strings in JSON.
+
+**Moves.** A client sends "terminal U makes move X at tick T", authenticated
+as U. The server answers with a rejection (the role does not allow it; T is
+too far in the past) or a certificate: move number n (monotonic per world),
+tick T′ (T, or the current tick if T was in the future), and X. Moves are
+totally ordered by (tick, move number), so two moves at one tick need no
+timestamp adjustment. Certificates are broadcast to every client, which can
+tell from the move numbers whether it missed one, and can fetch any range of
+certified moves. A move that lasts (a held key, a spray over a time) is a
+start move and an end move, or one move with a duration.
+
+**What the server can and cannot check.** It checks identity, role, tick and
+order. It cannot check anything that depends on the world's state, since it
+never simulates: whether a cursor would land on an occupied cell, or whether
+a cell holds what a write expects. Those rules are part of the world's law
+instead: every client applies a clashing placement as a refusal, the same
+way at the same tick, and the terminal learns of it from its own
+simulation. (A write can carry a precondition on the cell's old state,
+applied the same way.)
+
+**Clients.** Each client simulates the world predictively: its own moves at
+the tick it asked for, other terminals assumed idle until their moves
+arrive. When a certificate contradicts its prediction (a move it had not
+seen, or its own move at a different tick) it rewinds to a snapshot before
+that tick and re-simulates. Snapshots are taken every so many ticks; the
+late window (how far in the past a move may be dated) bounds how far a
+client ever rewinds.
+
+**Beacons and checkpoints.** The server broadcasts a beacon every few
+seconds (current tick, latest move number), so clients stay in step.
+Checkpoints cover fixed, half-open windows of ticks and are posted only
+after a settlement delay, once every move in the window is certified.
+Clients post the world state at the end of a window with the hash of the
+window's move list and the hash of the previous checkpoint, forming a
+chain. The state everyone agrees on is the one most clients posted; a
+higher role's checkpoint overrules lower ones (the owner's say is final).
+
+**Terminal scripts and agents.** World timers run on every client, as part
+of the replicated world. A terminal's timers run only on the client that
+hosts the terminal, and their effects (a write, a placement) reach the
+others as that terminal's moves. Clients offer to host agent terminals, up
+to the game's budget per client and fewer if their GPU is weak or absent;
+an agent's key presses are certified moves like a person's, so GPU
+nondeterminism never splits the replicas. When a client disconnects, its
+terminals' cursors are removed, and their cells go idle and behave by their
+idle rates.
+
+**Authentication.** Standard: each request carries a signed token
+identifying the terminal's owner, and terminals are bound to clients.
+
+**Serverless.** The certifier fits AWS Lambda with API Gateway WebSockets
+and DynamoDB (a sequence counter per world, a move table keyed by world and
+move number, a checkpoint table), at the cost of some latency.
+
+### From sokoscript
+
+`~/sokoscript` (`lambda/boards.js`, `docs/architecture.md`) is an unfinished
+prototype of the same idea for a different simulator: a Lambda certifier
+with DynamoDB, WebSocket fan-out, integer ticks (2^32 a second, BigInt),
+moves accepted within 100 ms before to 250 ms after the server's clock and
+nudged by one tick on a collision, and checkpoint blocks over 600 s windows
+posted 10 s after the window closes, each carrying the hash of its move
+list and of the previous block, chosen by the number of claimants. Worth
+keeping: fixed checkpoint windows with a settlement delay; hashing the
+move list as well as the state; a total order with no ties; preconditions
+on writes. What it lacks and this plan adds: move numbers and missed-update
+detection, beacons, rejection by role, prediction with rollback, pause
+(its board time is wall time), moves that last, the owner's authority, and
+agent hosting. Its pitfalls to avoid: a rejected event that ends a time
+slice and a random generator rewound by reference made its trajectories
+depend on how evolution was sliced; inclusive window bounds put boundary
+moves in two blocks; it hashes with MD5.
+
+## What the runtime must guarantee now
+
+So that both forms stay possible without a redesign:
+
+1. **Determinism.** The same rules, seed, starting world and move list give
+   the same world bit for bit, on every browser. All randomness comes from
+   seeded generators, none from `Math.random`; the game layer's random waits
+   use arithmetic that is the same on every engine (WebAssembly, or integer
+   code, not `Math.log`, whose results the JavaScript standard leaves to the
+   engine).
+2. **Fixed slicing.** Simulation advances in ticks of fixed simulated
+   length, sliced at the same ticks on every client, with moves applied at
+   tick boundaries. (The kernels' waits are memoryless, so the law does not
+   depend on slicing, but a sample path from a given generator can.)
+3. **Every input is a move.** Key changes, sprays, placements, writes,
+   pauses, logged with tick, terminal and move number: the replay log, made
+   complete.
+4. **Snapshots.** The whole replicated state (board, kernel and generator
+   state, cells' clocks, world timers, cursors) can be saved and restored,
+   for rewinds and checkpoints, and hashed canonically.
+5. **World-state rules in the law.** Cursor clashes and write preconditions
+   are decided by the replicated world, not by a server.

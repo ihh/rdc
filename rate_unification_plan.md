@@ -1,7 +1,8 @@
-# Everything in `r`: terminals, keys as rates, direction in the clause
+# Everything in `r`: a server, its terminals, keys as rates
 
-A proposal (2026-11-26, revised after review the same day), before any of it
-is built.
+A proposal (2026-11-26, revised twice after review the same day), before
+any of it is built. Networked play, which this design is meant to allow
+later without changing its fundamentals, is in `web_game_plan.md`.
 
 ## The problem
 
@@ -12,22 +13,24 @@ binding (`key/3`) calling `keypress/3`, which applies the first answer of a
 `command/6` relation between slices of simulated time. So random and
 controlled moves cannot be written alike, an uncontrolled player cannot be
 written at all, and an agent's starting key distribution has nothing to
-come from. And meters have become simulation state (gems' stones and
-lives), which they were never meant to be.
+come from. Meters have become simulation state (gems' stones and lives).
+And the game layer has grown a turn-based mode nobody asked for.
 
-## The model: a server and its terminals
+## The model
 
-- The **server** runs the simulation: the board and its reactions. It
-  holds no meters.
-- **Terminals** connect to it. Each has state (its cursor, its meters) and
-  controls (a keyboard, the tool palette, a pointer for the tools). A
-  terminal is driven by a person or by an agent. All terminals share the
-  same palette and game definition; each runs the game's scripts for
-  itself.
-- No state is privileged: there is no "player state". What makes a cell a
-  player is that a terminal's cursor is on it, and its state decides which
-  keys it attends to. (Agents still choose a policy by the state under the
-  cursor: `drive/3`.)
+- The **server** runs the world: the board, its reactions, the cells'
+  clocks, and the world's timers. It holds no meters and runs no agents.
+- **Terminals** connect to it. Each has a small state (its cursor; its
+  meters; what it remembers seeing) and controls (a keyboard, the shared
+  tool palette, a pointer). A terminal is driven by a person or an agent.
+  Every terminal runs the same game definition, for itself.
+- No cell state is privileged. A cell is a player because a terminal's
+  cursor is on it; its state decides what the keys do. NPCs and players of
+  the same kind are the same clauses.
+
+"Server" is a role, not a machine: in local play one program is the server
+and every terminal; in networked play every client replays the server's
+calculations from the same certified inputs (`web_game_plan.md`).
 
 ## The server
 
@@ -35,118 +38,155 @@ lives), which they were never meant to be.
 
 The sixth field is the direction: the rewrite of a cell holding A and its
 neighbour in direction Dir, holding B, to (C, D), at rate R on that bond.
-Dir may be bound by the head or the body; `r/5` acts on every bond. `dir/3`
-and `faces/2` are removed: a weight is a per-bond rate, written directly.
-With q(a, b, d; c, e) the sum of the rates of distinct answers with
-direction d (an `r/5` answer counting for every d), the generator is
+Dir may be bound by the head or the body; `r/5` acts on every bond. With
+q(a, b, d; c, e) the summed rate of the distinct answers with direction d
+(an `r/5` answer counting for every d), the generator is
 
   (𝓛f)(x) = Σ_i Σ_d Σ_(c,e) q(x_i, x_(i⊕δ_d), d; c, e) · [ f(x^(i, i⊕δ_d)_(c,e)) − f(x) ].
 
 Clocks (`clock/2,3`) are unchanged: a clocked site attempts after its
-gamma delay and fires (d, c, e) with probability μ_s q(s, x_(i⊕δ_d), d; c, e),
-which is the present rule with the uniform direction draw folded into q
-(the present rule draws d with probability p_s(d) = w(s,d)/Σw and fires
-with probability k μ_s q; with uniform weights that is μ_s q).
+gamma delay and fires (d, c, e) with probability μ_s q(s, x_(i⊕δ_d), d; c, e)
+(the present rule, with the direction draw folded into q). Site reactions
+(`r/3`, tallies) are allowed alongside directions.
 
 ### Rates: time basis functions with key coefficients
 
-Two kinds of input to a rate:
+Inputs to a rate are the **time basis functions** (`time_basis/3`, as now,
+spikes included) and the **key indicators**, functions of the site and the
+moment:
 
-- **Time basis functions** (`time_basis/3`, as now): G_b(t), including the
-  spike basis.
-- **Key indicators**, functions of the site and the moment:
-  - `key(K, G)`: G is 1 at a site holding a cursor whose terminal holds key
-    K, or has pressed K since the site last updated (a tap is latched until
-    then); 0 elsewhere. A site **updates** at an event that has it as
-    either end, or at its clock's attempt if it is clocked.
-  - `idle(G)`: G is 1 at a site holding no cursor, 0 at one that holds a
-    cursor.
+- `key(K, G)`: G is 1 at a site holding a cursor whose terminal holds key
+  K, or has tapped K since the site last updated; 0 elsewhere. A site
+  **updates** at an event that has it as either end, or at its clock's
+  attempt if it is clocked. (A tap is latched until then.)
+- `idle(G)`: G is 1 at a site holding no cursor, 0 at one holding a cursor.
 
-The rule: **a rate is linear in the time basis functions, and its
-coefficients are multilinear polynomials in the key indicators**,
+**A rate is linear in the time basis functions, and its coefficients are
+multilinear polynomials in the key indicators**:
+R = c_0(κ) + Σ_b c_b(κ) G_b(t). Chords are products (`10 * Up * Left`);
+`1 - G` is "not held"; every Boolean condition on keys is such a
+polynomial. The compiler checks R ≥ 0 at every corner of the indicators a
+rate uses (skipping impossible corners: idle excludes keys) and bounds R by
+its largest corner. An inhomogeneous process that runs only while idle is
+`A * Idle + C * Idle * Gb`.
 
-  R = c_0(κ) + Σ_b c_b(κ) G_b(t),   κ the key indicators.
-
-Chords are products: `R = 10 * Up * Left` moves only while both are held;
-`1 - G` is "not held". A multilinear polynomial in 0/1 indicators can
-express any Boolean function of them, so every key condition is a rate.
-The compiler checks R ≥ 0 at every corner of the indicators it uses
-(skipping corners that cannot occur: `idle` = 1 excludes every key = 1),
-and takes the bound from the largest corner. An inhomogeneous process that
-runs only while idle is `R = A * G_idle + C * G_idle * G_b(t)`.
-
-Indicators change only at tick boundaries, so they are piecewise constant
-and a rate that reads them is sampled exactly by thinning, as `input/2` is
-now. A held key makes the cell respond at a finite rate (exponential
-waits), or at its clock: responsiveness is a property of the cell. `input/2`
-and `input_key/2` become special cases and go. Key-dependent clauses can
-fire only where a cursor is, so the kernel evaluates them at cursor sites
-alone; idle clauses sit in the ordinary tables, rejected at cursor sites.
+Indicators change only at ticks, so they are piecewise constant and a rate
+reading them is sampled exactly by thinning. A held key makes the cell
+respond at a finite rate (exponential waits), or at its clock:
+responsiveness is a property of the cell. Key clauses can fire only at
+cursor sites and are evaluated there alone; idle clauses sit in the
+ordinary tables, rejected at cursor sites.
 
 ### Side effects: messages to terminals
 
 A proof's side effects are messages to terminals, never server state:
 
-- `gain(M, N)`: add N to meter M of the terminal whose cursor is at A (the
-  primary cell); nothing if none is.
-- `all_gain(M, N)`: add N to meter M of every connected terminal.
-- `swap`: any cursor at A moves to B, and any cursor at B to A (replaces
-  `move(Id)`).
-- `remove(source)`, `remove(target)`: remove the cursor at A, or at B. The
-  terminal is told its cursor is gone. "A eats B" is `remove(target), swap`.
+- `gain(M, N)`: N added to meter M of the terminal whose cursor is at A;
+  nothing if none.
+- `all_gain(M, N)`: N added to meter M of every terminal.
+- `swap`: a cursor at A moves to B and one at B moves to A.
+- `remove(source)`, `remove(target)`: the cursor at A, or at B, is removed
+  and its terminal told. "A eats B" is `remove(target), swap`.
 
-Cursors never share a cell: the server declines a request to place a
-cursor on a cell that holds one.
+Cursors never share a cell: a request to place one where one is, is refused.
+
+### World timers
+
+`begin/0` builds the board; `happen/3` timers owned by the world edit it
+(read, write, count, and world-wide messages), as now. World timers never
+create or place cursors: that is a terminal's act.
 
 ## The terminals
+
+### State, and what agents see of it
+
+A terminal's state is its cursor (or none), its meters, and, if the game
+declares `remember/1`, what it remembers seeing. **Meters are read only
+with a terminal id**: `measure(T, M, V)`, where a terminal's own scripts
+get their id from `self(T)`. Reaction bodies have no terminal, so they
+cannot read meters; the board stays a reaction-diffusion model.
+
+An agent is given as state only what its terminal's logic reads: the
+meters some terminal script reads (a supply that rations its tools, lives
+read by its respawn script), and its memory if any. Meters that are only
+written (scores) are not shown to it; rewards come from them. By default an
+agent's context is stateless apart from its terminal id, which ties it to
+its cell.
 
 ### What a terminal may ask of the server
 
 - read and write cells; count cells matching a pattern;
-- place its own cursor (refused on a cell that holds one), remove it, read
-  its position (after removal: its last position, with a flag that it is
-  gone), and test whether a cursor is at a cell (yielding that cursor's id,
-  a placeholder for messaging between terminals later);
+- place its own cursor (refused on an occupied cell), remove it, read its
+  position (after removal its last position, flagged as removed), and
+  test for a cursor at a cell (giving that cursor's terminal id, for
+  messaging later);
 - pause and resume (only the terminal that paused may resume);
-- spray a tool along a line from (X1, Y1) to (X2, Y2) over time T (so that
-  a drag stays a line when the network lags), or implement a tool itself
-  with reads and writes;
+- spray a tool along a line from (X1, Y1) to (X2, Y2) over time T, or
+  implement a tool with reads and writes;
 - send its key state.
 
 ### What a terminal does for itself
 
-- **Meters:** scores and supplies, its own state. The server never sees
-  them; a supply limits the terminal's own spraying.
-- **Timers** (`happen/3`, as now): the terminal's, not the server's. Wins,
-  losses and respawns are timers that check meters, cell counts, and
-  whether the cursor is placed.
-- **Presentation:** messages, and later, for instance, a colour filter over
-  the board as a function of the time basis functions.
+- **Meters**, scores and supplies; a supply limits its own spraying.
+- **Timers** (`happen/3` owned by the terminal), one copy per terminal:
+  respawns, wins and losses, which check meters, counts and whether the
+  cursor is placed. A terminal timer is in effect an automated use of the
+  same primitives a person uses.
+- **Presentation:** messages; later, for instance, a colour filter over the
+  board as a function of the time basis functions.
 
-Death is the removal of a terminal's cursor; the cell is then idle unless
-another cursor moves there. A respawn is a terminal script: show a message,
-take a life from the meter, place the cursor on a cell holding no cursor,
-then write the player's state there (in that order, so that no other
-terminal can move a cursor onto the new player first).
+Death is the removal of a terminal's cursor. A respawn is a terminal
+script: show a message, take a life, place the cursor on a free cell, then
+write the player's state there (place first, so that no other terminal can
+take the new player).
 
-### What goes away
+### Characters and the agent budget
 
-`key/3` (every binding in the bundled models applies a command; none does
-anything else), `keypress/3`, the `command/6` convention (commands become
-ordinary helper relations), the key guards, `dir/3`, `faces/2`, `input/2`,
-`input_key/2`, `move(Id)`, stock meters as simulation state, and the
-split between moves inside the chain and edits outside it.
+A game offers characters to play, each with a spawn script, and says how
+many agents it wants:
 
-## What it gives
+```prolog
+character(explorer, ( place(2, 2), write(2, 2, player(3)) )).
+agents(explorer, 0).          % agents of each character: up to this many
+agents(stalker, 2).
+```
 
-- An NPC and a player of the same kind are the same clauses, switched by
-  `idle` or `key`.
-- An uncontrolled player is its idle rates.
-- An agent's actions are its terminal's keys, and its starting policy is
-  the idle rates: where a clause offers a move at R_key under `key(K)` and
-  R_idle under `idle`, the agent starts holding K with probability
-  R_idle / R_key.
-- Multiplayer is several terminals, each running the same scripts.
+In local play the person picks a character (or watches), and the trainer
+or the viewer runs up to the budgeted number of agent terminals of each
+character. In networked play the budget is the most agents any one client
+should offer to run (a client may offer fewer, for instance without a
+GPU). An agent's policy is still chosen by the state under its cursor
+(`drive/3`).
+
+### Order
+
+In local play, terminals run their scripts each tick in the order they
+were created, so a replay is deterministic (apart from the GPU's
+reductions in agents' networks). In networked play each client runs its
+own terminal's scripts; their effects reach the others as certified moves.
+
+## Display
+
+- `color/2` is the cell's background.
+- `icon(State, Src, Options)`: every clause whose pattern matches the cell
+  is drawn, in the order matched, so a cell can carry several icons (the
+  player, then what it holds). Options: `color(C)` (always the icon's
+  colour, overriding the icon file's), `scale(S)`, `at(DX, DY)` (offset in
+  cells), `turn(Deg)`, `face(Dir)` (turned toward a direction). All may
+  depend on the state through the clause body. `rotate/2,3` goes.
+- `view/2`, `sight/2`, `transparent/1`, `remember/1`, `show/4`: per
+  terminal (see "Names" below).
+
+The agents' atlas draws the same commands, so agents see the same icons.
+
+## What goes away
+
+`key/3` (every binding in the bundled models applied a command),
+`keypress/3`, `command/6` as a convention, the key guards, `dir/3`,
+`faces/2`, `input/2`, `input_key/2`, `move/1`, `rotate/2,3`, `playing/1`,
+stock meters as simulation state, and `turns/1` with everything that
+supports it (the clocked-state tables, the turn-taking runtime, the
+dungeon's turn-based play, `models/test/turns.pl`).
 
 ## Gems, rewritten
 
@@ -155,77 +195,58 @@ cell(rock). cell(floor). cell(gem). cell(stone). cell(hurt).
 cell(player(S)) :- between(0, 3, S).                  % stones in hand
 cell(h(D)) :- direction(D).
 
-% hunters crawl toward their heading, turn at random, catch a player they face
-r(h(D), floor, floor, h(D), 2, D).
-r(h(D), X, h(E), X, 1.2, D) :- cell(X), direction(E), E \== D.
-r(h(D), player(_), h(D), hurt, 16, D) :- remove(target).
+r(h(D), floor, floor, h(D), 2, D).                    % hunters crawl ahead,
+r(h(D), X, h(E), X, 1.2, D) :- cell(X), direction(E), E \== D.   % turn,
+r(h(D), player(_), h(D), hurt, 16, D) :- remove(target).         % and catch
 r(stone, X, floor, X, 0.025) :- cell(X).              % stones crumble
 r(hurt, X, floor, X, 0.25) :- cell(X).                % so does the skull
 
-% the player's rewrites (ordinary relations)
 step(player(S), floor, floor, player(S)) :- swap.
 step(player(S), gem, floor, player(S)) :- swap, gain(gems, 1).
 drop(player(S), floor, player(S1), stone) :- S > 0, S1 is S - 1.
-
-% a held key: ten responses a second toward it; idle: a wander, rare drops
 r(A, B, C, D, R, Dir) :- step(A, B, C, D), direction(Dir),
     ( key_dir(K, Dir), key(K, G), R = 10 * G ; idle(G), R = 0.5 * G ).
 r(A, B, C, D, R, Dir) :- drop(A, B, C, D), direction(Dir),
     ( drop_key(K, Dir), key(K, G), R = 10 * G ; idle(G), R = 0.01 * G ).
-% a stone back in hand every four seconds (0.0625 on each of four bonds)
 r(player(S), X, player(S1), X, 0.0625) :- cell(X), S < 3, S1 is S + 1.
 
-% the terminal: meters, respawn, endings
-meter(gems, stock(0, 0, 999)).
-meter(left, count(gem)).
-meter(lives, stock(3, 0, 3)).
-happen(inf, respawn, 20) :- removed, measure(lives, L), L > 1, gain(lives, -1),
-    say('Caught!'), free_cell_near(2, 2, X, Y), place(X, Y), write(X, Y, player(3)).
-happen(inf, lost, 20) :- removed, measure(lives, L), L =< 1, finish('The hunters caught you').
-happen(inf, won, 20) :- count_type(gem, 0), finish('Every gem collected').
+icon(player(_), 'delapouite/person', [color('#5fd3e8')]).
+icon(player(S), 'lorc/stone-block', [color('#c9b99a'), scale(0.35), at(0.3, 0.3)]) :- S > 0.
+icon(h(D), 'lorc/ghost', [color('#e07ae6'), face(D)]).
+
+character(explorer, ( place(2, 2), write(2, 2, player(3)) )).
+meter(gems, stock(0, 0, 999)).                        % a score: written only
+meter(lives, stock(3, 0, 3)).                         % read by respawn: agents see it
+happen(inf, terminal, 20) :- self(T), removed(T), measure(T, lives, L), L > 1,
+    gain(T, lives, -1), say('Caught!'), place(T, 2, 2), write(2, 2, player(3)).
+happen(inf, terminal, 20) :- self(T), removed(T), measure(T, lives, L), L =< 1,
+    finish('The hunters caught you').
+happen(inf, world, 20) :- count_type(gem, 0), finish('Every gem collected').
+drive(gem_seeker, player(_), []).
+reward(gem_seeker, gems).
 ```
-
-(The hunters' rates are the present ones made per bond: crawling 0.5 × 4,
-turning 0.3 × 4 for each new heading, catching 4 × 4. Stones in hand are
-the player's state; the display shows them with the meter kind below.)
-
-## Decisions for review
-
-1. **Names of the built-ins.** `key(K, G)` and `idle(G)` in reaction
-   bodies (free now that `key/3` goes), the terminal's `removed` and
-   `place(X, Y)` (no cursor id: a terminal places its own), `swap`,
-   `remove(source)`, `remove(target)`, `all_gain/2`.
-2. **Showing cell state on the terminal.** Stones in hand are the player's
-   state; the display needs to read it, e.g. a meter kind
-   `at(Pattern, Value)` reading the cell under the terminal's cursor:
-   `meter(stones, at(player(S), S))`. It is read-only presentation, not
-   simulation state.
-3. **`turns/1`.** Turn-based play becomes a terminal property: the server
-   waits while that terminal's cursor cell is ready to update and a key is
-   latched or held. Check against the dungeon.
-4. **Several terminals' scripts** run in a fixed order each tick
-   (terminal id order), so a replay is deterministic.
 
 ## Migration
 
-Rewritten, and their trained agents discarded: every model using `dir/3` or
-`faces/2` (dungeon, gems, pusher, runtumble, sand, and the tests
-faces_down, headed, mute_dir, pointer, reject_time_dir, turns, walker);
-every game with key bindings (dungeon, gems, pusher, and the tests arcade,
-corridor, duo, game, headed, paced, turns); the stock meters that are
-simulation state (gems' stones and lives, the dungeon's lives and bolts,
-pusher's lives and blocks); `input_key/2` (arcade). The training
-environment changes little: an agent is a terminal and presses keys.
+Rewritten, their trained agents discarded: every model with `dir/3` or
+`faces/2` (dungeon, gems, pusher, runtumble, sand; tests faces_down,
+headed, mute_dir, pointer, reject_time_dir, walker), every game with key
+bindings (dungeon, gems, pusher; tests arcade, corridor, duo, game, headed,
+paced), the stock meters that are state (gems, dungeon, pusher),
+`input_key/2` (arcade). Deleted: `turns/1` and `models/test/turns.pl`;
+the dungeon becomes real-time.
 
 ## Work, in order
 
-1. Spec text: §2 (`r/6`, `key/2`, `idle/1`, the coefficient rule), §3 (the
+1. Spec: §2 (`r/6`, `key/2`, `idle/1`, the coefficient rule), §3 (the
    generator with q(·, ·, d; ·, ·)), §H rewritten around server and
-   terminals.
-2. Compiler: `r/6` and direction-indexed tables; key indicators as
-   multilinear coefficients with the corner check and bound; side effects
-   as terminal messages; rejection of `dir/3`, `key/3`, `move/1`.
-3. Runtime: terminals (cursor, meters, keyboard, timers), the latch, key
-   clauses evaluated at cursor sites, cursor exclusivity, the line spray.
-4. Models migrated; the corridor and gems retrained.
-5. Agents: starting policy from the idle rates.
+   terminals, characters, the display.
+2. Delete `turns/1` and its support.
+3. Compiler: `r/6`, direction-indexed tables; key coefficients with the
+   corner check; side effects as terminal messages; terminal scripts and
+   world timers; `icon/3` with options; rejection of everything removed.
+4. Runtime: terminals (cursor, meters, keyboard, timers, memory), the latch,
+   key clauses at cursor sites, cursor exclusivity, the line spray,
+   characters and the agent budget.
+5. Models migrated; the corridor and gems retrained; agents start from the
+   idle rates.
