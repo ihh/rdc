@@ -818,11 +818,13 @@ site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
                    i32_const(O16), i32_mul, local_set(12),
                    local_get(30), f64_const(PF), f64_sub, global_get(3), f64_convert_i32_u, f64_mul, local_set(30),
                    block(Walk) ] ], Site),
-        PairFire = [_, _ | PairRest],
+        % PairFire is a, b (and with r/6 the direction bits, dirb/2), the six
+        % instructions of u, then the call: reuse it with u in local 30
+        dirb(3, DB3), length(DB3, NDB), NSkip is 8 + NDB, length(Skip, NSkip), append(Skip, PairCall, PairFire),
+        append([[local_get(6), local_get(7)], DB3, [local_get(30) | PairCall]], SiteCall),
         Fire = [ local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(Scale), f64_mul,
                  local_tee(30), f64_const(PF), f64_lt,
-                 if([ local_get(6), local_get(7), local_get(30) | PairCall ], Site) ],
-        PairRest = [_, _, _, _, _, _ | PairCall]
+                 if(SiteCall, Site) ]
     ;   Fire = PairFire ).
 
 % With move/1, each kernel's call of the attempt function (call(1)) first

@@ -1,17 +1,18 @@
 // Direction as r's sixth field (models/test/heading.pl): on every kernel a
 // walker w(D) moves only toward D, its displacement there Poisson with mean
-// 2t, none across; dust (an r/5 clause) still moves every way.
-// tests/test_r6.mjs OUT_HEADING
+// 2t, none across; dust (an r/5 clause) still moves every way. The same
+// beside site reactions (models/test/heading_site.pl), whose kernels share
+// the attempt call. tests/test_r6.mjs OUT_HEADING [OUT_HEADING_SITE]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { instantiate, decode } from '../runtime/rd_runtime.mjs';
 
-const [dir] = process.argv.slice(2);
+for (const dir of process.argv.slice(2)) {
 const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`)), wasm = fs.readFileSync(`${dir}/model.wasm`);
 const code = t => { for (let c = 0n; c < 64n; c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } };
 const N = 64, T = 3, walkers = 40, steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const sim0 = await instantiate(wasm, meta);
-const kernels = sim0.switching ? ['uniformized', 'clocked', 'sum', 'direct'] : [sim0.active];
+const kernels = !sim0.switching ? [sim0.active] : sim0.sites ? ['uniformized', 'direct'] : ['uniformized', 'clocked', 'sum', 'direct'];
 const report = [];
 for (const k of kernels) {
   let along = [], across = 0, dust = new Set();
@@ -26,7 +27,7 @@ for (const k of kernels) {
       if (g[i] !== empty) continue;
       g[i] = code(`w(${w % 4})`); start.push([i, w % 4]);
     }
-    const d0 = 32 * N + 5; g[d0] = code('dust');
+    const dust0 = code('dust'), d0 = 32 * N + 5; if (dust0 !== undefined) g[d0] = dust0;
     for (let i = 0; i < g.length; i++) sim.touch(i);
     sim.runUntil(T);
     const now = sim.grid();
@@ -39,7 +40,7 @@ for (const k of kernels) {
       }
       if (!found) across++;
     }
-    for (let i = 0; i < now.length; i++) if (now[i] === code('dust')) dust.add(i);
+    for (let i = 0; i < now.length; i++) if (now[i] === dust0) dust.add(i);
   }
   const mean = along.reduce((a, b) => a + b, 0) / along.length;
   const v = along.reduce((a, b) => a + (b - mean) ** 2, 0) / along.length;
@@ -48,4 +49,5 @@ for (const k of kernels) {
   assert.ok(Math.abs(v / mean - 1) < 0.35, `${k}: Poisson, variance about the mean (${(v / mean).toFixed(2)})`);
   report.push(`${k} ${mean.toFixed(2)}`);
 }
-console.log(`r/6: walkers move only toward their heading on every kernel (mean displacement at t = ${T}: ${report.join(', ')}; 2t = ${2 * T})`);
+console.log(`r/6 (${meta.source}): walkers move only toward their heading on every kernel (mean displacement at t = ${T}: ${report.join(', ')}; 2t = ${2 * T})`);
+}
