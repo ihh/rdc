@@ -155,6 +155,10 @@ learn(gem_seeker, ppo([ envs(64),                  % games run side by side
 rate_at(Step, R) :- R is 3.0e-4 * max(0.1, 1 - Step / 5_000_000).
 ```
 
+Options left out take defaults (`lib/rd_agent.pl`): those above, and
+`grad_clip(0.5)` (the gradients' global norm), `episode_limit(2000)`
+(decisions before an episode is cut, its value carried), `stage(1)`.
+
 Schedules and curricula are ordinary predicates the trainer calls by name;
 they need no syntax of their own:
 

@@ -1064,7 +1064,17 @@ parameters (43,049 for gem_seeker), the memory to train, the options with
 defaults filled and schedule predicates such as `rate_at(Step, R)` tabulated
 every thousand steps, and an interface signature, a hash of what the network's
 shape depends on, so that an agent loads only into worlds where it fits
-(`tests/test_agent.mjs`). Replay plays a game again from its seed (which also
+(`tests/test_agent.mjs`). The CPU reference of learning is
+`runtime/rd_nn_ref.mjs` (the network's forward and backward passes, the
+clipped PPO loss over key presses, advantages, Adam, written one observation
+at a time in doubles) and `runtime/rd_ppo.mjs` (rollouts from training
+environments, then epochs of minibatch updates; validation with each key held
+when its logit is positive). `lib/rd_learn_ref.pl` writes the forward pass,
+the loss and the advantages again in Prolog. `tests/test_learn.mjs` checks the
+gradients against finite differences and the JavaScript against the Prolog on
+tiny networks, then trains `models/test/corridor.pl`, a corridor with the coin
+at either end: the walker reaches the coin in the fewest moves after about
+2,000 decisions (a second or two), against 18 for a random presser. Replay plays a game again from its seed (which also
 seeds the triggers' clocks and Prolog's random numbers) and its log of keys,
 acknowledgements and painting; Save replay writes that log as JSON.
 `models/lib/rows.pl` draws a board from rows of characters with the model's

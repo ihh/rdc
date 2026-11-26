@@ -25,6 +25,14 @@ drive/3 features. Each layer's shape follows from the one before:
   heads(Hs)            the outputs, Hs a list of keys (a logit per key) and
                        value (one number) (last)
 
+Each layer in agent.json has its text (layer), its operator and arguments
+(op, args: conv(16, 3, 2) is "conv", [16, 3, 2]; heads takes the head
+names), its output shape and its parameter count. Parameters are laid out
+layer by layer, weights then biases: a convolution's (and embed's, a 1 x 1
+convolution) weight W[ki][kj][c][o], a dense layer's W[n][u], each head's
+W[n][k] then its biases, in the order of the heads list
+(runtime/rd_nn_ref.mjs, lib/rd_learn_ref.pl).
+
 The agent.json for each policy records the input, the shapes, parameter
 counts, the memory for a minibatch, the learning options with schedule
 predicates tabulated (every thousandth step), and an interface signature: a
@@ -75,7 +83,7 @@ policy_json(Model, Game, PMs, P-Layers, J) :-
     ;   rd_error(policy_layers_start_with_cells, P-Layers) ),
     D0 is 2 * Rad + 1, C0 is 3 * Pa * Pa + 2,
     format(string(CellsS), "~w", [cells(patch(Pa))]),
-    Cells = _{ layer: CellsS, shape: [D0, D0, C0], params: 0 },
+    Cells = _{ layer: CellsS, op: "cells", args: [Pa], shape: [D0, D0, C0], params: 0 },
     layers(Rest, P, map(D0, D0, C0), NSide, NK, Shapes, Total, Acts),
     % learning
     (   memberchk(P-Method, PMs) -> learn_json(Model, P, Method, Learn) ; Learn = null ),
@@ -101,15 +109,15 @@ meter_range(_, [0, board]).
 
 % the shapes through the layers: map(H, W, C) or vec(N)
 layers([], P, _, _, _, _, _, _) :- !, rd_error(policy_layers_end_with_heads, P).
-layers([heads(Hs)], P, vec(N), _, NK, [_{ layer: LS, shape: [Out], params: Pr }], Pr, Out) :- !,
+layers([heads(Hs)], P, vec(N), _, NK, [_{ layer: LS, op: "heads", args: Hs, shape: [Out], params: Pr }], Pr, Out) :- !,
     ( is_list(Hs), Hs \== [], forall(member(H, Hs), memberchk(H, [keys, value])), memberchk(keys, Hs)
     -> true ; rd_error(bad_heads, P-Hs) ),
     heads(Hs, N, NK, Out, Pr),
     format(string(LS), '~w', [heads(Hs)]).
-layers([L|Ls], P, In, NSide, NK, [_{ layer: LS, shape: Shape, params: Pr }|Shapes], Total, Acts) :-
+layers([L|Ls], P, In, NSide, NK, [_{ layer: LS, op: Op, args: As, shape: Shape, params: Pr }|Shapes], Total, Acts) :-
     layer(L, P, In, NSide, Out, Pr),
     ( Out = map(H, W, C) -> Shape = [H, W, C], A is H * W * C ; Out = vec(N), Shape = [N], A = N ),
-    format(string(LS), '~w', [L]),
+    format(string(LS), '~w', [L]), L =.. [Op|As],
     layers(Ls, P, Out, NSide, NK, Shapes, T1, A1),
     Total is Pr + T1, Acts is A + A1.
 
@@ -134,7 +142,7 @@ learn_json(Model, P, ppo(Opts), J) :- !,
     ( is_list(Opts) -> true ; rd_error(bad_learn, learn(P, ppo(Opts))) ),
     Defaults = [envs-64, horizon-128, epochs-4, minibatch-512, discount-0.99, gae-0.95, clip-0.2,
                 value_weight-0.5, entropy_weight-0.01, rate-3.0e-4, decisions-every(0.1),
-                steps-1_000_000, seed-1, stage-1],
+                steps-1_000_000, seed-1, stage-1, grad_clip-0.5, episode_limit-2000],
     forall(member(O, Opts), ( O =.. [K, _], memberchk(K-_, Defaults) -> true ; rd_error(unknown_learn_option, P-O) )),
     findall(K-V, ( member(K-D, Defaults), ( member(O, Opts), O =.. [K, V] -> true ; V = D ) ), KVs),
     memberchk(steps-Steps, KVs),

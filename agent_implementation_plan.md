@@ -136,7 +136,7 @@ trainer file that differs only in its learning options (the same) and one
 with a different patch size (different). A convolution's kernel and stride
 may be no larger than its map.
 
-### 4. The CPU reference (`runtime/rd_nn_ref.mjs`)
+### 4. The CPU reference (`runtime/rd_nn_ref.mjs`) (done)
 
 Plain JavaScript over Float32Arrays, written for clarity:
 
@@ -158,6 +158,18 @@ layer; the JavaScript against the Prolog on tiny networks; a toy game
 (walk right to a coin, a few states) learned to near-optimal return in a
 few thousand steps on the CPU alone, which tests the whole loop without the
 GPU.
+
+Done (`tests/test_learn.mjs`, `runtime/rd_ppo.mjs` for the loop). The
+reference computes in doubles, so gradients check tightly; the GPU's f32
+will be compared within a tolerance. The toy game is
+`models/test/corridor.pl`: the coin at either end, so the walker must look.
+Two things the toy game taught. A longer corridor, where the coin could be
+out of view, trapped PPO in walking always one way (exploration, not a bug).
+A smaller network (`dense(16)`) learned from some seeds and not others. With
+`dense(32)` ten seeds out of ten learn, in 1,500 to 14,000 decisions.
+`learn/2` gained two options: `grad_clip` (0.5, the global-norm clip) and
+`episode_limit` (2,000 decisions, after which an episode is cut and its
+value carried).
 
 ### 5. The WebGPU kernels (`runtime/rd_gpu_nn.mjs`)
 
