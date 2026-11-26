@@ -23,7 +23,7 @@ Two kinds of declaration, owned by different people:
 ```prolog
 % models/games/gems_train.pl
 include('gems.pl').
-policy(gem_seeker, ...).
+policy_value(gem_seeker, ...).
 learn(gem_seeker, ...).
 ```
 
@@ -75,14 +75,14 @@ applies a command (`command/6`, through `keypress/3`) or runs any other
 trigger. Its observation is the human view (`wgpu_plan.md`, Input
 Representation).
 
-## The policy: its architecture, one term
+## The policy and value network: one term per policy
 
 ```prolog
-policy(Policy, Layers).
+policy_value(Policy, Layers).
 ```
 
-A policy here is the whole network an agent runs, its actor (the key
-logits) and its critic (the value) together. Layers is a list, read from input to output. The input shape is not written
+The network computes a policy (the key logits, the actor) and a value
+(the critic), hence the name. Layers is a list, read from input to output. The input shape is not written
 in it: the compiler infers it from the game, as it infers cell types from
 `cell/1`. The field of view comes from `view/2`, the cell channels from the
 patch resolution, and the side vector from the keys, the shown meters, the
@@ -90,20 +90,20 @@ message flag and the `drive/3` features. Each layer's shape follows from the
 one before.
 
 ```prolog
-policy(gem_seeker, [ cells(patch(4)),             % r = 4: 3 * 16 + 2 = 50 channels per cell
-                      embed(16),                   % 1 x 1 on the cell channels
-                      conv(16, 3, 2), conv(32, 3, 2),
-                      flatten,
-                      join(side),                  % keys, meters, message, drive/3 features
-                      dense(64),
-                      heads([keys, value]) ]).     % a logit per key, and the value
+policy_value(gem_seeker, [ cells(patch(4)),        % r = 4: 3 * 16 + 2 = 50 channels per cell
+                           embed(16),              % 1 x 1 on the cell channels
+                           conv(16, 3, 2), conv(32, 3, 2),
+                           flatten,
+                           join(side),             % keys, meters, message, drive/3 features
+                           dense(64),
+                           heads([keys, value]) ]).   % a logit per key, and the value
 ```
 
 Being Prolog, the sizes can be computed:
 
 ```prolog
-policy(P, [ cells(patch(R)), embed(E), conv(C1, 3, 2), conv(C2, 3, 2), flatten, join(side),
-             dense(H), heads([keys, value]) ]) :-
+policy_value(P, [ cells(patch(R)), embed(E), conv(C1, 3, 2), conv(C2, 3, 2), flatten, join(side),
+                  dense(H), heads([keys, value]) ]) :-
     agent_size(P, small), R = 4, E = 16, C1 = 16, C2 = 32, H = 64.
 ```
 
@@ -183,6 +183,75 @@ Several policies in one game are several `learn/2` clauses over one set of
 rollouts. Self-play opponents could be an option,
 `opponents(snapshots(every(200_000)))`.
 
+## Two agents on one board
+
+A second learned agent joins gems: a stalker, a hunter of its own kind that
+a second keyboard plays, rewarded for catching the player. The player's
+agent forages for gems; the stalker hunts it. This is a proposal on top of
+`models/games/gems.pl`, in a variant `models/games/gems_duel.pl`; it needs
+`playing/1` and keyboards as channels (`wgpu_plan.md`), not yet built.
+
+The game gains a state, a command clause for it, a catching reaction, a
+cursor, a meter and the agent declarations:
+
+```prolog
+include('gems.pl').
+
+cell(stalker(D)) :- direction(D).                     % the stalker, facing D
+command(go(D), D, stalker(_), floor, floor, stalker(D)) :-  % moves as the player does
+    direction(D), move(hunter).
+r(stalker(D), player, stalker(D), hurt, 4.0) :-       % catches the player it faces
+    gain(lives, -1), gain(catches, 1).
+dir(stalker(D), D, 1). dir(stalker(_), _, 0).         % (it catches along its heading)
+
+meter(catches, stock(0, 0, 99)).
+begin :- write(30, 30, stalker(2)), place(hunter, 30, 30).
+view(hunter, 7).
+
+% one set of keys; each keyboard moves the cursor it plays
+key(K, all([latest([up, down, left, right]), repeat(160, 80)]),
+    ( playing(C), keypress(C, go(D), D) )) :- key_dir(K, D).
+
+drive(gem_seeker, player, []).
+drive(stalker_bot, stalker(_), []).
+reward(player, gems).
+reward(hunter, catches).
+```
+
+The command `go(D)` has a clause for each state that can move, so the same
+keys serve both players: the keyboard playing `player` moves the player,
+the one playing `hunter` moves the stalker. (Gems' own key/3 clauses, which
+name `player`, would be replaced by this one.)
+
+The trainer gives each policy its network and its learning:
+
+```prolog
+% models/games/gems_duel_train.pl
+include('gems_duel.pl').
+
+policy_value(P, Layers) :- member(P, [gem_seeker, stalker_bot]), small_net(Layers).
+small_net([ cells(patch(4)), embed(16), conv(16, 3, 2), conv(32, 3, 2),
+            flatten, join(side), dense(64), heads([keys, value]) ]).
+
+learn(gem_seeker, ppo([ envs(64), horizon(128), steps(10_000_000), seed(1) ])).
+learn(stalker_bot, ppo([ envs(64), horizon(128), steps(10_000_000), seed(2) ])).
+```
+
+Both agents act in the same games, so one set of rollouts feeds both
+learners, each from its own observations, presses and rewards. The game is
+general-sum (gems and catches are different meters), and each agent learns
+against the other as it improves, so neither faces a fixed opponent; an
+option `opponents(snapshots(every(500_000)))` would let each also meet
+earlier versions of the other, which steadies learning when one agent gets
+far ahead. When the player loses its last life, `finish/1` ends the
+episode for both.
+
+Several stalkers playing one policy are several cursors (hunter1, hunter2,
+...), each with its own keyboard and the same `drive/3` answer: they share
+the network's parameters, and each contributes its own experience to its
+learning. The stalker's view and sight follow its own cursor (`view/2`,
+`sight/2` per cursor already exist).
+
 ## The reference semantics
 
 These are what the compiled trainer must match: slow, written for small
@@ -225,7 +294,7 @@ sizes and for testing.
 
 ## What the compiler would produce
 
-From `policy/2` and `learn/2`, with the compiled game:
+From `policy_value/2` and `learn/2`, with the compiled game:
 
 - WGSL kernels for the forward and backward passes of exactly this layer
   list, fused where it pays, with batch and buffer sizes fixed at compile
@@ -235,13 +304,14 @@ From `policy/2` and `learn/2`, with the compiled game:
 
 ## Names, and what is open
 
-| Predicate    | Lives in     | Says                                                     |
-|--------------|--------------|----------------------------------------------------------|
-| `policy/2`   | trainer file | the architecture                                         |
-| `learn/2`    | trainer file | the method and its options                               |
-| `drive/3`    | game         | which policy plays a state, and what it knows of itself  |
-| `reward/2`   | game         | the meter an agent maximizes                             |
-| `stage/1`    | game (read)  | the trainer's curriculum stage; 1 in ordinary play       |
+| Predicate        | Lives in     | Says                                                     |
+|------------------|--------------|----------------------------------------------------------|
+| `policy_value/2` | trainer file | the architecture                                         |
+| `learn/2`        | trainer file | the method and its options                               |
+| `drive/3`        | game         | which policy plays a state, and what it knows of itself  |
+| `reward/2`       | game         | the meter an agent maximizes                             |
+| `stage/1`        | game (read)  | the trainer's curriculum stage; 1 in ordinary play       |
+| `playing/1`      | game (read)  | the cursor a key goal's keyboard plays (wgpu_plan.md)    |
 
 The option names inside the terms are free: they are data, not
 predicates.
@@ -250,10 +320,14 @@ Open:
 
 - whether a trainer file may override `drive/3`, to experiment with
   different self-features;
-- the reward for losing a life: gems' meter `lives` falls, but gem_seeker's
-  reward is `gems` only; a second clause, `reward(player, lives)`, could add
-  meters, or a weighted form `reward(player, gems - 10 * lives)` could
-  combine them;
+- shaping the reward by mortality. For now the reward is `gems` alone.
+  Losing lives already costs the agent through the critic: the meter
+  `lives` is in its side vector, so a position is worth less with fewer
+  lives, and the last life ends the episode (`finish/1`) and with it every
+  later gem. The trainer must treat `finish/1` as a true end (no value
+  carried past it), but carry the value forward when a rollout is cut short
+  only because a batch is full. A clean, general recipe for shaping by
+  mortality is left for later;
 - how evaluation is declared, for instance an option
   `evaluate(episodes(100))` reporting the mean reward with every key held
   exactly when its logit is positive.
