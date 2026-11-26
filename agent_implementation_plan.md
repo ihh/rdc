@@ -6,6 +6,12 @@ declarations: `drive/3`, `reward/2`, `policy_value/2`, `learn/2`) describe.
 The first target is the running example: `gem_seeker` learning to play the
 player in `models/games/gems.pl`, trained in the browser on the GPU.
 
+The setting is a website where people build small worlds and train agents
+to play them, shaping an agent's character by the worlds and levels it
+learns on, on a phone, and share worlds and agents. Training therefore runs
+in the browser, phones included, and an agent must be able to move between
+worlds (see "The agent's body").
+
 The principle is the simulator's: a reference, then a compiled
 implementation checked against it at every stage. Here that is a CPU
 reference of the network and of training (JavaScript, itself checked
@@ -20,14 +26,20 @@ and no machine learning.
 
 ### 1. Language and runtime prerequisites
 
-- **Keyboards as channels.** `Game.keyDown(code, channel = 0)` and
-  `keyUp`; per-channel key state (held keys, guard timers, the latest key);
-  key bindings evaluated per channel; the replay log records the channel.
-  The viewer is channel 0.
+- **Channels.** A channel is who is acting: it bundles that party's
+  inputs, a keyboard now, a pointer and painting tools later. A cursor is a
+  place on the board. A channel plays one cursor or none. By default each
+  cursor has a channel of the same name that plays it, so in every game so
+  far the two look like one thing and nothing needs declaring; channels
+  without cursors (a painter who only sprays, say) come later, when a game
+  declares them. `Game.keyDown(code, channel = 'player')` and `keyUp`;
+  per-channel key state (held keys, guard timers, the latest key); key
+  bindings evaluated per channel; the replay log records each event's
+  channel. The viewer's keyboard is the channel `player`.
 - **`playing(Cursor)`**, a read goal: the cursor the running key goal's
-  channel plays. It needs a way to say which channel plays which cursor:
-  see "Decisions needed". Channel 0 plays `player` by default, so
-  existing games work unchanged.
+  channel plays (it fails for a channel with no cursor). Agents are
+  channels, and rewards attach to channels: `reward(player, gems)` names
+  the channel `player`.
 - **`drive(Policy, State, Features)`**, compiled in `lib/rd_game.pl`:
   tabulated over the legal states (as `color/2` is), the feature length
   checked per policy; written to `model.json` as, per policy, its state
@@ -49,7 +61,7 @@ An `Env` wraps a `Simulation`, a `Game` and a play instance (Prolog, for
 
 ```js
 env.reset(seed)                       // a new game: begin/0, the trainer's stage
-env.agents()                          // [{cursor, channel, policy}], from drive/3 and the seats
+env.agents()                          // [{channel, cursor, policy}], from drive/3 (the state under the cursor)
 env.observe(agent) -> { cells, side } // Float32Arrays, the layout of agent.json
 env.step(presses)                     // presses: per agent, a bit per key, held for one decision
   -> { rewards, done, info }          // rewards: per agent, the meter's change; done: finish/1
@@ -76,7 +88,18 @@ The patches are rasterized once per model. In the browser, an
 OffscreenCanvas (usable in workers) draws each appearance's tile at r x r
 with smoothing on, as the viewer draws tiles; under node (the tests), a
 stub atlas of solid colours, which is enough to test the environment's
-logic. The compiler warns when two appearances drawn differently collide at
+logic.
+
+#### 2c. Workers without Prolog
+
+Each play instance (swipl-wasm) costs tens of megabytes, too much to load
+in every worker on a phone. Workers need Prolog only for what the pattern
+compiler did not take: `begin/0` (always) and the rare uncompiled trigger.
+So one instance on the main thread builds each new board (`begin/0`, the
+trainer's stage) and hands it to a worker; workers run the simulator and
+the compiled triggers only. A game whose triggers do not all compile still
+trains, with Prolog in its workers, and the designer is told which
+triggers fall back. The compiler warns when two appearances drawn differently collide at
 r and suggests 8.
 
 Tests (node): observations of a hand-built board against expected arrays
@@ -151,21 +174,30 @@ same new parameters as the CPU reference, within tolerance.
 
 ### 6. The trainer (`viewer/train.html`, `runtime/rd_trainer.mjs`)
 
-- **Rollout workers.** Web workers, each with its own play instance
-  (swipl-wasm, about 0.5 s to load and some tens of MB) and several
-  environments. Gems runs 3,000 ticks in about 230 ms with compiled
-  triggers, so at 6 ticks a decision one worker gives about 2,000
-  decisions a second; eight workers, about 16,000, and five million
-  decisions in some five minutes. The environments, not the GPU, set the
-  pace.
+- **Rollout workers.** Web workers, each running several environments
+  (without Prolog where the triggers compile: stage 2c). Gems runs 3,000
+  ticks in about 230 ms with compiled triggers, so at 6 ticks a decision one
+  worker gives about 2,000 decisions a second: on a desktop with eight
+  workers about 16,000, five million decisions in some five minutes; on a
+  phone with two to four workers, a few times longer. The environments, not
+  the GPU, set the pace.
+- **Interruptions.** Phone browsers throttle or stop background tabs:
+  training checkpoints often and resumes from the last checkpoint.
+- **Without WebGPU.** Where it is missing, training falls back to the CPU
+  reference (stage 4), with a smaller network.
 - **The loop.** Workers send observations; the GPU computes the presses
   for the batch and sends them back; after `horizon` decisions, the
   advantages and `epochs` passes of minibatch updates on the GPU; then the
   next rollout. Observations travel by transfer, or through a
   SharedArrayBuffer where the page is cross-origin isolated.
 - **Reporting.** Mean episode return, episode length, losses, entropy,
-  decisions a second, as a live chart; periodic evaluation episodes with
-  every key held exactly when its logit is positive.
+  decisions a second, as a live chart.
+- **Validation.** Every so often, episodes on held-out seeds and on levels
+  the agent never trained on, with every key held exactly when its logit is
+  positive and nothing learned from them: they track how well the agent
+  generalizes, keep the best checkpoint, and allow early stopping. On the
+  website they also answer "how good is my agent?". A fixed test set, for
+  comparing shared agents on standard levels, can come later.
 - **Checkpoints.** Parameters and the optimizer's state, saved to a file
   the player can download and to IndexedDB, with `agent.json`'s hash so a
   checkpoint is never loaded into a different network.
@@ -190,19 +222,35 @@ The proposal in `agent_training_plan.md`: a stalker on a second channel,
 two policies learning from one set of rollouts, each its own update;
 snapshots of earlier opponents later.
 
-## Decisions needed
+## Decided (2026-11-25)
 
-1. **Seats.** How a game says which channel plays which cursor. A
-   declaration such as `seat(Channel, Cursor)` (one more name), or a
-   convention (channel N plays the N-th cursor placed), or the trainer
-   assigning agents to the cursors `drive/3` covers.
-2. **GPU tests.** Node with Dawn's WebGPU bindings (an npm dependency,
-   tests stay in `make test`), or a browser test page run headless
-   (no dependency; needs a browser in the test run).
-3. **Where training runs.** The browser page is the plan; a node trainer on
-   Dawn would also allow long runs without a tab open.
-4. **Evaluation.** An option in `learn/2`, `evaluate(episodes(100))`, or a
-   separate step.
+- Channels and cursors: as in stage 1 (a channel per cursor by default,
+  channels without cursors later).
+- GPU tests run under node with Dawn's WebGPU bindings (the `webgpu`
+  package), in `make test`.
+- Training runs in the browser, phones included.
+- Validation, not a separate evaluation step: held-out seeds and levels,
+  best checkpoint kept (stage 6).
+
+## The agent's body (open, to settle before stage 1)
+
+If an agent's character is shaped by the worlds and levels it trains on,
+and agents are shared, its inputs and outputs must have the same shape in
+every world it plays: the same view, the same keys, the same side vector.
+Today all three come from the game (`view/2`, the keys of `key/3`, the
+meters of `show/4`), so two worlds with different keys or meters would need
+two networks. The agent needs a body, defined with the agent rather than
+the world, onto which each world maps:
+
+- view: a fixed radius and patch size per body (radius 7 at r = 4, say);
+  a world's `view/2` would set only what a human sees;
+- keys: a fixed set (four directions and two actions, say), to which each
+  world binds its commands;
+- meters by role rather than name: its reward, its health (lives), perhaps
+  one more, each world saying which of its meters fills each role.
+
+How the body is declared, and how a world maps onto it, decides the
+environment's interface (stage 2) and the compiled `agent.json` (stage 3).
 
 ## Order of work and size
 
