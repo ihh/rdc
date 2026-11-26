@@ -24,7 +24,7 @@ Each stage ends with tests that pass in `make test` (or, for the GPU, in a
 browser test page), and is committed on its own. Stages 1 to 3 need no GPU
 and no machine learning.
 
-### 1. Language and runtime prerequisites
+### 1. Language and runtime prerequisites (done)
 
 - **Channels.** A channel is who is acting: it bundles that party's
   inputs, a keyboard now, a pointer and painting tools later. A cursor is a
@@ -54,7 +54,7 @@ Tests: two channels driving two cursors in a test game; replay with
 channels; `drive/3` and `reward/2` tables in `model.json`; rejections for a
 non-ground or wrong-length feature list.
 
-### 2. The headless environment (`runtime/rd_env.mjs`)
+### 2. The headless environment (`runtime/rd_env.mjs`) (done, but for 2b and 2c)
 
 An `Env` wraps a `Simulation`, a `Game` and a play instance (Prolog, for
 `begin/0` and any trigger the pattern compiler did not take), with no DOM:
@@ -107,7 +107,7 @@ Tests (node): observations of a hand-built board against expected arrays
 rewards from a scripted gems episode; `done` at `finish/1`; a decision
 interval of 6 ticks; turns.
 
-### 3. Compiling the agent declarations (`lib/rd_agent.pl`)
+### 3. Compiling the agent declarations (`lib/rd_agent.pl`) (done)
 
 A trainer file (`models/games/gems_train.pl`, which includes `gems.pl`) is
 compiled with the game:
@@ -129,6 +129,12 @@ list that does not fit (a stride larger than the map, `heads` without
 
 Tests: gems_train compiles to the table in `agent_training_plan.md`
 (43,049 parameters); rejections.
+
+Done (`tests/test_agent.mjs`): the input in `agent.json` is also checked
+against the observations `rd_env.mjs` builds, and the signature against a
+trainer file that differs only in its learning options (the same) and one
+with a different patch size (different). A convolution's kernel and stride
+may be no larger than its map.
 
 ### 4. The CPU reference (`runtime/rd_nn_ref.mjs`)
 

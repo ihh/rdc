@@ -1,0 +1,161 @@
+:- module(rd_agent, [ compile_agents/4 ]).   % +Model, +CT, +GameJson, -AgentJson (null if none)
+
+/** <module> Agents: policy_value/2 and learn/2, compiled to agent.json.
+
+A trainer file includes a game and declares, per policy (a name in the
+game's drive/3), its network and how it learns:
+
+  policy_value(Policy, Layers).     the layers, input to output
+  learn(Policy, Method).            ppo(Options)
+
+The input is not written in Layers: it comes from the game, as the training
+environment (runtime/rd_env.mjs) builds it. The cells are the view of
+view/2, (2R+1) x (2R+1), each 3 r^2 + 2 channels for the patch size r of
+cells(patch(r)); the side vector holds three numbers per key of the key/3
+answers, one per shown meter (show/4), the message flag and the policy's
+drive/3 features. Each layer's shape follows from the one before:
+
+  cells(patch(R))      the cell input (first)
+  embed(E)             1 x 1 convolution to E channels, ReLU
+  conv(C, K, S)        K x K convolution, stride S, zero padding (K-1)//2, ReLU;
+                       K and S no larger than the map
+  flatten              to a vector
+  join(side)           the side vector appended
+  dense(H)             H units, ReLU
+  heads(Hs)            the outputs, Hs a list of keys (a logit per key) and
+                       value (one number) (last)
+
+The agent.json for each policy records the input, the shapes, parameter
+counts, the memory for a minibatch, the learning options with schedule
+predicates tabulated (every thousandth step), and an interface signature: a
+hash of what the network's shape depends on (the view, the patch size, the
+keys, the shown meters and their ranges, the feature length, the decision
+interval). Agents are shared between worlds whose signatures agree.
+*/
+
+:- use_module(rd_load).
+:- use_module(library(lists)).
+:- use_module(library(apply)).
+
+compile_agents(Model, _CT, Game, Json) :-
+    model_hclauses(Model, hclauses(HCs, _)),
+    findall(P-L, ( member(hc(policy_value(P0, L0), B, _), HCs), model_module(Model, M),
+                   run_bounded(Model, findall(P0-L0, M:B, Ans), policy_value), member(P-L, Ans) ), PLs),
+    findall(P-Me, ( member(hc(learn(P0, Me0), B, _), HCs), model_module(Model, M),
+                    run_bounded(Model, findall(P0-Me0, M:B, Ans), learn), member(P-Me, Ans) ), PMs),
+    (   PLs == [], PMs == [] -> Json = null
+    ;   Game == null -> rd_error(agents_without_a_game, policy_value/2)
+    ;   forall(member(P-_, PMs), ( memberchk(P-_, PLs) -> true ; rd_error(learn_without_policy_value, P) )),
+        maplist(policy_json(Model, Game, PMs), PLs, Policies),
+        Json = _{ policies: Policies } ).
+
+policy_json(Model, Game, PMs, P-Layers, J) :-
+    ( atom(P), ground(Layers), is_list(Layers) -> true ; rd_error(bad_policy_value, policy_value(P, Layers)) ),
+    atom_string(P, PS),
+    % the states it plays, and its features
+    (   member(D, Game.drive), get_dict(policy, D, PS) -> get_dict(features, D, NF)
+    ;   rd_error(policy_plays_no_state, P-'no drive/3 answer names it') ),
+    % the view: one radius among the game's view/2 cursors
+    findall(R, ( member(V, Game.views), get_dict(radius, V, R) ), Rs0), sort(Rs0, Rs),
+    (   Rs = [Rad] -> true
+    ;   Rs == [] -> rd_error(policy_without_a_view, P-'agents see the view of view/2')
+    ;   rd_error(policy_view_ambiguous, P-Rs) ),
+    % the keys (distinct, in the order of the key/3 answers) and the shown meters
+    findall(K, ( member(B, Game.keys), get_dict(key, B, K) ), Ks0), distinct_in_order(Ks0, Ks),
+    length(Ks, NK),
+    findall(_{ meter: MS, range: Range },
+            ( member(S, Game.show), get_dict(meter, S, MS),
+              member(Me, Game.meters), get_dict(name, Me, MS), meter_range(Me, Range) ),
+            Meters),
+    length(Meters, NM),
+    NSide is 3 * NK + NM + 1 + NF,
+    % the layers
+    (   Layers = [cells(patch(Pa))|Rest], integer(Pa), Pa >= 1
+    ->  true
+    ;   rd_error(policy_layers_start_with_cells, P-Layers) ),
+    D0 is 2 * Rad + 1, C0 is 3 * Pa * Pa + 2,
+    format(string(CellsS), "~w", [cells(patch(Pa))]),
+    Cells = _{ layer: CellsS, shape: [D0, D0, C0], params: 0 },
+    layers(Rest, P, map(D0, D0, C0), NSide, NK, Shapes, Total, Acts),
+    % learning
+    (   memberchk(P-Method, PMs) -> learn_json(Model, P, Method, Learn) ; Learn = null ),
+    ( Learn \== null, get_dict(minibatch, Learn, MB) -> true ; MB = 512 ),
+    ( Learn \== null, get_dict(decision_ticks, Learn, DT) -> true ; DT = 6 ),
+    ActBytes is 4 * MB * 2 * (D0 * D0 * C0 + Acts),
+    WB is Total * 4, AB is Total * 8,
+    Memory = _{ weights: WB, gradients: WB, adam: AB, activations: ActBytes },
+    % the interface signature
+    findall(MS-Rg, ( member(Mt, Meters), get_dict(meter, Mt, MS), get_dict(range, Mt, Rg) ), MRs),
+    Sig0 = sig(view(Rad), patch(Pa), keys(Ks), meters(MRs), features(NF), decision_ticks(DT)),
+    term_to_atom(Sig0, SigA), variant_sha1(SigA, Hash), sub_atom(Hash, 0, 16, _, Sig),
+    J = _{ policy: PS, input: _{ cells: [D0, D0, C0], side: NSide, view: Rad, patch: Pa, keys: Ks,
+                                 meters: Meters, features: NF },
+           layers: [Cells|Shapes], parameters: Total, memory: Memory, learn: Learn, signature: Sig }.
+
+% the first occurrence of each, in order
+distinct_in_order([], []).
+distinct_in_order([X|Xs], [X|Ys]) :- exclude(==(X), Xs, Xs1), distinct_in_order(Xs1, Ys).
+
+meter_range(Me, [Lo, Hi]) :- get_dict(kind, Me, "stock"), !, get_dict(min, Me, Lo), get_dict(max, Me, Hi).
+meter_range(_, [0, board]).
+
+% the shapes through the layers: map(H, W, C) or vec(N)
+layers([], P, _, _, _, _, _, _) :- !, rd_error(policy_layers_end_with_heads, P).
+layers([heads(Hs)], P, vec(N), _, NK, [_{ layer: LS, shape: [Out], params: Pr }], Pr, Out) :- !,
+    ( is_list(Hs), Hs \== [], forall(member(H, Hs), memberchk(H, [keys, value])), memberchk(keys, Hs)
+    -> true ; rd_error(bad_heads, P-Hs) ),
+    heads(Hs, N, NK, Out, Pr),
+    format(string(LS), '~w', [heads(Hs)]).
+layers([L|Ls], P, In, NSide, NK, [_{ layer: LS, shape: Shape, params: Pr }|Shapes], Total, Acts) :-
+    layer(L, P, In, NSide, Out, Pr),
+    ( Out = map(H, W, C) -> Shape = [H, W, C], A is H * W * C ; Out = vec(N), Shape = [N], A = N ),
+    format(string(LS), '~w', [L]),
+    layers(Ls, P, Out, NSide, NK, Shapes, T1, A1),
+    Total is Pr + T1, Acts is A + A1.
+
+% the outputs and parameters of the heads on an N-vector
+heads([], _, _, 0, 0).
+heads([keys|Hs], N, NK, Out, Pr) :- heads(Hs, N, NK, O1, P1), Out is O1 + NK, Pr is P1 + N * NK + NK.
+heads([value|Hs], N, NK, Out, Pr) :- heads(Hs, N, NK, O1, P1), Out is O1 + 1, Pr is P1 + N + 1.
+
+layer(embed(E), _, map(H, W, C), _, map(H, W, E), Pr) :- integer(E), E > 0, !, Pr is C * E + E.
+layer(conv(Co, K, S), P, map(H, W, C), _, map(H1, W1, Co), Pr) :-
+    integer(Co), integer(K), integer(S), Co > 0, K > 0, S > 0, !,
+    Pad is (K - 1) // 2, H1 is (H + 2 * Pad - K) // S + 1, W1 is (W + 2 * Pad - K) // S + 1,
+    ( K =< H, K =< W, S =< H, S =< W -> true ; rd_error(conv_too_large_for_its_map, P-conv(Co, K, S)-map(H, W)) ),
+    Pr is K * K * C * Co + Co.
+layer(flatten, _, map(H, W, C), _, vec(N), 0) :- !, N is H * W * C.
+layer(join(side), _, vec(N), NSide, vec(N1), 0) :- !, N1 is N + NSide.
+layer(dense(U), _, vec(N), _, vec(U), Pr) :- integer(U), U > 0, !, Pr is N * U + U.
+layer(L, P, In, _, _, _) :- rd_error(policy_layer_does_not_fit, P-L-In).
+
+% ppo(Options): every option known, schedules tabulated
+learn_json(Model, P, ppo(Opts), J) :- !,
+    ( is_list(Opts) -> true ; rd_error(bad_learn, learn(P, ppo(Opts))) ),
+    Defaults = [envs-64, horizon-128, epochs-4, minibatch-512, discount-0.99, gae-0.95, clip-0.2,
+                value_weight-0.5, entropy_weight-0.01, rate-3.0e-4, decisions-every(0.1),
+                steps-1_000_000, seed-1, stage-1],
+    forall(member(O, Opts), ( O =.. [K, _], memberchk(K-_, Defaults) -> true ; rd_error(unknown_learn_option, P-O) )),
+    findall(K-V, ( member(K-D, Defaults), ( member(O, Opts), O =.. [K, V] -> true ; V = D ) ), KVs),
+    memberchk(steps-Steps, KVs),
+    model_module(Model, M),
+    findall(K-VJ, ( member(K-V, KVs), option_json(Model, M, P, K, V, Steps, VJ) ), Pairs0),
+    memberchk(decisions-Dec, KVs),
+    (   Dec = every(T), number(T), T > 0 -> DT is max(1, round(T * 60))
+    ;   Dec == turns -> DT = 0
+    ;   rd_error(bad_decisions, P-Dec) ),
+    dict_pairs(J0, learn, [method-"ppo", decision_ticks-DT|Pairs0]), J = J0.
+learn_json(_, P, M, _) :- rd_error(unknown_learn_method, P-M).
+
+% a schedule: a number, or a predicate Name(Step, Value) tabulated every 1000 steps
+option_json(Model, M, P, K, V, Steps, J) :- memberchk(K, [rate, stage]), !,
+    (   number(V) -> J = V
+    ;   atom(V) -> N is Steps // 1000,
+        findall(X, ( between(0, N, I), St is I * 1000, G =.. [V, St, X],
+                     ( run_bounded(Model, findall(X, M:G, [X|_]), learn), number(X) -> true
+                     ; rd_error(schedule_without_a_number, P-V-St) ) ), Xs),
+        J = _{ every: 1000, values: Xs }
+    ;   rd_error(bad_schedule, P-K-V) ).
+option_json(_, _, _, decisions, every(T), _, _{ every: T }) :- !.
+option_json(_, _, _, decisions, turns, _, "turns") :- !.
+option_json(_, _, _, _, V, _, V).

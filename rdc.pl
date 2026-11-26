@@ -15,6 +15,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_color).
 :- use_module(lib/rd_tools).
 :- use_module(lib/rd_game).
+:- use_module(lib/rd_agent).
 :- use_module(lib/rd_repl).
 :- use_module(lib/rd_play).
 :- use_module(lib/rd_site).
@@ -108,6 +109,10 @@ compile(Model, Out, Opts) :-
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
+    compile_agents(M, CT, Game, Agents),
+    (   Agents == null -> true
+    ;   directory_file_path(Out, 'agent.json', AF),
+        setup_call_cleanup(open(AF, write, AS), json_write_dict(AS, Agents, [width(100)]), close(AS)) ),
     ( memberchk(summary(true), Opts) -> print_ir_summary(IR), forall(member(L, LogS), format("  ~s~n", [L])) ; true ),
     Cert = Meta.certificate,
     Plan = Meta.plan,
@@ -117,9 +122,18 @@ compile(Model, Out, Opts) :-
     ( Async == false -> print_kernel(Meta.kernel) ; print_site_kernel(Meta.kernel) ),
     ( Spike = spike(SP, _, _) -> format("  spikes: site reactions on a spike basis act on every cell at once, every ~w time units~n", [SP]) ; true ),
     format("  ~s~n", [MF.summary]),
+    ( Agents == null -> true ; print_agents(Agents) ),
     ( memberchk(check(true), Opts) -> self_check(M, IR) ; true ),
     ( memberchk(vectors(V), Opts) -> write_vectors(M, IR, CT, V, Out) ; true ),
     ( memberchk(vectors_from(F), Opts) -> vectors_from(M, IR, CT, F, Out) ; true ).
+
+% one line per policy: its input, parameters and memory
+print_agents(Agents) :-
+    forall(member(P, Agents.policies),
+           ( In = P.input, Mem = P.memory, [H, W, C] = In.cells,
+             MB is (Mem.weights + Mem.gradients + Mem.adam + Mem.activations) / 1048576,
+             format("  agent ~w: cells ~wx~wx~w, side ~w, ~D parameters, ~1f MiB to train, signature ~w~n",
+                    [P.policy, H, W, C, In.side, P.parameters, MB, P.signature]) )).
 
 % What mean field and the pair approximation give for this model (rd_mf):
 % time-dependent outcomes, clock shapes, dir/3.

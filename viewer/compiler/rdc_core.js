@@ -35,6 +35,7 @@
       if (!/^[a-z0-9_]*$/.test(world)) throw new RangeError('bad world name');
       log = [];
       if (text !== undefined) write('/rdc/' + path, text);
+      if (FS.analyzePath(OUT + '/agent.json').exists) FS.unlink(OUT + '/agent.json');
       const t0 = Date.now();
       const r = swipl.prolog.query(COMPILE, { File: path, World: world }).once();
       const seconds = (Date.now() - t0) / 1000;
@@ -43,7 +44,9 @@
       if (status !== 'ok') return { status, detail: String(r.D), seconds, log };
       const wasm = FS.readFile(OUT + '/model.wasm');
       const json = FS.readFile(OUT + '/model.json', { encoding: 'utf8' });
-      return { status, wasm: wasm.slice(), json, seconds, log };
+      // agent.json: written for a trainer file (policy_value/2, learn/2)
+      const agent = FS.analyzePath(OUT + '/agent.json').exists ? FS.readFile(OUT + '/agent.json', { encoding: 'utf8' }) : null;
+      return { status, wasm: wasm.slice(), json, agent, seconds, log };
     }
     // A query against the model the last compile loaded (lib/rd_repl.pl).
     function query(text) {

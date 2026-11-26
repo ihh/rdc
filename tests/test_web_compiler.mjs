@@ -1,5 +1,5 @@
 // The browser build of the compiler against native swipl: the same bytes for
-// model.wasm and model.json, the same rejection, and recompiling after an edit
+// model.wasm, model.json and agent.json, the same rejection, and recompiling after an edit
 // in one instance. tests/test_web_compiler.mjs [--all]
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process'; import { createRequire } from 'node:module';
@@ -29,7 +29,8 @@ function native(file) {
   const out = path.join(tmp, 'n');
   fs.rmSync(out, { recursive: true, force: true });
   const r = spawnSync('swipl', ['rdc.pl', '--', file, out], { cwd: root, encoding: 'utf8' });
-  if (r.status === 0) return { status: 'ok', wasm: fs.readFileSync(`${out}/model.wasm`), json: fs.readFileSync(`${out}/model.json`, 'utf8') };
+  const agent = fs.existsSync(`${out}/agent.json`) ? fs.readFileSync(`${out}/agent.json`, 'utf8') : null;
+  if (r.status === 0) return { status: 'ok', wasm: fs.readFileSync(`${out}/model.wasm`), json: fs.readFileSync(`${out}/model.json`, 'utf8'), agent };
   const m = /REJECTED: (\S+)/.exec(r.stderr);
   return { status: m ? 'rejected' : 'error', kind: m && m[1] };
 }
@@ -37,7 +38,8 @@ let same = 0, rejected = 0, bad = [];
 for (const f of list) {
   const n = native(f), w = rdc.compile(f);
   if (n.status === 'ok') {
-    if (w.status === 'ok' && Buffer.compare(n.wasm, Buffer.from(w.wasm)) === 0 && sameJson(n.json, w.json)) same++;
+    if (w.status === 'ok' && Buffer.compare(n.wasm, Buffer.from(w.wasm)) === 0 && sameJson(n.json, w.json)
+        && (n.agent === null ? w.agent === null : w.agent !== null && sameJson(n.agent, w.agent))) same++;
     else bad.push(`${f}: ${w.status} ${w.detail || 'output differs'}`);
   } else if (n.status === 'rejected') {
     if (w.status === 'rejected' && w.detail.startsWith(n.kind + ':')) rejected++;

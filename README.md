@@ -1054,7 +1054,17 @@ cursor's view, each cell an r x r patch of what the display draws with
 visible and remembered flags, and a side vector of its keys (held, time since
 pressed, time since released), the shown meters and a waiting message; it
 acts by holding keys for a decision interval (six ticks), and its reward is
-its meter's change (`tests/test_env.mjs`, on gems, with `gem_seeker`). Replay plays a game again from its seed (which also
+its meter's change (`tests/test_env.mjs`, on gems, with `gem_seeker`).
+A trainer file includes a game and declares, per policy, its network,
+`policy_value(Policy, Layers)`, and how it learns, `learn(Policy, ppo(Options))`;
+compiling it (`models/games/gems_train.pl`) also writes `agent.json`
+(`lib/rd_agent.pl`): the input inferred from the game (the view, the keys, the
+shown meters and their ranges, the features), every layer's shape and
+parameters (43,049 for gem_seeker), the memory to train, the options with
+defaults filled and schedule predicates such as `rate_at(Step, R)` tabulated
+every thousand steps, and an interface signature, a hash of what the network's
+shape depends on, so that an agent loads only into worlds where it fits
+(`tests/test_agent.mjs`). Replay plays a game again from its seed (which also
 seeds the triggers' clocks and Prolog's random numbers) and its log of keys,
 acknowledgements and painting; Save replay writes that log as JSON.
 `models/lib/rows.pl` draws a board from rows of characters with the model's

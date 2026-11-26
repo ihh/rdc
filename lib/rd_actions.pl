@@ -13,6 +13,7 @@ cursor (keypress/3 in models/lib/game.pl).
 game_pred(key/3). game_pred(key_code/2). game_pred(paint/3).
 game_pred(begin/0). game_pred(happen/3). game_pred(world_size/2).
 game_pred(drive/3). game_pred(reward/2).
+game_pred(policy_value/2). game_pred(learn/2).
 game_pred(meter/2). game_pred(show/4).
 game_pred(view/2). game_pred(icon/2). game_pred(icon/3).
 game_pred(input_key/2).
