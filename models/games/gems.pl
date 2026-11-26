@@ -2,7 +2,8 @@
 % only the cells around you (view/2), drawn as icons. Hunters crawl along
 % their heading (a reaction calling their command) and turn at random; one that
 % faces you catches you. WASD drops a stone that blocks them, from a small
-% stock that refills slowly. Three lives.
+% stock that refills slowly; stones crumble after ten seconds or so. Three
+% lives.
 
 cell(rock). cell(floor). cell(gem). cell(stone).
 cell(player). cell(hurt).
@@ -11,6 +12,10 @@ cell(h(D)) :- direction(D).                     % a hunter heading D
 % hunters turn at random, and catch the player they face
 r(h(D), X, h(E), X, 0.3) :- cell(X), direction(E), E \== D.
 r(h(D), player, h(D), hurt, 4.0) :- gain(lives, -1).
+
+% stones crumble: 0.025 on each of a stone's four bonds, so 0.1 in all, and
+% a stone lasts ten seconds on average (a wall, not a cage)
+r(stone, X, floor, X, 0.025) :- cell(X).
 
 color(rock, '#3a3f47'). color(floor, '#12161d'). color(gem, '#12161d').
 color(stone, '#5b5348'). color(player, '#12161d').
