@@ -49,6 +49,8 @@ texpr_check(E, Where) :- ( ok(E) -> true ; rd_error(unsupported_time_expression,
 ok(X) :- number(X), !.
 ok('$t') :- !.
 ok('$in'(N)) :- !, atom(N).                      % a game input in [0, 1] (input/2)
+ok('$key'(K)) :- !, atom(K).                     % a key indicator, 0 or 1 (key/2)
+ok('$idle') :- !.                                % the idle indicator, 0 or 1 (idle/1)
 ok(pi) :- !.
 ok(-A) :- !, ok(A).
 ok(acos(cos(A))) :- !, ok(A).
@@ -304,11 +306,13 @@ has_t(E) :- has_in(E).
 % Game inputs ('$in'(Name), set by the game layer between ticks) are
 % piecewise constant in time, so a rate that reads one is exact under
 % thinning; the exact time modes decline it.
-has_in(E) :- sub_term(X, E), compound(X), X = '$in'(_), !.
+has_in(E) :- sub_term(X, E), ( X == '$idle' ; compound(X), ( X = '$in'(_) ; X = '$key'(_) ) ), !.
 
 iv(X, X, X) :- number(X), !.
 iv('$t', 0.0, inf) :- !.
 iv('$in'(_), 0.0, 1.0) :- !.
+iv('$key'(_), 0.0, 1.0) :- !.
+iv('$idle', 0.0, 1.0) :- !.
 iv(pi, P, P) :- !, P is pi.
 iv(-A, L, H) :- !, iv(A, L0, H0), neg(H0, L), neg(L0, H).
 iv(A+B, L, H) :- !, iv(A, L1, H1), iv(B, L2, H2), add(L1, L2, L), add(H1, H2, H).
@@ -362,6 +366,8 @@ max_l(L, M) :- ( memberchk(inf, L) -> M = inf ; exclude(==(ninf), L, L1), ( L1 =
 texpr_eval(E0, T, V) :- texpr_desugar(E0, E), subst(E, T, E1), inputs_now(E1, E2), V0 is E2, V is float(V0).
 
 % '$in'(N) -> its current value (nb rd_input_values: Name-Value pairs; 0 if unset)
+inputs_now('$idle', 1.0) :- !.                   % (the reference's site holds no cursor:
+inputs_now('$key'(_), 0.0) :- !.                 %  idle, and no key)
 inputs_now(X, X) :- \+ compound(X), !.
 inputs_now('$in'(N), V) :- !, ( nb_current(rd_input_values, Vs), memberchk(N-V0, Vs) -> V = V0 ; V = 0.0 ).
 inputs_now(E, E1) :- E =.. [F|As], maplist(inputs_now, As, Bs), E1 =.. [F|Bs].
@@ -379,6 +385,14 @@ texpr_wasm('$t', TL, [local_get(TL)]) :- !.
 % tables), written by the runtime's setInput
 texpr_wasm('$in'(N), _, [i32_const(A), f64_load(0)]) :- !,
     nb_getval(rd_input_names, Ns), nth0(I, Ns, N), A is 192 + 8*I.
+% key and idle indicators: the source site's mask (global 37) in the
+% indicator array, whose address is at the slot rd_codegen allocates: bit 0 a
+% cursor is there, bit k + 1 key k held, bit k + 16 key k tapped and latched
+texpr_wasm('$key'(K), _, Is) :- !,
+    nb_getval(rd_key_names, Ks), nth0(I, Ks, K), H is I + 1, L is I + 16, kappa_mask(M),
+    append([M, [i32_const(H), i32_shr_u], M, [i32_const(L), i32_shr_u, i32_or, i32_const(1), i32_and, f64_convert_i32_u]], Is).
+texpr_wasm('$idle', _, Is) :- !,
+    kappa_mask(M), append([[f64_const(1.0)], M, [i32_const(1), i32_and, f64_convert_i32_u, f64_sub]], Is).
 texpr_wasm(pi, _, [f64_const(P)]) :- !, P is pi.
 texpr_wasm(-A, TL, Is) :- !, texpr_wasm(A, TL, IA), append(IA, [f64_neg], Is).
 % acos(cos(y)) = |y - 2 pi nearest(y / 2 pi)|
@@ -416,3 +430,7 @@ pow_code(A, N, TL, Is) :-
     findall(I, ( between(1, N1, _), member(I, IA) ), Rep0),
     findall(f64_mul, between(1, N1, _), Muls),
     append([IA, Rep0, Muls], Is).
+
+% the indicator mask of the source site (global 37), as an i32
+kappa_mask([i32_const(S), i32_load(0), global_get(37), i32_const(2), i32_shl, i32_add, i32_load(0)]) :-
+    nb_getval(rd_kappa_slot, S).

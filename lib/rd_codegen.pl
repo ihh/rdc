@@ -67,13 +67,20 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ; EpB = 64 ),
     must_be(nonneg, EpB),
     ( EpB =:= 0 -> Epochs = mean ; EpB =:= 1 -> Epochs = exact ; Epochs = batch(EpB) ),
+    % key and idle indicators in rates (key/2, idle/1): the keys, in order,
+    % index the bits of each site's indicator mask
+    findall(K, ( member(E, CEs0), sub_term(X, E), compound(X), X = '$key'(K) ), Ks0), sort(Ks0, KeyNames),
+    length(KeyNames, NKeys), ( NKeys =< 15 -> true ; rd_error(too_many_keys_in_rates, KeyNames) ),
+    nb_setval(rd_key_names, KeyNames),
+    (   ( KeyNames \== [] ; member(E, CEs0), sub_term(X, E), X == '$idle' ) -> Ind = true ; Ind = false ),
+    nb_setval(rd_indicators, Ind),
     nb_setval(rd_epochs, Epochs),
     list_to_set(CEs0, CEs),
     % --basis puts basis mode first (for comparisons)
     ( memberchk(basis(true), Opts) -> HMode = none ; harmonic_mode(CEs, Opts, HMode) ), nb_setval(rd_harmonic, HMode),
     ( HMode == none, \+ memberchk(basis(true), Opts) -> pl_mode(CEs, Opts, PMode) ; PMode = none ), nb_setval(rd_pl, PMode),
     nb_setval(rd_basis_chans, []),
-    (   HMode == none, PMode == none, CEs \== [], \+ memberchk(basis(false), Opts),
+    (   HMode == none, PMode == none, CEs \== [], \+ memberchk(basis(false), Opts), Ind == false,
         ( memberchk(clocks(BCS), Opts) -> BCS == none ; true ),
         basis_mode(CEs, BM0),
         basis_plan(IR, Opts, BM0, Chans, PlanStats0), basis_mean_rate(Chans, BMR),
@@ -161,7 +168,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                   member(P, Progs), member(callback(Tx), P) ), Tx0),
     sort(Tx0, Callbacks), nb_setval(rd_callbacks, Callbacks),
     CallOff is MoveOff + 4 * NMove, nb_setval(rd_call_off, CallOff),
-    ( Callbacks == [] -> End1 = CallOff ; End1 is CallOff + 12 ),
+    ( Callbacks == [] -> End1a = CallOff ; End1a is CallOff + 12 ),
+    % key and idle indicators: an i32 slot holding the address of the
+    % per-site indicator masks (the runtime places them and writes it)
+    (   Ind == true -> KSlot is (End1a + 7) // 8 * 8, End1 is KSlot + 8
+    ;   KSlot = 0, End1 = End1a ),
+    nb_setval(rd_kappa_slot, KSlot),
     % site reactions: an i32 per state code (its increment of a row index:
     % rd_site), then rows of Omax (f64 rate, i64 new state) per (code, counts)
     % and, for coefficients on a spike basis, rows of them likewise (sweep/2)
@@ -357,7 +369,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 % 36: base of the direct kernel's bond totals
                 global(i32, true, i32_const(0)) | MoveGlobals ],
     % 37, 38: the sites of the attempt being fired (only with move/1)
-    ( MoveCursors == [], Callbacks == [] -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
+    ( MoveCursors == [], Callbacks == [], Ind == false -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -420,6 +432,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   TMode = _{ kind: "thinning" } ),
     ( nb_current(rd_input_names, INs) -> true ; INs = [] ),
     findall(S, ( member(N, INs), atom_string(N, S) ), InputsJ),
+    nb_getval(rd_indicators, IndJ0), nb_getval(rd_key_names, KNs), nb_getval(rd_kappa_slot, KSl),
+    findall(S, ( member(N, KNs), atom_string(N, S) ), KNsJ),
+    ( IndJ0 == true -> IndicatorsJ = _{ slot: KSl, keys: KNsJ } ; IndicatorsJ = null ),
     findall(S, ( member(N, GainMeters), atom_string(N, S) ), GainMetersJ),
     nb_getval(rd_move_cursors, MoveCursors), nb_getval(rd_move_off, MoveOff),
     nb_getval(rd_callbacks, CallbacksJ0), nb_getval(rd_call_off, CallOffJ),
@@ -436,7 +451,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               module_bytes: CodeBytes, table_bytes: TableBytesN,
               profile: Profile, profile_offset: ProfOff, profile_bins: NB,
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
-              time_mode: TMode, inputs: InputsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, moves: _{ offset: MoveOff, cursors: MoveCursorsJ }, callbacks: _{ offset: CallOffJ, texts: CallbacksJ }, site_reactions: SiteJ, sweep: SweepJ, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
+              time_mode: TMode, inputs: InputsJ, indicators: IndicatorsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, moves: _{ offset: MoveOff, cursors: MoveCursorsJ }, callbacks: _{ offset: CallOffJ, texts: CallbacksJ }, site_reactions: SiteJ, sweep: SweepJ, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds, kernel: KernelJ,
               certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta }.
 
@@ -763,10 +778,29 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
 
 fire_attempt(Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
-    gain_instrs(Copies, GI), move_instrs(Copies, MI), callback_instrs(Copies, KI),
+    gain_instrs(Copies, GI), move_instrs(Copies, MI), callback_instrs(Copies, KI), unlatch_instrs(Copies, UI),
     append([ [i32_const(0), local_get(4), i64_load(8)], CC,
              [i64_store(0), i32_const(0), local_get(4), i64_load(16)], CD,
-             [i64_store(8)], GI, MI, KI, [i32_const(1), return] ], Body).
+             [i64_store(8)], GI, UI, MI, KI, [i32_const(1), return] ], Body).   % (unlatch before the mask moves)
+
+% unlatch: an outcome whose rate read a key fired at the source site, which
+% has processed its keys: its latched taps (mask bits 16 and up) are released
+unlatch_instrs(Copies, Is) :-
+    (   memberchk(unlatch, Copies)
+    ->  kappa_addr(37, A), append([A, A, [i32_load(0), i32_const(0xFFFF), i32_and, i32_store(0)]], Is)
+    ;   Is = [] ).
+
+% the address of the indicator mask of the site in global G
+kappa_addr(G, [i32_const(S), i32_load(0), global_get(G), i32_const(2), i32_shl, i32_add]) :-
+    nb_getval(rd_kappa_slot, S).
+
+% with indicators, a cursor's mask moves with it from the site in global F to
+% the one in global T
+kappa_move(F, T, Is) :-
+    (   nb_current(rd_indicators, true)
+    ->  kappa_addr(T, AT), kappa_addr(F, AF),
+        append([AT, AF, [i32_load(0), i32_store(0)], AF, [i32_const(0), i32_store(0)]], Is)
+    ;   Is = [] ).
 
 % callback(Text): record id + 1 and the two sites, and stop the event kernel
 % at this event (stop time := now)
@@ -827,11 +861,12 @@ site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
                  if(SiteCall, Site) ]
     ;   Fire = PairFire ).
 
-% With move/1, each kernel's call of the attempt function (call(1)) first
-% records the two sites in globals 37 and 38, where the fired program finds
-% them; without it the kernels are unchanged.
+% With move/1, callbacks or key and idle indicators, each kernel's call of the
+% attempt function (call(1)) first records the two sites in globals 37 and 38,
+% where the fired program and the indicators find them; without them the
+% kernels are unchanged.
 fire_calls(Is0, Is) :-
-    (   nb_getval(rd_move_cursors, []), nb_getval(rd_callbacks, []) -> Is = Is0
+    (   nb_getval(rd_move_cursors, []), nb_getval(rd_callbacks, []), \+ nb_getval(rd_indicators, true) -> Is = Is0
     ;   maplist(fire_call, Is0, Iss), append(Iss, Is) ).
 fire_call(call(1), [local_get(2), global_set(37), local_get(4), global_set(38), call(1)]) :- !.
 fire_call(block(B), [block(B1)]) :- !, fire_calls(B, B1).
@@ -844,12 +879,13 @@ fire_call(I, [I]).
 % For each move(Cursor) the outcome carries (Cursor is cursor k): if the
 % cursor is on one of the two sites, it moves to the other
 move_instrs(Copies, Is) :-
+    kappa_move(37, 38, K78), kappa_move(38, 37, K87),
     findall(I, ( member(move(Cu), Copies), nb_getval(rd_move_cursors, Cs), nth0(K, Cs, Cu),
                  nb_getval(rd_move_off, Off), A is Off + 4 * K,
                  I = [i32_const(A), i32_load(0), global_get(37), i32_eq,
-                      if([i32_const(A), global_get(38), i32_store(0)],
+                      if([i32_const(A), global_get(38), i32_store(0) | K78],
                          [i32_const(A), i32_load(0), global_get(38), i32_eq,
-                          if([i32_const(A), global_get(37), i32_store(0)])])] ), Iss),
+                          if([i32_const(A), global_get(37), i32_store(0) | K87])])] ), Iss),
     append(Iss, Is).
 
 % counter[k] += N for each gain(Meter, N) the outcome carries (Meter is meter k)

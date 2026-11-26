@@ -49,8 +49,16 @@ export class Simulation {
     let need = this.x.grid_ptr() + 8 * w * h + (trees ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 + bonds : 0);
     // a spike basis: the next board is built in scratch memory after everything else
     if (this.meta.sweep) { this.sweepPtr = Math.ceil(need / 8) * 8; need = this.sweepPtr + 8 * w * h; }
+    // key and idle indicators (key/2, idle/1 in rates): a mask per site, its
+    // address in the module's slot (bit 0 a cursor is there, bit k + 1 key k
+    // held, bit k + 16 key k tapped and latched; meta.indicators.keys)
+    if (this.meta.indicators) { this.kappaPtr = Math.ceil(need / 8) * 8; need = this.kappaPtr + 4 * w * h; }
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
+    if (this.meta.indicators) {
+      new Uint32Array(this.x.memory.buffer, this.meta.indicators.slot, 1)[0] = this.kappaPtr;
+      new Uint32Array(this.x.memory.buffer, this.kappaPtr, w * h).fill(0);
+    }
     this.x.configure(w, h, 0);
     this.w = w; this.h = h; this.deg = this.meta.world.degree;
     this.attempts = 0; this.events = 0;
@@ -244,6 +252,12 @@ export class Simulation {
     if (this.clocked || this.timed) return this.x.now();
     return this.M > 0 ? this.tBase + (this.attempts - this.aBase) / (this.w * this.h * this.deg * this.M) : this.tBase;
   }
+  // A site's indicator mask (see configure), read and written by the game
+  // layer between slices; the kernel releases latches and moves a mask with
+  // its cursor (move/1) during them.
+  indicators(i) { return new Uint32Array(this.x.memory.buffer, this.kappaPtr, this.w * this.h)[i]; }
+  setIndicators(i, mask) { new Uint32Array(this.x.memory.buffer, this.kappaPtr, this.w * this.h)[i] = mask >>> 0; }
+
   // All outcomes for an ordered pair, as [c, d, rate] with BigInt codes.
   outcomes(a, b) {
     const out = 16; // reuse low scratch? no: use a region past the grid

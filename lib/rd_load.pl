@@ -499,11 +499,13 @@ builtin_clause(count_type(P, N), '$rd_count'(P, N)).
 builtin_clause(playing(C), '$rd_playing'(C)).      % (the cursor of the key goal's channel)
 builtin_clause(stage(S), '$rd_stage'(S)).          % (the trainer's curriculum stage; 1 in play)
 builtin_clause(tally(P, N), '$rd_tally'(P, N)).      % (in a site reaction: neighbours in a state)
+builtin_clause(key(K, G), G = '$key'(K)).            % (in a rate: 1 where a cursor's terminal has key K active)
+builtin_clause(idle(G), G = '$idle').                % (in a rate: 1 where no cursor is)
 builtin_clause('$cells'(X, Y, X2, Y2), b_setval('$rd_pair', p(X, Y, X2, Y2))).   % (keypress/3: the two cells move/1 refers to)
 builtin_clause('$defer'(T), '$rd_defer'(T)).        % (a reaction's rest, run when it fires)
 builtin_goal(F/A) :- builtin_clause(G, _), functor(G, F, A).
 % the goals that read or change the game (gain/2 and move/1 do neither)
-game_goal(F/A) :- builtin_goal(F/A), \+ memberchk(F/A, [gain/2, move/1, '$defer'/1, tally/2]).
+game_goal(F/A) :- builtin_goal(F/A), \+ memberchk(F/A, [gain/2, move/1, '$defer'/1, tally/2, key/2, idle/1]).
 game_effect(write(_, _, _)). game_effect(place(_, _, _)).
 game_effect(say(_)). game_effect(pause(_)). game_effect(finish(_)).
 

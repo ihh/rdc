@@ -1,5 +1,6 @@
 :- module(rd_game, [ compile_game/3,       % +Model, +CT, -Json (null if none)
-                     key_goals/3 ]).       % +Model, +HCs, -[key(Key, Guard, Goal)]
+                     key_goals/3,          % +Model, +HCs, -[key(Key, Guard, Goal)]
+                     indicator_keys/3 ]).  % +Model, +KeyNames, -[_{key, code, latch_ms}]       % +Model, +HCs, -[key(Key, Guard, Goal)]
 
 /** <module> The game layer: triggers, keys, meters and display.
 
@@ -228,6 +229,21 @@ ticks(TickRate, Ms, T) :-
 default_code(up, "ArrowUp").       default_code(down, "ArrowDown").
 default_code(left, "ArrowLeft").   default_code(right, "ArrowRight").
 default_code(space, " ").          default_code(enter, "Enter").
+
+% The keys read by key/2 in rates, in their order: each one's browser code
+% (key_code/2 or the default) and how long a tap stays latched if nothing
+% processes it (key_latch(Key, Ms), the first answer for the key, so a clause
+% with Key unbound sets a default; otherwise 250 ms).
+indicator_keys(Model, Names, Info) :-
+    model_hclauses(Model, hclauses(HCs, _)),
+    answers(Model, HCs, key_code(_, _), KCs),
+    answers_open(Model, HCs, key_latch(_, _), Lats),
+    findall(_{ key: KS, code: Code, latch_ms: Ms },
+            ( member(K, Names), str(K, KS),
+              ( key_code_of(KCs, K, Code) -> true ; rd_error(key_without_code, K-'name it with key_code(Key, Code)') ),
+              ( member(key_latch(K1, Ms0), Lats), K1 = K -> true ; Ms0 = 250 ),
+              ( number(Ms0), Ms0 >= 0 -> Ms = Ms0 ; rd_error(bad_key_latch, key_latch(K, Ms0)) ) ),
+            Info).
 
 key_code_of(KCs, K, Code) :-
     (   member(key_code(K, C), KCs) -> atom_string(C, Code)

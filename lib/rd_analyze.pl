@@ -291,11 +291,14 @@ process_rows([Key-Outs|T], CT, PassRecs, Where, [Key-Os|Rows], CopySets, Demote)
     process_rows(T, CT, PassRecs, Where, Rows, CS1, D1),
     append(CS0, CS1, CopySets), append(D0, D1, Demote).
 
-process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs), Os-(CS-Dm), [o(Cb,Db,Rate,Gs)|Os]-(CS2-Dm2)) :-
+process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs0), Os-(CS-Dm), [o(Cb,Db,Rate,Gs)|Os]-(CS2-Dm2)) :-
     (   maplist(=('$t'), TVs) -> true
     ;   rd_error(time_variable_bound_in_body, clause(I, Line, Desc)) ),
     (   ( sub_term(X, PC-PD), X == '$t' ) -> rd_error(time_in_output, clause(I, Line, Desc)) ; true ),
     rate_value(PR, I-Line-Desc, PA, PB, Rate),
+    % an outcome whose rate reads a key processes it: firing releases the
+    % cell's latched taps (rd_codegen, unlatch)
+    (   Rate = x(_, RE), sub_term(KX, RE), compound(KX), KX = '$key'(_) -> sort([unlatch|Gs0], Gs) ; Gs = Gs0 ),
     (   encode_out(CT, PC, PVs, 0, c, Cb, CopC), encode_out(CT, PD, PVs, 0, d, Db, CopD)
     ->  append(CopC, CopD, Cops), msort(Cops, CopsS),
         CS2 = [CopsS|CS], Dm2 = Dm
@@ -319,7 +322,7 @@ rate_value(PR0, I-Line-Desc, PA, PB, Rate) :-
     nb_getval(rd_time_bases, Defs), expand_basis(PR0, Defs, PR),
     rate_value(PR, I-Line-Desc, PA, PB, Rate).
 rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
-    ground(PR), sub_term(X, PR), ( X == '$t' ; compound(X), X = '$in'(_) ), !,
+    ground(PR), sub_term(X, PR), ( X == '$t' ; X == '$idle' ; compound(X), ( X = '$in'(_) ; X = '$key'(_) ) ), !,
     texpr_check(PR, clause(I, Line, Desc)),
     texpr_bounds(PR, Lo, Hi),
     (   Lo \== ninf, Lo >= 0 -> true

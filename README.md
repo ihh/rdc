@@ -1132,6 +1132,28 @@ Game inputs:
 held key (thinning, exact because inputs change only between ticks).
 `models/test/arcade.pl` exercises it.
 
+Key and idle indicators: `key(K, G)` and `idle(G)` in a reaction's proof
+give G = 1 where a cursor stands and its channel has key K active, or where
+no cursor stands, so one clause can say what a cell does when steered and
+when not (`models/test/indicators.pl`):
+
+```prolog
+r(me, empty, empty, me, R, Dir) :- direction(Dir), move(player),
+    ( key_dir(K, Dir), key(K, G), R = 10 * G ; idle(G), R = 0.5 * G ).
+```
+
+A key is active while held, or after a tap until the cell processes it (an
+outcome whose rate reads a key fires there, releasing every latch at the
+cell) or the latch expires (`key_latch(K, Ms)`, 250 ms by default). Each
+site has a mask (cursor, keys held, keys latched) that the game layer writes
+between slices and the kernel reads at an attempt's source site; a cursor
+that moves with an outcome carries its mask at once. Rates that read
+indicators are thinned against their bound with each indicator at 1, on the
+uniformized kernel. `tests/test_indicators.mjs` checks the kernel (idle
+wandering, a cursor without keys standing still, a held key stepping at 10 a
+unit with its mask following, a tap giving one step) and the game layer
+(holding, releasing and tapping arrow keys).
+
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On
 hex worlds the viewer draws hexagonal tiles, and sight and icon rotation

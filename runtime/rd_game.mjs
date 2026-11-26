@@ -27,6 +27,11 @@ export class Game {
       return [BigInt(c), Math.atan2(sy, sx) + Math.PI / 2 + deg * Math.PI / 180];
     }));
     this.bindings = g.keys.map((b, n) => ({ ...b, n }));
+    // key and idle indicators in rates: per key, its code, mask bits and
+    // latch time in ticks (meta.indicators.info, in the kernel's key order)
+    this.ind = meta.indicators && meta.indicators.info
+      ? meta.indicators.info.map((x, j) => ({ code: x.code, held: 1 << (j + 1), latch: 1 << (j + 16), ticks: Math.max(1, Math.round(x.latch_ms * TICKS / 1000)) }))
+      : null;
     this.meterSpecs = g.meters.map(m => ({ ...m, cases: m.cases && prepareCases(m.cases) }));
     // happen/3 clauses with the same owner share one clock (the first
     // clause's shape, mean one over their total rate); owners in clause order
@@ -185,11 +190,34 @@ export class Game {
       }
     }
   }
-  // the cursors' sites go to the kernel, where reactions with move/1 move them
+  // The cursors' sites go to the kernel, where reactions with move/1 move
+  // them; with key and idle indicators in rates, so does each cursor's mask
+  // (its channel's held keys, and taps still latched), which moves with its
+  // cursor; after the slice a latch the kernel released (the cell processed
+  // a key) is gone, and the masks are cleared.
   runSlice(T) {
     for (const c of this.cursors) this.sim.setCursor(c.id, c.lost ? -1 : c.site);
+    if (this.ind) for (const c of this.cursors) if (!c.lost) this.sim.setIndicators(c.site, this.maskOf(c));
     this.sim.runUntil(T);
     for (const c of this.cursors) { const s = this.sim.getCursor(c.id); if (s !== null && s >= 0) c.site = s; }
+    if (this.ind) for (const c of this.cursors) {
+      if (c.lost) continue;
+      const m = this.sim.indicators(c.site), ch = this.channels.get(c.id);
+      if (ch) for (const x of this.ind) if (ch.latched.has(x.code) && !(m & x.latch)) ch.latched.delete(x.code);
+      this.sim.setIndicators(c.site, 0);
+    }
+  }
+  // a cursor's indicator mask: bit 0 (a cursor is here), its channel's held
+  // keys (bit k + 1) and latched taps (bit k + 16)
+  maskOf(c) {
+    const ch = this.channels.get(c.id);
+    let m = 1;
+    if (ch) for (const x of this.ind) {
+      if (ch.down.has(x.code)) m |= x.held;
+      const until = ch.latched.get(x.code);
+      if (until !== undefined) { if (until > this.k) m |= x.latch; else ch.latched.delete(x.code); }
+    }
+    return m;
   }
 
   keyDown(code, channel = 'player') { this.queue.push(['down', code, channel]); }
@@ -199,7 +227,7 @@ export class Game {
   // goal last acted (cooldown/1)
   chan(id) {
     let c = this.channels.get(id);
-    if (!c) this.channels.set(id, c = { id, down: new Map(), order: [], pressed: new Set(), released: new Set(), lastChange: new Map() });
+    if (!c) this.channels.set(id, c = { id, down: new Map(), order: [], pressed: new Set(), released: new Set(), lastChange: new Map(), latched: new Map() });
     return c;
   }
   // A painting-tool placement, applied at the next tick so that it replays.
@@ -238,6 +266,8 @@ export class Game {
       const ch = this.chan(pcode || 'player');
       if (ev === 'down' && !ch.down.has(code)) {
         ch.down.set(code, k); ch.pressed.add(code);
+        const ik = this.ind && this.ind.find(x => x.code === code);
+        if (ik) ch.latched.set(code, k + ik.ticks);        // a tap stays latched until processed or expired
         ch.order = ch.order.filter(c => c !== code); ch.order.push(code);
       } else if (ev === 'up' && ch.down.has(code)) {
         ch.down.delete(code); ch.released.add(code);

@@ -103,7 +103,12 @@ compile(Model, Out, Opts) :-
         MF = MF0.put(_{pair: none, summary: Sum})
     ;   format(string(Sum), "mean field: ~w; site reactions by binomial counts; pair approximation: not for site reactions", [MF0.mean_field]),
         MF = MF0.put(_{pair: none, summary: Sum}) ),
-    Meta = Meta0.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: Game, icons: Icons, directional: Dirl,
+    % key and idle indicators: each key's code and latch time (rd_game)
+    (   get_dict(indicators, Meta0, Ind0), is_dict(Ind0)
+    ->  findall(KA, ( member(KS, Ind0.keys), atom_string(KA, KS) ), KAs), indicator_keys(M, KAs, KInfo),
+        Meta0b = Meta0.put(indicators, Ind0.put(info, KInfo))
+    ;   Meta0b = Meta0 ),
+    Meta = Meta0b.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: Game, icons: Icons, directional: Dirl,
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
@@ -145,7 +150,7 @@ mf_timed(ir(_, _, Cases, _, _), Timed) :-
 
 print_kernel(K) :-
     (   K.kind == "switching"
-    ->  ( K.direct_worst_case == null -> D = "none (dir/3)" ; format(string(D), "~w per event", [K.direct_worst_case]) ),
+    ->  ( K.direct_worst_case == null -> D = "none" ; format(string(D), "~w per event", [K.direct_worst_case]) ),
         format("  kernels (the runtime chooses): uniformized ~w instrs/attempt, clocked ~w, sum tree ~w, direct ~w~n",
                [K.uniformized_worst_case, K.clocked_worst_case, K.sum_tree_worst_case, D])
     ;   format("  kernel: ~w~n", [K.kind]) ).

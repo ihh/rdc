@@ -129,6 +129,10 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/heading_site.pl out/test_heading_site --check --vectors=all > /dev/null
 	node tests/test_wasm.mjs out/test_heading_site
 	node tests/test_r6.mjs out/test_heading out/test_heading_site
+	$(SWIPL) rdc.pl -- models/test/indicators.pl out/test_indicators --check --vectors=all > /dev/null
+	$(SWIPL) rdc.pl -- models/test/indicators_game.pl out/test_indicators_game > /dev/null
+	node tests/test_wasm.mjs out/test_indicators
+	node tests/test_indicators.mjs out/test_indicators out/test_indicators_game
 	node tests/test_wasm.mjs out/cavern_tiny
 	node tests/test_wasm.mjs out/cavern_large
 	for m in cavern_tiny cavern_large; do node tests/harvest.mjs $$m && \
