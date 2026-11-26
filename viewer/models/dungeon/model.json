@@ -191,6 +191,7 @@
     "begin":true,
     "blank":"0",
     "clocked": ["3", "11", "19", "27" ],
+    "drive": [],
     "input_keys": [],
     "keys": [
       {
@@ -599,6 +600,7 @@
     ],
     "paint_fast": [],
     "paint_tools": [],
+    "rewards": [],
     "rotations": [
       ["6", 0, -135 ],
       ["14", 1, -135 ],

@@ -75,8 +75,12 @@ bound(V, env(B, _), Val) :- var(V), member(W-Val, B), W == V, !.
 newreg(env(B, N), N, env(B, N1)) :- N1 is N + 1.
 bind(V, Val, env(B, N), env([V-Val|B], N)).
 
+step(playing(Cu), _, E0, E1, [_{op: "playing"}]) :- !,       % (fails without a cursor)
+    fresh(Cu, E0), bind(Cu, playing, E0, E1).
+step(stage(S), _, E0, E1, [_{op: "stage", reg: R}]) :- !,
+    fresh(S, E0), newreg(E0, R, Ea), bind(S, reg(R), Ea, E1).
 step(locate(Cu, X, Y), _, E0, E3, [_{op: "locate", cursor: CS, x: RX, y: RY}]) :- !,
-    atom(Cu), atom_string(Cu, CS), fresh(X, E0), fresh(Y, E0), X \== Y,
+    cursor_name(Cu, E0, CS), fresh(X, E0), fresh(Y, E0), X \== Y,
     newreg(E0, RX, E1), newreg(E1, RY, E2),
     bind(X, reg(RX), E2, E2a), bind(Y, reg(RY), E2a, E3).
 step(read(X, Y, P), C, E0, E2, [_{op: "read", x: XJ, y: YJ, codes: Cs, reg: R}]) :- !,
@@ -104,14 +108,14 @@ step(G, C, E0, E0, [_{op: "test", test: OS, a: AJ, b: BJ}]) :-
 step(write(X, Y, S), C, E0, E0, [_{op: "write", x: XJ, y: YJ, code: SJ}]) :- !,
     num_expr(X, C, E0, XJ), num_expr(Y, C, E0, YJ), code_expr(S, C, E0, SJ).
 step(place(Cu, X, Y), C, E0, E0, [_{op: "place", cursor: CS, x: XJ, y: YJ}]) :- !,
-    atom(Cu), atom_string(Cu, CS), num_expr(X, C, E0, XJ), num_expr(Y, C, E0, YJ).
+    cursor_name(Cu, E0, CS), num_expr(X, C, E0, XJ), num_expr(Y, C, E0, YJ).
 step(gain(Me, N), C, E0, E0, [_{op: "gain", meter: MS, n: NJ}]) :- !,
     atom(Me), atom_string(Me, MS), num_expr(N, C, E0, NJ).
 step(G, _, E0, E0, [_{op: KS, text: TS}]) :-
     G =.. [K, T], memberchk(K, [say, pause, finish]), !,
     ground(T), atom_string(K, KS), format(string(TS), '~w', [T]).
 step(keypress(Cu, Name, D), C, E0, E0, [_{op: "keypress", cursor: CS, dir: D, table: Tab}]) :- !,
-    atom(Cu), ground(Name), integer(D), atom_string(Cu, CS),
+    cursor_name(Cu, E0, CS), ground(Name), integer(D),
     library_keypress(C), command_table(C, Name, D, Tab).
 step(true, _, E, E, []) :- !.
 % a pure predicate whose arguments are known (or free) now, with one answer
@@ -142,6 +146,10 @@ reach([P|Ps], HCs, S0, S) :-
 sub_goal(V, _) :- var(V), !, fail.
 sub_goal(G, X) :- control(G), !, G =.. [_|As], member(A, As), sub_goal(A, X).
 sub_goal(G, G).
+
+% a cursor: an atom, or the key goal's channel's (playing/1): "$playing"
+cursor_name(Cu, _, CS) :- atom(Cu), !, atom_string(Cu, CS).
+cursor_name(Cu, E, "$playing") :- bound(Cu, E, playing).
 
 % a read pattern: its variables are fresh, or none
 pattern_ok(P, E) :- term_variables(P, Vs), forall(member(V, Vs), fresh(V, E)).

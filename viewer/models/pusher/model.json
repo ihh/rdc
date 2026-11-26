@@ -255,6 +255,7 @@
     "begin":true,
     "blank":"0",
     "clocked": [],
+    "drive": [],
     "input_keys": [],
     "keys": [
       {
@@ -454,6 +455,7 @@
     ],
     "paint_fast": [],
     "paint_tools": [],
+    "rewards": [],
     "rotations":null,
     "show": [
       {

@@ -1028,7 +1028,26 @@ happen(inf, respawn, 20) :-
 ```
 
 Clauses that ring at the same moment run in clause order, so the ending
-comes before the respawn. Replay plays a game again from its seed (which also
+comes before the respawn.
+
+Key presses arrive on channels. A channel is who is acting: a keyboard now,
+a pointer and painting tools later. By default each cursor has a channel of
+its own name, which plays it, and the viewer's keyboard is the channel
+`player`, so a single-player game needs nothing more. Each channel has its
+own key state, the key bindings are evaluated for each, and a key's goal
+finds the cursor its channel plays with `playing(Cursor)`; the replay log
+keeps each event's channel. In `models/test/duo.pl` two keyboards move two
+players with the same keys and command:
+
+```prolog
+key(K, pressed, ( playing(C), keypress(C, go(D), D) )) :- key_dir(K, D).
+```
+
+For learned agents (`agent_training_plan.md`, not yet trained),
+`drive(Policy, State, Features)` says which policy plays a state and what it
+knows of itself, and `reward(Channel, Meter)` the meter an agent on that
+channel maximizes; both compile into `model.json`. `stage(S)` reads the
+trainer's curriculum stage (1 in ordinary play). Replay plays a game again from its seed (which also
 seeds the triggers' clocks and Prolog's random numbers) and its log of keys,
 acknowledgements and painting; Save replay writes that log as JSON.
 `models/lib/rows.pl` draws a board from rows of characters with the model's

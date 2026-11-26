@@ -10,6 +10,7 @@
 
 export function runFast(prog, env) {
   const regs = env.regs ? env.regs.slice() : [], out = [];
+  const cur = n => n === '$playing' ? env.playing : n;     // playing/1: the key goal's channel's cursor
   const ev = e => {
     switch (e.k) {
       case 'num': return e.v;
@@ -38,7 +39,9 @@ export function runFast(prog, env) {
   try {
     for (const s of prog) {
       switch (s.op) {
-        case 'locate': { const p = env.locate(s.cursor); if (!p) return null; regs[s.x] = p[0]; regs[s.y] = p[1]; break; }
+        case 'playing': if (!env.playing) return null; break;
+        case 'stage': regs[s.reg] = env.stage; break;
+        case 'locate': { const p = cur(s.cursor) && env.locate(cur(s.cursor)); if (!p) return null; regs[s.x] = p[0]; regs[s.y] = p[1]; break; }
         case 'read': {
           const c = env.cell(ev(s.x), ev(s.y));
           if (!(s.set || (s.set = new Set(s.codes))).has(String(c))) return null;
@@ -55,13 +58,13 @@ export function runFast(prog, env) {
           break;
         }
         case 'write': out.push(['write', ev(s.x), ev(s.y), code(s.code)]); break;
-        case 'place': out.push(['place', s.cursor, ev(s.x), ev(s.y)]); break;
+        case 'place': if (!cur(s.cursor)) return null; out.push(['place', cur(s.cursor), ev(s.x), ev(s.y)]); break;
         case 'gain': out.push(['gain', s.meter, ev(s.n)]); break;
         case 'say': case 'pause': case 'finish': out.push([s.op, s.text]); break;
         case 'keypress': {
           // keypress/3 (models/lib/game.pl): the first answer of command/6 for the
           // cursor's cell and its neighbour, its gains and moves, then the writes
-          const p = env.locate(s.cursor); if (!p) return null;
+          const p = cur(s.cursor) && env.locate(cur(s.cursor)); if (!p) return null;
           const [dx, dy] = env.offsets[s.dir], [x, y] = p, x2 = x + dx, y2 = y + dy;
           const a = String(env.cell(x, y)), b = String(env.cell(x2, y2));
           if (!s.index) s.index = new Map(s.table.map(r => [r[0] + '|' + r[1], r]));

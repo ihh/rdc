@@ -21,6 +21,8 @@
                      '$rd_locate'/3,        % locate/3 (a cursor's site, in a trigger)
                      '$rd_measure'/2,       % measure/2 (a meter, in a trigger)
                      '$rd_count'/2,         % count_type/2 (sites in matching states, in a trigger)
+                     '$rd_playing'/1,       % playing/1 (the key goal's channel's cursor)
+                     '$rd_stage'/1,         % stage/1 (the curriculum stage)
                      '$rd_tally'/2,         % tally/2 (in a site reaction)
                      model_site_clauses/2,  % +Model, -[sc(r(A, C, Rate), Body, Line)]
                      '$rd_defer'/1,         % (the rest of a reaction, run when it fires)
@@ -376,7 +378,7 @@ install_module(M, Terms, Defined, Untabled) :-
     ( current_module(M) -> true
     ; tmp_file_stream(text, Tmp, S),
       format(S, ':- module(~q, []).~n', [M]),
-      forall(member(I, ['$rd_gain'/2, '$rd_move'/1, '$rd_effect'/1, '$rd_read'/3, '$rd_locate'/3, '$rd_measure'/2, '$rd_count'/2, '$rd_tally'/2, '$rd_defer'/1]),
+      forall(member(I, ['$rd_gain'/2, '$rd_move'/1, '$rd_effect'/1, '$rd_read'/3, '$rd_locate'/3, '$rd_measure'/2, '$rd_count'/2, '$rd_playing'/1, '$rd_stage'/1, '$rd_tally'/2, '$rd_defer'/1]),
              format(S, ':- import(rd_load:(~q)).~n', [I])),
       forall(member(P, Defined),
              ( memberchk(P, Untabled) -> format(S, ':- discontiguous ~q.~n', [P])
@@ -473,6 +475,8 @@ builtin_clause(read(X, Y, S), '$rd_read'(X, Y, S)).
 builtin_clause(locate(Id, X, Y), '$rd_locate'(Id, X, Y)).
 builtin_clause(measure(M, V), '$rd_measure'(M, V)).
 builtin_clause(count_type(P, N), '$rd_count'(P, N)).
+builtin_clause(playing(C), '$rd_playing'(C)).      % (the cursor of the key goal's channel)
+builtin_clause(stage(S), '$rd_stage'(S)).          % (the trainer's curriculum stage; 1 in play)
 builtin_clause(tally(P, N), '$rd_tally'(P, N)).      % (in a site reaction: neighbours in a state)
 builtin_clause('$cells'(X, Y, X2, Y2), b_setval('$rd_pair', p(X, Y, X2, Y2))).   % (keypress/3: the two cells move/1 refers to)
 builtin_clause('$defer'(T), '$rd_defer'(T)).        % (a reaction's rest, run when it fires)
@@ -504,6 +508,8 @@ no_game_effects(Es, Where) :-
 '$rd_locate'(Id, X, Y) :- game_hook(locate(Id, X, Y), H), H:board_locate(Id, X, Y).
 '$rd_measure'(M, V) :- game_hook(measure(M, V), H), H:board_measure(M, V).
 '$rd_count'(P, N) :- game_hook(count_type(P, N), H), H:board_count(P, N).
+'$rd_playing'(C) :- game_hook(playing(C), H), H:board_playing(C).
+'$rd_stage'(S) :- game_hook(stage(S), H), H:board_stage(S).
 
 % tally(Pattern, N) in a site reaction, while lib/rd_site.pl tabulates it for
 % one count per known pattern: N is the count of the pattern (a variant of

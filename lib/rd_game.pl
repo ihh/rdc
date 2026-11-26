@@ -41,8 +41,15 @@ Reads, in a trigger:
 read(X, Y, State)                     the board (X, Y unbound: every matching site)
 locate(Cursor, X, Y)                  where a cursor is
 measure(Meter, Value)                 a meter's value
+playing(Cursor)                       in a key goal: the cursor its channel plays (a
+                                      channel is who is acting; by default one per
+                                      cursor, of its name; the viewer's is player)
+stage(S)                              the trainer's curriculum stage (1 in play)
 count_type(Pattern, N)                the number of sites in states matching Pattern
 
+drive(Policy, State, Features).       which agent policy plays a state, and what it
+                                      knows of itself (agent_training_plan.md)
+reward(Channel, Meter).               the meter an agent on that channel maximizes
 key_code(Key, Code).                  browser key name (default: see default_code/2)
 meter(Name, Spec).                    stock(Initial, Min, Max), count(Pattern),
                                       supply(Particle)
@@ -147,11 +154,38 @@ game_json(Model, CT, HCs, J) :-
     % (the first answer of the first cell/1 clause: tabled answers come in no fixed order)
     once(( member(hc(cell(S2), B2, _), HCs), run_bounded(Model, findall(S2, M:B2, [Blank0|_]), blank) )),
     code(CT, Blank0, Blank),
-    J = _{ begin: Begin, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers,
+    % agents: drive(Policy, State, Features), the first clause that answers
+    % for each state (clause order, as color/2); reward(Channel, Meter)
+    drive_json(Model, M, CT, HCs, Drive),
+    answers(Model, HCs, reward(_, _), Rws),
+    findall(MN, member(meter(MN, _), Ms), MNs),
+    findall(_{ channel: ChS, meter: MS }, ( member(reward(Ch, Me), Rws),
+                                           ( memberchk(Me, MNs) -> true ; rd_error(reward_meter_undeclared, reward(Ch, Me)) ),
+                                           str(Ch, ChS), str(Me, MS) ), Rewards),
+    J = _{ begin: Begin, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers, drive: Drive, rewards: Rewards,
            keys: Keys, views: Views,
            input_keys: InputKeys,
            transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,
            meters: Meters, show: Shows, size: Size, blank: Blank }.
+
+% Per policy: the states it plays, each with its features (a list of numbers,
+% one length per policy).
+drive_json(Model, M, CT, HCs, Policies) :-
+    findall(H-B, ( member(hc(H, B, _), HCs), functor(H, drive, 3) ), DCs),
+    (   DCs == [] -> Policies = []
+    ;   run_bounded(Model, findall(S, M:cell(S), Ss0), drive), sort(Ss0, Ss),
+        findall(P-[CS, F], ( member(S, Ss), drive_of(Model, M, DCs, S, P, F), code(CT, S, CS) ), PSF),
+        findall(P, member(P-_, PSF), Ps0), sort(Ps0, Ps),
+        findall(_{ policy: PS, features: L, states: Rows },
+                ( member(P, Ps), str(P, PS), findall(R, member(P-R, PSF), Rows),
+                  findall(L1, ( member([_, F1], Rows), length(F1, L1) ), Ls0), sort(Ls0, Ls),
+                  ( Ls = [L] -> true ; rd_error(drive_features_of_different_lengths, P-Ls) ) ),
+                Policies) ).
+drive_of(Model, M, DCs, S, P, F) :-
+    member(H-B, DCs), copy_term(H-B, drive(P, S1, F)-B1), S1 = S,
+    run_bounded(Model, findall(P-F, M:B1, [P-F|_]), drive), !,
+    ( atom(P), is_list(F), forall(member(X, F), number(X)) -> true
+    ; rd_error(bad_drive, drive(P, S, F)-'drive(Policy, State, Features): Policy an atom, Features a list of numbers') ).
 
 % the trigger's straight-line program (rd_pattern), if its body is one
 fast_json(Goal, J0, J) :- ( call(Goal, P) -> J = J0.put(fast, P) ; J = J0.put(fast, null) ).
@@ -216,8 +250,11 @@ key_code_of(KCs, K, Code) :-
     ;   atom_string(K, Code) ).
 
 % the key bindings, in clause order (within a clause, the standard order of
-% terms), each ground
-key_goals(Model, HCs, Keys) :- answers(Model, HCs, key(_, _, _), Keys).
+% terms), the key and guard of each ground
+% (the goal may have variables of its own, bound when it runs: playing(C))
+key_goals(Model, HCs, Keys) :-
+    answers_open(Model, HCs, key(_, _, _), Keys),
+    forall(member(key(K, G, Goal), Keys), ( ground(K-G) -> true ; rd_error(game_clause_not_ground, key(K, G, Goal)) )).
 
 key_json(Ctx, KCs, M, key(K, G, Goal), J) :-
     key_json0(Ctx, KCs, M, key(K, G, Goal), J0),
@@ -225,7 +262,8 @@ key_json(Ctx, KCs, M, key(K, G, Goal), J) :-
 key_json0(Ctx, KCs, M, key(K, G, Goal), _{ key: KS, code: Code, goal: GS, guard: GJ }) :-
     ( callable(Goal), functor(Goal, F, A), current_predicate(M:F/A) -> true
     ; rd_error(key_goal_undefined, key(K, G, Goal)) ),
-    str(K, KS), format(string(GS), '~q', [Goal]),
+    str(K, KS), copy_term(Goal, G1), numbervars(G1, 0, _),     % (its variables named A, B, ...)
+    format(string(GS), '~W', [G1, [quoted(true), numbervars(true)]]),
     key_code_of(KCs, K, Code),
     guard_json(Ctx, KCs, G, GJ).
 

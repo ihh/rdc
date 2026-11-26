@@ -135,6 +135,9 @@ board_measure(Me, V) :-
 % counted on the board by the game
 board_count(P, N) :-
     pattern_codes(P, Cs), call(':='(N0, rdCount(Cs))), N = N0.
+board_playing(C) :-
+    call(':='(S, rdPlaying(0))), atom_string(A, S), A \== '', C = A.
+board_stage(S) :- call(':='(S0, rdStage(0))), number(S0), S = S0.
 :- dynamic pattern_codes_cache/2.
 pattern_codes(P, Cs) :-
     copy_term(P, K), numbervars(K, 0, _),
@@ -147,4 +150,6 @@ board_read(_, _, _) :- rd_error(game_read_outside_a_trigger, read/3).
 board_locate(_, _, _) :- rd_error(game_read_outside_a_trigger, locate/3).
 board_measure(_, _) :- rd_error(game_read_outside_a_trigger, measure/2).
 board_count(_, _) :- rd_error(game_read_outside_a_trigger, count_type/2).
+board_playing(_) :- rd_error(game_read_outside_a_trigger, playing/1).
+board_stage(_) :- rd_error(game_read_outside_a_trigger, stage/1).
 :- endif.

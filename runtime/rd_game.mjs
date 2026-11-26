@@ -67,10 +67,12 @@ export class Game {
       this.applyEffects(this.runReact(text, i % W, Math.floor(i / W), j % W, Math.floor(j / W)));
     };
     this.seen = new Map();            // remember/1: site -> the code last seen there
-    this.down = new Map();            // code -> tick it went down
-    this.order = [];                  // codes in press order, latest last
-    this.pressed = new Set(); this.released = new Set(); this.queue = [];
-    this.lastChange = new Map();      // binding -> tick it last changed the board
+    // channels: who is acting, each with its own key state; by default a
+    // channel per cursor, of the cursor's name (the viewer's keyboard is
+    // `player`), made at its first key event
+    this.channels = new Map(); this.chan('player');
+    this.queue = [];
+    this.stage = this.stage ?? 1;     // stage/1: the trainer's curriculum stage
     this.cursors = []; this.byId = new Map();   // place/3 makes them
     this.meters = new Map(this.meterSpecs.map(m => [m.name, m.kind === 'stock' ? m.initial : 0]));
     if (this.g.size) { grid.fill(BigInt(this.g.blank)); for (let i = 0; i < grid.length; i++) sim.touch(i); }
@@ -109,6 +111,8 @@ export class Game {
       meter: m => this.meters.get(m),
       count: set => { let n = 0; for (let i = 0; i < g.length; i++) if (set.has(g[i])) n++; return n; },
       offsets: this.meta.world.neighbours,
+      playing: this.playingNow || null,
+      stage: this.stage,
     };
   }
   bindBoard(g, W) {
@@ -117,6 +121,8 @@ export class Game {
     globalThis.rdCells = () => Array.from(g, (v, i) => [i % W, Math.floor(i / W), String(v)]);
     globalThis.rdLocate = id => { const c = this.byId.get(id); return c && !c.lost ? [c.site % W, Math.floor(c.site / W)] : []; };
     globalThis.rdMeasure = m => this.meters.has(m) ? this.meters.get(m) : 'none';
+    globalThis.rdPlaying = () => this.playingNow || '';
+    globalThis.rdStage = () => this.stage;
     globalThis.rdCount = cs => { const set = new Set(cs.map(BigInt)); let n = 0; for (let i = 0; i < g.length; i++) if (set.has(g[i])) n++; return n; };
   }
   runReact(text, x1, y1, x2, y2) { this.bindBoard(this.sim.grid(), this.sim.w); return this.play.react(text, x1, y1, x2, y2); }
@@ -184,8 +190,16 @@ export class Game {
     for (const c of this.cursors) { const s = this.sim.getCursor(c.id); if (s !== null && s >= 0) c.site = s; }
   }
 
-  keyDown(code) { this.queue.push(['down', code]); }
-  keyUp(code) { this.queue.push(['up', code]); }
+  keyDown(code, channel = 'player') { this.queue.push(['down', code, channel]); }
+  keyUp(code, channel = 'player') { this.queue.push(['up', code, channel]); }
+  // A channel's key state: code -> tick it went down, codes in press order
+  // (latest last), this tick's presses and releases, and binding -> tick its
+  // goal last acted (cooldown/1)
+  chan(id) {
+    let c = this.channels.get(id);
+    if (!c) this.channels.set(id, c = { id, down: new Map(), order: [], pressed: new Set(), released: new Set(), lastChange: new Map() });
+    return c;
+  }
   // A painting-tool placement, applied at the next tick so that it replays.
   paint(i, code) { this.queue.push(['paint', i, String(code)]); }
   // A painting tool written in Prolog (paint/3), used at site i.
@@ -204,10 +218,12 @@ export class Game {
     if (this.over) return false;
     const k = this.k;
     // 1. input
-    this.pressed.clear(); this.released.clear();
+    for (const c of this.channels.values()) { c.pressed.clear(); c.released.clear(); }
     const events = this.script ? (this.script.get(k) || []) : this.queue;
     for (const [ev, code, pcode] of events) {
-      this.log.push(ev === 'paint' || ev === 'tool' ? [k, ev, code, pcode] : ev === 'ok' ? [k, ev] : [k, ev, code]);
+      // (a key event on a channel other than `player` logs its channel)
+      this.log.push(ev === 'paint' || ev === 'tool' ? [k, ev, code, pcode] : ev === 'ok' ? [k, ev]
+                    : pcode && pcode !== 'player' ? [k, ev, code, pcode] : [k, ev, code]);
       if (ev === 'ok') { this.messages.shift(); continue; }
       if (ev === 'down' && this.modal) continue;          // no play until the message is acknowledged
       if (ev === 'paint') { const p = this.box && this.box.particles.find(q => q.code === BigInt(pcode)); if (p) this.box.place(this.sim, code, p); continue; }
@@ -217,23 +233,30 @@ export class Game {
         this.applyEffects(this.runWith(prog, () => this.play.paint(pcode, x, y), [x, y]));
         continue;
       }
-      if (ev === 'down' && !this.down.has(code)) {
-        this.down.set(code, k); this.pressed.add(code);
-        this.order = this.order.filter(c => c !== code); this.order.push(code);
-      } else if (ev === 'up' && this.down.has(code)) {
-        this.down.delete(code); this.released.add(code);
-        this.order = this.order.filter(c => c !== code);
+      const ch = this.chan(pcode || 'player');
+      if (ev === 'down' && !ch.down.has(code)) {
+        ch.down.set(code, k); ch.pressed.add(code);
+        ch.order = ch.order.filter(c => c !== code); ch.order.push(code);
+      } else if (ev === 'up' && ch.down.has(code)) {
+        ch.down.delete(code); ch.released.add(code);
+        ch.order = ch.order.filter(c => c !== code);
       }
     }
     this.queue = [];
-    for (const ik of this.g.input_keys) this.sim.setInput(ik.input, this.down.has(ik.code) ? 1 : 0);
-    // 2. act: the goals of the bindings whose guards hold, in clause order,
-    // each on the board the previous left; a goal acted if it had effects
+    const heldAnywhere = code => [...this.channels.values()].some(c => c.down.has(code));
+    for (const ik of this.g.input_keys) this.sim.setInput(ik.input, heldAnywhere(ik.code) ? 1 : 0);
+    // 2. act: for each channel, the goals of the bindings whose guards hold on
+    // its keys, in clause order, each on the board the previous left, with
+    // playing/1 the channel's cursor; a goal acted if it had effects
     const tc0 = this.turnOf && this.byId.get(this.turnOf);
-    for (const b of this.modal || (tc0 && !tc0.ready) ? [] : this.bindings) {
-      if (!this.guard(b.guard, b, k)) continue;
-      const es = this.run('key', b.n);
-      if (es.length && this.applyEffects(es)) { this.lastChange.set(b.n, k); this.spent(tc0); }
+    for (const ch of this.modal || (tc0 && !tc0.ready) ? [] : this.channels.values()) {
+      for (const b of this.bindings) {
+        if (!this.guard(b.guard, b, k, ch)) continue;
+        this.playingNow = this.byId.has(ch.id) ? ch.id : null;
+        const es = this.run('key', b.n);
+        this.playingNow = null;
+        if (es.length && this.applyEffects(es)) { ch.lastChange.set(b.n, k); this.spent(tc0); }
+      }
     }
     // 3. simulate a tick's span; with turns(Id), not while Id's cursor is ready
     // to act, and never past its next update
@@ -386,25 +409,25 @@ export class Game {
     }
   }
 
-  guard(G, b, k) {
+  guard(G, b, k, ch) {
     switch (G.kind) {
-      case 'pressed': return this.pressed.has(b.code);
-      case 'released': return this.released.has(b.code);
-      case 'held': return this.down.has(b.code);
+      case 'pressed': return ch.pressed.has(b.code);
+      case 'released': return ch.released.has(b.code);
+      case 'held': return ch.down.has(b.code);
       case 'repeat': {
-        if (this.pressed.has(b.code)) return true;
-        if (!this.down.has(b.code)) return false;
-        const h = k - this.down.get(b.code) - G.delay;
+        if (ch.pressed.has(b.code)) return true;
+        if (!ch.down.has(b.code)) return false;
+        const h = k - ch.down.get(b.code) - G.delay;
         return h >= 0 && h % G.interval === 0;
       }
       case 'latest': {
-        const held = this.order.filter(c => G.keys.includes(c));
+        const held = ch.order.filter(c => G.keys.includes(c));
         return held.length > 0 && held[held.length - 1] === b.code;
       }
-      case 'cooldown': return !this.lastChange.has(b.n) || k - this.lastChange.get(b.n) >= G.ticks;
-      case 'all': return G.of.every(x => this.guard(x, b, k));
-      case 'any': return G.of.some(x => this.guard(x, b, k));
-      case 'not': return !this.guard(G.of, b, k);
+      case 'cooldown': return !ch.lastChange.has(b.n) || k - ch.lastChange.get(b.n) >= G.ticks;
+      case 'all': return G.of.every(x => this.guard(x, b, k, ch));
+      case 'any': return G.of.some(x => this.guard(x, b, k, ch));
+      case 'not': return !this.guard(G.of, b, k, ch);
     }
     throw new Error('unknown guard ' + G.kind);
   }

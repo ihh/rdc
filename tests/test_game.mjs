@@ -511,6 +511,47 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.rmSync(tmp, { recursive: true });
 }
 
+// --- channels: two keyboards, each moving the cursor its channel plays
+// (playing/1); the default channel plays no cursor here; the stage reaches
+// begin/0; replay keeps each event's channel; drive/3 and reward/2 compiled
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-duo-'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/duo.pl', `${tmp}/m`], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`));
+  assert.deepEqual(meta.game.rewards, [{ channel: 'p1', meter: 'score1' }, { channel: 'p2', meter: 'score2' }]);
+  assert.equal(meta.game.drive[0].policy, 'seeker'); assert.equal(meta.game.drive[0].states.length, 2);
+  assert.ok(meta.game.keys.every(k => k.fast), 'key goals with playing/1 compile');
+  rdc.play.load('models/test/duo.pl');
+  const run = async (script, replay) => {
+    const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
+    const game = new Game(sim, meta, null, rdc.play); game.checkFast = true; games.push(game);
+    game.stage = 2;
+    const N = game.levelSize(); sim.configure(N, N); sim.seed(1); game.seed = 1; game.start();
+    if (replay) game.replay(replay); else script(game);
+    for (let k = 0; k < 30; k++) game.tick();
+    return { game, sim, N };
+  };
+  const press = (game, key, ch) => { game.keyDown(key, ch); game.tick(); game.keyUp(key, ch); game.tick(); };
+  const { game, sim, N } = await run(g => {
+    press(g, 'ArrowRight', 'p1');                   // p1 onto the coin at (3, 2)
+    press(g, 'ArrowDown', 'p2');                    // p2 down
+    press(g, 'ArrowLeft', 'player');                // the default channel plays no cursor
+  });
+  const term = i => decode(meta.cell_type, sim.grid()[i]);
+  assert.equal(game.byId.get('p1').site, 2 * N + 3, 'p1 moved right');
+  assert.equal(game.byId.get('p2').site, 9 * N + 8, 'p2 moved down, on its own channel');
+  assert.equal(term(2 * N + 3), 'p(1)'); assert.equal(term(9 * N + 8), 'p(2)');
+  assert.equal(game.meters.get('score1'), 1, 'stage 2 put a coin there, and p1 scored it');
+  assert.equal(game.meters.get('score2'), 0);
+  const rec = game.record();
+  assert.ok(rec.events.some(e => e[3] === 'p2'), 'the log keeps the channel');
+  const again = await run(null, rec);
+  assert.equal(again.game.byId.get('p2').site, 9 * N + 8, 'replay: the same moves on the same channels');
+  assert.equal(again.game.meters.get('score1'), 1);
+  fs.rmSync(tmp, { recursive: true });
+}
+
 // --- rejections
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-game-'));
@@ -531,6 +572,10 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('gaindef', base + 'gain(x, 1).\n', 'reserved_predicate');
   reject('movearg', base + 'r(a, b(0), a, a, 1.0) :- move(3).\n', 'move_needs_a_cursor');
   reject('movedef', base + 'move(x).\n', 'reserved_predicate');
+  reject('drivefeat', base + 'drive(p, a, [1]). drive(p, b(D), [1, 2]) :- direction(D).\n', 'drive_features_of_different_lengths');
+  reject('drivebad', base + 'drive(p, a, x).\n', 'bad_drive');
+  reject('rewardmeter', base + 'reward(player, nothing).\n', 'reward_meter_undeclared');
+  reject('stagedef', base + 'stage(1).\n', 'reserved_predicate');
   reject('tallypair', base + 'twice(N) :- tally(a, N).\nr(a, b(0), a, a, R) :- twice(N), R is N.\n', 'line(3,r(a,b(0)');   // tally_outside_a_site_reaction, with the line
   reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });
