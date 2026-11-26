@@ -4,6 +4,7 @@
 // (lib/rd_play.pl on the WebAssembly build of SWI-Prolog, through
 // viewer/compiler/rdc_core.js). No DOM: the viewer feeds it key events and
 // draws it.
+import { detLog, detExp, detNormal } from './rd_detmath.mjs';
 import { prepareCases, matches } from './rd_tools.mjs';
 import { runFast, sameEffects } from './rd_fast.mjs';
 
@@ -418,14 +419,16 @@ function splitmix(seed) {
     return ((z ^ (z >>> 16)) >>> 0) / 4294967296;
   };
 }
-// Gamma(k, 1) (Marsaglia and Tsang; for k < 1, boosted by U^(1/k))
+// Gamma(k, 1) (Marsaglia and Tsang; for k < 1, boosted by U^(1/k)), with
+// arithmetic that is the same on every engine (rd_detmath.mjs), so that a
+// game's clocks replay identically anywhere
 function gamma(rng, k) {
-  if (k < 1) return gamma(rng, k + 1) * Math.pow(1 - rng(), 1 / k);
+  if (k < 1) return gamma(rng, k + 1) * detExp(detLog(1 - rng()) / k);
   const d = k - 1 / 3, c = 1 / Math.sqrt(9 * d);
   for (;;) {
     let x, v;
-    do { const u1 = 1 - rng(), u2 = rng(); x = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2); v = 1 + c * x; } while (v <= 0);
+    do { x = detNormal(rng); v = 1 + c * x; } while (v <= 0);
     v = v * v * v; const u = 1 - rng();
-    if (Math.log(u) < 0.5 * x * x + d - d * v + d * Math.log(v)) return d * v;
+    if (detLog(u) < 0.5 * x * x + d - d * v + d * detLog(v)) return d * v;
   }
 }

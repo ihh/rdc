@@ -158,6 +158,7 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/life_sync.pl out/test_life_sync > /dev/null
 	$(SWIPL) rdc.pl -- models/test/spike_mix.pl out/test_spike_mix > /dev/null
 	node tests/test_tally.mjs out/test_life out/test_ising out/test_ising_hot out/test_tally2 out/test_life_sync out/test_spike_mix
+	node tests/test_detmath.mjs
 	node tests/test_env.mjs out/gems
 	$(SWIPL) rdc.pl -- models/games/gems_train.pl out/gems_train > /dev/null
 	node tests/test_agent.mjs out/gems_train

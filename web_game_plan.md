@@ -171,12 +171,15 @@ So that both forms stay possible without a redesign:
 1. **Determinism.** The same rules, seed, starting world and move list give
    the same world bit for bit, on every browser. All randomness comes from
    seeded generators, none from `Math.random`; the game layer's random waits
-   use arithmetic that is the same on every engine (WebAssembly, or integer
-   code, not `Math.log`, whose results the JavaScript standard leaves to the
-   engine).
+   use arithmetic that is the same on every engine, not `Math.log`, whose
+   results the JavaScript standard leaves to the engine (done:
+   `runtime/rd_detmath.mjs`, a logarithm and exponential from exactly rounded
+   operations, used by the triggers' gamma clocks).
 2. **Fixed slicing.** Simulation advances in ticks of fixed simulated
    length, sliced at the same ticks on every client, with moves applied at
-   tick boundaries. (The kernels' waits are memoryless, so the law does not
+   tick boundaries. (The game layer does this already: tick k runs the world
+   to t0 + (k + 1) dt whatever the frame rate. The tick length must be fixed
+   per world, so the viewer's pace control is a local, solo setting.) (The kernels' waits are memoryless, so the law does not
    depend on slicing, but a sample path from a given generator can.)
 3. **Every input is a move.** Key changes, sprays, placements, writes,
    pauses, logged with tick, terminal and move number: the replay log, made
