@@ -44,17 +44,22 @@ export class Trainer {
   constructor(policy, envs, vEnvs, learner, seed, validateEvery, on, collector = null) {
     Object.assign(this, { policy, envs, vEnvs, learner, seed, validateEvery, on, collector });
     this.run = new PPO(policy, envs, learner, { seed, collector });
-    this.updates = 0; this.best = null; this.history = [];
+    this.updates = 0; this.best = null; this.history = []; this.nextValidation = validateEvery;
   }
 
-  // One rollout and its updates; every validateEvery updates, a validation.
+  // One rollout and its updates; now and then (every validateEvery updates or
+// more), a validation.
   async step() {
     const t0 = Date.now(), r = await this.run.update();
     this.updates++;
     r.update = this.updates; r.seconds = (Date.now() - t0) / 1000;
-    if (this.updates % this.validateEvery === 0) {
+    if (this.updates >= this.nextValidation) {
       const v = await this.run.validate(this.vEnvs, VALIDATION_SEEDS);
       r.validation = v;
+      // the next one after at least validateEvery updates, and late enough
+      // that validation is at most a quarter of the decisions played
+      const cost = v.meanLength * VALIDATION_SEEDS.length, perUpdate = this.policy.learn.horizon * this.policy.learn.envs;
+      this.nextValidation = this.updates + Math.max(this.validateEvery, Math.ceil(cost / (0.25 * perUpdate)));
       if (!this.best || v.meanReturn > this.best.meanReturn || (v.meanReturn === this.best.meanReturn && v.meanLength < this.best.meanLength)) {
         const st = await this.learner.getState();
         this.best = { ...v, step: this.run.step, params: Float32Array.from(st.params) };
@@ -81,6 +86,7 @@ export class Trainer {
       throw new Error(`the checkpoint is for another network (${ck.policy}, signature ${ck.signature})`);
     this.learner.setState({ t: ck.state.t, params: unb64(ck.state.params), m: unb64(ck.state.m), v: unb64(ck.state.v) });
     this.run.step = ck.step; this.updates = ck.updates; this.history = ck.history || [];
+    this.nextValidation = this.updates + this.validateEvery;
     this.run.episodeSeed += ck.step;                // (fresh games, not the ones already played)
     this.best = ck.best && { ...ck.best, params: unb64(ck.best.params) };
   }
