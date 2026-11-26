@@ -111,7 +111,7 @@
     "begin":true,
     "blank":"0",
     "clocked": [],
-    "drive": [],
+    "drive": [ {"features":0, "policy":"gem_seeker", "states": [ ["4",  [] ] ]} ],
     "input_keys": [],
     "keys": [
       {
@@ -259,7 +259,7 @@
     ],
     "paint_fast": [],
     "paint_tools": [],
-    "rewards": [],
+    "rewards": [ {"channel":"player", "meter":"gems"} ],
     "rotations":null,
     "show": [
       {

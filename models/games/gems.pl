@@ -74,3 +74,7 @@ scatter(H, X, Y, h(D)) :- H =:= 24, D is (X + Y) mod 4.
 scatter(H, _, _, floor) :- H > 24.
 
 include('../lib/game.pl').   % keypress/3
+
+% --- learned agents (agent_training_plan.md) ----------------------------
+drive(gem_seeker, player, []).      % gem_seeker plays the player's state, told nothing more
+reward(player, gems).               % and is rewarded for each gem collected

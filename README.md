@@ -1043,11 +1043,18 @@ players with the same keys and command:
 key(K, pressed, ( playing(C), keypress(C, go(D), D) )) :- key_dir(K, D).
 ```
 
-For learned agents (`agent_training_plan.md`, not yet trained),
+For learned agents (`agent_training_plan.md`; training is being built,
+`agent_implementation_plan.md`),
 `drive(Policy, State, Features)` says which policy plays a state and what it
 knows of itself, and `reward(Channel, Meter)` the meter an agent on that
 channel maximizes; both compile into `model.json`. `stage(S)` reads the
-trainer's curriculum stage (1 in ordinary play). Replay plays a game again from its seed (which also
+trainer's curriculum stage (1 in ordinary play). `runtime/rd_env.mjs` runs a
+game as a training environment, headless: an agent (a channel) observes its
+cursor's view, each cell an r x r patch of what the display draws with
+visible and remembered flags, and a side vector of its keys (held, time since
+pressed, time since released), the shown meters and a waiting message; it
+acts by holding keys for a decision interval (six ticks), and its reward is
+its meter's change (`tests/test_env.mjs`, on gems, with `gem_seeker`). Replay plays a game again from its seed (which also
 seeds the triggers' clocks and Prolog's random numbers) and its log of keys,
 acknowledgements and painting; Save replay writes that log as JSON.
 `models/lib/rows.pl` draws a board from rows of characters with the model's
