@@ -309,3 +309,26 @@ Stages 1 to 4 are ordinary engineering in this codebase, each a few
 sessions of work. Stage 5 is the new kind of work (WGSL kernels and their
 checks); stage 6 is mostly plumbing once 2 and 5 exist. The first moment
 something learns is the end of stage 4, on the toy game, on the CPU.
+
+## Interesting, for later
+
+Ideas agreed to be worth doing, after the first working trainer, roughly in
+order of interest.
+
+- **Exploration where rewards are sparse.** The entropy bonus as a schedule
+  (a predicate of the step, as `rate_at/2`). A curriculum through `stage/1`,
+  for instance the coin near the start in early stages and farther later;
+  varied layouts already act as one, the easy ones giving the first rewards.
+  A novelty bonus, a small intrinsic reward for rarely seen states under the
+  agent's view, as a `learn/2` option (`novelty(W)`), for when a game needs
+  it. A gentler discount does not help an agent that never reaches the
+  reward.
+- **A memory test game.** A T-maze: a cue seen early decides a later move
+  after it is out of sight, with something that breaks the shortcut of
+  holding the chosen key. For testing `remember/1` and recurrent layers
+  (`memory(gru(N))`).
+- **Memories that fade** with time, if a game wants forgetting.
+- **Deeper portability** of agents between worlds with different keys,
+  meters or views (see "Sharing agents").
+- **The simulation on CPU threads, and on the GPU** where it pays
+  (`gpu_simulation_plan.md`, on hold).
