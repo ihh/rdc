@@ -1,8 +1,10 @@
 WebGPU can be used to train agents for all playable states, using small actor-critic networks seeing the visible neighborhood (as determined by play rules), aiming to maximize score. During play, these networks drive the actions of as many playable agents as the GPU will support.
 
-(Alternatively, WebGPU could be explored as a fast simulation alternative for advancing simulation state. (Can update disjoint neighborhoods in parallel.) This can be an owner config option: GPU used for fast simulations (art worlds), or NPC simulation (agent worlds). Put this on yold for now though.)
+(Alternatively, WebGPU could be explored as a fast simulation alternative for advancing simulation state. (Can update disjoint neighborhoods in parallel.) This can be an owner config option: GPU used for fast simulations (art worlds), or NPC simulation (agent worlds). Put this on hold for now though.)
 
-Here is a plan for the agent model.
+Here is a plan for the agent model. The sections from "Decisions for this
+codebase" on record how it fits rdc (agreed 2026-11-25); where they differ
+from the generic sketch above them, they take precedence.
 
 # Minimal Convolutional Actor-Critic Agent
 
@@ -11,9 +13,9 @@ Here is a plan for the agent model.
 A small convolutional actor-critic neural network for playing
 2D lattice-based games from visual observations.
 
-The model is game-agnostic: it receives an RGBA representation
-of the player's field of view, rather than a symbolic encoding
-of game-specific cell types.
+The model is game-agnostic: it receives the player's field of
+view as the display draws it, rather than a symbolic encoding of
+game-specific cell types.
 
 The actor and critic share a convolutional feature extractor
 and a fully connected hidden layer, with separate output heads.
@@ -23,59 +25,77 @@ internal memory.
 
 ## Game Configuration
 
-The following parameters are supplied by the game:
+The following come from the game (see "Decisions for this codebase"):
 
-| Parameter  | Description                    |
-|------------|--------------------------------|
-| fov_width  | Field of view width in cells   |
-| fov_height | Field of view height in cells  |
-| num_actions| Number of discrete actions     |
+| Parameter   | Source in rdc                                         |
+|-------------|-------------------------------------------------------|
+| fov_width   | 2R+1, from view(Cursor, R)                            |
+| fov_height  | 2R+1, likewise                                        |
+| num_keys    | the distinct keys of the key/3 answers and input_key/2 |
+| reward      | reward(Cursor, Meter)                                 |
+| policies    | drive(Policy, State, Features)                        |
 
-The game defines the mapping between action indices and their
-semantics (e.g. north, south, east, west, no-op).
-
-These parameters determine the model dimensions. They are not
-additional input features, and are fixed for a given model.
+They determine the model dimensions. They are not additional input
+features, and are fixed for a given model.
 
 ## Input Representation
 
-The observation is a tensor of shape:
+The agent sees what a human player sees, summarized: the cells of its view
+as the display draws them, the state of its keyboard, the meters on the
+screen, and whether a message is waiting. It sees no internal state the
+display does not show; a game decides what is visible by what it draws.
 
-    [fov_height, fov_width, 4]
+### Cells
 
-Each spatial position corresponds to one lattice cell.
+Each cell of the view is rendered as the display draws it (its background
+colour, then its icon in its tint, rotated by rotate/2,3), at a low
+resolution of r x r pixels (default r = 4), RGB in [0, 1]. Space-to-depth
+turns each cell's patch into 3 r^2 channels, so the cell input is
 
-The four channels are:
+    [fov_height, fov_width, 3 r^2 + 2]
 
-- R: red colour component, in [0, 1]
-- G: green colour component, in [0, 1]
-- B: blue colour component, in [0, 1]
-- A: binary visibility mask, either 0 or 1
+The last two channels are per-cell flags from sight/2 and remember/1:
 
-The RGB channels encode the visual appearance of a cell.
-The model has no explicit knowledge of the correspondence
-between colours and game objects.
+- visible: the cell is in line of sight now;
+- remembered: the cell is out of sight and shows what was last seen there.
 
-The alpha channel encodes line of sight:
+A cell that is neither has all channels 0. A cell that is remembered
+shows its last-seen patch, which gives a feedforward model some memory
+under the game's own rules.
 
-- A = 1: cell is currently visible.
-- A = 0: cell is currently unobservable.
+The engine checks the resolution: if two states the display draws
+differently render to the same r x r patch, the compiler warns and
+suggests a larger r (8). States drawn identically are identical to a human
+too, and are no loss.
 
-For unobservable cells, all RGB components must be zeroed
-to prevent information leakage.
+A state's appearance comes from tables the compiler already builds per
+state (colour, icon, tint, angle). Distinct appearances are far fewer than
+states (cavern_large: 263,680 states, a few dozen appearances), so the
+renderer keeps an atlas of patches keyed by appearance and a per-state
+appearance index; an observation is a gather from it, cheap on the GPU.
+The icons (SVG) are rasterized once per model, in the browser or by a
+WebAssembly rasterizer under node, not per step.
 
-    R = A * R
-    G = A * G
-    B = A * B
+### Keyboard, meters, message
 
-This distinguishes a visible black cell (0,0,0,1) from an
-unobservable cell (0,0,0,0).
+A vector of:
 
-The observation contains no privileged information about
-the hidden state of the game.
+- per key: held (0 or 1), the time since it was last pressed, the time
+  since it was last released (on a capped or logarithmic scale): what the
+  key guards read;
+- the value of each meter the game shows (show/4), scaled by its range;
+- 1 if a say/1 or pause/1 message is waiting, else 0;
+- the agent's own features, from drive/3 (below).
 
-Observations should use a consistent spatial reference frame,
-preferably centered on the player.
+This vector joins the flattened cell features at the dense layer.
+
+### Orientation
+
+A game may declare orient(Cursor), a display predicate: the view turns so
+that the cursor's icon points up (by the angle rotate/2,3 gives its state).
+Human players see the same rotated view; the trainer does not rotate
+anything itself and imposes no symmetry. Worlds whose keys mean absolute
+directions (compass, side) do not declare it, and keys are never remapped.
 
 ## Architecture Hyperparameters
 
@@ -99,13 +119,15 @@ All convolutions use zero padding.
 
 ## Network Architecture
 
-    RGBA observation
+    Cell input (space-to-depth patches and flags)
+          |
+    1 x 1 convolution + ReLU   (a per-cell embedding of its patch)
           |
     Convolution + ReLU
           |
     Convolution + ReLU
           |
-       Flatten
+       Flatten, joined with the keyboard / meter / message / self vector
           |
     Dense + ReLU
           |
@@ -124,7 +146,7 @@ For each convolutional layer l:
 
     X[l+1] = ReLU(Conv2D(X[l], W[l], b[l]))
 
-The first layer has four input channels.
+The first convolution sees the per-cell embedding (16 channels by default).
 
 Convolutional weights are shared across spatial positions.
 
@@ -152,59 +174,45 @@ Both actor and critic receive the same latent vector.
 
 ### 3. Actor Head
 
-The actor is a linear projection from the shared latent
-representation to num_actions logits:
+Actions are key presses. The actor gives one logit per key; over the next
+decision interval each key is held with probability sigmoid(logit),
+independently, so taps, holds and chords are all possible:
 
-    logits = W_actor * z + b_actor
+    logits = W_actor * z + b_actor          (num_keys)
+    held_k ~ Bernoulli(sigmoid(logits_k))
 
-The policy is a categorical distribution:
+During deterministic evaluation a key is held when its logit is positive.
+The model exposes raw logits so that training code can compute numerically
+stable log probabilities.
 
-    pi = softmax(logits)
+Every action needs a key. That is a realistic layer, and harmless: a game
+or a training shim can bind one key per action.
 
-During stochastic action selection:
-
-    action ~ Categorical(pi)
-
-During deterministic evaluation:
-
-    action = argmax(logits)
-
-The model should expose raw logits so that training code
-can compute numerically stable log probabilities.
-
-### 4. Critic Head
-
-The critic is a linear projection from the shared latent
-representation to a single scalar:
-
-    V = W_critic * z + b_critic
-
-V estimates the expected discounted future return under
-the current policy, conditional on the observation.
-
-There is no output activation on the critic head.
+A later extension adds painting: a small head choosing a tool (a built-in
+palette tool, a Prolog tool from paint/3, or none), and a spatial head, a
+1 x 1 convolution on the cell-grid features giving one logit per visible
+cell, choosing where. Placements go through the game's paint log, so they
+replay and spend from supply meters as a human's do.
 
 ## Example Model Dimensions
 
-For a 16 x 16 field of view, five possible actions,
-and the default architecture hyperparameters:
+For gems (view(player, 7): 15 x 15; keys: four arrows and WASD; four meters
+shown; no self-features), r = 4 and the default hyperparameters:
 
-| Layer       | Output shape | Parameters |
-|-------------|--------------|------------|
-| Input       | 16 x 16 x 4  |          0 |
-| Conv1 + ReLU|  8 x 8 x 16  |        592 |
-| Conv2 + ReLU|  4 x 4 x 32  |      4,640 |
-| Flatten     | 512          |          0 |
-| Dense + ReLU| 64           |     32,832 |
-| Actor       | 5            |        325 |
-| Critic      | 1            |         65 |
-| Total       |              |     38,454 |
+| Layer                  | Output shape | Parameters |
+|------------------------|--------------|------------|
+| Cell input             | 15 x 15 x 50 |          0 |
+| 1x1 conv + ReLU        | 15 x 15 x 16 |        816 |
+| Conv1 + ReLU           |  8 x 8 x 16  |      2,320 |
+| Conv2 + ReLU           |  4 x 4 x 32  |      4,640 |
+| Flatten + vector (29)  | 541          |          0 |
+| Dense + ReLU           | 64           |     34,688 |
+| Actor (8 keys)         | 8            |        520 |
+| Critic                 | 1            |         65 |
+| Total                  |              |     43,049 |
 
-The parameter count includes all weights and biases.
-
-At FP32 precision, model weights occupy approximately
-150 KiB, excluding activations, gradients and optimizer
-state.
+The vector: 8 keys x 3, 4 meters, 1 message flag. At FP32 the weights
+occupy about 170 KiB, excluding activations, gradients and optimizer state.
 
 ## Parameter Count
 
@@ -282,7 +290,8 @@ operations and their derivatives:
 - Dense matrix multiplication
 - Bias addition
 - ReLU
-- Softmax / log-softmax
+- Sigmoid / log-sigmoid (key presses); softmax / log-softmax (the
+  painting heads, later)
 - Loss computation
 - Gradient accumulation
 
@@ -298,26 +307,14 @@ be established experimentally.
 
 ## Architectural Considerations
 
-RGBA is a compact, game-independent input representation.
+Rendered patches are a compact, game-independent input that matches what a
+human sees, and do not grow with the number of states. The 1 x 1
+convolution on the space-to-depth patches learns a nonlinear per-cell
+embedding of an appearance, so colours need not carry geometric meaning.
 
-Unlike one-hot categorical encoding, RGB introduces
-geometric relationships between colours. These need not
-correspond to semantic relationships between objects.
-
-If this proves problematic, an optional trainable 1 x 1
-convolution followed by ReLU can be inserted before
-the spatial convolutional layers. This would allow the
-model to learn a nonlinear per-cell colour embedding.
-
-The initial model should omit this additional layer
-until there is evidence that it is useful.
-
-Flattening preserves the spatial ordering of the final
-feature map, but makes the fully connected layer dependent
-on the configured field of view dimensions.
-
-A model trained with one field of view size cannot
-directly accept arbitrary alternative dimensions.
+Flattening preserves the spatial ordering of the final feature map, but
+makes the fully connected layer dependent on the field of view, which
+view/2 fixes per game.
 
 ## Future Extension: Persistent Memory
 
@@ -353,6 +350,74 @@ internal memory state while sharing model parameters.
 
 Memory should be reset at episode boundaries.
 
-The feedforward architecture serves as the baseline
-against which these extensions can be evaluated.
+The feedforward architecture, with remember/1's remembered cells in its
+input, serves as the baseline against which these extensions can be
+evaluated.
 
+# Decisions for this codebase
+
+Agreed 2026-11-25. Nothing here is implemented yet.
+
+## Agents are players
+
+An agent plays as a human does: it sees the display (Input Representation)
+and acts by pressing keys (Actor Head). It is one cursor and one keyboard.
+Learned NPCs without a cursor are out of scope: a game that wants a learned
+NPC gives it a cursor and a keyboard.
+
+## Keyboards are channels
+
+Key presses arrive on parallel channels, one per keyboard, as from several
+terminals connected to one server; live multiplayer could one day work the
+same way. Each channel has its own key state (held keys, guard timers, the
+latest key). A key's goal finds the cursor its keyboard plays with a
+built-in goal, playing(Cursor):
+
+    key(K, G, ( playing(C), act(C, go(D), D) )) :- key_dir(K, D).
+
+A single-player game is one channel playing the cursor `player`; models
+that name `player` directly keep working. A keyboard joins through a
+trigger that places a cursor for it. The replay log records each key
+event's channel. An agent is a channel fed by a network.
+
+## Which network, and what it knows of itself
+
+    drive(Policy, State, Features)
+
+States with an answer are played by that policy, so one policy can cover
+several types of state; Features is a fixed-length list of numbers, the
+agent's knowledge of its own state, so states that should look alike get
+the same list and anything left out is hidden. The compiler tabulates it
+over the states, as it does color/2, and checks the length per policy.
+
+    drive(forager, walker(_, Hunger), [H]) :- H is Hunger / 3.   % its hunger, not its tribe
+    drive(player, me(_), []).                                    % nothing beyond the screen
+
+## Reward
+
+    reward(Cursor, Meter)
+
+The change in Meter over a decision interval is that agent's reward;
+finish/1 ends the episode. Agents in one game may pursue different meters.
+
+## Decision times
+
+About ten decisions a second in real time, holding the chosen keys for the
+interval; in a turn-based game, when the player is ready to act (turns/1).
+A cap on the decision rate keeps agents to human-like reflexes if wanted.
+
+## Throughput
+
+Training runs games headless and faster than real time, many instances in
+workers. The kernel is not the limit (tens of millions of attempts a
+second); triggers, each a run of Prolog (about 0.1 ms), are. The pattern
+compiler (lib/rd_pattern.pl) compiles the common trigger shapes to
+JavaScript so that refills, respawn checks, endings and key goals applying
+an action run without Prolog.
+
+## Open
+
+- How a game assigns keys to players when there are several, if not by
+  playing/1 alone.
+- The painting heads' brush radius and spray rate (fixed per tool at first).
+- The GPU simulation alternative (on hold).
