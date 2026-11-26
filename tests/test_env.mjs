@@ -49,6 +49,13 @@ assert.equal(rewards.get('player'), 0);
 o = env.observe(a);
 assert.equal(o.side[2 * 3], 0, 'released'); assert.ok(o.side[2 * 3 + 2] < 0.2);
 
+// caught: the player's cell is `hurt`, a state no drive/3 clause plays; the
+// channel keeps its policy and goes on observing, with the same layout
+g[me.site] = code('hurt'); sim.touch(me.site);
+const [h] = env.agents();
+assert.deepEqual(h, { channel: 'player', cursor: 'player', policy: 'gem_seeker' }, 'the policy sticks to the channel');
+assert.equal(env.observe(h).side.length, 29);
+
 // the end: no lives left
 game.meters.set('lives', 0);
 ({ done } = env.step(new Map()));

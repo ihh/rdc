@@ -36,24 +36,33 @@ export class Env {
     this.rewardOf = new Map((g.rewards || []).map(r => [r.channel, r.meter]));
   }
 
-  // A new episode: the game started from `seed` (begin/0, the trainer's stage).
-  reset(seed, stage = 1) {
+  // A new episode: the game started from `seed` (begin/0, the trainer's
+  // stage). Without Prolog (play null), `script` is begin/0's effects as a game
+  // with Prolog recorded them (game.beginScript).
+  reset(seed, stage = 1, script = null) {
     const sim = this.sim, game = this.game = new Game(sim, this.meta, null, this.play);
     game.stage = stage;
+    if (!this.play) game.beginScript = script;
     const N = game.levelSize(); if (N) sim.configure(N, N);
     sim.seed(seed); game.seed = seed; game.start();
     this.keyState = new Map();          // channel -> per key {held, pressedAt, releasedAt} (ticks)
     this.lastMeters = new Map(game.meters);
+    this.policyOfChannel = new Map();   // channel -> the policy of the last state it played
     return this;
   }
 
   // The agents now: channels with a reward, or whose cursor's state a policy
-  // plays, with the policy and the cursor (a channel plays the cursor of its name).
+  // plays, with the policy and the cursor (a channel plays the cursor of its
+  // name). A channel keeps the policy of the last state a policy played there
+  // while its cursor is on a state none plays (gems' player, hurt), and goes
+  // on observing and acting.
   agents() {
     const out = [], grid = this.sim.grid();
     for (const c of this.game.cursors) {
       const pf = this.policyOf.get(grid[c.site]);
-      if (pf || this.rewardOf.has(c.id)) out.push({ channel: c.id, cursor: c.id, policy: pf ? pf[0] : null });
+      if (pf) this.policyOfChannel.set(c.id, pf[0]);
+      const policy = this.policyOfChannel.get(c.id) ?? null;
+      if (policy || this.rewardOf.has(c.id)) out.push({ channel: c.id, cursor: c.id, policy });
     }
     return out;
   }
@@ -86,6 +95,7 @@ export class Env {
     side.push(game.modal ? 1 : 0);
     const pf = c && this.policyOf.get(grid[c.site]);
     if (pf) side.push(...pf[1]);
+    else if (agent.policy) for (let j = this.featureLen.get(agent.policy); j > 0; j--) side.push(0);   // (a state the policy does not play)
     return { cells, side: Float32Array.from(side) };
   }
 

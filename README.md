@@ -1105,7 +1105,13 @@ the page decodes. `tests/test_trainer.mjs` tests the trainer under node;
 `tests/test_train_page.mjs` drives the page in headless Chrome (with the
 `puppeteer-core` test dependency; skipped without it or without Chrome):
 the corridor learns in the browser on the GPU and resumes from IndexedDB in
-a fresh page. Replay plays a game again from its seed (which also
+a fresh page. The games can run in rollout workers (`viewer/rollout-worker.js`,
+`runtime/rd_rollout.mjs`), which have no Prolog: when every trigger and key
+goal has a straight-line program, the trainer's worker runs `begin/0` for
+each new game and sends the worker its effects as a begin script
+(`Game.beginScript`), which rebuilds the same board; each worker acts with its
+own CPU copy of the network and sends one rollout per update
+(`tests/test_rollout.mjs`). Replay plays a game again from its seed (which also
 seeds the triggers' clocks and Prolog's random numbers) and its log of keys,
 acknowledgements and painting; Save replay writes that log as JSON.
 `models/lib/rows.pl` draws a board from rows of characters with the model's

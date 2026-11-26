@@ -15,26 +15,35 @@
 import { instantiate } from './rd_runtime.mjs';
 import { Env } from './rd_env.mjs';
 import { PPO, CpuLearner, GpuLearner, initialParams } from './rd_ppo.mjs';
+import { Collector } from './rd_rollout.mjs';
 
 export const VALIDATION_SEEDS = Array.from({ length: 16 }, (_, i) => 1_000_000_007 + i);
 
 export class Trainer {
-  static async create({ meta, wasm, agent, play, policy = null, device = null, atlas = null, seed = null, validateEvery = 5 }) {
+  // workers (optional): rollout workers, [{ n, run(job) }] (runtime/rd_rollout.mjs);
+  // the games then run there, and this side makes their boards with Prolog.
+  static async create({ meta, wasm, agent, play, policy = null, device = null, atlas = null, seed = null, validateEvery = 5, workers = null }) {
     const pol = policy ? agent.policies.find(p => p.policy === policy) : agent.policies[0];
     if (!pol) throw new Error(`no policy ${policy} in agent.json`);
     const L = pol.learn, mk = async () => new Env(await instantiate(wasm, meta), meta, play,
       { atlas, patch: pol.input.patch, ticksPerDecision: L.decision_ticks });
     const envs = [], vEnvs = [];
-    for (let i = 0; i < L.envs; i++) envs.push(await mk());
+    if (!workers) for (let i = 0; i < L.envs; i++) envs.push(await mk());
     for (let i = 0; i < Math.min(8, VALIDATION_SEEDS.length); i++) vEnvs.push(await mk());
     const s = seed ?? L.seed, p0 = initialParams(pol, s);
     const learner = device ? new GpuLearner(device, pol, p0) : new CpuLearner(pol, p0);
-    return new Trainer(pol, envs, vEnvs, learner, s, validateEvery, device ? 'gpu' : 'cpu');
+    let collector = null;
+    if (workers) {
+      const makerEnv = await mk();
+      const maker = (seed, stage) => { makerEnv.reset(seed, stage); return { seed, stage, script: makerEnv.game.beginScript }; };
+      collector = new Collector(pol, maker, workers);
+    }
+    return new Trainer(pol, envs, vEnvs, learner, s, validateEvery, device ? 'gpu' : 'cpu', collector);
   }
 
-  constructor(policy, envs, vEnvs, learner, seed, validateEvery, on) {
-    Object.assign(this, { policy, envs, vEnvs, learner, seed, validateEvery, on });
-    this.run = new PPO(policy, envs, learner, { seed });
+  constructor(policy, envs, vEnvs, learner, seed, validateEvery, on, collector = null) {
+    Object.assign(this, { policy, envs, vEnvs, learner, seed, validateEvery, on, collector });
+    this.run = new PPO(policy, envs, learner, { seed, collector });
     this.updates = 0; this.best = null; this.history = [];
   }
 

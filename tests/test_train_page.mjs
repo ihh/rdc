@@ -2,8 +2,9 @@
 // puppeteer-core package; skipped without it or without Chrome): the page
 // compiles the corridor's trainer file in its worker, renders the tiles on an
 // OffscreenCanvas, trains on the GPU (or the CPU where headless Chrome has no
-// WebGPU), and reaches the best validation; then a checkpoint saved in
-// IndexedDB resumes in a fresh page. tests/test_train_page.mjs
+// WebGPU) with its games in two rollout workers, and reaches the best
+// validation; then a checkpoint saved in IndexedDB resumes in a fresh page,
+// with the games in the trainer's worker. tests/test_train_page.mjs
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
 
@@ -34,11 +35,12 @@ async function open(url) {
 }
 const until = async (page, fn, ms) => { await page.waitForFunction(fn, { timeout: ms, polling: 250 }); };
 try {
-  const page = await open('viewer/train.html?model=models/test/corridor.pl&auto=1');
+  const page = await open('viewer/train.html?model=models/test/corridor.pl&auto=1&workers=2');
   await until(page, () => ['training', 'error'].includes(document.body.dataset.state), 120000);
   const st = await page.evaluate(() => [document.body.dataset.state, document.getElementById('status').textContent]);
   assert.equal(st[0], 'training', st[1]);
   const on = st[1].includes('GPU') ? 'GPU' : 'CPU';
+  assert.match(st[1], /in 2 rollout workers/, st[1]);
   // validation at the best: every coin, in under 3 decisions on average
   await until(page, () => document.body.dataset.state === 'error' ||
     window.rdTrain.reports.some(r => r.validation && r.validation.meanReturn === 1 && r.validation.meanLength < 3), 180000);
@@ -51,10 +53,11 @@ try {
   await until(page, () => document.body.dataset.state === 'paused', 60000);
   await new Promise(ok => setTimeout(ok, 500));
   await page.close();
-  const page2 = await open('viewer/train.html?model=models/test/corridor.pl&auto=1');
+  const page2 = await open('viewer/train.html?model=models/test/corridor.pl&auto=1&workers=0');
   await until(page2, () => ['training', 'error'].includes(document.body.dataset.state), 120000);
   const st2 = await page2.evaluate(() => document.getElementById('status').textContent);
   assert.match(st2, /from a checkpoint at [\d,]+ decisions/, st2);
+  assert.match(st2, /in the trainer's worker/, st2);
   await page2.evaluate(() => document.getElementById('pause').click());
   // the canvas atlas draws icons: gems' player tile at r = 4 has a lit icon on a dark floor
   const atlas = await page2.evaluate(async () => {
@@ -66,5 +69,5 @@ try {
   });
   if (atlas.icons) assert.ok(atlas.centre > atlas.corner + 0.3, `an icon in the middle of the tile: ${JSON.stringify(atlas)}`);
   assert.deepEqual(errors, []);
-  console.log(`train page: corridor learned in the browser on the ${on} in ${learned.step} decisions (validation ${learned.v.meanLength.toFixed(2)}); resumed from IndexedDB (${st2.match(/[\d,]+ decisions/)[0]}); ${atlas.icons ? `gems' ${atlas.icons} icon tints drawn` : 'icons not fetched (offline?)'}`);
+  console.log(`train page: corridor learned in the browser on the ${on} with 2 rollout workers in ${learned.step} decisions (validation ${learned.v.meanLength.toFixed(2)}); resumed from IndexedDB (${st2.match(/[\d,]+ decisions/)[0]}); ${atlas.icons ? `gems' ${atlas.icons} icon tints drawn` : 'icons not fetched (offline?)'}`);
 } finally { await browser.close(); server.close(); }

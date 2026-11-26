@@ -27,7 +27,7 @@ async function store(op, arg) {
 const keyOf = () => `${run.path}|${run.policy.policy}|${run.policy.signature}`;
 
 // ---------------------------------------------------------------- the worker
-let worker = null, run = null, nextId = 1;
+let worker = null, run = null, nextId = 1, rollouts = [];
 const pending = new Map();
 function startWorker() {
   worker = new Worker('train-worker.js');
@@ -36,7 +36,7 @@ function startWorker() {
     else if (m.type === 'compiled') pending.get('compile')(m);
     else if (m.type === 'started') {
       run.on = m.on; run.t0 = performance.now(); run.step0 = m.step;
-      status(`training ${m.policy} on the ${m.on === 'gpu' ? 'GPU' : 'CPU (no WebGPU)'}${m.step ? `, from a checkpoint at ${m.step} decisions` : ''}`);
+      status(`training ${m.policy} on the ${m.on === 'gpu' ? 'GPU' : 'CPU (no WebGPU)'}, games ${m.workers ? `in ${m.workers} rollout workers` : 'in the trainer\'s worker'}${m.step ? `, from a checkpoint at ${m.step} decisions` : ''}`);
       state('training'); buttons(true);
     } else if (m.type === 'report') report(m.r);
     else if (m.type === 'paused') { if (document.body.dataset.state === 'error') return; state('paused'); buttons(false); $('pause').disabled = false; $('pause').textContent = 'Resume'; status('paused'); }
@@ -52,6 +52,11 @@ function buttons(training) {
 }
 
 // ---------------------------------------------------------------- starting
+// rollout workers: up to the cores but one (the trainer's worker), at most 8
+const cores = navigator.hardwareConcurrency || 2;
+for (let k = 0; k <= Math.min(8, cores - 1); k++) $('workers').append(new Option(k ? `${k} worker${k > 1 ? 's' : ''}` : 'no workers', k));
+$('workers').value = params.get('workers') ?? Math.min(8, Math.max(0, cores - 2));
+
 async function listModels() {
   const sources = await (await fetch('compiler/sources.json')).json();
   const files = Object.keys(sources).filter(f => f.startsWith('models/') && /^policy_value\(/m.test(sources[f]));
@@ -73,7 +78,17 @@ async function start(checkpoint = null) {
   }
   status('drawing the tiles...');
   const bitmaps = await iconBitmaps(meta);
-  worker.postMessage({ type: 'start', policy: policy.policy, gpu: $('gpu').checked, checkpoint, bitmaps: [...bitmaps] }, [...bitmaps.values()]);
+  // rollout workers, each with a port to the trainer's worker and its own copy of the icons
+  for (const w of rollouts) w.terminate();
+  rollouts = [];
+  const W = Math.min(+$('workers').value, policy.learn.envs), ports = [];
+  for (let k = 0; k < W; k++) {
+    const w = new Worker('rollout-worker.js', { type: 'module' }), ch = new MessageChannel();
+    w.onerror = e => status(`rollout worker: ${e.message}`, true);
+    w.postMessage({ type: 'port', port: ch.port2, bitmaps: [...bitmaps] }, [ch.port2]);
+    rollouts.push(w); ports.push(ch.port1);
+  }
+  worker.postMessage({ type: 'start', policy: policy.policy, gpu: $('gpu').checked, checkpoint, bitmaps: [...bitmaps], ports }, [...bitmaps.values(), ...ports]);
   stats();
 }
 
@@ -90,7 +105,7 @@ function stats() {
   const r = run && run.last, v = run && run.lastVal, best = run && run.reports.filter(x => x.best).at(-1);
   const rate = r && run.t0 ? (r.step - run.step0) / ((performance.now() - run.t0) / 1000) : null;
   const rows = [
-    ['policy', run ? run.policy.policy : '-'], ['parameters', run ? run.policy.parameters.toLocaleString() : '-'],
+    ['policy', run ? run.policy.policy : '-'], ['games', run ? run.policy.learn.envs : '-'], ['parameters', run ? run.policy.parameters.toLocaleString() : '-'],
     ['on', run && run.on ? run.on.toUpperCase() : '-'],
     ['decisions', r ? r.step.toLocaleString() : 0], ['per second', fmt(rate, 0)], ['updates', r ? r.update : 0],
     ['episodes (last update)', r ? r.episodes : '-'], ['mean return', fmt(r && r.meanReturn)], ['mean length', fmt(r && r.meanLength, 1)],

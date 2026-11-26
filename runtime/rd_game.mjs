@@ -77,10 +77,17 @@ export class Game {
     this.meters = new Map(this.meterSpecs.map(m => [m.name, m.kind === 'stock' ? m.initial : 0]));
     if (this.g.size) { grid.fill(BigInt(this.g.blank)); for (let i = 0; i < grid.length; i++) sim.touch(i); }
     this.updateMeters();
+    // begin/0 in Prolog, its effects recorded (beginScript: one list per
+    // clause); without Prolog, a script recorded elsewhere is replayed, which
+    // builds the same board (agent training's rollout workers)
     if (this.play) {
       this.play.seed(this.seed ?? 1);
-      for (let i = 0; i < this.play.counts.begin; i++) { this.applyEffects(this.run('begin', i)); this.updateMeters(); }
-    }
+      this.beginScript = [];
+      for (let i = 0; i < this.play.counts.begin; i++) {
+        const es = this.run('begin', i);
+        this.beginScript.push(es); this.applyEffects(es); this.updateMeters();
+      }
+    } else if (this.beginScript) for (const es of this.beginScript) { this.applyEffects(es); this.updateMeters(); }
     for (const o of this.owners) o.next = this.t0 + this.wait(o);
   }
 

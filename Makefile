@@ -167,6 +167,7 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_learn.mjs out/test_corridor
 	node tests/test_gpu_nn.mjs out/gems_train out/test_corridor
 	node tests/test_trainer.mjs out/test_corridor
+	node tests/test_rollout.mjs out/gems out/test_corridor
 	node tests/test_train_page.mjs
 	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_turns out/test_hexsight out/test_paced
 	$(SWIPL) rdc.pl -- models/test/inert.pl out/test_inert > /dev/null

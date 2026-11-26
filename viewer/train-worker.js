@@ -1,9 +1,11 @@
 // The trainer's worker (viewer/train.html): compiles a trainer file, then
-// trains one of its policies (runtime/rd_trainer.mjs) on this thread: the
-// games, Prolog for begin/0 and any trigger the pattern compiler did not
-// take, and the network on the GPU (navigator.gpu) or the CPU reference.
+// trains one of its policies (runtime/rd_trainer.mjs): the network on the GPU
+// (navigator.gpu) or the CPU reference, and Prolog for begin/0. The games run
+// in rollout workers when the page gives it ports to some and the games need
+// no Prolog after begin/0 (it sends them begin scripts); else on this thread.
 //
-// Messages in:  compile {path, text}; start {policy, bitmaps, gpu, checkpoint};
+// Messages in:  compile {path, text}; start {policy, bitmaps, gpu, checkpoint,
+//               ports (to rollout workers, viewer/rollout-worker.js)};
 //               pause; resume; checkpoint {id}
 // Messages out: ready; compiled {status, detail, meta, agent}; started {on};
 //               report {r}; paused; checkpoint {id, ck}; error {detail}
@@ -13,7 +15,7 @@ const wanted = [];                                   // checkpoint requests, ser
 const ready = (async () => {
   const sources = await (await fetch('compiler/sources.json')).json();
   rdc = await RdcCompiler.create({ SWIPL, sources, locateFile: f => 'compiler/swipl/' + f });
-  M = { ...await import('../runtime/rd_trainer.mjs'), ...await import('../runtime/rd_atlas.mjs'), ...await import('../runtime/rd_env.mjs') };
+  M = { ...await import('../runtime/rd_trainer.mjs'), ...await import('../runtime/rd_atlas.mjs'), ...await import('../runtime/rd_env.mjs'), ...await import('../runtime/rd_rollout.mjs') };
 })();
 ready.then(() => postMessage({ type: 'ready' }), e => postMessage({ type: 'error', detail: 'could not load: ' + e }));
 
@@ -34,6 +36,19 @@ async function loop() {
   } catch (e) { running = false; postMessage({ type: 'error', detail: String(e && e.stack || e) }); }
   looping = false;
   postMessage({ type: 'paused' });
+}
+
+// a rollout worker behind a port, as the trainer wants it: { n, run(job) }
+function remote(port, init, n) {
+  const waiting = new Map(); let next = 1;
+  return new Promise((ok, fail) => {
+    port.onmessage = ({ data: m }) => {
+      if (m.type === 'ready') ok({ n, run: job => new Promise((res, rej) => { const id = next++; waiting.set(id, [res, rej]); port.postMessage({ type: 'job', id, job }); }) });
+      else if (m.type === 'rollout') { waiting.get(m.id)[0](m.r); waiting.delete(m.id); }
+      else if (m.type === 'error') { if (waiting.has(m.id)) { waiting.get(m.id)[1](new Error(m.detail)); waiting.delete(m.id); } else fail(new Error(m.detail)); }
+    };
+    port.postMessage({ type: 'init', ...init });
+  });
 }
 
 onmessage = async ({ data }) => {
@@ -57,9 +72,16 @@ onmessage = async ({ data }) => {
           device.lost.then(info => { running = false; postMessage({ type: 'error', detail: 'the GPU was lost: ' + info.message }); });
         }
       }
-      tr = await M.Trainer.create({ meta, wasm, agent, play: rdc.play, policy: pol.policy, device, atlas });
+      // rollout workers (the page made them; ports to them), if the games
+      // can run without Prolog
+      let workers = null;
+      if (data.ports && data.ports.length && M.prologFree(meta)) {
+        const counts = data.ports.map((_, k) => Math.floor(pol.learn.envs / data.ports.length) + (k < pol.learn.envs % data.ports.length ? 1 : 0));
+        workers = await Promise.all(data.ports.map((port, k) => remote(port, { meta, wasm: wasm.slice(), policy: pol, n: counts[k] }, counts[k])));
+      }
+      tr = await M.Trainer.create({ meta, wasm, agent, play: rdc.play, policy: pol.policy, device, atlas, workers });
       if (data.checkpoint) await tr.restore(data.checkpoint);
-      postMessage({ type: 'started', on: tr.on, policy: pol.policy, step: tr.run.step });
+      postMessage({ type: 'started', on: tr.on, policy: pol.policy, step: tr.run.step, workers: workers ? workers.length : 0 });
       running = true; loop();
     } else if (data.type === 'pause') running = false;
     else if (data.type === 'resume') { running = true; loop(); }

@@ -8,6 +8,9 @@
 //   const run = new PPO(policy, envs, new CpuLearner(policy, seed));
 //   for (;;) { const report = await run.update(); ... }   // a rollout and its updates
 //
+// With a collector (runtime/rd_rollout.mjs), the rollouts come from rollout
+// workers instead of the local games (envs is then empty).
+//
 // Each decision, the observations of all games go through the network as
 // one batch. One agent of the policy per environment for now (the two-agent
 // example, stage 8, extends this). An episode ends at finish/1 (no value
@@ -67,8 +70,8 @@ export class GpuLearner {
 export function initialParams(policy, seed) { return new Net(policy).init(rng32(seed)); }
 
 export class PPO {
-  constructor(policy, envs, learner, { seed } = {}) {
-    this.policy = policy; this.learn = policy.learn; this.envs = envs; this.learner = learner;
+  constructor(policy, envs, learner, { seed, collector = null } = {}) {
+    this.policy = policy; this.learn = policy.learn; this.envs = envs; this.learner = learner; this.collector = collector;
     this.net = new Net(policy);                     // (sizes)
     this.rng = rng32((seed ?? this.learn.seed) + 0x9e3779b9);
     this.step = 0;                                  // decisions taken, over all environments
@@ -98,6 +101,13 @@ export class PPO {
   // One rollout of `horizon` decisions in every environment, then `epochs`
   // passes of minibatch updates. Returns what happened.
   async update() {
+    return this.learnFrom(this.collector ? await this.collector.collect(this) : await this.collect());
+  }
+
+  // A rollout of `horizon` decisions in every local game, acting through the
+  // learner, with its advantages (as rollout workers send theirs:
+  // runtime/rd_rollout.mjs).
+  async collect() {
     const L = this.learn, T = L.horizon, N = this.games.length, net = this.net, nk = net.nk;
     const B = T * N, cells = new Float32Array(B * net.cellsLen), side = new Float32Array(B * net.sideLen);
     const presses = new Uint8Array(B * nk), oldLogp = new Float64Array(B), values = new Float64Array(B);
@@ -127,6 +137,12 @@ export class PPO {
     const o = this.observeAll(this.games.map(g => g.env)), lv = await this.learner.forward(o.cells, o.side, N);
     for (let e = 0; e < N; e++) last[e] = lv.values[e];
     const { adv, ret } = gae(rewards, values, done, last, T, N, L.discount, L.gae);
+    return { B, cells, side, presses, oldLogp, adv, ret };
+  }
+
+  // `epochs` passes of minibatch updates over a rollout.
+  async learnFrom({ B, cells, side, presses, oldLogp, adv, ret }) {
+    const L = this.learn, net = this.net, nk = net.nk;
     // advantages normalized over the rollout
     let mean = 0, sq = 0; for (const a of adv) mean += a; mean /= B;
     for (const a of adv) sq += (a - mean) ** 2;

@@ -266,9 +266,15 @@ canvas atlas (2b), validation keeping the best parameters, and checkpoints
 in IndexedDB and as files. Tested in headless Chrome
 (`tests/test_train_page.mjs`). The agent's atlas now follows the viewer's
 appearance exactly (`runtime/rd_appearance.mjs`); before, the stand-in drew
-black where `color/2` was silent, where the viewer hashes a colour. Still
-to come: several rollout workers without Prolog (2c), the CPU fallback's
-smaller network, and the gem_seeker milestone.
+black where `color/2` was silent, where the viewer hashes a colour. Rollout
+workers without Prolog (2c) followed: the trainer's worker runs `begin/0`
+for each new game and sends a begin script (its recorded effects), from
+which a worker without Prolog builds the same board; workers act with a CPU
+copy of the network (about 1 ms a decision for gem_seeker) and send one
+rollout per update, so the GPU does only the updates. A model whose
+triggers do not all compile trains with its games in the trainer's worker.
+Still to come: the CPU fallback's smaller network, cheaper validation for
+long games, and the gem_seeker milestone.
 
 ### 7. Playing with learned agents
 
