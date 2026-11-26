@@ -94,7 +94,7 @@ Costs are worst-case WebAssembly instructions per attempt from the certificate (
 \p{r(A,C,R)}, \p{tally(P,N)} & site reactions: a cell changes at a rate set by the number of its neighbours in a state & a site attempt reads the $k$ neighbours: 492 instructions per attempt on the von Neumann Ising model, 744 on Moore Life (uniformized kernel only, for now)\\
 \p{init/2}, colours & display & none\\
 \p{palette/1}, \p{tool/2}, \p{tool\_radius/4}, \p{tool\_rate/4}, \p{overwrites/2}, \p{supply/3} & painting tools (\S G) & none\\
-\p{key/3}, \p{key\_code/2}, \p{meter/2}, \p{show/4}, \p{world\_size/2}, \p{view/2}, \p{icon/2,3}, \p{transparent/1}, \p{sight/2}, \p{remember/1}, \p{turns/1}, \p{rotate/2,3}, \p{input\_key/2} & game layer and display (\S H) & none\\
+\p{key/3}, \p{key\_code/2}, \p{meter/2}, \p{show/4}, \p{world\_size/2}, \p{view/2}, \p{icon/2,3}, \p{transparent/1}, \p{sight/2}, \p{remember/1}, \p{rotate/2,3}, \p{input\_key/2} & game layer and display (\S H) & none\\
 \p{gain(M,x)} & a side effect of the proof: adds $x$ to meter $M$ when its outcome fires (\S H) & 6 instructions per gain when such an outcome fires; none for other outcomes\\
 \p{move(Id)} & a side effect of the proof: when its outcome fires on cursor Id's site, the cursor moves to the other site (\S H) & up to 11 instructions per move when such an outcome fires, and 4 per attempt in modules that use it\\
 \p{begin}, \p{happen(Sh,O,r)} & triggers: Prolog run when the game starts and when the owner's clock rings, with the effects \p{write/3}, \p{place/3}, \p{gain/2}, \p{say/1}, \p{pause/1}, \p{finish/1} and the reads \p{read/3}, \p{locate/3}, \p{measure/2}, \p{count\_type/2} (\S H) & none in the simulation; about 0.1\,ms of Prolog per run, between slices\\

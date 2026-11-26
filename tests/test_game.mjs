@@ -34,7 +34,7 @@ async function setup(dir, seed = 1) {
   game.seed = seed; game.start();
   return { sim, game, meta, N, term: i => decode(meta.cell_type, sim.grid()[i]) };
 }
-const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, turnsDir, hexDir, pacedDir] = process.argv.slice(2);
+const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir] = process.argv.slice(2);
 const R = 'ArrowRight', U = 'ArrowUp';
 
 // --- keys, guards and the cursor
@@ -263,41 +263,6 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.ok(places.size > 1, 'the wind drives it (it visited more than one cell)');
 }
 
-// --- turn pacing, a cursor bound to an NPC, rotation
-{
-  const { sim, game, N, term } = await setup(turnsDir, 3);
-  const t0 = sim.time(), free = () => sim.grid().findIndex((c, i) => i !== game.byId.get('bug').site && term(i).startsWith('h('));
-  const f0 = free();
-  for (let k = 0; k < 120; k++) game.tick();
-  assert.equal(sim.time(), t0, 'no action, no time');
-  assert.equal(free(), f0, 'and nothing moved');
-  game.keyDown('ArrowRight'); game.tick(); game.keyUp('ArrowRight');
-  const me = game.byId.get('player');
-  assert.equal(me.ready, false, 'after acting, the player waits for its next update');
-  const due = me.readyAt;
-  assert.ok(due - t0 > 0.25 && due - t0 < 0.8, `the update comes after about the clock's mean, 0.5 (${due - t0})`);
-  for (let k = 0; k < 90; k++) game.tick();
-  assert.equal(sim.time(), due, 'the world ran exactly to the player\'s update');
-  assert.equal(me.ready, true);
-  for (let k = 0; k < 30; k++) game.tick();
-  assert.equal(sim.time(), due, 'and waits there for a key');
-  const turnsT = [];
-  for (let n = 0; n < 40; n++) {
-    const t = sim.time();
-    game.keyDown(n % 2 ? 'ArrowRight' : 'ArrowLeft'); game.tick(); game.keyUp(n % 2 ? 'ArrowRight' : 'ArrowLeft');
-    for (let k = 0; k < 90 && !me.ready; k++) game.tick();
-    turnsT.push(sim.time() - t);
-  }
-  const mean = turnsT.reduce((a, b) => a + b) / turnsT.length;
-  assert.ok(Math.abs(mean - 0.5) < 0.06, `turns last the clock's mean (${mean.toFixed(3)} over 40)`);
-  assert.equal(term(10 * N + 10), 'empty', 'a cursor on an NPC changes nothing: the bug crawled off (NPC moves never move a cursor)');
-  const meta = JSON.parse(fs.readFileSync(`${turnsDir}/model.json`));
-  const rot = new Map(meta.game.rotations.map(([c, d]) => [decode(meta.cell_type, BigInt(c)), d]));
-  assert.equal(rot.get('h(3)'), 3); assert.equal(rot.get('h(0)'), 0);
-  assert.ok(Math.abs(game.rotations.get(BigInt(meta.game.rotations.find(([c]) => decode(meta.cell_type, BigInt(c)) === 'h(0)')[0])) - Math.PI / 2) < 1e-12,
-            'east is a quarter turn clockwise from up');
-}
-
 // --- a hex world: line of sight along hex lines, and rotation angles
 {
   const { sim, game } = await setup(hexDir, 1);
@@ -316,26 +281,6 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.ok(Math.abs(ang(0) - Math.PI / 2) < 1e-12, 'east: a quarter turn');
   assert.ok(Math.abs(ang(1) - (Math.PI / 3 + Math.PI / 2)) < 1e-12, 'direction 1 (down and right) is 60 degrees below east');
   assert.deepEqual(game.relDelta(me.site, at(-3, 5)), [-3, 5]);
-}
-
-// --- turns with exponential waits: a player clock of shape 1, mean 1/4,
-// written in Prolog from an NPC's step rate (1.0 a bond over 4 directions)
-{
-  const { sim, game } = await setup(pacedDir, 2);
-  const me = game.byId.get('player');
-  for (let k = 0; k < 30; k++) game.tick();
-  assert.equal(sim.time(), 0, 'the world waits for the first key');
-  const waits = [];
-  for (let n = 0; n < 300; n++) {
-    const t = sim.time(), key = n % 2 ? 'ArrowRight' : 'ArrowLeft';
-    game.keyDown(key); game.tick(); game.keyUp(key);
-    for (let k = 0; k < 2000 && !me.ready; k++) game.tick();
-    waits.push(sim.time() - t);
-  }
-  const mean = waits.reduce((a, b) => a + b) / waits.length;
-  const sd = Math.sqrt(waits.reduce((a, b) => a + (b - mean) ** 2, 0) / waits.length);
-  assert.ok(Math.abs(mean - 0.25) < 0.04, `mean wait 1/4 (${mean.toFixed(3)} over 300 turns)`);
-  assert.ok(Math.abs(sd / mean - 1) < 0.2, `exponential: sd about the mean (${(sd / mean).toFixed(2)})`);
 }
 
 // --- an NPC in plain Prolog: a reaction calling a direction-free action gives
@@ -577,7 +522,6 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('rewardmeter', base + 'reward(player, nothing).\n', 'reward_meter_undeclared');
   reject('stagedef', base + 'stage(1).\n', 'reserved_predicate');
   reject('tallypair', base + 'twice(N) :- tally(a, N).\nr(a, b(0), a, a, R) :- twice(N), R is N.\n', 'line(3,r(a,b(0)');   // tally_outside_a_site_reaction, with the line
-  reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });
 }
 // every happen/3 clause and key goal of the bundled games compiles (rd_pattern)

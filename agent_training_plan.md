@@ -148,7 +148,7 @@ learn(gem_seeker, ppo([ envs(64),                  % games run side by side
                         clip(0.2),
                         value_weight(0.5), entropy_weight(0.01),
                         rate(rate_at),             % the learning rate: a predicate of the step
-                        decisions(every(0.1)),     % or turns, under turns/1
+                        decisions(every(0.1)),
                         steps(5_000_000),
                         seed(1) ])).
 

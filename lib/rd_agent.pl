@@ -150,7 +150,6 @@ learn_json(Model, P, ppo(Opts), J) :- !,
     findall(K-VJ, ( member(K-V, KVs), option_json(Model, M, P, K, V, Steps, VJ) ), Pairs0),
     memberchk(decisions-Dec, KVs),
     (   Dec = every(T), number(T), T > 0 -> DT is max(1, round(T * 60))
-    ;   Dec == turns -> DT = 0
     ;   rd_error(bad_decisions, P-Dec) ),
     dict_pairs(J0, learn, [method-"ppo", decision_ticks-DT|Pairs0]), J = J0.
 learn_json(_, P, M, _) :- rd_error(unknown_learn_method, P-M).
@@ -165,5 +164,4 @@ option_json(Model, M, P, K, V, Steps, J) :- memberchk(K, [rate, stage]), !,
         J = _{ every: 1000, values: Xs }
     ;   rd_error(bad_schedule, P-K-V) ).
 option_json(_, _, _, decisions, every(T), _, _{ every: T }) :- !.
-option_json(_, _, _, decisions, turns, _, "turns") :- !.
 option_json(_, _, _, _, V, _, V).

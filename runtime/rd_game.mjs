@@ -15,7 +15,6 @@ export class Game {
     this.sim = sim; this.meta = meta; this.box = box; this.g = g; this.play = play;
     this.dt = 1 / TICKS;                          // simulated time per tick: a rate of 1 is once a second
     this.views = new Map(g.views.map(v => [v.cursor, v.radius]));
-    this.clocked = new Set((g.clocked || []).map(BigInt));   // states with clock/2,3
     this.transparent = g.transparent && prepareCases(g.transparent);
     this.sights = new Map(g.sights.map(x => [x.cursor, x]));
     // rotate/2,3: state -> the angle to draw its icon at (icons face up)
@@ -53,14 +52,9 @@ export class Game {
     this.k = 0; this.t0 = sim.time(); this.over = null; this.log = []; this.script = null;
     this.messages = [];               // say/1 and pause/1, waiting to be acknowledged
     this.rng = splitmix(this.seed ?? 1);
-    // turns(Id): the world stops while Id's cursor is ready to act, and runs
-    // to the cursor's next update after each action: its cell's clock event,
-    // read from the clocked kernel, to which a switching module is held.
-    this.turnOf = this.g.turns;
-    if (this.turnOf && sim.switching && sim.canClock) sim.setKernel('clocked');
     // reactions whose rest runs in Prolog when they fire: an event-driven
     // kernel stops at each such event, and the rest runs on the board then
-    else if (sim.meta.callbacks && sim.meta.callbacks.texts.length && sim.switching) sim.setKernel(sim.canClock ? 'clocked' : 'sum');
+    if (sim.meta.callbacks && sim.meta.callbacks.texts.length && sim.switching) sim.setKernel(sim.canClock ? 'clocked' : 'sum');
     sim.onCallback = (text, i, j) => {
       const W = sim.w;
       this.updateMeters();
@@ -255,26 +249,20 @@ export class Game {
     // 2. act: for each channel, the goals of the bindings whose guards hold on
     // its keys, in clause order, each on the board the previous left, with
     // playing/1 the channel's cursor; a goal acted if it had effects
-    const tc0 = this.turnOf && this.byId.get(this.turnOf);
-    for (const ch of this.modal || (tc0 && !tc0.ready) ? [] : this.channels.values()) {
+    for (const ch of this.modal ? [] : this.channels.values()) {
       for (const b of this.bindings) {
         if (!this.guard(b.guard, b, k, ch)) continue;
         this.playingNow = this.byId.has(ch.id) ? ch.id : null;
         const es = this.run('key', b.n);
         this.playingNow = null;
-        if (es.length && this.applyEffects(es)) { ch.lastChange.set(b.n, k); this.spent(tc0); }
+        if (es.length && this.applyEffects(es)) ch.lastChange.set(b.n, k);
       }
     }
-    // 3. simulate a tick's span; with turns(Id), not while Id's cursor is ready
-    // to act, and never past its next update
-    // (the triggers' clocks ring on the way; a pause/1 message stops the world)
-    const before = this.sim.time(), tc = this.turnOf && this.byId.get(this.turnOf);
+    // 3. simulate a tick's span (the triggers' clocks ring on the way; a
+    // pause/1 message stops the world)
+    const before = this.sim.time();
     if (this.modal && this.modal.pause) this.t0 += this.dt;   // the world waits for the acknowledgement
-    else if (!tc) this.advanceTo(this.t0 + (k + 1) * this.dt);
-    else if (tc.unpaced) this.advanceTo(this.sim.time() + this.dt);   // nothing to pace by
-    else if (tc.ready) { /* the world waits for the player */ }
-    else this.advanceTo(Math.min(this.sim.time() + this.dt, tc.readyAt));
-    for (const c of this.cursors) this.wake(c);
+    else this.advanceTo(this.t0 + (k + 1) * this.dt);
     const advanced = Number.isFinite(this.sim.time()) ? this.sim.time() - before : 0;
     // 4. what reactions scored (gain/2, counted by the kernel)
     for (const [meter, n] of Object.entries(this.sim.takeGains())) this.add(meter, n);
@@ -302,25 +290,6 @@ export class Game {
     let x = i % W + dx, y = Math.floor(i / W) + dy;
     if (S > 1) { while (y >= H) { y -= H; x += H / S; } while (y < 0) { y += H; x -= H / S; } }
     return ((y % H + H) % H) * W + ((x % W + W) % W);
-  }
-
-  // ---------------------------------------------------------------- turns
-  // After the turn cursor acted, its next update is the next event of its
-  // cell's clock, if its state declares one (clock/2,3; shape 1 gives
-  // exponential waits). Without one there is nothing to wait for, and the
-  // world runs on in real time.
-  spent(c) {
-    if (!c || c.id !== this.turnOf) return;
-    const t = this.clocked.has(this.sim.grid()[c.site]) ? this.sim.clockAt(c.site) : null;
-    if (t !== null && Number.isFinite(t)) { c.ready = false; c.readyAt = t; c.unpaced = false; }
-    else c.unpaced = true;
-  }
-  // The update has come: the cell's clock has fired (or been resampled by
-  // an event there).
-  wake(c) {
-    if (c.ready) return;
-    const t = this.sim.clockAt(c.site);
-    if (t === null || !Number.isFinite(t) || t !== c.readyAt || this.sim.time() >= c.readyAt) c.ready = true;
   }
 
   // ---------------------------------------------------------------- geometry

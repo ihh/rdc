@@ -18,4 +18,4 @@ game_pred(meter/2). game_pred(show/4).
 game_pred(view/2). game_pred(icon/2). game_pred(icon/3).
 game_pred(input_key/2).
 game_pred(transparent/1). game_pred(sight/2). game_pred(remember/1).
-game_pred(turns/1). game_pred(rotate/2). game_pred(rotate/3).
+game_pred(rotate/2). game_pred(rotate/3).

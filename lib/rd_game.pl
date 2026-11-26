@@ -59,10 +59,6 @@ input_key(Input, Key).                input(Input, V) in a rate is 1 while Key i
 transparent(Pattern).                 cells that sight passes (default: all)
 sight(Id, Radius).  remember(Id).     draw only what the cursor can see; remember: and,
                                       dimmed, what it has seen
-turns(Id).                            the world waits for a key at each update of the
-                                      cursor's cell: the events of its state's clock
-                                      (clock/2,3; shape 1 for exponential waits); a
-                                      state without one is not waited for
 rotate(Pattern, Dir).                 turn a state's icon toward Dir (icons face up);
 rotate(Pattern, Dir, Degrees).        Degrees turns art that faces elsewhere
 view(Id, Radius).                     show only the (2R+1)^2 window around the cursor
@@ -129,23 +125,12 @@ game_json(Model, CT, HCs, J) :-
     findall(_{ cursor: IS, radius: Rd, remember: Mem },
             ( member(sight(I, Rd), Sgs), integer(Rd), Rd >= 1, str(I, IS),
               ( memberchk(remember(I), Rms) -> Mem = true ; Mem = false ) ), Sights),
-    % turns(Id): the world waits for the player at each update of Id's cell
-    one(Model, HCs, turns, null, Turns),
-    (   Turns == null -> TurnsJ = null
-    ;   atom(Turns) -> str(Turns, TurnsJ)
-    ;   rd_error(turns_needs_a_cursor, turns(Turns)-'turns(Id) names a cursor; the length of a turn is the clock of its cell (clock/2,3)') ),
     answers_open(Model, HCs, rotate(_, _), Rots2),
     answers_open(Model, HCs, rotate(_, _, _), Rots3),
     findall(rotate(P, D, 0), member(rotate(P, D), Rots2), Rots2a), append(Rots2a, Rots3, Rots),
     rotate_json(Ctx, M, Rots, Rotations),
     answers(Model, HCs, view(_, _), Vws),
     findall(_{ cursor: IS, radius: Rd }, ( member(view(I, Rd), Vws), integer(Rd), Rd >= 1, str(I, IS) ), Views),
-    % with turns/1: the states with a declared clock (clock/2,3), whose clock it is
-    CellG = cell(S0), Pat = S0,
-    findall(H-B, ( member(hc(H, B, _), HCs), ( functor(H, clock, 2) ; functor(H, clock, 3) ) ), ClkCs),
-    run_bounded(Model, findall(S0, ( M:CellG, once(( member(H-B, ClkCs), copy_term(H-B, H1-B1),
-                                                     arg(1, H1, Pat1), Pat1 = Pat, M:B1 )) ), CS0), clocked_states),
-    sort(CS0, CSs), findall(C, ( member(S1, CSs), code(CT, S1, C) ), Clocked),
     % world_size(W, H): the board; blank: the state of a site nothing writes
     answers(Model, HCs, world_size(_, _), WSz),
     (   WSz = [world_size(Wd, Ht)|_]
@@ -165,7 +150,7 @@ game_json(Model, CT, HCs, J) :-
     J = _{ begin: Begin, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers, drive: Drive, rewards: Rewards,
            keys: Keys, views: Views,
            input_keys: InputKeys,
-           transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,
+           transparent: TranspJ, sights: Sights, rotations: Rotations,
            meters: Meters, show: Shows, size: Size, blank: Blank }.
 
 % Per policy: the states it plays, each with its features (a list of numbers,

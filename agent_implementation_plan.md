@@ -68,8 +68,7 @@ env.step(presses)                     // presses: per agent, a bit per key, held
 ```
 
 - **Decision times.** In real time, a decision every `round(0.1 * 60)`
-  ticks (the `decisions(every(T))` option); under `turns/1`, when the agent's
-  cursor is ready. Between decisions the chosen keys stay held.
+  ticks (the `decisions(every(T))` option). Between decisions the chosen keys stay held.
 - **Cells.** For each cell of the agent's view (`view/2`), its appearance's
   r x r RGB patch (space-to-depth, 3 r^2 values) and two flags, visible and
   remembered (from `Game.visible` and `remember/1`), zero where unseen. A
@@ -105,7 +104,7 @@ r and suggests 8.
 Tests (node): observations of a hand-built board against expected arrays
 (view window, visibility flags, the side vector's key times and meters);
 rewards from a scripted gems episode; `done` at `finish/1`; a decision
-interval of 6 ticks; turns.
+interval of 6 ticks.
 
 ### 3. Compiling the agent declarations (`lib/rd_agent.pl`) (done)
 

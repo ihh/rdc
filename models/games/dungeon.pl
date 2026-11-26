@@ -1,6 +1,5 @@
-% Dungeon: a turn-based crawl. Your cell has a clock (a turn every 1.25
-% seconds or so, nearly regular); at each of its updates the world waits for
-% your key (turns/1). Every rate is slowed fivefold by slow/2 (ordinary
+% Dungeon: a crawl. Your cell has a clock (an update every 1.25 seconds or
+% so, nearly regular). Every rate is slowed fivefold by slow/2 (ordinary
 % Prolog), so you can watch bolts fly.
 % You see what is in your line of sight (sight/2, transparent/1) and remember
 % what you have seen. Arrow keys move and turn you; space fires a bolt the
@@ -43,8 +42,7 @@ rotate(bolt(D), D, -135) :- direction(D).
 
 % --- game layer ---------------------------------------------------------
 
-turns(player).                          % the world waits for you at each of your updates
-clock(me(_), 30, 1.25).                 % ... which come every 1.25 seconds or so
+clock(me(_), 30, 1.25).                 % your cell updates every 1.25 seconds or so
 slow(R0, R) :- R is R0 / 5.             % the world at a fifth of its natural speed
 
 command(go(D), D, me(E), floor, floor, me(D)) :- direction(D), direction(E), move(player).

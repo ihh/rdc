@@ -1117,8 +1117,7 @@ acknowledgements and painting; Save replay writes that log as JSON.
 `models/lib/rows.pl` draws a board from rows of characters with the model's
 `legend(Char, State)`, in Prolog that any model can include.
 
-`models/games/dungeon.pl` is turn-based: `turns(player)` makes the world wait
-for your key at each update of your cell, which has a clock
+`models/games/dungeon.pl` gives your cell a clock
 (`clock(me(_), 30, 1.25)`). A rate of 1 is once a second of real time; the
 dungeon runs at a fifth of its natural speed because its rates go through
 `slow(R0, R) :- R is R0 / 5.`, which is ordinary Prolog. A
@@ -1137,7 +1136,7 @@ pay no costs.
 Game inputs:
 `input(wind, W)` in a rate with `input_key(wind, g)` makes a rate follow a
 held key (thinning, exact because inputs change only between ticks).
-`models/test/arcade.pl` and `models/test/turns.pl` exercise each one.
+`models/test/arcade.pl` exercises it.
 
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On

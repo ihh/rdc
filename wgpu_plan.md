@@ -405,7 +405,7 @@ finish/1 ends the episode. Agents in one game may pursue different meters.
 ## Decision times
 
 About ten decisions a second in real time, holding the chosen keys for the
-interval; in a turn-based game, when the player is ready to act (turns/1).
+interval.
 A cap on the decision rate keeps agents to human-like reflexes if wanted.
 
 ## Throughput
