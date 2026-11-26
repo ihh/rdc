@@ -12,7 +12,7 @@ against the reference interpreter (`rd_ref`, `--check`).
 
 Two kinds of declaration, owned by different people:
 
-- The game says what the game means to an agent: which network plays each
+- The game says what the game means to an agent: which policy plays each
   state and what it knows of itself (`drive/3`), and what counts as reward
   (`reward/2`). These are part of the game's semantics and stay in the
   model.
@@ -23,8 +23,8 @@ Two kinds of declaration, owned by different people:
 ```prolog
 % models/games/gems_train.pl
 include('gems.pl').
-network(gem_seeker, ...).
-train(gem_seeker, ...).
+policy(gem_seeker, ...).
+learn(gem_seeker, ...).
 ```
 
 The running example below is real: `models/games/gems.pl` as it stands (a
@@ -36,7 +36,7 @@ first working trainer.
 ## In the game
 
 ```prolog
-drive(Policy, State, Features).     % which network plays State, and what it knows of itself
+drive(Policy, State, Features).     % which policy plays State, and what it knows of itself
 reward(Cursor, Meter).              % the change in Meter over a decision interval is the reward
 ```
 
@@ -75,13 +75,14 @@ applies a command (`command/6`, through `keypress/3`) or runs any other
 trigger. Its observation is the human view (`wgpu_plan.md`, Input
 Representation).
 
-## The network: one term per policy
+## The policy: its architecture, one term
 
 ```prolog
-network(Policy, Layers).
+policy(Policy, Layers).
 ```
 
-Layers is a list, read from input to output. The input shape is not written
+A policy here is the whole network an agent runs, its actor (the key
+logits) and its critic (the value) together. Layers is a list, read from input to output. The input shape is not written
 in it: the compiler infers it from the game, as it infers cell types from
 `cell/1`. The field of view comes from `view/2`, the cell channels from the
 patch resolution, and the side vector from the keys, the shown meters, the
@@ -89,7 +90,7 @@ message flag and the `drive/3` features. Each layer's shape follows from the
 one before.
 
 ```prolog
-network(gem_seeker, [ cells(patch(4)),             % r = 4: 3 * 16 + 2 = 50 channels per cell
+policy(gem_seeker, [ cells(patch(4)),             % r = 4: 3 * 16 + 2 = 50 channels per cell
                       embed(16),                   % 1 x 1 on the cell channels
                       conv(16, 3, 2), conv(32, 3, 2),
                       flatten,
@@ -101,7 +102,7 @@ network(gem_seeker, [ cells(patch(4)),             % r = 4: 3 * 16 + 2 = 50 chan
 Being Prolog, the sizes can be computed:
 
 ```prolog
-network(P, [ cells(patch(R)), embed(E), conv(C1, 3, 2), conv(C2, 3, 2), flatten, join(side),
+policy(P, [ cells(patch(R)), embed(E), conv(C1, 3, 2), conv(C2, 3, 2), flatten, join(side),
              dense(H), heads([keys, value]) ]) :-
     agent_size(P, small), R = 4, E = 16, C1 = 16, C2 = 32, H = 64.
 ```
@@ -133,14 +134,14 @@ Later layers are more terms in the list: `memory(gru(64))` or
 `memory(ssm(...))` between `dense` and `heads`, and
 `heads([keys, value, paint(Tools)])` for the painting heads.
 
-## Training: one term per policy, options as a list
+## Learning: one term per policy, options as a list
 
 ```prolog
-train(Policy, Method).
+learn(Policy, Method).
 ```
 
 ```prolog
-train(gem_seeker, ppo([ envs(64),                  % games run side by side
+learn(gem_seeker, ppo([ envs(64),                  % games run side by side
                         horizon(128),              % decisions per rollout, per game
                         epochs(4), minibatch(512),
                         discount(0.99), gae(0.95),
@@ -159,7 +160,7 @@ they need no syntax of their own:
 
 ```prolog
 % a curriculum: no hunters for the first million steps, then the full cave
-train(gem_seeker, ppo([ ..., stage(stage_at) ])).
+learn(gem_seeker, ppo([ ..., stage(stage_at) ])).
 stage_at(Step, 1) :- Step < 1_000_000.
 stage_at(Step, 2) :- Step >= 1_000_000.
 ```
@@ -178,7 +179,7 @@ scatter(H, X, Y, S) :- H =:= 24, stage(St),
 That needs a read goal, `stage(S)`, giving the trainer's stage in triggers
 and 1 in ordinary play: one more built-in, proposed with the rest.
 
-Several policies in one game are several `train/2` clauses over one set of
+Several policies in one game are several `learn/2` clauses over one set of
 rollouts. Self-play opponents could be an option,
 `opponents(snapshots(every(200_000)))`.
 
@@ -224,7 +225,7 @@ sizes and for testing.
 
 ## What the compiler would produce
 
-From `network/2` and `train/2`, with the compiled game:
+From `policy/2` and `learn/2`, with the compiled game:
 
 - WGSL kernels for the forward and backward passes of exactly this layer
   list, fused where it pays, with batch and buffer sizes fixed at compile
@@ -236,15 +237,14 @@ From `network/2` and `train/2`, with the compiled game:
 
 | Predicate    | Lives in     | Says                                                     |
 |--------------|--------------|----------------------------------------------------------|
-| `network/2`  | trainer file | the architecture                                         |
-| `train/2`    | trainer file | the method and its options                               |
+| `policy/2`   | trainer file | the architecture                                         |
+| `learn/2`    | trainer file | the method and its options                               |
 | `drive/3`    | game         | which policy plays a state, and what it knows of itself  |
 | `reward/2`   | game         | the meter an agent maximizes                             |
 | `stage/1`    | game (read)  | the trainer's curriculum stage; 1 in ordinary play       |
 
-`network` is a noun a designer might want; `learn/2` or `shape/2` are
-alternatives. The option names inside the terms are free: they are data,
-not predicates.
+The option names inside the terms are free: they are data, not
+predicates.
 
 Open:
 
