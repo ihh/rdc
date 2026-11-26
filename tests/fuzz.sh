@@ -10,9 +10,7 @@ for k in $(seq 1 $N); do
   if ! swipl rdc.pl -- $m/model.pl $m --world=$topo --check --vectors=all > $m/log 2>&1; then
     echo "model $k: compile/check failed"; tail -3 $m/log; fails=$((fails+1)); continue; fi
   if ! node tests/test_wasm.mjs $m > $m/wlog 2>&1; then
-    echo "model $k: wasm failed"; tail -5 $m/wlog; fails=$((fails+1)); continue; fi
-  if ! NODRIFT=1 node tests/test_dir.mjs $m > $m/dlog 2>&1; then
-    echo "model $k: dir failed"; tail -5 $m/dlog; fails=$((fails+1)); fi
+    echo "model $k: wasm failed"; tail -5 $m/wlog; fails=$((fails+1)); fi
 done
 echo "fuzz seed $SEED: $N models, $fails failures"
 [ $fails -eq 0 ]

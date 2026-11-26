@@ -60,20 +60,10 @@ test(decay_matches_closed_form) :-
     Z is (A / Cells - P) / sqrt(P * (1 - P) / Cells),
     assertion(abs(Z) < 4).
 
-% A state with all direction weights zero never initiates.
-test(mute_state_never_acts) :-
-    rdsim_seed(5),
-    rdsim_load('models/test/mute_dir.pl', 8, Sim),
-    rdsim_init(Sim, G0),
-    rdsim_counts(Sim, G0, [A0|_]),
-    rdsim_run(Sim, 0, 3, G0, G, _, _),
-    rdsim_counts(Sim, G, [A1|_]),
-    assertion(A0 == A1).
-
-% One biased walker on an empty board: weight 3 east and 1 elsewhere, so it
-% steps east at rate 4 * 3/6 = 2 and west at 4 * 1/6, and its mean x
-% displacement at time T is (2 - 2/3) T with variance (2 + 2/3) T.
-test(direction_weights_bias_walker) :-
+% One biased walker on an empty board: it steps east at 3 and west at 1
+% (r/6), so its mean x displacement at time T is (3 - 1) T with variance
+% (3 + 1) T.
+test(direction_biases_walker) :-
     rdsim_seed(3),
     N = 9, Centre = 40, T = 0.5, Reps = 300,
     rdsim_load('models/test/walker.pl', N, Sim),
@@ -85,8 +75,8 @@ test(direction_weights_bias_walker) :-
                   walker_dx(Sim, G, N, Centre, DX) ), DXs),
     sum_list(DXs, Sum),
     Mean is Sum / Reps,
-    Want is (2 - 2 / 3) * T,
-    SE is sqrt((2 + 2 / 3) * T / Reps),
+    Want is (3 - 1) * T,
+    SE is sqrt((3 + 1) * T / Reps),
     assertion(abs(Mean - Want) < 4 * SE).
 
 test(rejects_clock, [throws(rd(unsupported_clock, _))]) :-

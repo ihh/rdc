@@ -8,6 +8,8 @@
                      model_world/2,         % +Model, -world(Name, Degree, Offsets, Exports)
                      model_degree/2,        % +Model, -Degree
                      model_directional/1,   % +Model: uses directions (world-specific module)
+                     model_dir_rclauses/2,  % +Model, -[RClauses per direction] (models with r/6)
+                     model_direction/3,     % +Model, +Dir, -ModelForDir
                      load_world/3,          % +NameOrFile, +Options, -World
                      wrap_negation/2,
                      run_bounded/3,         % +Model, :Goal, +What
@@ -70,6 +72,14 @@ model_world(Model, W) :- model_option(Model, world(W), none), W \== none.
 model_topology(Model, Name) :- model_world(Model, world(Name, _, _, _)).
 model_degree(Model, K) :- model_world(Model, world(_, K, _, _)).
 model_directional(Model) :- model_option(Model, directional(D), false), D == true.
+
+% r(A, B, C, D, Rate, Dir): the rewrite on bonds in direction Dir. For each
+% direction d the model's reaction clauses are its r/5 clauses and its r/6
+% clauses with Dir = d (a clause whose head cannot take d is left out); a
+% model without r/6 has one list for all directions.
+model_dir_rclauses(Model, Rs) :- model_option(Model, dir_rclauses(Rs), none), Rs \== none.
+model_direction(model(M, R, C, Opts, H), D, model(M, RD, C, Opts, H)) :-
+    ( memberchk(dir_rclauses(Rs), Opts) -> nth0(D, Rs, RD) ; RD = R ).
 
 %% ---------------------------------------------------------------------------
 %% Worlds
@@ -174,7 +184,7 @@ inner_goal(findall(_, G, _), G). inner_goal(aggregate_all(_, G, _), G).
 
 %!  load_model(+File, +Options, -Model)
 %   Options: inference_limit(N) (compile-time budget per top-level query).
-load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
+load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     read_source(File, Terms00),
     % world: a world(Name) fact in the model, or the world option; default vn
     findall(WN, member(t(world(WN), true, _, _), Terms00), WNs),
@@ -196,9 +206,9 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     forall(( member(t(H7,_,L7,_), Terms01), functor(H7, F7, A7), builtin_goal(F7/A7) ),
            rd_error(reserved_predicate, line(L7, F7/A7))),
     % input(Name, V) likewise; the names, in order, index the kernel's inputs
-    forall(( member(t(H3,B3,L3,_), Terms01), \+ functor(H3, r, 5), body_call(B3, pos, input/2, _) ),
+    forall(( member(t(H3,B3,L3,_), Terms01), \+ functor(H3, r, 5), \+ functor(H3, r, 6), body_call(B3, pos, input/2, _) ),
            rd_error(input_outside_reaction, line(L3, H3))),
-    findall(IN, ( member(t(H3,B3,_,_), Terms01), functor(H3, r, 5), input_goal(B3, IN) ), INs0),
+    findall(IN, ( member(t(H3,B3,_,_), Terms01), ( functor(H3, r, 5) ; functor(H3, r, 6) ), input_goal(B3, IN) ), INs0),
     sort(INs0, INs),
     ( forall(member(IN, INs), atom(IN)) -> true ; rd_error(input_name_not_an_atom, INs) ),
     length(INs, NIn), ( NIn =< 8 -> true ; rd_error(too_many_inputs, INs) ),
@@ -211,11 +221,13 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     (   member(t(H5,_,_,_), Terms01), functor(H5, time_basis, 3)
     ->  Terms01b = [t(basis(BN, '$basis'(BN)), time_basis(BN, _, _), 0, [])|Terms01]
     ;   Terms01b = Terms01 ),
-    desugar_species(Terms01b, Terms02),
-    desugar_faces(Terms02, Terms0),
-    % directional: dir/3 defined, or a world predicate called anywhere
+    desugar_species(Terms01b, Terms0),
+    % dir/3 and faces/2 are gone: the direction is r's sixth field
+    forall(( member(t(HD,_,LD,_), Terms0), ( functor(HD, dir, 3) ; functor(HD, faces, 2) ) ),
+           rd_error(direction_weights_removed, line(LD, HD)-'the direction is the sixth field of r: r(A, B, C, D, Rate, Dir), Rate on bonds in direction Dir')),
+    % directional: r/6 clauses, or a world predicate called anywhere
     % (game-layer clauses run outside the simulation and do not count)
-    (   \+ \+ ( member(t(H1,_,_,_), Terms0), functor(H1, dir, 3)
+    (   \+ \+ ( member(t(H1,_,_,_), Terms0), functor(H1, r, 6)
               ; member(t(H1,B1,_,_), Terms0), \+ ( functor(H1, F1, A1), ( game_pred(F1/A1) ; F1/A1 == r/3 ) ),
                 body_call(B1, pos, Q1, _), memberchk(Q1, WorldPreds) )
     ->  Dirl = true ; Dirl = false ),
@@ -228,11 +240,12 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     findall(t(offset(D, O), true, 0, []), nth0(D, WOffs, O), OffTerms),
     append(BuiltinTerms0, OffTerms, BuiltinTerms),
     append(Terms0, BuiltinTerms, Terms),
-    partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms0, Other1),
+    partition([t(H,_,_,_)]>>functor(H,r,5), Terms, RTerms0, Other1a),
+    partition([t(H,_,_,_)]>>functor(H,r,6), Other1a, R6Terms, Other1),
     % r(A, C, Rate): a single-site reaction (lib/rd_site.pl), whose body may
     % tally the neighbours in a state
     partition([t(H,_,_,_)]>>functor(H,r,3), Other1, SiteTerms, Other0),
-    ( RTerms0 == [], SiteTerms == [] -> rd_error(no_reactions, File) ; true ),
+    ( RTerms0 == [], R6Terms == [], SiteTerms == [] -> rd_error(no_reactions, File) ; true ),
     % (a model of site reactions only gets one pair clause that never fires)
     ( RTerms0 == [] -> RTerms = [t(r(X0, X0, X0, X0, 0.0), cell(X0), 0, [])] ; RTerms = RTerms0 ),
     findall(sc(r(A3, C3, R3), B3, L3), ( member(t(r(A3, C3, R3), B30, L3, _), SiteTerms), wrap_negation(B30, B3) ), SiteClauses),
@@ -262,10 +275,16 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     % tally/2 counts a site's neighbours: only a site reaction r(A, C, Rate)
     % has one (found statically, with the clause's line)
     gain_reach([tally/2], GEs, TallyReach),
-    forall(( member(t(H6, B6, L6, _), RTerms0), body_call(B6, _, Q6, _), memberchk(Q6, TallyReach) ),
+    append(RTerms0, R6Terms, PairTerms),
+    forall(( member(t(H6, B6, L6, _), PairTerms), body_call(B6, _, Q6, _), memberchk(Q6, TallyReach) ),
            rd_error(tally_outside_a_site_reaction, line(L6, H6))),
     desugar_rates(RTerms, Defined-GameReach, RClauses0),
     numbered(RClauses0, 1, RClauses),
+    % r/6: each direction's clause list (model_dir_rclauses/2)
+    (   R6Terms == [] -> Opts2 = Opts
+    ;   length(RClauses, N5), length(WOffs, NDirs), NDirs1 is NDirs - 1,
+        findall(RD, ( between(0, NDirs1, Dd), dir_rclauses(R6Terms, Dd, Defined-GameReach, N5, RClauses, RD) ), Rs),
+        Opts2 = [dir_rclauses(Rs)|Opts] ),
     include([t(H,_,_,_)]>>functor(H,cell,1), Other, CTerms),
     findall(cc(H,B,L), member(t(H,B,L,_), CTerms), CClauses),
     findall(hc(H,B1,L), (member(t(H,B,L,_), Other), wrap_negation(B, B1)), HClauses0),
@@ -283,17 +302,19 @@ desugar_species(Ts0, Ts) :-
                      ->  ( T = t(cell(S), B, L, N) ; T = t(color(S, C), B, L, N) )
                      ;   T = T0 ) ), Ts) ).
 
-% faces(S, D): a cell in state S acts only in direction D. It stands for a
-% dir/3 clause placed before the model's own:
-%   dir(S, D, W) :- faces(S, F), ( D == F -> W = 1 ; W = 0 ).
-desugar_faces(Ts0, Ts) :-
-    (   member(t(H,_,_,_), Ts0), functor(H, faces, 2)
-    ->  Syn = t(dir(S, D, W), (faces(S, F), (D == F -> W = 1 ; W = 0)), 0, []),
-        ( nth0(I, Ts0, t(H1,_,_,_)), functor(H1, dir, 3) -> nth0(I, Ts, Syn, Ts0) ; append(Ts0, [Syn], Ts) )
-    ;   Ts = Ts0 ).
-
 numbered([], _, []).
 numbered([rc(H,B,L,Names)|T], I, [rc(I,H,B,L,Names)|T2]) :- I2 is I+1, numbered(T, I2, T2).
+
+% the clauses for direction D: the r/5 clauses, then each r/6 clause with its
+% Dir unified with D (numbered after the r/5 clauses, by its place among the
+% r/6 clauses, so it has the same number in every direction)
+dir_rclauses(R6Terms, D, Ctx, N5, RClauses, RD) :-
+    findall(RC, ( nth1(J, R6Terms, T6),
+                  copy_term(T6, t(r(A, B, C, E, R, Dir), Body, L, Names)),
+                  Dir = D,
+                  desugar_rates([t(r(A, B, C, E, R), Body, L, Names)], Ctx, [rc(H, B2, L2, N2)]),
+                  I is N5 + J, RC = rc(I, H, B2, L2, N2) ), R6s),
+    append(RClauses, R6s, RD).
 
 read_source(File, Terms) :- read_source(File, [], Terms).
 

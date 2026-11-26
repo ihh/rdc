@@ -40,13 +40,14 @@ for (const t of [0, 0.7, 2.5, 9.1, 3.3]) {
 sim.setTime(0);
 
 let bad = 0, maxTotal = 0;
+const STATE = (1n << 61n) - 1n;                  // b's state bits (above them, r/6 puts the direction)
 for (const { a, b, ch } of vec.pairs) {
-  const A = BigInt(a), B = BigInt(b);
+  const A = BigInt(a), B = BigInt(b), B0 = B & STATE;
   // sum by (C,D), drop identities: the generator's off-diagonal entries
   const got = new Map(); let total = 0;
   for (const [c, d, r] of sim.outcomes(A, B)) {
     total += r;
-    if (c === A && d === B || r === 0) continue;   // identities, and channels off at this time or input
+    if (c === A && d === B0 || r === 0) continue;   // identities, and channels off at this time or input
     const k = `${c},${d}`; got.set(k, (got.get(k) || 0) + r);
   }
   maxTotal = Math.max(maxTotal, total);
@@ -61,13 +62,16 @@ assert.equal(bad, 0, `${bad} mismatching pairs`);
 
 // attempt() must realise the same outcome distribution: sweep u across [0,M)
 // for one pair with several outcomes and compare frequencies to rates.
+// (Not in basis mode, where each time profile is its own channel with its own
+// tables and attempt() covers only the constant one; tests/test_time.mjs
+// checks that mode's law statistically.)
 const multi = vec.pairs.find(p => p.ch.length >= 2) || vec.pairs.find(p => p.ch.length);
-if (multi) {
-  const A = BigInt(multi.a), B = BigInt(multi.b), K = 200000;
+if (multi && !(tm && tm.kind === 'basis')) {
+  const A = BigInt(multi.a), B = BigInt(multi.b), B0 = B & ((1n << 61n) - 1n), K = 200000;
   const freq = new Map();
   for (let i = 0; i < K; i++) {
     const r = sim.attempt(A, B, (i + 0.5) / K * envelope(0));
-    if (r && !(r[0] === A && r[1] === B)) { const k = `${r[0]},${r[1]}`; freq.set(k, (freq.get(k) || 0) + 1); }
+    if (r && !(r[0] === A && r[1] === B0)) { const k = `${r[0]},${r[1]}`; freq.set(k, (freq.get(k) || 0) + 1); }
   }
   for (const [c, d, rate] of multi.ch) {
     const p = (freq.get(`${c},${d}`) || 0) / K, q = rate / envelope(0);

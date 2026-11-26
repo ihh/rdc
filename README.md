@@ -67,9 +67,9 @@ clause has been checked; directives are rejected.
   states `(A,B)` changes atomically to `(C,D)` with hazard `Rate`. `Rate` may be
   a number, an arithmetic expression over body variables, or an atom `N`
   looked up as `rate(N, R)`.
-* `dir(Cell, D, W)` (optional) gives the relative weight W with which a cell
-  in state Cell chooses the neighbour in direction D when it initiates a
-  reaction. See "Directions and topology" below.
+* `r(A, B, C, D, Rate, Dir) :- Body.` is a reaction on the bonds in direction
+  `Dir` only, with hazard `Rate` on each: a cell acts toward its heading, or
+  falls faster than it slides. See "Directions and topology" below.
 * `clock(Cell, Shape)` or `clock(Cell, Shape, Mean)` (optional) gives cells a
   gamma-distributed waiting time between attempts. See "Per-cell clocks" below.
 * `color(Cell, Color)` (optional) gives the viewer's colour for a state:
@@ -223,50 +223,44 @@ spaces in different worlds: `cell(s(H)) :- direction(H)` has 4, 6 or 8
 headings. `models/sand.pl` uses the side world.
 
 `species(S, Color)` declares legal states and their display colour together
-(it stands for `cell(S)` and `color(S, Color)` with the same body), and
-`faces(S, D)` says a state acts only in direction D (it stands for a `dir/3`
-clause giving D weight 1 and the others 0).
+(it stands for `cell(S)` and `color(S, Color)` with the same body).
 
-The cell that initiates a reaction (A, at site i) chooses which neighbour it
-acts on. For a state X and each direction D, the weight is the first answer
-of `dir(X, D, W)` in clause order, or 1 if there is none, so `dir(_, _, 1)` is
-the implied default and a specific clause followed by a general one needs no
-cut. A reaction on the bond from i in direction k has hazard
-
-    rate * deg * w(A,k) / sum over k' of w(A,k')
-
-Equal weights give `rate` per bond, the isotropic semantics above, and with no
-`dir/3` the model compiles exactly as before. Weights only redistribute a
-piece's hazard across directions; B is passive. A weight of 0 forbids a
-direction, and all zeros means the state never initiates. Oriented pieces
-carry their heading in their state:
+A reaction's sixth field is a direction: `r(A, B, C, D, Rate, Dir)` rewrites
+a cell holding A and its neighbour in direction Dir, holding B, at `Rate` on
+that bond. Dir may be fixed by the head or by the body, and an `r/5` clause
+acts on every bond. Oriented pieces carry their heading in their state:
 
 ```prolog
 cell(empty).
 cell(s(H)) :- direction(H).
-dir(s(H), H, 30).                                  % run along the heading
-r(s(H), empty, empty, s(H), 1.0).                  % move
+r(s(H), empty, empty, s(H), R, D) :-               % move: 30 times as fast along the heading
+    direction(D), num_dirs(K),
+    ( D == H -> R is 30.0 * K / (29 + K) ; R is 1.0 * K / (29 + K) ).
 r(s(H), X, s(H2), X, 0.01) :-                      % turn left or right
     ( is_next_dir(H, H2) ; is_next_dir(H2, H) ).
 ```
 
 This is `models/runtumble.pl`: with exclusion, persistent swimmers cluster
 (the mean number of occupied neighbours of a swimmer rises from 1.17 under
-random mixing to about 2.2 on the von Neumann lattice).
+random mixing to about 2.2 on the von Neumann lattice). `models/sand.pl`
+falls at 3 a unit and slides at 0.5 (`is_down/1`, `is_level/1`), and never
+rises.
 
-For directional models each attempt reads A first and draws the direction
-from A's distribution (from the low half of the second RNG draw) instead of
-uniformly; the rule tables, M and the time scale are unchanged. `dir/3` is
-compiled like the other one-cell predicates: per direction, each clause is
-matched against the cell type and tabulated over the fields it reads; per
-top-level alternative of A, the union of those fields is enumerated,
-first-answer weights are combined per direction, and states with equal weight
-vectors share a distribution class. The kernel's `dir_pick(a, r)` computes A's
-class and compares r with the class's cumulative thresholds
-`round(2^32 P(direction <= k))`, so each direction probability is exact to
-within 2^-32. (All model predicates are tabled, and tabled answers do not
-come back in clause order, so the compiler and the reference evaluate
-`dir/3`, `clock/2,3` and `color/2` clauses in order explicitly.)
+For each direction d the compiler takes the model's `r/5` clauses and its
+`r/6` clauses with Dir = d, and analyses and tabulates them as usual. The
+directions' cases are then merged into one set: a case that comes out the
+same in every direction (every `r/5` case, and an `r/6` case that does not
+depend on d) is kept once, and any other tests three direction bits placed
+above the state bits of B (`b | d << 61`). Every kernel draws the bond's
+direction uniformly, as it did for isotropic models, and passes it in those
+bits, so the dispatch, the bound M and all four kernels (the direct kernel
+included) work unchanged; copies into outcomes have the state's width, so the
+direction never reaches a written state. A model without `r/6` compiles to
+the same bytes as before. (`dir/3` and `faces/2`, which weighted an
+initiator's choice of direction, are gone; a model that still declares one is
+rejected with a pointer to `r/6`.) All model predicates are tabled, and tabled
+answers do not come back in clause order, so the compiler and the reference
+evaluate `clock/2,3` and `color/2` clauses in order explicitly.
 
 ### Per-cell clocks
 
@@ -367,7 +361,7 @@ choose what happens next, and so in what they waste:
   pair totals, which are stored (8 bytes per bond). Every draw fires. An
   event recomputes the totals of the bonds of each changed cell, in both
   directions (2k pair totals), and the leaves of those cells and their
-  neighbours. Not for `dir/3` models.
+  neighbours.
 
 `--kernel=auto|uniformized|clocked` chooses at compile time (`--clocked` is
 `--kernel=clocked`). `auto`, the default for constant-rate models without
@@ -411,7 +405,7 @@ a warm-up):
 | `rps` | 112 | 26 | 18 | 12 | 113 |
 | `foodweb/web` | 110 | 50 | 33 | 15 | 110 |
 | `settle/settle` | 55 | 53 | 35 | 47 | 52 (clocked) |
-| `runtumble` (`dir/3`) | 142 | 116 | 81 | - | 141 |
+| `runtumble` (`dir/3`, before `r/6`) | 142 | 116 | 81 | - | 141 |
 | `world/geology_alone` | 48,500 | 9,270 | 5,990 | 6,520 | 47,600 |
 
 On the fire model the clocked kernel is cheaper between fires and the direct
@@ -607,7 +601,7 @@ attempts/s, the exact harmonic kernel from 19 M to 25 M and the clocks from
 The compiler bounds each time-dependent rate over t in [0, inf) by interval
 arithmetic and rejects rates that are unbounded (`exp(T)`) or may be negative
 (`sin(T)`), as well as T in a guard, in an output, or outside reaction
-bodies (`dir/3`, `clock/2,3`, helpers). The bound U is the outcome's static
+bodies (`clock/2,3`, helpers). The bound U is the outcome's static
 rate, so tables, row skips and M are unchanged. After an outcome is selected
 by U, it fires with probability r(t)/U (thinning, one extra uniform draw),
 which makes its probability exactly r(t)/lambda. The kernel evaluates the
@@ -1012,8 +1006,8 @@ a `begin/0` clause that writes every site from a hash of its coordinates,
 seen through `view(player, 7)` and drawn with icons (`icon(gem,
 'lorc/cut-diamond', '#7fd4ff')`, from game-icons.net under CC BY 3.0, fetched
 from a fixed commit of their repository); hunters that crawl along their
-heading (a reaction calling their action, with `dir/3` weights facing the
-heading); stones dropped with WASD, an ordinary command that spends from a
+heading (an `r/6` reaction calling their action, the heading as its
+direction); stones dropped with WASD, an ordinary command that spends from a
 stock meter (`gain(stones, -1)` in its body, refused when the stock is
 empty), refilled by a trigger (`happen(inf, stones, 0.25) :- gain(stones,
 1).`); and three lives, a stock meter that the catching reaction takes from
@@ -1222,14 +1216,18 @@ and models with more than 256 states.
   row and column, and arrivals per site (which tests directions), on
   non-square, non-power-of-two grids in all three topologies.
 * `make perf` / `tests/perf.mjs` fails if any attempt exceeds the certificate.
-* `tests/test_dir.mjs`. For every state, sweeping r through the module's
-  `dir_pick` reproduces the reference direction weights, on all three
-  topologies; biased walkers (`models/test/walker.pl`, direction 0 weighted 3)
-  drift at the predicted velocity `sum_k rate * deg * p_k * dx_k`.
+* `tests/test_dir.mjs`. Biased walkers (`models/test/walker.pl`: 3 on the
+  east bond, 1 on the others, by `r/6`) drift at the predicted velocity
+  `sum_k rate_k * dx_k` on all three topologies. `tests/test_r6.mjs`: on each
+  of the four kernels, walkers that crawl only toward their heading
+  (`models/test/heading.pl`) stay on their line, with Poisson displacement of
+  mean 2t along it; `make test` also checks its tables against the
+  reference in every direction (`--check`, `test_wasm.mjs`).
 * World tests (`tests/test_compiler.pl`): the side and compass vocabularies
   evaluate to the right facts; calling an unexported world predicate,
   redefining one, or declaring a world that conflicts with `--world` is
-  rejected; `species/2` and `faces/2` desugar correctly.
+  rejected; `species/2` desugars correctly; `r/6` gives each direction its
+  rates (sand), and `dir/3` is rejected.
 * `tests/test_geometry.mjs`. On each topology, a pointer acting forward, in
   the opposite direction, or one step clockwise marks exactly the neighbour
   the built-ins say it should, for every heading.
@@ -1239,8 +1237,10 @@ and models with more than 256 states.
   reproduce the Markov decay curve on all three topologies; shape-10 renewal
   counts have the theoretical mean and variance (variance 20.2 against 20.0;
   exponential clocks would give 200).
-* The fuzzer picks a topology per model and adds random `dir/3` (including the
-  built-ins) and `clock/2,3` clauses, checked per state against the reference.
+* The fuzzer picks a topology per model and adds random `r/6` clauses (fixed
+  directions, directions from the state, computed rates, the direction
+  built-ins) and `clock/2,3` clauses, checked against the reference in every
+  direction.
 * `tests/test_sim.mjs`. Time calibration: on all three topologies, the
   surviving fraction of a decaying species matches `exp(-0.3 k t)` within one
   standard deviation on a 128² grid. The same seed gives the same trajectory
@@ -1306,7 +1306,7 @@ reached and no other site is.
 
 Writing the hex test found a bug in the kernel: the uniformized kernel for
 non-directional models computed neighbours on an unsheared torus, so hex
-worlds without `dir/3` wrapped vertically without the half-height shift
+worlds without direction weights wrapped vertically without the half-height shift
 (still a hex torus, but not the rectangle the world declares). It now uses
 the same neighbour code as the directional and clocked kernels.
 
@@ -1369,11 +1369,11 @@ in `model.json` as `mean_field`; `rdmf.pl` prints it and exports it as
 |---|---|---|
 | constant rates | autonomous: fixed points, stability, trajectories | the same |
 | `time(T)` or `time_basis/3` in a rate | time-dependent: trajectories only | the same |
-| `dir/3` | unchanged; a state whose weights are all zero never initiates, and its channels are dropped | approximate: one pair law stands for every direction |
+| `r/6` | each pair's rates averaged over the directions (a site has one bond in each) | approximate: one pair law stands for every direction |
 | `clock/2,3` with a shape other than 1 | approximate: long-run reaction frequencies agree, but clock memory is ignored | approximate |
 
-`dir/3` leaves mean field unchanged because the weights only share an
-initiator's hazard `rate * deg` among its bonds. During the export, time is
+With `r/6`, mean field uses each pair's rates averaged over the directions,
+since a site has one bond in each. During the export, time is
 symbolic: a time-dependent rate is written as a Python expression over t,
 translated from the model's own rate term after `sinusoidal/3` is expanded
 and declared basis functions are substituted (`periodic/3` becomes a call to
@@ -1384,7 +1384,7 @@ with the rates at each t and skips fixed points.
 checks:
 
 * the classification of models with constant rates, time-dependent rates,
-  `dir/3` and clocks, and that `rdc.pl` and `rdmf.pl` agree;
+  directions (`r/6`) and clocks, and that `rdc.pl` and `rdmf.pl` agree;
 * geology alone, a noisy voter model whose mean-field equations are exact
   for the means: the stable fixed point has cave fraction 0.444444 and
   fertile fraction 0.135501, matching the closed forms to 10^-6. Its
@@ -1393,8 +1393,8 @@ checks:
   closure recovers about 60% of the correlation;
 * two time-dependent decays, one sinusoidal and one periodic piecewise-linear:
   both closures match exp(-k ∫ r dt) at three times;
-* `models/test/mute_dir.pl`: a state with all `dir/3` weights zero stays
-  constant while the other decays at the exact rate.
+* `models/test/mf_dir.pl`: a state that decays at 2 on one bond only decays
+  at 2 a unit in mean field.
 
 `models/foodweb/` builds webs from tables (`web_rules.pl`): plants that
 spread onto bare cells by soil type, herbivores that graze (eating is

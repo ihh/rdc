@@ -4,13 +4,13 @@
 
 Samples the Markov law of spec/rdc-spec.tex, section 3, on an N x N periodic
 world: the bond from site i in direction d, with states (a, b), fires outcome
-(c, e) at rate k p_a(d) q(a, b; c, e).
+(c, e) at rate q(a, b, d; c, e) (r/6 clauses give rates that depend on d).
 
 The algorithm is uniformization (fact (iv) of the spec). Let M bound the total
-rate q(a, b; .) over all pairs. Proposals arrive as a Poisson process of rate
-N^2 k M. Each picks a site uniformly and a direction d from p_a, then fires
-outcome (c, e) with probability q / M and otherwise does nothing. The rate of
-one bond's outcome is N^2 k M * (1 / N^2) * p_a(d) * (q / M) = k p_a(d) q.
+rate q(a, b, d; .) over all pairs and directions. Proposals arrive as a Poisson
+process of rate N^2 k M. Each picks a site and a direction uniformly, then
+fires outcome (c, e) with probability q / M and otherwise does nothing. The
+rate of one bond's outcome is N^2 k M * (1 / N^2) * (1 / k) * (q / M) = q.
 
 Design decisions:
 
@@ -40,7 +40,6 @@ Design decisions:
 
 :- use_module(lib/rd_load).
 :- use_module(lib/rd_ref).
-:- use_module(lib/rd_dir).
 :- use_module(lib/rd_seed).
 :- use_module(library(apply)).
 :- use_module(library(assoc)).
@@ -62,13 +61,15 @@ max_states(256).
 %% Loading: from a model file to tables
 
 %!  rdsim_load(+File, +Size, -Sim) is det.
-%   Sim = sim(Size, Degree, M, States, Table, Dirs, Init), where
+%   Sim = sim(Size, Degree, M, States, Tables, Offsets, Init), where
 %     States  is states(S1, ..., Sn), the sorted state terms
-%     Table   is pairs(Row1, ...), Row_a = row(Channels_a1, ...), and a channel
-%             list holds ch(Rate, C, E) with C and E state indices
-%     Dirs    is dirs(D1, ...), D_a = mute or weighted(Total, [Offset-Weight])
+%     Tables  is dirs(Table0, ...), one pair table per direction (the same one
+%             in each without r/6); Table is pairs(Row1, ...), Row_a =
+%             row(Channels_a1, ...), and a channel list holds ch(Rate, C, E)
+%             with C and E state indices
+%     Offsets is offs(Offset0, ...), each direction's lattice offset
 %     Init    is Total-[StateIndex-Weight]
-rdsim_load(File, Size, sim(Size, K, M, States, Table, Dirs, Init)) :-
+rdsim_load(File, Size, sim(Size, K, M, States, Tables, Offs, Init)) :-
     ( integer(Size), Size >= 3 -> true ; rd_error(grid_too_small, Size) ),
     load_model(File, [], Model),
     reject_unsupported(Model),
@@ -79,8 +80,10 @@ rdsim_load(File, Size, sim(Size, K, M, States, Table, Dirs, Init)) :-
     ( S =< Max -> true ; rd_error(too_many_states, S-limit(Max)) ),
     States =.. [states|Cells],
     numbered_states(Cells, Index),
-    pair_table(Model, Cells, Index, Table, M),
-    direction_table(Model, Cells, Offsets, Dirs),
+    K1 is K - 1,
+    findall(T-Mx, ( between(0, K1, D), model_direction(Model, D, Md), pair_table(Md, Cells, Index, T, Mx) ), TMs),
+    pairs_keys_values(TMs, Ts, Ms), Tables =.. [dirs|Ts], max_list([0.0|Ms], M),
+    Offs =.. [offs|Offsets],
     init_weights(Model, Cells, Index, Init).
 
 % This simulator covers the constant-rate Markov law only. Evaluating a
@@ -132,24 +135,6 @@ pair_channels(Model, Index, A, B, Channels, Total) :-
 indexed_channel(Index, (C-E)-Rate, ch(Rate, CI, EI)) :-
     get_assoc(C, Index, CI),
     get_assoc(E, Index, EI).
-
-% Per state, the directions with positive weight, each as its lattice offset.
-% A state whose weights are all zero never initiates (mute).
-direction_table(Model, Cells, Offsets, Dirs) :-
-    maplist(state_directions(Model, Offsets), Cells, Ds),
-    Dirs =.. [dirs|Ds].
-
-state_directions(Model, Offsets, Cell, Entry) :-
-    ref_dir_weights(Model, Cell, _, Weights),
-    (   member(W, Weights), \+ ( W >= 0, W < inf )
-    ->  rd_error(bad_dir_weight, Cell-W)
-    ;   true ),
-    pairs_keys_values(Pairs, Offsets, Weights),
-    include([_-W]>>(W > 0), Pairs, Positive),
-    (   Positive == []
-    ->  Entry = mute
-    ;   sum_list(Weights, Total),
-        Entry = weighted(Total, Positive) ).
 
 % Initial weights follow rd_color:compile_init/3 (set of answers, positive
 % weights). A model without init/2 starts uniform over its states, which is
@@ -234,8 +219,10 @@ rdsim_states(sim(_, _, _, States, _, _, _), Terms) :- States =.. [_|Terms].
 rdsim_bound(sim(_, _, M, _, _, _, _), M).
 
 %!  rdsim_channels(+Sim, +A, +B, -Channels) is det.
-%   The tabulated channels of a pair of state terms, as (C-E)-Rate.
-rdsim_channels(sim(_, _, _, States, Table, _, _), A, B, Channels) :-
+%   The tabulated channels of a pair of state terms, as (C-E)-Rate, in
+%   direction 0 (any direction, for a model without r/6).
+rdsim_channels(sim(_, _, _, States, Tables, _, _), A, B, Channels) :-
+    arg(1, Tables, Table),
     States =.. [_|Cs],
     nth1(IA, Cs, A), nth1(IB, Cs, B), !,
     arg(IA, Table, Row),
@@ -263,32 +250,26 @@ run(Sim, Rate, T, T1, G0, G, P0, P, E0, E) :-
         E1 is E0 + Fired,
         run(Sim, Rate, Next, T1, G1, G, P1, P, E1, E) ).
 
-% One proposal: a uniform site, a direction from its state's weights, then an
-% outcome with probability rate / M, or none.
-propose(sim(N, _, M, _, Table, Dirs, _), G0, G, Fired) :-
+% One proposal: a uniform site and direction, then an outcome with
+% probability rate / M, or none.
+propose(sim(N, K, M, _, Tables, Offs, _), G0, G, Fired) :-
     I is random(N * N),
     get_assoc(I, G0, A),
-    arg(A, Dirs, Directions),
-    (   draw_offset(Directions, Offset)
-    ->  neighbour(N, I, Offset, J),
-        get_assoc(J, G0, B),
-        arg(A, Table, Row),
-        arg(B, Row, Channels),
-        U is random_float * M,
-        (   select_channel(Channels, U, C, E)
-        ->  put_assoc(I, G0, C, G1),
-            put_assoc(J, G1, E, G),
-            Fired = 1
-        ;   G = G0, Fired = 0 )
+    D1 is random(K) + 1,
+    arg(D1, Offs, Offset), arg(D1, Tables, Table),
+    neighbour(N, I, Offset, J),
+    get_assoc(J, G0, B),
+    arg(A, Table, Row),
+    arg(B, Row, Channels),
+    U is random_float * M,
+    (   select_channel(Channels, U, C, E)
+    ->  put_assoc(I, G0, C, G1),
+        put_assoc(J, G1, E, G),
+        Fired = 1
     ;   G = G0, Fired = 0 ).
 
-draw_offset(weighted(Total, Pairs), Offset) :-
-    U is random_float * Total,
-    pick(Pairs, U, Offset).
-
 % Walk a list of Item-Weight, with U uniform on [0, total). The last item takes
-% whatever rounding leaves, and since zero weights were removed it is a legal
-% choice.
+% whatever rounding leaves.
 pick([X-_], _, X) :- !.
 pick([X-W|T], U, Y) :-
     (   U < W

@@ -1,4 +1,5 @@
-:- module(rd_unfold, [ unfold_reactions/5   % +Model, +Opts, +CT, -RClauses, -Log
+:- module(rd_unfold, [ unfold_reactions/5,  % +Model, +Opts, +CT, -RClauses, -Log
+                       model_ir/5           % +Model, +CT, +Opts, -IR, -Log
                      ]).
 
 /** <module> Cost-driven unfolding of helper predicates into reaction clauses.
@@ -25,6 +26,23 @@ non-recursive helpers are unfolded, to a bounded depth.
 :- use_module(rd_analyze).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
+:- use_module(library(pairs)).
+
+%!  model_ir(+Model, +CT, +Opts, -IR, -Log)
+%   The IR of a model's reaction clauses (unfolded unless unfold(false) is
+%   in Opts), or with r/6 of each direction's clauses, merged
+%   (rd_analyze, merge_direction_irs/2).
+model_ir(M, CT, Opts, IR, Log) :-
+    (   model_dir_rclauses(M, Rs)
+    ->  length(Rs, K), K1 is K - 1,
+        findall(IRd-Logd, ( between(0, K1, D), model_direction(M, D, Md), clauses_ir(Md, CT, Opts, IRd, Logd) ), Ps),
+        pairs_keys_values(Ps, IRs, Logs), append(Logs, Log0), list_to_set(Log0, Log),
+        merge_direction_irs(IRs, IR)
+    ;   clauses_ir(M, CT, Opts, IR, Log) ).
+clauses_ir(M, CT, Opts, IR, Log) :-
+    ( memberchk(unfold(false), Opts) -> model_rclauses(M, RCs), Log = []
+    ; unfold_reactions(M, [], CT, RCs, Log) ),
+    analyze_clauses(M, [], RCs, IR).
 
 opt(Opts, Name, Default, V) :- Opt =.. [Name, V], ( memberchk(Opt, Opts) -> true ; V = Default ).
 

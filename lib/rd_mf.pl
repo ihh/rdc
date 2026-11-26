@@ -15,11 +15,11 @@ bond. Three properties of the source decide what they give:
     waiting times non-exponential; each reaction keeps its long-run frequency,
     but the closures ignore the memory of a cell's clock, so both are
     approximations.
-  * Directions. dir/3 only redistributes an initiator's hazard across its
-    bonds, so mean field (which sees no bonds) is unchanged, except that a
-    state whose weights are all zero never initiates (the exporter drops its
-    channels). The pair approximation uses one pair law for every direction;
-    with dir/3 bond statistics depend on direction, so it is an approximation.
+  * Directions. With r/6 a pair's rates depend on the bond's direction; a
+    site has one bond per direction, so mean field (which sees no bonds)
+    takes each pair's rates averaged over the directions (rdmf.pl). The pair
+    approximation uses one pair law for every direction; with r/6 bond
+    statistics depend on direction, so it is an approximation.
 
 Class is a dict: mean_field ("autonomous" or "time-dependent"), exact_rates
 (true unless clocks are non-exponential), pair ("isotropic" or "approximate"),
@@ -35,7 +35,7 @@ mf_class(Dir, Shapes, Timed, _{mean_field: MF, exact_rates: XR, pair: PA, notes:
     ( Dir == true -> PA = "approximate" ; PA = "isotropic" ),
     findall(N, note(Timed, Odd, Dir, N), Notes),
     ( Timed == true -> What = "trajectories only" ; What = "fixed points and trajectories" ),
-    ( PA == "isotropic" -> PS = "isotropic closure" ; PS = "approximate (dir/3: bonds differ by direction)" ),
+    ( PA == "isotropic" -> PS = "isotropic closure" ; PS = "approximate (r/6: bonds differ by direction)" ),
     ( XR == true -> Ex = ""
     ; format(string(Ex), "; both approximate (clock shapes ~w are not exponential)", [Odd]) ),
     format(string(Sum), "mean field: ~w (~w); pair approximation: ~w~w", [MF, What, PS, Ex]).
@@ -43,7 +43,7 @@ mf_class(Dir, Shapes, Timed, _{mean_field: MF, exact_rates: XR, pair: PA, notes:
 note(true, _, _, "rates depend on time: no fixed points, trajectories only").
 note(_, Odd, _, N) :- Odd \== [],
     format(string(N), "clock shapes ~w: waiting times are not exponential, both closures ignore clock memory", [Odd]).
-note(_, _, true, "dir/3: mean field unchanged; the pair approximation uses one pair law for all directions").
+note(_, _, true, "r/6: mean field takes each pair's rates averaged over the directions; the pair approximation uses one pair law for all directions").
 
 %% texpr_py(+Expr, -Src): a rate expression over '$t' (rd_texpr) as Python
 %% source over t, using math functions and per(t, P, [(x, v), ...]) for

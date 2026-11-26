@@ -13,16 +13,15 @@ cell(dead).
 cell(wolf(D)) :- direction(D).
 cell(bolt(D)) :- direction(D).
 
-% bolts fly straight, kill the first wolf, and stop at anything else
-dir(bolt(D), D, 1). dir(bolt(_), _, 0).
-dir(wolf(D), D, 1). dir(wolf(_), _, 0).          % wolves act toward their heading
-r(bolt(D), floor, floor, bolt(D), R) :- slow(30, R).
-r(bolt(_), wolf(_), floor, floor, R) :- slow(30, R), gain(score, 10).   % a kill scores 10
-r(bolt(_), X, floor, X, R) :- cell(X), X \= floor, X \= wolf(_), slow(30, R).
+% bolts fly straight, kill the first wolf, and stop at anything else (each
+% on the bond toward its heading)
+r(bolt(D), floor, floor, bolt(D), R, D) :- slow(120, R).
+r(bolt(D), wolf(_), floor, floor, R, D) :- slow(120, R), gain(score, 10).   % a kill scores 10
+r(bolt(D), X, floor, X, R, D) :- cell(X), X \= floor, X \= wolf(_), slow(120, R).
 
-% wolves turn now and then, and bite the player they face
-r(wolf(D), X, wolf(E), X, R) :- cell(X), direction(E), E \== D, slow(0.4, R).
-r(wolf(D), me(_), wolf(D), dead, R) :- slow(6, R), gain(lives, -1).
+% wolves turn now and then, and bite the player they face (toward the heading)
+r(wolf(D), X, wolf(E), X, R, D) :- cell(X), direction(E), E \== D, slow(1.6, R).
+r(wolf(D), me(_), wolf(D), dead, R, D) :- slow(24, R), gain(lives, -1).
 
 color(wall, '#4a4440'). color(floor, '#17140f'). color(coin, '#17140f').
 color(me(_), '#17140f'). color(dead, '#4a1010').
@@ -49,7 +48,7 @@ command(go(D), D, me(E), floor, floor, me(D)) :- direction(D), direction(E), mov
 command(go(D), D, me(E), coin, floor, me(D)) :- direction(D), direction(E), gain(gold, 1), move(player).
 command(go(D), D, me(E), X, me(D), X) :- direction(D), direction(E), cell(X).   % blocked: turn to face it
 command(prowl, D, wolf(D), floor, floor, wolf(D)) :- direction(D).
-r(A, B, C, D, R) :- A = wolf(_), command(prowl, _, A, B, C, D), slow(0.375, R).   % 1.5 x 1/5 a second, all on the heading's bond
+r(A, B, C, D, R, H) :- A = wolf(H), command(prowl, _, A, B, C, D), slow(1.5, R).   % 1.5 x 1/5 a second, toward the heading
 
 command(fire, D, me(D), floor, me(D), bolt(D)) :- direction(D), gain(bolts, -1).
 palette(_) :- fail.

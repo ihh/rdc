@@ -13,8 +13,7 @@
 compile(File, M, IR, Log) :-
     load_model(File, [inference_limit(2_000_000)], M),
     infer_cell_type(M, CT),
-    unfold_reactions(M, [], CT, RCs, Log),
-    analyze_clauses(M, [], RCs, IR).
+    model_ir(M, CT, [], IR, Log).
 
 exhaustive_ok(File) :-
     compile(File, M, IR, _),
@@ -114,10 +113,16 @@ test(world_vocabulary_compass) :-
 test(world_declared_in_model) :-
     load_model('models/test/world_hex.pl', [], M), model_world(M, world(hex, 6, _, facts(_, _, sheared(2)))).
 
-test(species_and_faces_desugar) :-
-    compile('models/test/faces_down.pl', M, _, _),
-    ref_dir_weights(M, f, side, Ws), assertion(Ws == [0.0, 1.0, 0.0, 0.0]),
-    ref_cells(M, Cells), assertion(Cells == [e, f]).
+test(species_desugar) :-
+    compile('models/sand.pl', M, _, _),
+    ref_cells(M, Cells), assertion(Cells == [empty, sand, stone]).
+
+test(direction_in_r6) :-
+    % sand falls at 3 and slides at 0.5 a unit, and never rises
+    compile('models/sand.pl', M, _, _),
+    findall(D-R, ( between(0, 3, D), model_direction(M, D, Md), ref_channels(Md, sand, empty, Chs),
+                   ( member((empty-sand)-R, Chs) -> true ; R = 0 ) ), DRs),
+    assertion(DRs == [0-0.5, 1-3.0, 2-0.5, 3-0]).
 
 test(time_rates_match_reference_at_several_times) :-
     forall(member(F, ['models/test/seasonal.pl', 'models/test/timed_mix.pl']),
@@ -171,7 +176,7 @@ test(world_mismatch, [throws(rd(world_mismatch, _))]) :-
 test(time_in_guard)        :- rejects('models/test/reject_time_guard.pl', time_used_outside_rate).
 test(time_rate_unbounded)  :- rejects('models/test/reject_time_unbounded.pl', time_rate_unbounded).
 test(time_rate_negative)   :- rejects('models/test/reject_time_negative.pl', time_rate_may_be_negative).
-test(time_in_dir)          :- rejects('models/test/reject_time_dir.pl', time_outside_reaction).
+test(dir_3_removed)        :- rejects('models/test/reject_dir3.pl', direction_weights_removed).
 test(time_in_output)       :- rejects('models/test/reject_time_output.pl', time_in_output).
 
 :- end_tests(rejections).

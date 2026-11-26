@@ -4,7 +4,7 @@ tools/meanfield.py, lib/rd_mf.pl).
     python3 tests/test_meanfield.py
 
 * Classification: what the closures give for models with constant rates,
-  time-dependent rates, dir/3 and non-exponential clocks; rdmf.pl and rdc.pl
+  time-dependent rates, directions (r/6) and non-exponential clocks; rdmf.pl and rdc.pl
   agree.
 * Geology (a noisy voter model, whose mean-field equations are exact for the
   means): the stable fixed point has the exact cave and fertile fractions,
@@ -12,7 +12,8 @@ tools/meanfield.py, lib/rd_mf.pl).
   value and mean field's.
 * Time-dependent rates (a sinusoidal and a periodic piecewise-linear decay):
   both closures match exp(-k integral of r) at several times.
-* dir/3 with all weights zero: that state never initiates.
+* r/6: a pair's rates averaged over the directions (a decay on one bond only
+  decays at its full rate).
 """
 import json, math, os, subprocess, sys
 import numpy as np
@@ -94,13 +95,13 @@ for model, integral in cases.items():
         check(abs(mf / exact - 1) < tol and abs(pa / exact - 1) < tol,
               f"{name} t = {T}: mean field {mf:.6g}, pair {pa:.6g}, exact {exact:.6g}")
 
-# dir/3 with all-zero weights: a never initiates
-name, js = export('models/test/mute_dir.pl')
+# r/6: a decays at 2 on its east bond only, so at 2 a unit in all
+name, js = export('models/test/mf_dir.pl')
 r = analyze(js, 0.5)
 st = r['states']
-pa_, pb_ = r['trajectory_end'][st.index('a')], r['trajectory_end'][st.index('b')]
-check(abs(pa_ - 0.25) < 1e-9 and abs(pb_ / (0.25 * math.exp(-4 * 0.5)) - 1) < 1e-5,
-      f"mute_dir: p_a {pa_:.6f} (constant 0.25), p_b {pb_:.6f} (exact {0.25 * math.exp(-2):.6f})")
+pa_ = r['trajectory_end'][st.index('a')]
+check(abs(pa_ / (0.25 * math.exp(-2 * 0.5)) - 1) < 1e-5,
+      f"mf_dir: p_a {pa_:.6f} (exact {0.25 * math.exp(-1):.6f})")
 
 # site reactions (tally/2): a rate linear in the count has the pair rule's
 # mean field; Ising's stable fixed point solves the binomial balance

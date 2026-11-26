@@ -3,6 +3,8 @@
                         clause_plan_size/4, % +Model, +CT, +RClause, -EstimatedEntries
                         clauses_overlap/4,  % +Model, +Opts, +CT, +CombinedRClause
                         ir_outcomes/4,      % +IR, +ACode, +BCode, -Channels
+                        merge_direction_irs/2, % +[IR per direction], -IR
+                        dir_shift/1,        % -Shift: direction bits sit at b >> Shift (models with r/6)
                         print_ir_summary/1,
                         match/6, classify/7, key_comp/2, strides/3, enum_keys/4
                       ]).
@@ -392,6 +394,43 @@ consistent_copies([First|Rest], PassRecs, Copies, Bad) :-
 %% (none, none). This costs about sum_p |L_p|^2 instead of cases^2 x pairs
 %% (268 million steps for 256 random rules on 64 states).
 
+%% ---------------------------------------------------------------------------
+%% Directions (r/6). Each direction d has its own clause list (rd_load), and
+%% so its own IR. They become one IR whose cases see the direction as three
+%% bits of B above the state bits: the kernels pass b | d << 61 to the
+%% dispatch. A case that appears identically in every direction (an r/5
+%% clause's, or an r/6 clause's that does not depend on d) is kept once,
+%% without direction bits; any other case tests its direction's bits. Copies
+%% into outcomes have the state's width, so the direction never reaches a
+%% written state.
+
+dir_shift(61).
+
+merge_direction_irs(IRs, ir(CT, W, Cases, Bound, stats(NCases, TotalEntries, TotalOutcomes))) :-
+    IRs = [ir(CT, W, _, _, _)|_],
+    dir_shift(Sh),
+    ( W =< Sh -> true ; rd_error(state_encoding_too_wide_for_directions, bits(W, Sh)) ),
+    length(IRs, K),
+    findall(H-D, ( nth0(D, IRs, ir(_, _, Cs, _, _)), member(C, Cs), case_hash(C, H) ), HDs0),
+    sort(HDs0, HDs), pairs_keys(HDs, Hs0), msort(Hs0, Hs), clumped_counts(Hs, Counts),
+    IRs = [ir(_, _, Cs0, _, _)|_],
+    findall(C, ( member(C, Cs0), case_hash(C, H), memberchk(H-K, Counts) ), Common),
+    DM is 7 << Sh,
+    findall(case(N, I, L, tests(MA, VA, MB1, VB1), KC, R, Cp, Inf),
+            ( nth0(D, IRs, ir(_, _, Cs, _, _)), member(case(N, I, L, tests(MA, VA, MB, VB), KC, R, Cp, Inf), Cs),
+              case_hash(case(N, I, L, tests(MA, VA, MB, VB), KC, R, Cp, Inf), H), \+ memberchk(H-K, Counts),
+              MB1 is MB \/ DM, VB1 is VB \/ (D << Sh) ),
+            Directed),
+    append(Common, Directed, Cases0),
+    number_cases(Cases0, 0, Cases),
+    length(Cases, NCases),
+    aggregate_all(sum(S), (member(C, Cases), case_table_size(C, S)), TotalEntries),
+    aggregate_all(sum(N), (member(C, Cases), case_outcome_count(C, N)), TotalOutcomes),
+    uniformization_bound(Cases, Bound).
+
+case_hash(case(_, I, L, T, KC, R, Cp, Inf), H) :- variant_sha1(c(I, L, T, KC, R, Cp, Inf), H).
+clumped_counts(Xs, Counts) :- clumped(Xs, Counts).
+
 uniformization_bound([], 0.0) :- !.
 uniformization_bound(Cases, Bound) :-
     Cases = [case(_,_,_,_,_,_,_,_)|_],
@@ -480,7 +519,8 @@ ir_outcomes(ir(CT, _, Cases, _, _), A, B, Channels) :-
               ( nb_current(rd_time, Tnow) -> true ; Tnow = 0.0 ), rate_at(R0, Tnow, R), R > 0,
               apply_copies(Copies, c, A, B, Cb, Cc),
               apply_copies(Copies, d, A, B, Db, Dc),
-              \+ (Cc =:= A, Dc =:= B),
+              dir_shift(Sh), B0 is B /\ ((1 << Sh) - 1),       % (b without direction bits, r/6)
+              \+ (Cc =:= A, Dc =:= B0),
               decode(CT, Cc, C), decode(CT, Dc, D) ),
             Ps),
     keysort(Ps, Sorted), group_pairs_by_key(Sorted, Groups),

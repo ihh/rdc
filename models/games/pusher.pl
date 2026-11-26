@@ -14,18 +14,14 @@ obj(none). obj(box). obj(player). obj(walker). obj(caught). obj(block).
 obj(imp(D)) :- direction(D).        % a box carrying an impulse toward D
 obj(wait(D)) :- direction(D).       % the player, waiting to follow in direction D
 
-dir(c(_, imp(D)), D, 1).
-dir(c(_, wait(D)), D, 1).
-dir(c(_, walker), _, 1).
-dir(_, _, 0).                       % everything else starts no reaction
-
-% the impulse moves the box, or fizzles if the cell beyond is occupied
-r(c(G, imp(_)), c(H, none), c(G, none), c(H, box), 12.5).
-r(c(G, imp(_)), X, c(G, box), X, 12.5) :- blocks(X).
+% the impulse moves the box, or fizzles if the cell beyond is occupied (50 a
+% unit on the bond toward the impulse)
+r(c(G, imp(D)), c(H, none), c(G, none), c(H, box), 50.0, D).
+r(c(G, imp(D)), X, c(G, box), X, 50.0, D) :- blocks(X).
 
 % the player follows into the vacated cell, or stays if the box did not move
-r(c(G, wait(_)), c(H, none), c(G, none), c(H, player), 12.5) :- move(player).
-r(c(G, wait(_)), X, c(G, player), X, 12.5) :- settled(X).
+r(c(G, wait(D)), c(H, none), c(G, none), c(H, player), 50.0, D) :- move(player).
+r(c(G, wait(D)), X, c(G, player), X, 50.0, D) :- settled(X).
 
 % a wanderer next to the player catches them
 r(c(G, walker), c(H, player), c(G, walker), c(H, caught), 1.0) :- gain(lives, -1).

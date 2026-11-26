@@ -43,9 +43,7 @@ compile(Model, Out, Opts) :-
     nb_setval(rd_last_model, M),           % for queries (rd_repl), even if compiling fails later
     model_world(M, World), World = world(WName, _, _, _),
     infer_cell_type(M, CT),
-    ( memberchk(unfold(false), Opts) -> model_rclauses(M, RCs), Log = []
-    ; unfold_reactions(M, [], CT, RCs, Log) ),
-    analyze_clauses(M, [], RCs, IR),
+    model_ir(M, CT, Opts, IR, Log),
     findall(O, ( memberchk(profile(true), Opts), O = profile(true)
                ; memberchk(merge(false), Opts), O = merge(false)
                ; memberchk(max_merge(MM), Opts), O = max_merge(MM)
@@ -64,7 +62,7 @@ compile(Model, Out, Opts) :-
     mf_timed(IR, Timed),
     compile_clocks(M, CT, [], OwnClocks),
     % site reactions (lib/rd_site.pl) run on the uniformized kernel, for now
-    % with constant rates, no clocks and no direction weights
+    % with constant rates and no clocks
     site_tables(M, CT, Site),
     % Async: site reactions with asynchronous rates; Spike: coefficients on a
     % spike basis, applied to every cell at once at each spike (synchronous)
@@ -73,7 +71,6 @@ compile(Model, Out, Opts) :-
     (   Async == false -> true
     ;   Timed == true -> rd_error(site_reactions_with_time, 'site reactions need constant rates (for now)')
     ;   OwnClocks \== none -> rd_error(site_reactions_with_clocks, 'site reactions run on the uniformized kernel (for now)')
-    ;   model_directional(M) -> rd_error(site_reactions_with_directions, 'site reactions need a model without direction weights (for now)')
     ;   true ),
     % (a switching module: the runtime keeps site models to the uniformized
     % and direct kernels)
@@ -84,7 +81,8 @@ compile(Model, Out, Opts) :-
     ->  ForceClk = true, KOpts = [kernel(auto)]
     ;   ForceClk = false, KOpts = [] ),
     compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, [force(ForceClk)], ClockSpec),
-    COpts = [dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site)|COpts0],
+    ( model_dir_rclauses(M, _) -> DirBits = [dir_bits(true)] ; DirBits = [] ),
+    append([[dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site)], DirBits, COpts0], COpts),
     append(COpts, KOpts, COpts2),
     ir_wasm(IR, COpts2, Bytes, Meta0),
     make_directory_path(Out),
@@ -202,8 +200,8 @@ write_vector_file(M, IR, CT, Pairs, Out, Name) :-
     ( member(case(_,_,_,_,_,Rows,_,_), Cases), member(_-Os, Rows), member(o(x(_,_),_,_,_), Os) -> Times = [0.0, 0.7, 2.5, 9.1] ; Times = [] ),
     findall(T-TV, ( member(T, Times), nb_setval(rd_time, T),
                     findall(_{a:As, b:Bs, ch:Chs},
-                            ( member(A-B, Pairs), ref_channels(M, A, B, Ch),
-                              encode(CT, A, Ac), encode(CT, B, Bc),
+                            ( member(A-B, Pairs), dir_variant(M, Md, Bits), ref_channels(Md, A, B, Ch),
+                              encode(CT, A, Ac), encode(CT, B, Bc0), Bc is Bc0 \/ Bits,
                               format(string(As), '~w', [Ac]), format(string(Bs), '~w', [Bc]),
                               findall([Cs,Ds,R], ( member((C-D)-R, Ch), encode(CT, C, Cc), encode(CT, D, Dc),
                                                    format(string(Cs),'~w',[Cc]), format(string(Ds),'~w',[Dc]) ), Chs) ),
@@ -211,23 +209,19 @@ write_vector_file(M, IR, CT, Pairs, Out, Name) :-
     nb_setval(rd_time, 0.0),
     findall(_{t:T, pairs:TV}, member(T-TV, AtTimes0), AtTimes),
     findall(_{a:As, b:Bs, ch:Chs},
-            ( member(A-B, Pairs), ref_channels(M, A, B, Ch),
-              encode(CT, A, Ac), encode(CT, B, Bc),
+            ( member(A-B, Pairs), dir_variant(M, Md, Bits), ref_channels(Md, A, B, Ch),
+              encode(CT, A, Ac), encode(CT, B, Bc0), Bc is Bc0 \/ Bits,
               format(string(As), '~w', [Ac]), format(string(Bs), '~w', [Bc]),
               findall([Cs,Ds,R], ( member((C-D)-R, Ch), encode(CT, C, Cc), encode(CT, D, Dc),
                                    format(string(Cs),'~w',[Cc]), format(string(Ds),'~w',[Dc]) ), Chs) ),
             Vs),
     exact_or_none(M, CT, Exact),
     findall(A, member(A-_, Pairs), As0), sort(As0, As1),
-    model_topology(M, MT),
-    findall(_{a:Cs, topo:T, w:Ws}, ( member(A, As1), T = MT,
-                                     ref_dir_weights(M, A, T, Ws),
-                                     encode(CT, A, Ac), format(string(Cs), '~w', [Ac]) ), DirVs),
     findall(_{a:Cs, shape:Sh, mean:MJ}, ( member(A, As1), ref_clock(M, A, clock(Sh, Mn)),
                                           ( Mn == default -> MJ = null ; MJ = Mn ),
                                           encode(CT, A, Ac), format(string(Cs), '~w', [Ac]) ), ClkVs),
     directory_file_path(Out, Name, F),
-    setup_call_cleanup(open(F, write, S), json_write_dict(S, _{bound:Bound, exact_bound:Exact, pairs:Vs, dirs:DirVs, clocks:ClkVs, at:AtTimes}, [width(0)]), close(S)),
+    setup_call_cleanup(open(F, write, S), json_write_dict(S, _{bound:Bound, exact_bound:Exact, pairs:Vs, clocks:ClkVs, at:AtTimes}, [width(0)]), close(S)),
     length(Vs, NV), format("wrote ~D test vectors~n", [NV]).
 
 exact_or_none(M, CT, E) :- ct_count(CT, N), ( N =< 400 -> exact_bound(M, E) ; E = null ).

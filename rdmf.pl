@@ -19,7 +19,6 @@ A are dropped.
 */
 :- use_module(lib/rd_load).
 :- use_module(lib/rd_ref).
-:- use_module(lib/rd_dir).
 :- use_module(lib/rd_clock).
 :- use_module(lib/rd_mf).
 :- use_module(lib/rd_type).
@@ -28,6 +27,19 @@ A are dropped.
 :- use_module(library(main)).
 
 :- initialization(main, main).
+
+% A pair's channels, with r/6 averaged over the directions: a site's k bonds,
+% one per direction, carry the sum of the directions' rates, k times the mean
+mean_channels(M, K, A, B, Chs) :-
+    (   model_dir_rclauses(M, _)
+    ->  findall(Ch-R, ( between(1, K, D1), D is D1 - 1, model_direction(M, D, Md),
+                        ref_channels(Md, A, B, Cs), member(Ch-R0, Cs), R = R0 / K ), Ps),
+        msort(Ps, Ps1), group_pairs_by_key(Ps1, Gs),
+        findall(Ch-S, ( member(Ch-Rs, Gs), sum_terms(Rs, S0), simple_sum(S0, S) ), Chs)
+    ;   ref_channels(M, A, B, Chs) ).
+sum_terms([R], R) :- !.
+sum_terms([R|Rs], R + S) :- sum_terms(Rs, S).
+simple_sum(S0, S) :- ( catch(S is S0, _, fail) -> true ; S = S0 ).
 
 main(Argv) :-
     argv_options(Argv, Pos, Opts),
@@ -43,14 +55,11 @@ export(File, Out, Opts) :-
     ref_cells(M, Cells), length(Cells, NS),
     ( NS > 400 -> format(user_error, "warning: ~D states; the export is quadratic~n", [NS]) ; true ),
     findall(Name, ( member(C, Cells), term_string(C, Name) ), Names),
-    % states that never initiate (all dir/3 weights zero)
-    ( model_directional(M) -> Dir = true,
-        findall(A, ( member(A, Cells), ref_dir_weights(M, A, Topo, Ws), sum_list(Ws, 0.0) ), Mute)
-    ; Dir = false, Mute = [] ),
+    ( model_directional(M) -> Dir = true ; Dir = false ), _ = Topo,
     findall(Sh, ( member(C, Cells), ref_clock(M, C, clock(Sh, _)) ), Shapes),
     setup_call_cleanup(nb_setval(rd_time, '$t'),
-        findall(T, ( nth0(IA, Cells, A), \+ memberchk(A, Mute), nth0(IB, Cells, B),
-                     ref_channels(M, A, B, Chs), member((C-D)-R0, Chs),
+        findall(T, ( nth0(IA, Cells, A), nth0(IB, Cells, B),
+                     mean_channels(M, K, A, B, Chs), member((C-D)-R0, Chs),
                      nth0(IC, Cells, C), nth0(ID, Cells, D),
                      term(IA, IB, IC, ID, R0, T) ),
                 Terms),

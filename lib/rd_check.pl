@@ -1,6 +1,7 @@
 :- module(rd_check, [ check_ir_exhaustive/3,   % +Model, +IR, -Report
                       check_ir_sampled/4,      % +Model, +IR, +NPairs, -Report
-                      exact_bound/2            % +Model, -MaxTotalHazard
+                      exact_bound/2,           % +Model, -MaxTotalHazard
+                      dir_variant/3            % +Model, -ModelForDir, -BitsInB
                     ]).
 
 /** <module> Differential tests: factored IR versus the reference generator.
@@ -43,11 +44,21 @@ pick_alt([A|As], R, Alt) :-
 random_field(fld([H], _, sub(CT))) :- !, random_cell(CT, H).
 random_field(fld(Hs, _, joint(_, Ts))) :- random_member(Hs, Ts).
 
+% a pair mismatches if, in some direction, the IR's channels differ from the
+% reference's (models with r/6: the direction's clauses, and its bits in b)
 mismatch(Model, IR, CT, A-B) :-
-    ref_channels(Model, A, B, Ref),
-    encode(CT, A, Ac), encode(CT, B, Bc),
+    dir_variant(Model, Md, Bits),
+    ref_channels(Md, A, B, Ref),
+    encode(CT, A, Ac), encode(CT, B, Bc0), Bc is Bc0 \/ Bits,
     ir_outcomes(IR, Ac, Bc, Got),
-    \+ same_channels(Ref, Got).
+    \+ same_channels(Ref, Got), !.
+
+% each direction's model and the bits that carry it in b (one, no bits, without r/6)
+dir_variant(Model, Md, Bits) :-
+    (   model_dir_rclauses(Model, Rs)
+    ->  length(Rs, K), K1 is K - 1, between(0, K1, D), model_direction(Model, D, Md),
+        dir_shift(Sh), Bits is D << Sh
+    ;   Md = Model, Bits = 0 ).
 
 same_channels([], []).
 same_channels([K-R1|T1], [K2-R2|T2]) :-
@@ -56,6 +67,6 @@ same_channels([K-R1|T1], [K2-R2|T2]) :-
 
 exact_bound(Model, Max) :-
     ref_cells(Model, Cells),
-    aggregate_all(max(S), ( member(A, Cells), member(B, Cells),
-                            ref_channels(Model, A, B, Chs),
+    aggregate_all(max(S), ( member(A, Cells), member(B, Cells), dir_variant(Model, Md, _),
+                            ref_channels(Md, A, B, Chs),
                             aggregate_all(sum(R), member(_-R, Chs), S) ), Max).

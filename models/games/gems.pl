@@ -9,9 +9,10 @@ cell(rock). cell(floor). cell(gem). cell(stone).
 cell(player). cell(hurt).
 cell(h(D)) :- direction(D).                     % a hunter heading D
 
-% hunters turn at random, and catch the player they face
-r(h(D), X, h(E), X, 0.3) :- cell(X), direction(E), E \== D.
-r(h(D), player, h(D), hurt, 4.0) :- gain(lives, -1).
+% hunters turn at random, and catch the player they face (rates on the bond
+% toward the heading)
+r(h(D), X, h(E), X, 1.2, D) :- cell(X), direction(E), E \== D.
+r(h(D), player, h(D), hurt, 16.0, D) :- gain(lives, -1).
 
 % stones crumble: 0.025 on each of a stone's four bonds, so 0.1 in all, and
 % a stone lasts ten seconds on average (a wall, not a cage)
@@ -32,8 +33,7 @@ icon(h(_), 'lorc/ghost', '#e07ae6').
 command(go(D), D, player, floor, floor, player) :- direction(D), move(player).
 command(go(D), D, player, gem, floor, player) :- direction(D), gain(gems, 1), move(player).
 command(crawl, D, h(D), floor, floor, h(D)) :- direction(D).
-dir(h(D), D, 1). dir(h(_), _, 0).               % hunters act toward their heading
-r(A, B, C, D, 0.5) :- A = h(_), command(crawl, _, A, B, C, D).   % 2 a unit, all on the heading's bond
+r(A, B, C, D, 2.0, H) :- A = h(H), command(crawl, _, A, B, C, D).   % 2 a unit, toward the heading
 
 command(drop(D), D, player, floor, player, stone) :- direction(D), gain(stones, -1).
 palette(_) :- fail.                             % no free painting

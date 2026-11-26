@@ -1,6 +1,6 @@
-% Biased walkers: a walker prefers direction 0 (east, on every topology) with
-% weight 3 over the others (weight 1), and moves into empty neighbours at rate
-% 1 per bond. Compile with --topology=vn|hex|moore.
+% Biased walkers: a walker moves into an empty neighbour at 3 a unit to the
+% east (direction 0, on every topology) and at 1 on each other bond.
+% Compile with --world=vn|hex|moore.
 cell(e). cell(w).
-dir(w, 0, 3).
-r(w, e, e, w, 1.0).
+r(w, e, e, w, 3.0, 0).
+r(w, e, e, w, 1.0, D) :- direction(D), D \== 0.

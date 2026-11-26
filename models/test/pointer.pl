@@ -3,8 +3,6 @@
 % the empty neighbour it acts on.
 cell(e). cell(m).
 cell(p(K, H)) :- member(K, [fwd, opp, next]), direction(H).
-dir(p(fwd, H), H, 1).
-dir(p(opp, H), D, 1) :- is_opposite(D, H).
-dir(p(next, H), D, 1) :- is_next_dir(H, D).
-dir(p(_, _), _, 0).
-r(p(K, H), e, p(K, H), m, 1.0).
+r(p(fwd, H), e, p(fwd, H), m, 1.0, H).
+r(p(opp, H), e, p(opp, H), m, 1.0, D) :- is_opposite(D, H).
+r(p(next, H), e, p(next, H), m, 1.0, D) :- is_next_dir(H, D).

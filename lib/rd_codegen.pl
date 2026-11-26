@@ -51,6 +51,7 @@ ir_wasm(IR, Bytes, Meta) :- ir_wasm(IR, [], Bytes, Meta).
 
 ir_wasm(IR, Opts, Bytes, Meta) :-
     IR = ir(CT, W, Cases, _, _),
+    ( memberchk(dir_bits(true), Opts) -> nb_setval(rd_dir_bits, true) ; nb_setval(rd_dir_bits, false) ),
     % harmonic mode is decided first: it lets plan_units bound M by the peak
     % of each row's summed (A, B, C) vector
     findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases), member(_-COs, CRows),
@@ -643,6 +644,14 @@ dispatch_code(Mode, D, Placed, Tail, Body) :-
     switch(Selector, Codes, Sw),
     append(Sw, Tail, Body).
 
+% dirb(+Local, -Instrs): in a model with r/6, the direction in Local, put into
+% b's top bits (rd_analyze, dir_shift/1) before b is passed to the dispatch;
+% nothing otherwise
+dirb(L, Is) :-
+    (   nb_current(rd_dir_bits, true)
+    ->  rd_analyze:dir_shift(Sh), Is = [ local_get(L), i64_extend_i32_u, i64_const(Sh), i64_shl, i64_or ]
+    ;   Is = [] ).
+
 % switch(+Selector, +Bodies, -Instrs): Selector leaves an index on the stack
 % and ends in a br_table over 0..n-1 (n = default); each body runs, then
 % falls out to the end of the switch.
@@ -994,12 +1003,13 @@ run_body0(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
              local_tee(13), local_get(13), global_get(1), i32_ge_u, global_get(1), i32_mul, i32_sub,
              i32_add, local_set(4) ]
     ;   NbIs = Neighbour ),
-    PairFire = [ local_get(6), local_get(7),
+    dirb(3, DB3),
+    append([[ local_get(6), local_get(7) ], DB3, [
              local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(Scale), f64_mul,
              call(1),
              if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
                   local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
-                  local_get(8), i32_const(1), i32_add, local_set(8) ]) ],
+                  local_get(8), i32_const(1), i32_add, local_set(8) ]) ]], PairFire),
     site_fire(GridOff, Scale, NbIs, PairFire, AttemptFire),
     append([NbIs, [
              local_get(2), i32_const(3), i32_shl, i64_load(GridOff), local_set(6),
@@ -2233,9 +2243,10 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
                 call(10), local_tee(3), i32_const(-1), i32_eq, br_if(0) ]
     ;   Dir = [ local_get(9), i64_const(0xFFFFFFFF), i64_and, global_get(3), i64_extend_i32_u, i64_mul,
                 i64_const(32), i64_shr_u, i32_wrap_i64, local_set(3) ] ),
+    dirb(3, DB3),
     append([ Dir, Nb, GB, [local_set(7)],
              [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15),
-               local_get(6), local_get(7),
+               local_get(6), local_get(7) ], DB3, [
                local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
                f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
                call(1),
@@ -2500,9 +2511,10 @@ sum_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, Ste
                 call(10), local_tee(3), i32_const(-1), i32_eq, br_if(0) ]
     ;   Dir = [ local_get(9), i64_const(0xFFFFFFFF), i64_and, global_get(3), i64_extend_i32_u, i64_mul,
                 i64_const(32), i64_shr_u, i32_wrap_i64, local_set(3) ] ),
+    dirb(3, DB3),
     append([ Dir, Nb, GB, [local_set(7)],
              [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15),
-               local_get(6), local_get(7),
+               local_get(6), local_get(7) ], DB3, [
                local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
                f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
                call(1),
@@ -2686,10 +2698,11 @@ refresh_body(GridOff, Is) :-
                local_get(2), local_get(3), call(38), local_get(0), i32_eq ],
              [ if(Back) ],
              [ local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], Inner),
-    append([BN, GN, GC, [call(37), f64_store(0)]], Back),
+    dirb(3, DB3), dirb(1, DB1),
+    append([BN, GN, GC, DB3, [call(37), f64_store(0)]], Back),
     append([ [ local_get(1), global_get(3), i32_ge_u, br_if(1),
                local_get(0), local_get(1), call(38), local_set(2) ],
-             BC, GC, GN, [ call(37), f64_store(0),
+             BC, GC, GN, DB1, [ call(37), f64_store(0),
                i32_const(0), local_set(3), block([loop(Inner)]) ], SLN,
              [ local_get(1), i32_const(1), i32_add, local_set(1), br(0) ] ], Outer),
     append([ [ i32_const(0), local_set(1), block([loop(Outer)]) ], SLC ], Is).
@@ -2697,9 +2710,9 @@ refresh_body(GridOff, Is) :-
 % direct_init(): bond base, every bond and leaf, padding 0, internal nodes.
 % locals 0 i, 1 end, 2 g, 3 d, 4 n
 direct_init_body(GridOff, Is) :-
-    taddr(0, TA), bond_addr(0, 3, BA), grid_load(0, GridOff, GI), grid_load(4, GridOff, GN),
+    taddr(0, TA), bond_addr(0, 3, BA), grid_load(0, GridOff, GI), grid_load(4, GridOff, GN), dirb(3, DB3),
     append([ [ local_get(3), global_get(3), i32_ge_u, br_if(1),
-               local_get(0), local_get(3), call(38), local_set(4) ], BA, GI, GN,
+               local_get(0), local_get(3), call(38), local_set(4) ], BA, GI, GN, DB3,
              [ call(37), f64_store(0), local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], LB),
     ( nb_getval(rd_site_layout, sl(_, _, _, _)) -> SiteInit = [local_get(0), call(44)] ; SiteInit = [] ),
     append([ [ local_get(0), global_get(10), i32_ge_u, br_if(1),
@@ -2726,6 +2739,7 @@ direct_run_body(GridOff, Body, StepPlain) :-
     fire_calls(Body0, Body), fire_calls(StepPlain0, StepPlain).
 direct_run_body0(GridOff, Body, StepPlain) :-
     grid_load(2, GridOff, GA), grid_load(4, GridOff, GB), taddr(2, TI), bond_addr(2, 3, BA),
+    dirb(3, DB3),
     Fire = [ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
              local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
              local_get(8), i32_const(1), i32_add, local_set(8),
@@ -2745,7 +2759,7 @@ direct_run_body0(GridOff, Body, StepPlain) :-
                local_get(15), local_get(18), f64_sub, local_set(15),
                local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], Bonds),
     append([ [ local_get(2), local_get(3), call(38), local_set(4) ], GB,
-             [ local_set(7), local_get(6), local_get(7), local_get(15), call(1), if(Fire), br(2) ] ], Chosen),
+             [ local_set(7), local_get(6), local_get(7) ], DB3, [ local_get(15), call(1), if(Fire), br(2) ] ], Chosen),
     append([ [ global_get(8), f64_load(0), local_tee(16), f64_const(0.0), f64_le,   % nothing can happen
                if([ global_get(35), global_set(9), br(2) ]),
                global_get(9), call(27), local_get(16), f64_div, f64_add,

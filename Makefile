@@ -124,6 +124,9 @@ scrn-examples:
 test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/model.wasm $(PROF:%=out/%-prof/model.wasm) $(DIRTESTS) $(CLOCKTESTS) $(WORLDTESTS) out/geology_alone/model.wasm $(SCRN:%=out/scrn/%/model.wasm)
 	$(SWIPL) -g run_tests -t halt tests/test_compiler.pl
 	node tests/test_wasm.mjs out/rps
+	$(SWIPL) rdc.pl -- models/test/heading.pl out/test_heading --check --vectors=all > /dev/null
+	node tests/test_wasm.mjs out/test_heading
+	node tests/test_r6.mjs out/test_heading
 	node tests/test_wasm.mjs out/cavern_tiny
 	node tests/test_wasm.mjs out/cavern_large
 	for m in cavern_tiny cavern_large; do node tests/harvest.mjs $$m && \

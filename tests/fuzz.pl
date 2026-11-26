@@ -44,9 +44,9 @@ write_model(S, KMax, LMax, JMax, Ts) :-
     format(S, 'dup(o(K,L), o(K1,L)) :- kmax(KM), K < KM, K1 is K + 1.~n', []),
     format(S, 'dup(o(K,L), o(K1,L)) :- K >= 0, kmax(KM), K < KM, K1 is K + 1.~n', []),
     forall(member(T, Ts), (rate(R), rule(T, R, Txt), format(S, '~w~n', [Txt]))),
-    % random direction preferences (first answer wins, default 1)
+    % random r/6 clauses (rates on one direction's bonds)
     findall(D, (dir_template(D), random(X), X < 0.35), Ds),
-    forall(member(D, Ds), (dir_rule(D, Txt), format(S, '~w~n', [Txt]))),
+    forall(member(D, Ds), (rate(R), dir_rule(D, R, Txt), format(S, '~w~n', [Txt]))),
     % random clocks (shapes; one explicit, valid mean)
     findall(C, (clock_template(C), random(X), X < 0.25), Cs),
     forall(member(C, Cs), (clock_rule(C, Txt), format(S, '~w~n', [Txt]))).
@@ -72,13 +72,13 @@ rule(wjump, R, T) :- format(atom(T), 'r(w(X,Y), o(K,L), o(K,L), w(X,Y), ~w) :- X
 rule(timed_inc, R, T) :- format(atom(T), 'r(o(K,L), B, o(K1,L), B, ~w * exp(-Tm) * (K + 1)) :- time(Tm), kmax(KM), K < KM, K1 is K + 1.', [R]).
 rule(timed_swap, R, T) :- format(atom(T), 'r(o(K,L), e, e, o(K,L), ~w * (1 + cos(Tm)) / 2) :- time(Tm).', [R]).
 
-dir_template(D) :- member(D, [east_by_k, zero_on_s, opp_w, all_zero_e, computed, next_o]).
-dir_rule(east_by_k, 'dir(o(K,_), 0, W) :- W is K + 1.').
-dir_rule(zero_on_s, 'dir(w(X,Y), 1, 0) :- X == Y.').
-dir_rule(opp_w, 'dir(w(X,_), D, 5) :- X > 0, is_opposite(D, 0).').
-dir_rule(all_zero_e, 'dir(e, _, 0).').
-dir_rule(computed, 'dir(o(K,L), 3, W) :- W is (K + 1) * (L + 2) / 3.').
-dir_rule(next_o, 'dir(o(_,L), D, 4) :- L > 0, is_next_dir(0, D).').
+dir_template(D) :- member(D, [east, heading, opp_inc, computed, next_swap, independent]).
+dir_rule(east, R, T) :- format(atom(T), 'r(o(K,L), e, e, o(K,L), ~w, 0).', [R]).
+dir_rule(heading, R, T) :- format(atom(T), 'r(w(X,Y), e, e, w(X,Y), ~w, D) :- num_dirs(N), D is X mod N.', [R]).
+dir_rule(opp_inc, R, T) :- format(atom(T), 'r(o(K,L), B, o(K,L1), B, ~w, D) :- is_opposite(D, 0), lmax(LM), L < LM, L1 is L + 1.', [R]).
+dir_rule(computed, R, T) :- format(atom(T), 'r(o(K,L), e, e, o(K,L), Rate, D) :- direction(D), Rate is ~w * (D + 1) * (K + 1).', [R]).
+dir_rule(next_swap, R, T) :- format(atom(T), 'r(o(K,L), X, X, o(K,L), ~w, D) :- L > 0, is_next_dir(0, D), X \\== e.', [R]).
+dir_rule(independent, R, T) :- format(atom(T), 'r(o(K,L), e, e, o(K,L), ~w, _).', [R]).
 
 clock_template(C) :- member(C, [by_k, half, three, mean_ok]).
 clock_rule(by_k, 'clock(o(K,_), S) :- S is K + 1.').

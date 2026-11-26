@@ -25,6 +25,10 @@ layer has also grown a turn-based mode nobody asked for.
 - **Terminals are nearly stateless.** A terminal is a cursor, some meters,
   and (if the game wants it) a memory of what it has seen. Its logic should
   be minimal; anything an agent would have to carry is state to avoid.
+- **Reactions never see cursors or terminals.** A rule interacts with them
+  only through its own cell's key and idle indicators (and sends them
+  messages as side effects). A site reaction's tally counts its neighbours'
+  states, not their cursors or keys.
 - **No state is privileged.** A cell is a player because a terminal's
   cursor is on it. Any state is playable: by a person if it responds to
   keys, by an agent if a policy plays it (`drive/3`). A character can turn
@@ -90,6 +94,10 @@ until its latch is released:
 (A cooldown after processing was considered, against accidental double
 taps, and left out: a quick tap is unlikely to cause one, and it would
 complicate the rates.)
+
+The rule holds for every reaction: pair reactions (`r/5`, `r/6`) and site
+reactions (`r(A, C, Rate)`, with tallies), including coefficients of a spike
+basis (a key-gated synchronous rule acts only where the key is active).
 
 Indicators change only at ticks, so they are piecewise constant and a rate
 reading them is sampled exactly by thinning. A held key makes the cell
