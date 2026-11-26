@@ -2,8 +2,9 @@
 
 An investigation (2026-11-25), not implemented. `wgpu_plan.md` put this on
 hold as an alternative use of the GPU ("art worlds"); this note asks whether
-it can be done without giving up what the compiler guarantees, and what it
-would take.
+it can be done without giving up what the compiler guarantees, what it
+would take, and whether WebGPU is worth it (mostly not: see "Is WebGPU a
+win?"; the same exact scheme on CPU threads looks better).
 
 ## The constraint
 
@@ -100,21 +101,65 @@ path.
   simulation for art worlds, agents for agent worlds) stays the right
   choice.
 
-## Recommendation
+## Is WebGPU a win?
 
-It is feasible and exact. In order:
+Probably not, for the simulation. The exact scheme is sound, but browser
+GPUs are a poor fit for it:
+
+- Most of each pass is wasted. Only about one site in 13 (von Neumann) or
+  25 (Moore) fires per pass, yet every pass touches every site, idle regions
+  as much as busy ones. The CPU direct kernel skips idle sites entirely,
+  which is where it wins on sparse boards.
+- WGSL's limits each cost something: 32-bit states (or slower two-word
+  arithmetic), f32 times and probabilities (a precision loss the spec would
+  have to declare), no float atomics, and tens of microseconds of overhead
+  per dispatch, over hundreds of passes per time unit.
+- Readback is asynchronous. The game layer edits the board between slices
+  every tick, and mapAsync cannot be waited for synchronously, so each tick
+  would wait on a GPU round trip or run a frame behind.
+- Most players have integrated GPUs, whose memory bandwidth is close to the
+  CPU's, so a bandwidth-bound scan gains little.
+- A rough estimate with workgroup tiling: a few hundred million events a
+  second in principle on a million-cell board, perhaps tens of millions in
+  practice; the same order as one CPU core's 40 million uniformized
+  attempts a second, and only for large, busy boards on a good GPU.
+
+Where the GPU does win: spikes (synchronous site reactions), one
+data-parallel pass with no conflicts and no wasted work; and very large,
+dense worlds on a discrete GPU.
+
+The same scheme runs on CPU threads. The local-minimum rule is exact for
+any number of workers. WebAssembly threads over a SharedArrayBuffer keep
+u64 and f64 (no new perturbation for the spec), give the game layer
+synchronous access to the board, and reuse the code generator (the same
+WebAssembly, a different scheduler); around 4 to 6 times faster on an
+8-core machine if the parallelism holds. Better still, partition the board
+into strips, one per thread, each running the ordinary event-driven kernel
+inside its strip and coordinating only at the strip edges by the
+local-minimum rule, so idle regions stay free. The page needs cross-origin
+isolation (COOP and COEP headers) for SharedArrayBuffer.
+
+The GPU's natural job here is the agents: convolutions and dense layers of
+policy-value networks, batched over many agents, are what GPUs do best,
+with none of the problems above. That keeps `wgpu_plan.md`'s framing: the
+GPU for agents, simulation speed from the CPU.
+
+## Recommendation
 
 1. A CPU reference of the local-minimum scheme with per-site random
    streams, checked statistically against the existing kernels, and
    measuring the parallelism actually available per pass on the bundled
-   models.
-2. A WGSL kernel for constant-rate pair models with at most 32 state bits,
-   checked path for path against the reference.
-3. Clocks, time-dependent rates, site reactions and spikes; then the game
-   layer's readback.
+   models. Its numbers decide the rest.
+2. CPU threads: the scheme over WebAssembly threads, best as strips each
+   running the event-driven kernel, checked path for path against the
+   reference.
+3. The GPU only where it clearly pays, if the measurements support it:
+   spikes, and very large dense worlds. A WGSL kernel would start with
+   constant-rate pair models of at most 32 state bits, checked path for
+   path against the reference.
 
-Small game boards (64 x 64 and under) stay on the CPU, where they are
-already fast; the GPU engine is for large worlds.
+Small game boards (64 x 64 and under) stay on one CPU thread, where they are
+already fast.
 
 ## References
 
