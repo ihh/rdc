@@ -273,8 +273,22 @@ which a worker without Prolog builds the same board; workers act with a CPU
 copy of the network (about 1 ms a decision for gem_seeker) and send one
 rollout per update, so the GPU does only the updates. A model whose
 triggers do not all compile trains with its games in the trainer's worker.
-Still to come: the CPU fallback's smaller network, cheaper validation for
-long games, and the gem_seeker milestone.
+Validation is now spaced to at most a quarter of the decisions played.
+Still to come: the CPU fallback's smaller network.
+
+The gem_seeker milestone, first under node (2026-11-26, GPU, games on one
+thread, `learn/2` as in `models/games/gems_train.pl`). The first run learned
+nothing: the untrained agent presses each key about half the time, the
+drop keys included, and walled itself in with permanent stones (a random
+presser made 66 moves and collected no gems in 2,000 decisions). With
+stones that crumble (a game change, ten seconds on average), a random
+presser collects 0.69 gems per episode, and in 40 minutes (2.5 million
+decisions) gem_seeker went to 12.7 gems per episode while training
+(sampled presses) and 11.4 in validation (keys held where the logit is
+positive), on the same cave every episode. Its episodes shortened from
+2,000 decisions to about 900: it collects, then loses its lives to the
+hunters, since only gems are rewarded. The general fix for an agent's
+starting key distribution is in `rate_unification_plan.md` (idle rates).
 
 ### 7. Playing with learned agents
 
