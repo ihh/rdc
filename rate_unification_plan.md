@@ -1,6 +1,6 @@
 # Everything in `r`: a server, its terminals, keys as rates
 
-A proposal (2026-11-26, revised three times after review the same day),
+A proposal (2026-11-26, revised four times after review the same day),
 before any of it is built. Networked play, which this design is meant to
 allow later without changing its fundamentals, is in `web_game_plan.md`.
 
@@ -76,23 +76,24 @@ compiler checks R ≥ 0 at every corner of the indicators a rate uses
 largest corner. A process that runs only while idle and varies in time is
 `A * Idle + C * Idle * Gb`.
 
-**When a key is active.** A key is active while it is held, or for a short
-time after a tap (its latch), with these rules:
+**When a key is active.** A key is active while it is held, or after a tap
+until its latch is released:
 
 - A cell **processes** a key when a clause using any `key/2` indicator
   fires at it. Processing releases every latch at that cell, for the
-  pressed key and all others.
-- After processing, no key is active for a short cooldown. Then a key that
-  is still held is active again; a key that was only tapped stays off.
+  pressed key and all others; a key still held stays active.
 - A latch expires after its expiry time even if nothing processed it.
-- Expiry and cooldown have defaults and can be set for all keys or per key:
-  `key_timing(K, Expiry, Cooldown)` (milliseconds; the first answer for K,
-  so a clause with K unbound sets the default).
+  Expiry has a default and can be set for all keys or per key:
+  `key_latch(K, Ms)` (the first answer for K, so a clause with K unbound
+  sets the default).
+
+(A cooldown after processing was considered, against accidental double
+taps, and left out: a quick tap is unlikely to cause one, and it would
+complicate the rates.)
 
 Indicators change only at ticks, so they are piecewise constant and a rate
 reading them is sampled exactly by thinning. A held key makes the cell
-respond at a finite rate (exponential waits), or at its clock; the cooldown
-caps how fast. Key clauses can fire only at cursor sites and are evaluated
+respond at a finite rate (exponential waits), or at its clock. Key clauses can fire only at cursor sites and are evaluated
 there alone; idle clauses sit in the ordinary tables, rejected at cursor
 sites.
 
@@ -133,7 +134,7 @@ game declares one, and the count meters on the display (they describe the
 board). Meters that are only written (scores) are not shown to it; rewards
 come from them. Its own key history is not shown.
 
-### Characters, spawning, death
+### Characters, spawning, agents, death
 
 A game offers characters, each a starting state, with places to spawn:
 
@@ -144,9 +145,32 @@ agents(stalker, 2).                                           % agents wanted, p
 ```
 
 To spawn, a terminal sends the character and its candidate cells (computed
-from its view of the board); the world places the cursor on the first
-candidate holding no cursor and writes the character's state there. If
-none is free the terminal has no cursor and may try again.
+from its view of the board). Placing a cursor and writing the cell under it
+are one atomic act: the world places the cursor on the first candidate
+holding no cursor (and satisfying the request's condition, if any) and
+writes the character's state there, or does neither. If no candidate
+works, the terminal has no cursor and may try again. Spawning is its own
+permission, apart from writing cells, so a visitor who cannot write cells
+can still spawn.
+
+Who spawns:
+
+1. **Terminal timers** may spawn automatically (a respawn). Allowed, but
+   discouraged: permadeath is the favoured design. An agent driving that
+   terminal benefits, but does not cause it.
+2. **People** choose a character from a menu when they connect a terminal,
+   and again when their cursor is removed while they stay connected.
+3. **Agent assignment:** whoever runs the world (locally, or a client in
+   simultaneous networked play) may create a pseudoterminal for an agent
+   and spawn it, within the budget (`agents/2`). This is the assigner's
+   act, not any terminal's or agent's.
+4. **The trainer** takes the person's place: it chooses a character and
+   spawns it.
+5. **Attract mode** does the same locally.
+
+In 4 and 5 the choice is among characters whose starting state a policy
+plays (`drive/3`), so every character with an actor-critic is trained
+without the designer saying how the trainer should choose.
 
 Death is the removal of a terminal's cursor, and it is final for that
 character: there is no respawn and no lives meter. Lives, if a game wants
@@ -154,13 +178,19 @@ them, are simulation state: a caught player is disabled for a while and
 recovers where it stands, losing a life in its state, and with none left
 its cursor is removed and its remains stay on the board. A person whose
 cursor is removed goes back to choosing a character; an agent's episode
-ends there, and its host may spawn another agent of that character, within
-the budget.
+ends there, and its assigner decides whether to assign another.
 
-`remove_cursor_if_unresponsive(Seconds)` is sugar for a terminal timer that
-removes the cursor once it has stood on a state with no key-responding
-clause for that long (the delay lets a briefly disabled character recover).
-It is ordinary terminal logic, written out by the compiler.
+A terminal that is still connected keeps viewing after its cursor is
+removed (its character died there). A terminal that disconnects, or is
+disconnected after staying silent (the terminal warns first), loses its
+cursor too; its character's cell is then idle and, if the state has idle
+clauses, goes on as an uncontrolled drifter.
+
+`remove_cursor_if_unresponsive` is sugar for a terminal timer that removes
+the cursor when it stands on a state with no key-responding clause, unless
+`may_be_unresponsive(S)` says that state is expected to recover (a
+stunned player). It is ordinary terminal logic, written out by the
+compiler.
 
 ### Terminal timers
 
@@ -231,7 +261,7 @@ turn-taking runtime, the dungeon's turn-based play, `models/test/turns.pl`).
 | reaction bodies, changed | `gain/2` goes to the terminal at A |
 | terminal scripts, new | `self/1`, `removed/1`, `cursor_at/3`, `spray/6` |
 | terminal scripts, changed | `measure/3`, `gain/3`, `locate/3` (terminal id first) |
-| declarations, new | `character/2`, `spawn/3`, `agents/2`, `key_timing/3`, `spectators/1`, `remove_cursor_if_unresponsive/1` |
+| declarations, new | `character/2`, `spawn/3`, `agents/2`, `key_latch/2`, `spectators/1`, `remove_cursor_if_unresponsive/0`, `may_be_unresponsive/1` |
 | declarations, changed | `icon/3` (options), `happen/3` (`world(N)`, `terminal(N)`), `reward/2` (policy, meter), `view/2`, `sight/2`, `remember/1` (per state) |
 | removed | `key/3`, `keypress/3`, `dir/3`, `faces/2`, `input/2`, `input_key/2`, `move/1`, `rotate/2,3`, `playing/1`, `turns/1` |
 
@@ -269,7 +299,8 @@ character(explorer, player(3, 3)).
 spawn(explorer, X, Y) :- member(X-Y, [2-2, 3-2, 2-3, 3-3]).
 meter(gems, stock(0, 0, 999)).                                % a score
 meter(left, count(gem)).
-remove_cursor_if_unresponsive(5).
+remove_cursor_if_unresponsive.
+may_be_unresponsive(stunned(_, _)).
 happen(inf, world(won), 20) :- count_type(gem, 0), finish('Every gem collected').
 drive(gem_seeker, player(_, _), []).
 reward(gem_seeker, gems).
@@ -300,7 +331,7 @@ the dungeon becomes real-time.
    corner check; side effects as terminal messages; terminal and world
    timers; characters, spawning, the sugar; `icon/3` with options;
    rejection of everything removed.
-5. Runtime: terminals (cursor, meters, keys with latches and cooldowns,
+5. Runtime: terminals (cursor, meters, keys with latches,
    timers, memory), key clauses at cursor sites, cursor exclusivity,
    conditional requests, the line spray, characters and the agent budget.
 6. Models migrated; the corridor and gems retrained; agents start from the
