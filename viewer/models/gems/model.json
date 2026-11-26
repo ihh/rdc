@@ -119,11 +119,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":1,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["4", "1", "1", "4",  [],  ["player" ] ],  ["4", "2", "1", "4",  [ ["gems", 1 ] ],  ["player" ] ] ]
 	  }
 	],
-	"goal":"act(player,go(1),1)",
+	"goal":"keypress(player,go(1),1)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -139,11 +139,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":2,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["4", "1", "1", "4",  [],  ["player" ] ],  ["4", "2", "1", "4",  [ ["gems", 1 ] ],  ["player" ] ] ]
 	  }
 	],
-	"goal":"act(player,go(2),2)",
+	"goal":"keypress(player,go(2),2)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -159,11 +159,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":0,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["4", "1", "1", "4",  [],  ["player" ] ],  ["4", "2", "1", "4",  [ ["gems", 1 ] ],  ["player" ] ] ]
 	  }
 	],
-	"goal":"act(player,go(0),0)",
+	"goal":"keypress(player,go(0),0)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -179,11 +179,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":3,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["4", "1", "1", "4",  [],  ["player" ] ],  ["4", "2", "1", "4",  [ ["gems", 1 ] ],  ["player" ] ] ]
 	  }
 	],
-	"goal":"act(player,go(3),3)",
+	"goal":"keypress(player,go(3),3)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -199,11 +199,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":2,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["4", "1", "4", "3",  [ ["stones", -1 ] ],  [] ] ]
 	  }
 	],
-	"goal":"act(player,drop(2),2)",
+	"goal":"keypress(player,drop(2),2)",
 	"guard": {"kind":"pressed"},
 	"key":"a"
       },
@@ -213,11 +213,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":0,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["4", "1", "4", "3",  [ ["stones", -1 ] ],  [] ] ]
 	  }
 	],
-	"goal":"act(player,drop(0),0)",
+	"goal":"keypress(player,drop(0),0)",
 	"guard": {"kind":"pressed"},
 	"key":"d"
       },
@@ -227,11 +227,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":1,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["4", "1", "4", "3",  [ ["stones", -1 ] ],  [] ] ]
 	  }
 	],
-	"goal":"act(player,drop(1),1)",
+	"goal":"keypress(player,drop(1),1)",
 	"guard": {"kind":"pressed"},
 	"key":"s"
       },
@@ -241,11 +241,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":3,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["4", "1", "4", "3",  [ ["stones", -1 ] ],  [] ] ]
 	  }
 	],
-	"goal":"act(player,drop(3),3)",
+	"goal":"keypress(player,drop(3),3)",
 	"guard": {"kind":"pressed"},
 	"key":"w"
       }
@@ -425,7 +425,7 @@
   "tools": {"explicit_palette":true, "particles": []},
   "unfolding": [
     "clause 2 (line 13): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 3 (line 31): unfolded action/6 into 1 branch(es), est. table 993 -> 36"
+    "clause 3 (line 31): unfolded command/6 into 1 branch(es), est. table 993 -> 36"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

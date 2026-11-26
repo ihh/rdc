@@ -263,7 +263,7 @@
 	  {
 	    "cursor":"player",
 	    "dir":1,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["21", "5", "57", "45",  [ ["moves", 1 ] ],  [] ],
 	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
@@ -276,7 +276,7 @@
 	    ]
 	  }
 	],
-	"goal":"act(player,go(1),1)",
+	"goal":"keypress(player,go(1),1)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -292,7 +292,7 @@
 	  {
 	    "cursor":"player",
 	    "dir":2,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["21", "5", "89", "77",  [ ["moves", 1 ] ],  [] ],
 	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
@@ -305,7 +305,7 @@
 	    ]
 	  }
 	],
-	"goal":"act(player,go(2),2)",
+	"goal":"keypress(player,go(2),2)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -321,7 +321,7 @@
 	  {
 	    "cursor":"player",
 	    "dir":0,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["21", "5", "25", "13",  [ ["moves", 1 ] ],  [] ],
 	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
@@ -334,7 +334,7 @@
 	    ]
 	  }
 	],
-	"goal":"act(player,go(0),0)",
+	"goal":"keypress(player,go(0),0)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -350,7 +350,7 @@
 	  {
 	    "cursor":"player",
 	    "dir":3,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["21", "5", "121", "109",  [ ["moves", 1 ] ],  [] ],
 	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
@@ -363,7 +363,7 @@
 	    ]
 	  }
 	],
-	"goal":"act(player,go(3),3)",
+	"goal":"keypress(player,go(3),3)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -379,14 +379,14 @@
 	  {
 	    "cursor":"player",
 	    "dir":2,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
 	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
 	    ]
 	  }
 	],
-	"goal":"act(player,drop(2),2)",
+	"goal":"keypress(player,drop(2),2)",
 	"guard": {"kind":"pressed"},
 	"key":"a"
       },
@@ -396,14 +396,14 @@
 	  {
 	    "cursor":"player",
 	    "dir":0,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
 	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
 	    ]
 	  }
 	],
-	"goal":"act(player,drop(0),0)",
+	"goal":"keypress(player,drop(0),0)",
 	"guard": {"kind":"pressed"},
 	"key":"d"
       },
@@ -413,14 +413,14 @@
 	  {
 	    "cursor":"player",
 	    "dir":1,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
 	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
 	    ]
 	  }
 	],
-	"goal":"act(player,drop(1),1)",
+	"goal":"keypress(player,drop(1),1)",
 	"guard": {"kind":"pressed"},
 	"key":"s"
       },
@@ -430,14 +430,14 @@
 	  {
 	    "cursor":"player",
 	    "dir":3,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
 	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
 	    ]
 	  }
 	],
-	"goal":"act(player,drop(3),3)",
+	"goal":"keypress(player,drop(3),3)",
 	"guard": {"kind":"pressed"},
 	"key":"w"
       }
@@ -725,7 +725,7 @@
     "clause 3 (line 27): unfolded move/1 into 1 branch(es), est. table 33 -> 33",
     "clause 4 (line 28): unfolded settled/1 into 4 branch(es), est. table 156 -> 135",
     "clause 5 (line 31): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 6 (line 84): unfolded action/6 into 1 branch(es), est. table 15,408 -> 36"
+    "clause 6 (line 84): unfolded command/6 into 1 branch(es), est. table 15,408 -> 36"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

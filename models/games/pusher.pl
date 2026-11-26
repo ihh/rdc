@@ -3,7 +3,7 @@
 % a push is an impulse given to the box, which then moves if the cell beyond
 % it is free, and the player follows into the vacated cell (a reaction that
 % moves the cursor with move/2). Wanderers take the
-% player's own kind of walking action at random; one that bumps into the
+% player's own kind of walking command at random; one that bumps into the
 % player catches them. Three lives; WASD drops a block, from a small stock,
 % to fence the wanderers out.
 
@@ -71,22 +71,22 @@ overwrites(wall, c(_, none)).
 overwrites(c(G, _), c(G, none)).                % objects go on empty floor of their tile
 
 % blocks, dropped by the player from a stock of three that refills slowly
-action(drop(D), D, c(G, player), c(plain, none), c(G, player), c(plain, block)) :-
+command(drop(D), D, c(G, player), c(plain, none), c(G, player), c(plain, block)) :-
     tile(G), direction(D), gain(blocks, -1).
 
 % walking (by key; every move counts), and wandering (by a reaction, below)
-action(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player)) :-
+command(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player)) :-
     tile(G), tile(H), direction(D), gain(moves, 1), move(player).
-action(go(D), D, c(G, player), c(H, box), c(G, wait(D)), c(H, imp(D))) :-
+command(go(D), D, c(G, player), c(H, box), c(G, wait(D)), c(H, imp(D))) :-
     tile(G), tile(H), direction(D), gain(moves, 1).
-action(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker)) :-
+command(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker)) :-
     tile(G), tile(H), direction(D).
-r(A, B, C, D, 0.5) :- A = c(_, walker), action(wander, _, A, B, C, D).   % wanderers take it at random
+r(A, B, C, D, 0.5) :- A = c(_, walker), command(wander, _, A, B, C, D).   % wanderers take it at random
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
-key(K, all([latest([up, down, left, right]), repeat(180, 90)]), act(player, go(D), D)) :- key_dir(K, D).
+key(K, all([latest([up, down, left, right]), repeat(180, 90)]), keypress(player, go(D), D)) :- key_dir(K, D).
 drop_key(d, 0). drop_key(s, 1). drop_key(a, 2). drop_key(w, 3).
-key(K, pressed, act(player, drop(D), D)) :- drop_key(K, D).
+key(K, pressed, keypress(player, drop(D), D)) :- drop_key(K, D).
 
 
 meter(boxes, count(c(plain, box))).
@@ -99,7 +99,7 @@ show(lives, pips(3, '#5fd3e8'), 'LIVES', bottom_left).
 show(blocks, pips(3, '#c9b99a'), 'BLOCKS', bottom_right).
 
 % the board, from rows of characters (models/lib/rows.pl)
-include('../lib/game.pl').   % act/3
+include('../lib/game.pl').   % keypress/3
 include('../lib/rows.pl').   % draw_rows/1
 world_size(16, 16).
 begin :- rows(Rows), draw_rows(Rows).

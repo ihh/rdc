@@ -5,9 +5,9 @@
 
 Like the painting tools (rd_tools), the game layer edits the board between
 simulation slices and compiles to metadata in model.json. model.wasm and the
-law of the simulation are unchanged. An action is an ordinary relation the
+law of the simulation are unchanged. A command is an ordinary relation the
 model defines: an NPC's reaction calls it, and a key's goal applies it at a
-cursor (act/3 in models/lib/game.pl); the player is a state without such
+cursor (keypress/3 in models/lib/game.pl); the player is a state without such
 reactions. runtime/rd_game.mjs runs the tick loop, and rd_play runs the
 triggers' Prolog while the game is played.
 
@@ -33,7 +33,7 @@ gain(Meter, N)                        add N to a meter (also in reactions: when 
                                       are different events)
 move(Cursor)                          in a reaction: when that outcome fires on the
                                       cursor's site, the cursor moves to the other (in
-                                      a trigger, under act/3: likewise, for its two cells)
+                                      a trigger, under keypress/3: likewise, for its two cells)
 say(Text)                             a message the player must acknowledge; the world runs
 pause(Text)                           likewise, and the world waits until it is acknowledged
 finish(Text)                          the game ends, showing Text

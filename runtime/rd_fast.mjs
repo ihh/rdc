@@ -58,8 +58,8 @@ export function runFast(prog, env) {
         case 'place': out.push(['place', s.cursor, ev(s.x), ev(s.y)]); break;
         case 'gain': out.push(['gain', s.meter, ev(s.n)]); break;
         case 'say': case 'pause': case 'finish': out.push([s.op, s.text]); break;
-        case 'act': {
-          // act/3 (models/lib/game.pl): the first answer of action/6 for the
+        case 'keypress': {
+          // keypress/3 (models/lib/game.pl): the first answer of command/6 for the
           // cursor's cell and its neighbour, its gains and moves, then the writes
           const p = env.locate(s.cursor); if (!p) return null;
           const [dx, dy] = env.offsets[s.dir], [x, y] = p, x2 = x + dx, y2 = y + dy;

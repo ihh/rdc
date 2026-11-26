@@ -882,7 +882,7 @@ setting.
 ### Editor and REPL
 
 The source editor highlights Prolog (rdc's own words, such as `r`, `cell`,
-`action` and `key`, in their own colour) and numbers its lines. A compile that
+`key` and `gain`, in their own colour) and numbers its lines. A compile that
 fails at a line (a syntax error, or a rejection naming a clause) marks the
 line in the gutter, selects it and scrolls to it; "go to line" in the message
 does the same. Below it, `?-` runs a query in the browser compiler against the
@@ -937,20 +937,20 @@ The game layer, like the painting tools, edits the board between simulation
 slices and leaves `model.wasm` unchanged (spec section H; design study in
 `spec/game-layer-design.md`). `models/games/pusher.pl` is a playable example,
 listed first in the viewer: arrow keys push boxes onto goals while wanderers,
-whose own rule takes the same kind of walking action at random, roam the
+whose own rule takes the same kind of walking command at random, roam the
 floor.
 
 ```prolog
-action(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player)) :-
+command(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player)) :-
     tile(G), tile(H), direction(D), move(player).   % a named two-cell rewrite; the cursor goes along
-action(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker)) :-
+command(wander, D, c(G, walker), c(H, none), c(G, none), c(H, walker)) :-
     tile(G), tile(H), direction(D).
 r(A, B, C, D, 0.5) :-                               % an NPC: a reaction calling its action
-    A = c(_, walker), action(wander, _, A, B, C, D).
+    A = c(_, walker), command(wander, _, A, B, C, D).
 r(c(G, wait(_)), c(H, none), c(G, none), c(H, player), 12.5) :-
     move(player).                                   % after a push, the player steps into the gap
-key(K, all([latest([up, down, left, right]), repeat(180, 90)]), act(player, go(D), D)) :-
-    key_dir(K, D).                                  % a key's goal applies the action at the cursor
+key(K, all([latest([up, down, left, right]), repeat(180, 90)]), keypress(player, go(D), D)) :-
+    key_dir(K, D).                                  % a key's goal applies the command at the cursor
 meter(boxes, count(c(plain, box))).
 world_size(16, 16).
 begin :- rows(Rows), draw_rows(Rows).               % when the game starts
@@ -981,7 +981,7 @@ The bodies games write most often never reach Prolog. The pattern compiler
 (`lib/rd_pattern.pl`) turns a trigger whose body is a straight line of
 deterministic steps (find a cursor, read a cell there with a pattern, test a
 meter or a count, compute, write, place, gain, show a message, or apply an
-action with `act/3`) into a small program the game runs in JavaScript
+command with `keypress/3`) into a small program the game runs in JavaScript
 (`runtime/rd_fast.mjs`). A variable bound by a read pattern becomes a table
 from the code read, and a call to a pure predicate with one answer is
 evaluated at compile time. Every happen/3 clause and key goal of the bundled
@@ -1013,7 +1013,7 @@ seen through `view(player, 7)` and drawn with icons (`icon(gem,
 'lorc/cut-diamond', '#7fd4ff')`, from game-icons.net under CC BY 3.0, fetched
 from a fixed commit of their repository); hunters that crawl along their
 heading (a reaction calling their action, with `dir/3` weights facing the
-heading); stones dropped with WASD, an ordinary action that spends from a
+heading); stones dropped with WASD, an ordinary command that spends from a
 stock meter (`gain(stones, -1)` in its body, refused when the stock is
 empty), refilled by a trigger (`happen(inf, stones, 0.25) :- gain(stones,
 1).`); and three lives, a stock meter that the catching reaction takes from
@@ -1043,9 +1043,9 @@ clock of shape 1 gives exponential waits, so a player can update at an NPC's
 rate with a clock computed from that rate in Prolog. It is drawn with line of sight
 (`sight/2`, `transparent/1`, `remember/1`) and icons that turn with their
 heading (`rotate/3`). Space fires a bolt the way you face: four bindings,
-`key(space, pressed, act(player, fire, D)) :- direction(D)`, of which only the
-one for your heading finds a `fire` action. An action is an ordinary
-relation the model defines; `act(Cursor, Name, Dir)` (`models/lib/game.pl`,
+`key(space, pressed, keypress(player, fire, D)) :- direction(D)`, of which only the
+one for your heading finds a `fire` command. A command is an ordinary
+relation the model defines; `keypress(Cursor, Name, Dir)` (`models/lib/game.pl`,
 plain Prolog) applies its first answer at the cursor, so a player's edit is a
 two-cell rewrite the kernel could make itself, and an NPC of the same kind can
 do anything a player can. A key's goal can be any trigger, and the answers of
@@ -1063,17 +1063,17 @@ follow the hex geometry.
 
 A cursor is a site held by the layer, independent of the state there. It
 moves when an outcome whose proof called `move(Cursor)` happens on its site,
-in a reaction or an action applied by `act/3`: on one of the two sites, it moves to
+in a reaction or a command applied by `keypress/3`: on one of the two sites, it moves to
 the other. A firing elsewhere leaves it alone, so an NPC that shares the
-player's action does not drag the cursor. `place/3` in a trigger also moves
+player's command does not drag the cursor. `place/3` in a trigger also moves
 it. Like gains, moves are part of an outcome's identity. The kernel keeps
 each cursor's site in module memory and moves it as such outcomes fire, so a
 cursor follows every hop within a slice (the attempt's two sites go to two
 globals before each firing, only in modules that use `move/1`). There is no
 notion of control in the simulation: an NPC is a state whose own reactions
-call its actions, and the player is a state of its own kind (`walker(me)`
+call its commands, and the player is a state of its own kind (`walker(me)`
 beside `walker(npc)`) without them, written in ordinary Prolog.
-`runtime/rd_game.mjs` runs the tick loop (input, actions, simulation to the
+`runtime/rd_game.mjs` runs the tick loop (input, key goals, simulation to the
 tick's end with the triggers' clocks ringing on the way, gains, meters) at 60
 ticks a second and has no DOM code.
 
@@ -1086,9 +1086,9 @@ are different events: their rates add, and a firing commits to one of them,
 with its gains (`( gain(m, 1) ; gain(m, 2) )` scores 1 or 2 at random). The
 kernel adds the gains to counters when such an outcome fires (6 instructions
 per gain, only for those outcomes; models without `gain/2` compile to the same
-bytes as before), and the game layer collects them after each slice. In an
-action, `gain(bolts, -1)` spends a bolt, and the action is refused when the
-stock is empty.
+bytes as before), and the game layer collects them after each slice. In a
+command, `gain(bolts, -1)` spends a bolt, and the key press does nothing when
+the stock is empty.
 
 ## Pure Prolog simulator
 

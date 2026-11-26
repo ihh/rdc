@@ -97,7 +97,7 @@ run_body(M, Body, Es) :-
 
 effect_json(_, gain(Me, N), ["gain", MS, N]) :- !,
     ( atom(Me), number(N) -> atom_string(Me, MS) ; rd_error(gain_needs_a_meter_and_a_number, gain(Me, N)) ).
-effect_json(_, move(_), none) :- !.                    % no two cells (outside act/3)
+effect_json(_, move(_), none) :- !.                    % no two cells (outside keypress/3)
 effect_json(_, move(Cu, p(X, Y, X2, Y2)), ["move", CS, X, Y, X2, Y2]) :- !, atom_string(Cu, CS).
 effect_json(CT, write(X, Y, S), ["write", X, Y, CS]) :- !,
     ( integer(X), integer(Y) -> true ; rd_error(write_needs_a_site, write(X, Y, S)) ),

@@ -136,7 +136,7 @@ export class Game {
         c.site = i; c.lost = false; break;
       }
       case 'gain': this.add(e[1], e[2]); break;
-      case 'move': {                    // act/3: a cursor on one of the two cells moves to the other
+      case 'move': {                    // keypress/3: a cursor on one of the two cells moves to the other
         const c = this.byId.get(e[1]), i = this.siteAt(e[2], e[3]), j = this.siteAt(e[4], e[5]);
         if (c && !c.lost) c.site = c.site === i ? j : c.site === j ? i : c.site;
         break;

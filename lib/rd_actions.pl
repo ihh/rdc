@@ -5,9 +5,9 @@
 
 They compile to metadata (lib/rd_game.pl) or run as triggers while the game
 is played (lib/rd_play.pl); the reactions never see them. Everything else a
-game does is ordinary Prolog: an action, for instance, is a relation the
+game does is ordinary Prolog: a command, for instance, is a relation the
 model defines, which an NPC's reaction calls and a key's goal applies at a
-cursor (act/3 in models/lib/game.pl).
+cursor (keypress/3 in models/lib/game.pl).
 */
 
 game_pred(key/3). game_pred(key_code/2). game_pred(paint/3).

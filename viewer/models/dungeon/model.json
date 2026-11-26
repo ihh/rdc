@@ -199,7 +199,7 @@
 	  {
 	    "cursor":"player",
 	    "dir":1,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["3", "2", "1", "11",  [ ["gold", 1 ] ],  ["player" ] ],
 	      ["3", "4", "11", "4",  [],  [] ],
@@ -268,7 +268,7 @@
 	    ]
 	  }
 	],
-	"goal":"act(player,go(1),1)",
+	"goal":"keypress(player,go(1),1)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -284,7 +284,7 @@
 	  {
 	    "cursor":"player",
 	    "dir":2,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["3", "2", "1", "19",  [ ["gold", 1 ] ],  ["player" ] ],
 	      ["3", "4", "19", "4",  [],  [] ],
@@ -353,7 +353,7 @@
 	    ]
 	  }
 	],
-	"goal":"act(player,go(2),2)",
+	"goal":"keypress(player,go(2),2)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -369,7 +369,7 @@
 	  {
 	    "cursor":"player",
 	    "dir":0,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["3", "2", "1", "3",  [ ["gold", 1 ] ],  ["player" ] ],
 	      ["3", "4", "3", "4",  [],  [] ],
@@ -438,7 +438,7 @@
 	    ]
 	  }
 	],
-	"goal":"act(player,go(0),0)",
+	"goal":"keypress(player,go(0),0)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -454,7 +454,7 @@
 	  {
 	    "cursor":"player",
 	    "dir":3,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [
 	      ["3", "2", "1", "27",  [ ["gold", 1 ] ],  ["player" ] ],
 	      ["3", "4", "27", "4",  [],  [] ],
@@ -523,7 +523,7 @@
 	    ]
 	  }
 	],
-	"goal":"act(player,go(3),3)",
+	"goal":"keypress(player,go(3),3)",
 	"guard": {
 	  "kind":"all",
 	  "of": [
@@ -539,11 +539,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":0,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["3", "1", "3", "6",  [ ["bolts", -1 ] ],  [] ] ]
 	  }
 	],
-	"goal":"act(player,fire,0)",
+	"goal":"keypress(player,fire,0)",
 	"guard": {"kind":"pressed"},
 	"key":"space"
       },
@@ -553,11 +553,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":1,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["11", "1", "11", "14",  [ ["bolts", -1 ] ],  [] ] ]
 	  }
 	],
-	"goal":"act(player,fire,1)",
+	"goal":"keypress(player,fire,1)",
 	"guard": {"kind":"pressed"},
 	"key":"space"
       },
@@ -567,11 +567,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":2,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["19", "1", "19", "22",  [ ["bolts", -1 ] ],  [] ] ]
 	  }
 	],
-	"goal":"act(player,fire,2)",
+	"goal":"keypress(player,fire,2)",
 	"guard": {"kind":"pressed"},
 	"key":"space"
       },
@@ -581,11 +581,11 @@
 	  {
 	    "cursor":"player",
 	    "dir":3,
-	    "op":"act",
+	    "op":"keypress",
 	    "table": [ ["27", "1", "27", "30",  [ ["bolts", -1 ] ],  [] ] ]
 	  }
 	],
-	"goal":"act(player,fire,3)",
+	"goal":"keypress(player,fire,3)",
 	"guard": {"kind":"pressed"},
 	"key":"space"
       }
@@ -797,7 +797,7 @@
     "clause 5.1 (line 26): unfolded gain/2 into 1 branch(es), est. table 33 -> 33",
     "clause 5 (line 26): unfolded slow/2 into 1 branch(es), est. table 33 -> 33",
     "clause 6.4 (line 54): unfolded slow/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 6 (line 54): unfolded action/6 into 1 branch(es), est. table 993 -> 36"
+    "clause 6 (line 54): unfolded command/6 into 1 branch(es), est. table 993 -> 36"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

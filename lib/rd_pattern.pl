@@ -7,7 +7,7 @@ A trigger (happen/3, key/3, paint/3) runs in Prolog while the game is played
 (rd_play), about 0.1 ms a run. The bodies games write most often are
 straight lines of deterministic steps: find a cursor, read the cell there,
 test a meter or a count, compute, write, place, gain, show a message, or
-apply an action at a cursor (act/3). compile_trigger/4 turns such a body
+apply a command at a cursor (keypress/3). compile_trigger/4 turns such a body
 into a program the game runs in JavaScript (runtime/rd_fast.mjs) without
 Prolog; any other body fails here and runs in Prolog as before.
 
@@ -24,7 +24,7 @@ Steps (JSON):
   locate(cursor, x, y)  read(x, y, codes, reg)  measure(meter, reg)
   count(codes, reg)  set(reg, expr)  test(op, expr, expr)
   write(x, y, code)  place(cursor, x, y)  gain(meter, expr)
-  say/pause/finish(text)  act(cursor, name, dir, table)
+  say/pause/finish(text)  keypress(cursor, name, dir, table)
 Expressions: {k:num, v}, {k:reg, r}, {k:op, op, a, b}, {k:tab, r, map}.
 A code: {k:code, v} or {k:tab, r, map}.
 */
@@ -110,9 +110,9 @@ step(gain(Me, N), C, E0, E0, [_{op: "gain", meter: MS, n: NJ}]) :- !,
 step(G, _, E0, E0, [_{op: KS, text: TS}]) :-
     G =.. [K, T], memberchk(K, [say, pause, finish]), !,
     ground(T), atom_string(K, KS), format(string(TS), '~w', [T]).
-step(act(Cu, Name, D), C, E0, E0, [_{op: "act", cursor: CS, dir: D, table: Tab}]) :- !,
+step(keypress(Cu, Name, D), C, E0, E0, [_{op: "keypress", cursor: CS, dir: D, table: Tab}]) :- !,
     atom(Cu), ground(Name), integer(D), atom_string(Cu, CS),
-    library_act(C), action_table(C, Name, D, Tab).
+    library_keypress(C), command_table(C, Name, D, Tab).
 step(true, _, E, E, []) :- !.
 % a pure predicate whose arguments are known (or free) now, with one answer
 step(G, c(Model, M, _), E0, E1, []) :-
@@ -191,24 +191,24 @@ derived_table(T, R, P, c(Model, M, CT), Kind, _{k: "tab", r: R, map: Map}) :-
     Pairs \== [],
     maplist([K-V, K1-V]>>atom_string(K1, K), Pairs, Pairs0), dict_pairs(Map, map, Pairs0).
 
-% act/3 is the library's (models/lib/game.pl), unchanged
-library_act(c(Model, _, _)) :-
+% keypress/3 is the library's (models/lib/game.pl), unchanged
+library_keypress(c(Model, _, _)) :-
     model_hclauses(Model, hclauses(HCs, _)),
-    findall(H-B, ( member(hc(H, B, _), HCs), functor(H, act, 3) ), [H0-B0]),
-    copy_term(H0-B0, act(Cu, Name, D)-B1),
+    findall(H-B, ( member(hc(H, B, _), HCs), functor(H, keypress, 3) ), [H0-B0]),
+    copy_term(H0-B0, keypress(Cu, Name, D)-B1),
     B1 = (locate(Cu, X, Y), offset(D, d(DX, DY)), X2 is X + DX, Y2 is Y + DY,
           read(X, Y, A), read(X2, Y2, B), '$cells'(X, Y, X2, Y2),
-          once(action(Name, D, A, B, C, E)),
+          once(command(Name, D, A, B, C, E)),
           ( C == A, E == B -> true ; write(X, Y, C), write(X2, Y2, E) )),
     var(A), var(B), var(C), var(E).
 
-% The model's action(Name, D, A, B, C, E): the first answer for each (A, B),
+% The model's command(Name, D, A, B, C, E): the first answer for each (A, B),
 % with its gains and moves, as [[a, b, c, e, gains, moves], ...]
-action_table(c(Model, M, CT), Name, D, Tab) :-
+command_table(c(Model, M, CT), Name, D, Tab) :-
     run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
     findall([AS, BS, CS, ES, Gs, Mvs],
             ( member(A, Ss), member(B, Ss),
-              once(( catch(run_bounded(Model, ( with_effects(M:action(Name, D, A, B, C, E), Es), ground(C-E) ), act), _, fail) )),
+              once(( catch(run_bounded(Model, ( with_effects(M:command(Name, D, A, B, C, E), Es), ground(C-E) ), act), _, fail) )),
               \+ ( member(X, Es), X \= gain(_, _), X \= move(_) ),
               maplist([S, SS]>>( encode(CT, S, Co), number_string(Co, SS) ), [A, B, C, E], [AS, BS, CS, ES]),
               findall([MS, N], ( member(gain(Me, N), Es), atom_string(Me, MS) ), Gs),

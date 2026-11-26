@@ -1,4 +1,4 @@
-// The game layer: keys and guards, key goals applying actions (act/3) at the cursor, NPCs in plain
+// The game layer: keys and guards, key goals applying actions (keypress/3) at the cursor, NPCs in plain
 // Prolog, gain/2 and move/1 (counted and tracked by every kernel), meters, endings, the
 // push whose reaction moves the cursor, respawn, and the compile-time
 // rejections. tests/test_game.mjs OUT_GAME OUT_PUSHER
@@ -345,8 +345,8 @@ const R = 'ArrowRight', U = 'ArrowUp';
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-walk-'));
   fs.writeFileSync(`${tmp}/walk.pl`, [
     'cell(empty). cell(walker).',
-    'action(step, D, walker, empty, empty, walker) :- direction(D).',
-    'r(A, B, C, D, 0.5) :- A = walker, action(step, _, A, B, C, D).', ''].join('\n'));
+    'command(step, D, walker, empty, empty, walker) :- direction(D).',
+    'r(A, B, C, D, 0.5) :- A = walker, command(step, _, A, B, C, D).', ''].join('\n'));
   const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/walk.pl`, `${tmp}/walk`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const meta = JSON.parse(fs.readFileSync(`${tmp}/walk/model.json`));
@@ -534,6 +534,11 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('tallypair', base + 'twice(N) :- tally(a, N).\nr(a, b(0), a, a, R) :- twice(N), R is N.\n', 'line(3,r(a,b(0)');   // tally_outside_a_site_reaction, with the line
   reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });
+}
+// every happen/3 clause and key goal of the bundled games compiles (rd_pattern)
+for (const dir of [pusherDir, gemsDir]) {
+  const g = JSON.parse(fs.readFileSync(`${dir}/model.json`)).game;
+  assert.ok(g.triggers.every(t => t.fast) && g.keys.every(k => k.fast), `${dir}: every trigger and key goal compiled`);
 }
 const checks = games.reduce((n, g) => n + (g.fastChecks || 0), 0);
 assert.ok(checks > 1000, `straight-line programs checked against Prolog: ${checks}`);

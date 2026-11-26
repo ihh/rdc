@@ -1,6 +1,6 @@
 % Gems: collect every gem in a generated cave while hunters roam it. You see
 % only the cells around you (view/2), drawn as icons. Hunters crawl along
-% their heading (a reaction calling their action) and turn at random; one that
+% their heading (a reaction calling their command) and turn at random; one that
 % faces you catches you. WASD drops a stone that blocks them, from a small
 % stock that refills slowly. Three lives.
 
@@ -24,19 +24,19 @@ icon(h(_), 'lorc/ghost', '#e07ae6').
 
 % --- game layer ---------------------------------------------------------
 
-action(go(D), D, player, floor, floor, player) :- direction(D), move(player).
-action(go(D), D, player, gem, floor, player) :- direction(D), gain(gems, 1), move(player).
-action(crawl, D, h(D), floor, floor, h(D)) :- direction(D).
+command(go(D), D, player, floor, floor, player) :- direction(D), move(player).
+command(go(D), D, player, gem, floor, player) :- direction(D), gain(gems, 1), move(player).
+command(crawl, D, h(D), floor, floor, h(D)) :- direction(D).
 dir(h(D), D, 1). dir(h(_), _, 0).               % hunters act toward their heading
-r(A, B, C, D, 0.5) :- A = h(_), action(crawl, _, A, B, C, D).   % 2 a unit, all on the heading's bond
+r(A, B, C, D, 0.5) :- A = h(_), command(crawl, _, A, B, C, D).   % 2 a unit, all on the heading's bond
 
-action(drop(D), D, player, floor, player, stone) :- direction(D), gain(stones, -1).
+command(drop(D), D, player, floor, player, stone) :- direction(D), gain(stones, -1).
 palette(_) :- fail.                             % no free painting
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 drop_key(d, 0). drop_key(s, 1). drop_key(a, 2). drop_key(w, 3).
-key(K, all([latest([up, down, left, right]), repeat(160, 80)]), act(player, go(D), D)) :- key_dir(K, D).
-key(K, pressed, act(player, drop(D), D)) :- drop_key(K, D).
+key(K, all([latest([up, down, left, right]), repeat(160, 80)]), keypress(player, go(D), D)) :- key_dir(K, D).
+key(K, pressed, keypress(player, drop(D), D)) :- drop_key(K, D).
 
 view(player, 7).
 
@@ -73,4 +73,4 @@ scatter(H, _, _, gem) :- H >= 22, H < 24.
 scatter(H, X, Y, h(D)) :- H =:= 24, D is (X + Y) mod 4.
 scatter(H, _, _, floor) :- H > 24.
 
-include('../lib/game.pl').   % act/3
+include('../lib/game.pl').   % keypress/3

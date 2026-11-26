@@ -4,7 +4,7 @@
 % Prolog), so you can watch bolts fly.
 % You see what is in your line of sight (sight/2, transparent/1) and remember
 % what you have seen. Arrow keys move and turn you; space fires a bolt the
-% way you face, from a stock of five. Wolves prowl along their heading (a reaction calling their action)
+% way you face, from a stock of five. Wolves prowl along their heading (a reaction calling their command)
 % and bite what they face. Collect the coins. Icons turn with their heading
 % (rotate/3).
 
@@ -47,18 +47,18 @@ turns(player).                          % the world waits for you at each of you
 clock(me(_), 30, 1.25).                 % ... which come every 1.25 seconds or so
 slow(R0, R) :- R is R0 / 5.             % the world at a fifth of its natural speed
 
-action(go(D), D, me(E), floor, floor, me(D)) :- direction(D), direction(E), move(player).
-action(go(D), D, me(E), coin, floor, me(D)) :- direction(D), direction(E), gain(gold, 1), move(player).
-action(go(D), D, me(E), X, me(D), X) :- direction(D), direction(E), cell(X).   % blocked: turn to face it
-action(prowl, D, wolf(D), floor, floor, wolf(D)) :- direction(D).
-r(A, B, C, D, R) :- A = wolf(_), action(prowl, _, A, B, C, D), slow(0.375, R).   % 1.5 x 1/5 a second, all on the heading's bond
+command(go(D), D, me(E), floor, floor, me(D)) :- direction(D), direction(E), move(player).
+command(go(D), D, me(E), coin, floor, me(D)) :- direction(D), direction(E), gain(gold, 1), move(player).
+command(go(D), D, me(E), X, me(D), X) :- direction(D), direction(E), cell(X).   % blocked: turn to face it
+command(prowl, D, wolf(D), floor, floor, wolf(D)) :- direction(D).
+r(A, B, C, D, R) :- A = wolf(_), command(prowl, _, A, B, C, D), slow(0.375, R).   % 1.5 x 1/5 a second, all on the heading's bond
 
-action(fire, D, me(D), floor, me(D), bolt(D)) :- direction(D), gain(bolts, -1).
+command(fire, D, me(D), floor, me(D), bolt(D)) :- direction(D), gain(bolts, -1).
 palette(_) :- fail.
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
-key(K, all([latest([up, down, left, right]), repeat(220, 110)]), act(player, go(D), D)) :- key_dir(K, D).
-key(space, pressed, act(player, fire, D)) :- direction(D).   % fire is defined only the way you face
+key(K, all([latest([up, down, left, right]), repeat(220, 110)]), keypress(player, go(D), D)) :- key_dir(K, D).
+key(space, pressed, keypress(player, fire, D)) :- direction(D).   % fire is defined only the way you face
 
 sight(player, 8).
 remember(player).
@@ -103,4 +103,4 @@ inside(H, _, _, coin) :- H >= 8, H < 11.
 inside(H, X, Y, wolf(D)) :- H =:= 11, D is (X * 3 + Y) mod 4.
 inside(H, _, _, floor) :- H > 11.
 
-include('../lib/game.pl').   % act/3
+include('../lib/game.pl').   % keypress/3

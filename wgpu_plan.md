@@ -185,8 +185,10 @@ During deterministic evaluation a key is held when its logit is positive.
 The model exposes raw logits so that training code can compute numerically
 stable log probabilities.
 
-Every action needs a key. That is a realistic layer, and harmless: a game
-or a training shim can bind one key per action.
+Every agent action is a key press, and a key is bound to a command (the
+game's two-cell rewrite, applied with keypress/3). That is a realistic
+layer, and harmless: a game or a training shim can bind one key per
+command.
 
 A later extension adds painting: a small head choosing a tool (a built-in
 palette tool, a Prolog tool from paint/3, or none), and a spatial head, a
@@ -373,7 +375,7 @@ same way. Each channel has its own key state (held keys, guard timers, the
 latest key). A key's goal finds the cursor its keyboard plays with a
 built-in goal, playing(Cursor):
 
-    key(K, G, ( playing(C), act(C, go(D), D) )) :- key_dir(K, D).
+    key(K, G, ( playing(C), keypress(C, go(D), D) )) :- key_dir(K, D).
 
 A single-player game is one channel playing the cursor `player`; models
 that name `player` directly keep working. A keyboard joins through a
@@ -413,7 +415,7 @@ workers. The kernel is not the limit (tens of millions of attempts a
 second); triggers, each a run of Prolog (about 0.1 ms), are. The pattern
 compiler (lib/rd_pattern.pl) compiles the common trigger shapes to
 JavaScript so that refills, respawn checks, endings and key goals applying
-an action run without Prolog.
+a command run without Prolog.
 
 ## Open
 

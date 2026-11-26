@@ -220,7 +220,7 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts, HClauses)) :-
     exclude([O]>>(O = directional(_) ; O = world(_) ; O = topology(_)), Options, Options1),
     Opts = [directional(Dirl), world(World), site_clauses(SiteClauses)|Options1],
     findall(t(C, true, 0, []), member(C, WFacts), BuiltinTerms0),
-    % offset(D, d(DX, DY)): each direction's offset, for game code (act/3);
+    % offset(D, d(DX, DY)): each direction's offset, for game code (keypress/3);
     % not counted above as a sign that the reactions use directions
     World = world(_, _, WOffs, _),
     findall(t(offset(D, O), true, 0, []), nth0(D, WOffs, O), OffTerms),
@@ -458,7 +458,7 @@ option_default(Opt, Opts, Default) :-
     ( memberchk(Opt, Opts) -> true ; arg(1, Opt, Default) ).
 
 % The built-in goals, as clauses in every model module. gain/2 and move/1
-% are side effects of a proof, in a reaction, an action or a trigger. The
+% are side effects of a proof, in a reaction, a command or a trigger. The
 % rest belong to triggers (begin/0, happen/3), which run while the game is
 % played: write/3, place/3, say/1, pause/1 and finish/1 are effects, and
 % read/3, locate/3 and measure/2 read the game as it is.
@@ -474,7 +474,7 @@ builtin_clause(locate(Id, X, Y), '$rd_locate'(Id, X, Y)).
 builtin_clause(measure(M, V), '$rd_measure'(M, V)).
 builtin_clause(count_type(P, N), '$rd_count'(P, N)).
 builtin_clause(tally(P, N), '$rd_tally'(P, N)).      % (in a site reaction: neighbours in a state)
-builtin_clause('$cells'(X, Y, X2, Y2), b_setval('$rd_pair', p(X, Y, X2, Y2))).   % (act/3: the two cells move/1 refers to)
+builtin_clause('$cells'(X, Y, X2, Y2), b_setval('$rd_pair', p(X, Y, X2, Y2))).   % (keypress/3: the two cells move/1 refers to)
 builtin_clause('$defer'(T), '$rd_defer'(T)).        % (a reaction's rest, run when it fires)
 builtin_goal(F/A) :- builtin_clause(G, _), functor(G, F, A).
 % the goals that read or change the game (gain/2 and move/1 do neither)
@@ -538,10 +538,10 @@ sum_gains([M-N|T], Out) :-
 '$rd_gain'(M, N) :- rd_effect(gain(M, N)).
 '$rd_move'(C) :-
     ( atom(C) -> true ; rd_error(move_needs_a_cursor, move(C)) ),
-    % in a trigger, the two cells are those act/3 applies the relation to
+    % in a trigger, the two cells are those keypress/3 applies the relation to
     (   board_hook(_) -> ( nb_current('$rd_pair', P), P = p(_, _, _, _) -> rd_effect(move(C, P)) ; true )
     ;   rd_effect(move(C)) ).
-% In a reaction or an action the effects belong to the proof (backtrackable).
+% In a reaction or a command the effects belong to the proof (backtrackable).
 % In a trigger they are performed as Prolog output is, in the order they are
 % called and kept on backtracking, so effects inside forall/2 count.
 :- dynamic trigger_effect/1.
