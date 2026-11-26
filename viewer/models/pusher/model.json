@@ -259,6 +259,23 @@
     "keys": [
       {
 	"code":"ArrowDown",
+	"fast": [
+	  {
+	    "cursor":"player",
+	    "dir":1,
+	    "op":"act",
+	    "table": [
+	      ["21", "5", "57", "45",  [ ["moves", 1 ] ],  [] ],
+	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["21", "7", "57", "47",  [ ["moves", 1 ] ],  [] ],
+	      ["21", "19", "17", "23",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["23", "5", "59", "45",  [ ["moves", 1 ] ],  [] ],
+	      ["23", "17", "19", "21",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["23", "7", "59", "47",  [ ["moves", 1 ] ],  [] ],
+	      ["23", "19", "19", "23",  [ ["moves", 1 ] ],  ["player" ] ]
+	    ]
+	  }
+	],
 	"goal":"act(player,go(1),1)",
 	"guard": {
 	  "kind":"all",
@@ -271,6 +288,23 @@
       },
       {
 	"code":"ArrowLeft",
+	"fast": [
+	  {
+	    "cursor":"player",
+	    "dir":2,
+	    "op":"act",
+	    "table": [
+	      ["21", "5", "89", "77",  [ ["moves", 1 ] ],  [] ],
+	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["21", "7", "89", "79",  [ ["moves", 1 ] ],  [] ],
+	      ["21", "19", "17", "23",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["23", "5", "91", "77",  [ ["moves", 1 ] ],  [] ],
+	      ["23", "17", "19", "21",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["23", "7", "91", "79",  [ ["moves", 1 ] ],  [] ],
+	      ["23", "19", "19", "23",  [ ["moves", 1 ] ],  ["player" ] ]
+	    ]
+	  }
+	],
 	"goal":"act(player,go(2),2)",
 	"guard": {
 	  "kind":"all",
@@ -283,6 +317,23 @@
       },
       {
 	"code":"ArrowRight",
+	"fast": [
+	  {
+	    "cursor":"player",
+	    "dir":0,
+	    "op":"act",
+	    "table": [
+	      ["21", "5", "25", "13",  [ ["moves", 1 ] ],  [] ],
+	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["21", "7", "25", "15",  [ ["moves", 1 ] ],  [] ],
+	      ["21", "19", "17", "23",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["23", "5", "27", "13",  [ ["moves", 1 ] ],  [] ],
+	      ["23", "17", "19", "21",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["23", "7", "27", "15",  [ ["moves", 1 ] ],  [] ],
+	      ["23", "19", "19", "23",  [ ["moves", 1 ] ],  ["player" ] ]
+	    ]
+	  }
+	],
 	"goal":"act(player,go(0),0)",
 	"guard": {
 	  "kind":"all",
@@ -295,6 +346,23 @@
       },
       {
 	"code":"ArrowUp",
+	"fast": [
+	  {
+	    "cursor":"player",
+	    "dir":3,
+	    "op":"act",
+	    "table": [
+	      ["21", "5", "121", "109",  [ ["moves", 1 ] ],  [] ],
+	      ["21", "17", "17", "21",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["21", "7", "121", "111",  [ ["moves", 1 ] ],  [] ],
+	      ["21", "19", "17", "23",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["23", "5", "123", "109",  [ ["moves", 1 ] ],  [] ],
+	      ["23", "17", "19", "21",  [ ["moves", 1 ] ],  ["player" ] ],
+	      ["23", "7", "123", "111",  [ ["moves", 1 ] ],  [] ],
+	      ["23", "19", "19", "23",  [ ["moves", 1 ] ],  ["player" ] ]
+	    ]
+	  }
+	],
 	"goal":"act(player,go(3),3)",
 	"guard": {
 	  "kind":"all",
@@ -305,10 +373,74 @@
 	},
 	"key":"up"
       },
-      {"code":"a", "goal":"act(player,drop(2),2)", "guard": {"kind":"pressed"}, "key":"a"},
-      {"code":"d", "goal":"act(player,drop(0),0)", "guard": {"kind":"pressed"}, "key":"d"},
-      {"code":"s", "goal":"act(player,drop(1),1)", "guard": {"kind":"pressed"}, "key":"s"},
-      {"code":"w", "goal":"act(player,drop(3),3)", "guard": {"kind":"pressed"}, "key":"w"}
+      {
+	"code":"a",
+	"fast": [
+	  {
+	    "cursor":"player",
+	    "dir":2,
+	    "op":"act",
+	    "table": [
+	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
+	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
+	    ]
+	  }
+	],
+	"goal":"act(player,drop(2),2)",
+	"guard": {"kind":"pressed"},
+	"key":"a"
+      },
+      {
+	"code":"d",
+	"fast": [
+	  {
+	    "cursor":"player",
+	    "dir":0,
+	    "op":"act",
+	    "table": [
+	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
+	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
+	    ]
+	  }
+	],
+	"goal":"act(player,drop(0),0)",
+	"guard": {"kind":"pressed"},
+	"key":"d"
+      },
+      {
+	"code":"s",
+	"fast": [
+	  {
+	    "cursor":"player",
+	    "dir":1,
+	    "op":"act",
+	    "table": [
+	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
+	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
+	    ]
+	  }
+	],
+	"goal":"act(player,drop(1),1)",
+	"guard": {"kind":"pressed"},
+	"key":"s"
+      },
+      {
+	"code":"w",
+	"fast": [
+	  {
+	    "cursor":"player",
+	    "dir":3,
+	    "op":"act",
+	    "table": [
+	      ["21", "19", "21", "3",  [ ["blocks", -1 ] ],  [] ],
+	      ["23", "19", "23", "3",  [ ["blocks", -1 ] ],  [] ]
+	    ]
+	  }
+	],
+	"goal":"act(player,drop(3),3)",
+	"guard": {"kind":"pressed"},
+	"key":"w"
+      }
     ],
     "meters": [
       {
@@ -320,7 +452,8 @@
       {"initial":3, "kind":"stock", "max":3, "min":0, "name":"lives"},
       {"initial":3, "kind":"stock", "max":3, "min":0, "name":"blocks"}
     ],
-    "paint":false,
+    "paint_fast": [],
+    "paint_tools": [],
     "rotations":null,
     "show": [
       {
@@ -352,10 +485,60 @@
     "size": [16, 16 ],
     "transparent":null,
     "triggers": [
-      {"owner":"blocks", "rate":0.1, "shape":"inf"},
-      {"owner":"lost", "rate":20, "shape":"inf"},
-      {"owner":"won", "rate":20, "shape":"inf"},
-      {"owner":"respawn", "rate":20, "shape":"inf"}
+      {
+	"fast": [ {"meter":"blocks", "n": {"k":"num", "v":1}, "op":"gain"} ],
+	"owner":"blocks",
+	"rate":0.1,
+	"shape":"inf"
+      },
+      {
+	"fast": [
+	  {"meter":"lives", "op":"measure", "reg":0},
+	  {"a": {"k":"reg", "r":0}, "b": {"k":"num", "v":0}, "op":"test", "test":"=<"},
+	  {"op":"finish", "text":"Caught by a wanderer, with no lives left"}
+	],
+	"owner":"lost",
+	"rate":20,
+	"shape":"inf"
+      },
+      {
+	"fast": [
+	  {"meter":"boxes", "op":"measure", "reg":0},
+	  {"a": {"k":"reg", "r":0}, "b": {"k":"num", "v":0}, "op":"test", "test":"=:="},
+	  {"op":"finish", "text":"Every box is on a goal"}
+	],
+	"owner":"won",
+	"rate":20,
+	"shape":"inf"
+      },
+      {
+	"fast": [
+	  {"cursor":"player", "op":"locate", "x":0, "y":1},
+	  {
+	    "codes": ["11", "9" ],
+	    "op":"read",
+	    "reg":2,
+	    "x": {"k":"reg", "r":0},
+	    "y": {"k":"reg", "r":1}
+	  },
+	  {
+	    "code": {"k":"tab", "map": {"11":"19", "9":"17"}, "r":2},
+	    "op":"write",
+	    "x": {"k":"reg", "r":0},
+	    "y": {"k":"reg", "r":1}
+	  },
+	  {
+	    "code": {"k":"code", "v":"23"},
+	    "op":"write",
+	    "x": {"k":"num", "v":4},
+	    "y": {"k":"num", "v":3}
+	  },
+	  {"cursor":"player", "op":"place", "x": {"k":"num", "v":4}, "y": {"k":"num", "v":3}}
+	],
+	"owner":"respawn",
+	"rate":20,
+	"shape":"inf"
+      }
     ],
     "turns":null,
     "views": []
@@ -451,9 +634,11 @@
   "profile":false,
   "profile_bins":4096,
   "profile_offset":0,
+  "site_reactions":false,
   "source":"pusher.pl",
   "state_bits":7,
   "states":29,
+  "sweep":null,
   "table_bytes":9796,
   "time_mode":null,
   "time_rates": [],

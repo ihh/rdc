@@ -12,7 +12,8 @@ reactions. runtime/rd_game.mjs runs the tick loop, and rd_play runs the
 triggers' Prolog while the game is played.
 
 Triggers (ordinary Prolog, run when the game starts, when a clock rings or
-when a key's guard holds; effects apply if the goal succeeds, all or none):
+when a key's guard holds; effects apply if the goal succeeds, all or none;
+a straight-line body runs as a compiled program, rd_pattern):
 begin :- Body.                        when the game starts, each clause in order
 happen(Shape, Owner, Rate) :- Body.   a clock for Owner with gamma waits of shape
                                       Shape (inf: regular; 1: exponential) and mean
@@ -72,6 +73,7 @@ a tick.
 :- use_module(rd_load).
 :- use_module(rd_type).
 :- use_module(rd_actions).
+:- use_module(rd_pattern).
 :- use_module(rd_tools).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
@@ -99,7 +101,12 @@ game_json(Model, CT, HCs, J) :-
     findall(TS, ( member(hc(H3, _, L3), HCs), functor(H3, paint, 3), arg(1, H3, T3),
                   ( ground(T3) -> format(string(TS), '~q', [T3]) ; rd_error(paint_tool_not_named, line(L3, H3)) ) ), TS0),
     list_to_set(TS0, PaintTools),
-    findall(T, ( member(hc(H, _, L), HCs), functor(H, happen, 3), trigger_json(H, L, T) ), Triggers),
+    % a tool with one clause whose body the pattern compiler takes runs in JavaScript
+    findall(PF, ( member(TS1, PaintTools),
+                  findall(H4-B4, ( member(hc(H4, B4, _), HCs), functor(H4, paint, 3), arg(1, H4, T4), format(string(TS1), '~q', [T4]) ), HBs),
+                  (   HBs = [paint(_, PX, PY)-PB], compile_paint(Model, CT, PX, PY, PB, PF0) -> PF = PF0 ; PF = null ) ), PaintFast),
+    findall(T, ( member(hc(H, B, L), HCs), functor(H, happen, 3), trigger_json(H, L, T0),
+                 fast_json(compile_trigger(Model, CT, B), T0, T) ), Triggers),
     % meters and display
     answers_open(Model, HCs, meter(_, _), Ms),
     maplist(meter_json(Ctx), Ms, Meters),
@@ -140,11 +147,14 @@ game_json(Model, CT, HCs, J) :-
     % (the first answer of the first cell/1 clause: tabled answers come in no fixed order)
     once(( member(hc(cell(S2), B2, _), HCs), run_bounded(Model, findall(S2, M:B2, [Blank0|_]), blank) )),
     code(CT, Blank0, Blank),
-    J = _{ begin: Begin, paint_tools: PaintTools, triggers: Triggers,
+    J = _{ begin: Begin, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers,
            keys: Keys, views: Views,
            input_keys: InputKeys,
            transparent: TranspJ, sights: Sights, turns: TurnsJ, clocked: Clocked, rotations: Rotations,
            meters: Meters, show: Shows, size: Size, blank: Blank }.
+
+% the trigger's straight-line program (rd_pattern), if its body is one
+fast_json(Goal, J0, J) :- ( call(Goal, P) -> J = J0.put(fast, P) ; J = J0.put(fast, null) ).
 
 % happen(Shape, Owner, Rate): gamma waits of shape Shape (inf: regular, 1:
 % exponential) and mean 1/Rate, for the owner's one clock
@@ -209,7 +219,10 @@ key_code_of(KCs, K, Code) :-
 % terms), each ground
 key_goals(Model, HCs, Keys) :- answers(Model, HCs, key(_, _, _), Keys).
 
-key_json(Ctx, KCs, M, key(K, G, Goal), _{ key: KS, code: Code, goal: GS, guard: GJ }) :-
+key_json(Ctx, KCs, M, key(K, G, Goal), J) :-
+    key_json0(Ctx, KCs, M, key(K, G, Goal), J0),
+    Ctx = ctx(Model, CT, _), fast_json(compile_trigger(Model, CT, Goal), J0, J).
+key_json0(Ctx, KCs, M, key(K, G, Goal), _{ key: KS, code: Code, goal: GS, guard: GJ }) :-
     ( callable(Goal), functor(Goal, F, A), current_predicate(M:F/A) -> true
     ; rd_error(key_goal_undefined, key(K, G, Goal)) ),
     str(K, KS), format(string(GS), '~q', [Goal]),

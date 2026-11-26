@@ -977,6 +977,18 @@ compiles models in the browser (`lib/rd_play.pl`, through
 `viewer/compiler/rdc_core.js`): about 0.1 ms a run, with the board, cursors
 and meters reached through functions the game provides.
 
+The bodies games write most often never reach Prolog. The pattern compiler
+(`lib/rd_pattern.pl`) turns a trigger whose body is a straight line of
+deterministic steps (find a cursor, read a cell there with a pattern, test a
+meter or a count, compute, write, place, gain, show a message, or apply an
+action with `act/3`) into a small program the game runs in JavaScript
+(`runtime/rd_fast.mjs`). A variable bound by a read pattern becomes a table
+from the code read, and a call to a pure predicate with one answer is
+evaluated at compile time. Every happen/3 clause and key goal of the bundled
+games compiles; 3,000 ticks of pusher take 43 ms instead of 362. Anything
+else runs in Prolog as before, and `tests/test_game.mjs` runs both ways on
+every trigger and checks that the effects agree.
+
 A reaction may use them too. Its body is split at the first top-level goal
 that reads or changes the game: the goals before it are tabulated as usual
 and must fix the rate, and the rest runs in Prolog when the outcome fires, on

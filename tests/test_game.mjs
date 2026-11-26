@@ -22,11 +22,13 @@ const sourceOf = name => {
   return fs_[0];
 };
 
+const games = [];
 async function setup(dir, seed = 1) {
   const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`));
   const sim = await instantiate(fs.readFileSync(`${dir}/model.wasm`), meta);
   rdc.play.load(sourceOf(meta.source));
   const game = new Game(sim, meta, null, rdc.play);
+  game.checkFast = true; games.push(game);       // straight-line programs checked against Prolog on every run
   const N = game.levelSize(); sim.configure(N, N); sim.seed(seed);
   game.box = new ToolBox(meta, { decode, randomState });
   game.seed = seed; game.start();
@@ -463,7 +465,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   rdc.play.load('models/test/react.pl');
   for (const k of ['clocked', 'sum', 'direct']) {
     const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
-    const game = new Game(sim, meta, null, rdc.play);
+    const game = new Game(sim, meta, null, rdc.play); game.checkFast = true; games.push(game);
     const N = game.levelSize(); sim.configure(N, N); sim.seed(4); game.seed = 4; game.start();
     sim.setKernel(k);
     for (let t = 0; t < 600; t++) game.tick();
@@ -486,7 +488,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.deepEqual(meta.game.paint_tools, ['plus']);
   rdc.play.load('models/test/stamp.pl');
   const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
-  const game = new Game(sim, meta, null, rdc.play);
+  const game = new Game(sim, meta, null, rdc.play); game.checkFast = true; games.push(game);
   const N = game.levelSize(); sim.configure(N, N); sim.seed(1); game.seed = 1; game.start();
   const term = i => decode(meta.cell_type, sim.grid()[i]), block = [...Array(4).keys()].map(BigInt).find(c => decode(meta.cell_type, c) === 'block');
   const blocks = () => [...sim.grid()].filter(c => c === block).length;
@@ -533,4 +535,6 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('turns', base + 'turns(0.5).\n', 'turns_needs_a_cursor');
   fs.rmSync(tmp, { recursive: true });
 }
-console.log('game layer: all checks passed');
+const checks = games.reduce((n, g) => n + (g.fastChecks || 0), 0);
+assert.ok(checks > 1000, `straight-line programs checked against Prolog: ${checks}`);
+console.log(`game layer: all checks passed (${checks} trigger runs agreed with Prolog)`);

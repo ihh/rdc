@@ -5,6 +5,7 @@
 // viewer/compiler/rdc_core.js). No DOM: the viewer feeds it key events and
 // draws it.
 import { prepareCases, matches } from './rd_tools.mjs';
+import { runFast, sameEffects } from './rd_fast.mjs';
 
 export const TICKS = 60;              // game ticks per second of real time
 
@@ -81,11 +82,34 @@ export class Game {
     for (const o of this.owners) o.next = this.t0 + this.wait(o);
   }
 
-  // A trigger's run in Prolog, with the board, cursors and meters as they are now.
+  // A trigger's run, with the board, cursors and meters as they are now: its
+  // straight-line program (lib/rd_pattern.pl) if it has one, else Prolog.
+  // checkFast: run both and insist they agree (tests).
   run(kind, i) {
+    const prog = kind === 'happen' ? this.g.triggers[i].fast : kind === 'key' ? this.g.keys[i].fast : null;
+    return this.runWith(prog, () => this.play.run(kind, i), null);
+  }
+  runWith(prog, prolog, regs) {
     const g = this.sim.grid(), W = this.sim.w;
-    this.bindBoard(g, W);
-    return this.play.run(kind, i);
+    if (!prog) { this.bindBoard(g, W); return prolog(); }
+    const fast = runFast(prog, this.fastEnv(g, W, regs)) || [];
+    if (this.checkFast) {
+      this.bindBoard(g, W);
+      const slow = prolog();
+      if (!sameEffects(fast, slow)) throw new Error(`fast program disagrees with Prolog: ${JSON.stringify(fast)} against ${JSON.stringify(slow)}`);
+      this.fastChecks = (this.fastChecks || 0) + 1;
+    }
+    return fast;
+  }
+  fastEnv(g, W, regs) {
+    return {
+      regs,
+      cell: (x, y) => g[this.siteAt(x, y)],
+      locate: id => { const c = this.byId.get(id); return c && !c.lost ? [c.site % W, Math.floor(c.site / W)] : null; },
+      meter: m => this.meters.get(m),
+      count: set => { let n = 0; for (let i = 0; i < g.length; i++) if (set.has(g[i])) n++; return n; },
+      offsets: this.meta.world.neighbours,
+    };
   }
   bindBoard(g, W) {
     globalThis.rdCell = (x, y) => String(g[this.siteAt(x, y)]);
@@ -188,8 +212,9 @@ export class Game {
       if (ev === 'down' && this.modal) continue;          // no play until the message is acknowledged
       if (ev === 'paint') { const p = this.box && this.box.particles.find(q => q.code === BigInt(pcode)); if (p) this.box.place(this.sim, code, p); continue; }
       if (ev === 'tool') {              // a tool written in Prolog (paint/3)
-        const W = this.sim.w; this.bindBoard(this.sim.grid(), W); this.updateMeters();
-        this.applyEffects(this.play.paint(pcode, code % W, Math.floor(code / W)));
+        const W = this.sim.w, x = code % W, y = Math.floor(code / W); this.updateMeters();
+        const k = this.g.paint_tools.indexOf(pcode), prog = k >= 0 && this.g.paint_fast ? this.g.paint_fast[k] : null;
+        this.applyEffects(this.runWith(prog, () => this.play.paint(pcode, x, y), [x, y]));
         continue;
       }
       if (ev === 'down' && !this.down.has(code)) {
