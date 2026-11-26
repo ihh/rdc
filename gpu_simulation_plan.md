@@ -1,5 +1,8 @@
 # Running the simulation on the GPU
 
+On hold (2026-11-25): interesting, but lower priority than the agents; the
+measurements and both optimizations (CPU threads, GPU) wait.
+
 An investigation (2026-11-25), not implemented. `wgpu_plan.md` put this on
 hold as an alternative use of the GPU ("art worlds"); this note asks whether
 it can be done without giving up what the compiler guarantees, what it
