@@ -14,9 +14,9 @@ import { instantiate, decode } from '../runtime/rd_runtime.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
-async function build(world) {
+async function build(world, model = 'models/test/chain.pl') {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-bonds-'));
-  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/chain.pl', out, `--world=${world}`], { cwd: root, encoding: 'utf8' });
+  const r = spawnSync('swipl', ['rdc.pl', '--', model, out, ...(world ? [`--world=${world}`] : [])], { cwd: root, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   const meta = JSON.parse(fs.readFileSync(`${out}/model.json`));
   const sim = await instantiate(fs.readFileSync(`${out}/model.wasm`), meta);
@@ -29,8 +29,8 @@ function states(meta) {
   const byName = new Map(), ports = new Map();
   for (let c = 0n; c < 1n << BigInt(meta.state_bits); c++) {
     let t; try { t = decode(meta.cell_type, c); } catch { continue; }
-    byName.set(t, c);
-    const m = /^m\((\w+),(\w+)\)$/.exec(t);
+    if (!byName.has(t)) byName.set(t, c);       // (the canonical code: the first; others decode alike)
+    const m = /^[mw]\((\w+),(\w+)\)$/.exec(t);
     ports.set(c, m ? { in: m[1] === 'null' ? null : +m[1], out: m[2] === 'null' ? null : +m[2] } : null);
   }
   return { byName, ports };
@@ -82,4 +82,55 @@ async function run(world, mobile, N = 24, L = 8, slices = 400) {
 
 await run('vn', false);
 await run('moore', true);
+
+// A flexible wall (models/test/membrane.pl): a closed ring of 16 wall
+// monomers whose ports hold only orthogonal directions, on the Moore world,
+// around a particle that steps only orthogonally. After every sweep the
+// ring is still one closed doubly linked loop, every bond is orthogonal,
+// and the particle is still inside: the cells it can reach by orthogonal
+// steps through the empty cells are few (the outside is the rest of the
+// board).
+{
+  const N = 24, { sim, meta } = await build(null, 'models/test/membrane.pl');
+  const offs = meta.world.neighbours, dirOf = (dx, dy) => offs.findIndex(([x, y]) => x === dx && y === dy);
+  const { byName, ports } = states(meta), P = byName.get('p'), Empty = byName.get('empty');
+  const isP = c => !ports.get(c) && decode(meta.cell_type, c) === 'p';
+  const ring = [];
+  for (let x = 10; x <= 14; x++) ring.push([x, 10]);
+  for (let y = 11; y <= 14; y++) ring.push([14, y]);
+  for (let x = 13; x >= 10; x--) ring.push([x, 14]);
+  for (let y = 13; y >= 11; y--) ring.push([10, y]);
+  sim.configure(N, N); sim.seed(11);
+  const g = sim.grid(); g.fill(Empty); g[12 * N + 12] = P;
+  ring.forEach(([x, y], i) => {
+    const [px, py] = ring[(i + ring.length - 1) % ring.length], [nx, ny] = ring[(i + 1) % ring.length];
+    g[y * N + x] = byName.get(`w(${dirOf(px - x, py - y)},${dirOf(nx - x, ny - y)})`);
+  });
+  const nbr = (i, d) => ((Math.floor(i / N) + offs[d][1] + N) % N) * N + ((i % N) + offs[d][0] + N) % N;
+  const orth = d => offs[d][0] * offs[d][1] === 0;
+  const startWall = [...g].map((c, i) => ports.get(c) ? i : -1).filter(i => i >= 0).join(','), startP = 12 * N + 12;
+  let wallMoved = false, pMoved = false, maxInside = 0;
+  for (let s = 0; s < 400; s++) {
+    sim.run(N * N);
+    const cells = [...sim.grid()], wall = cells.map((c, i) => ports.get(c) ? i : -1).filter(i => i >= 0);
+    assert.equal(wall.length, 16, `membrane, sweep ${s}: 16 wall monomers`);
+    for (const i of wall) {
+      const q = ports.get(cells[i]);
+      assert.ok(q.in !== null && q.out !== null && orth(q.in) && orth(q.out), `membrane, sweep ${s}: wall ${i} has two orthogonal bonds`);
+      assert.equal(ports.get(cells[nbr(i, q.out)])?.in, dirOf(-offs[q.out][0], -offs[q.out][1]), `membrane, sweep ${s}: wall ${i}'s out bond has its partner`);
+    }
+    let i = wall[0], n = 0;
+    do { i = nbr(i, ports.get(cells[i]).out); n++; } while (i !== wall[0] && n <= 16);
+    assert.equal(n, 16, `membrane, sweep ${s}: the ring is one loop of 16`);
+    const p = cells.findIndex(isP), seen = new Set([p]), todo = [p];
+    assert.ok(p >= 0, `membrane, sweep ${s}: the particle is on the board`);
+    while (todo.length) { const c = todo.pop(); for (let d = 0; d < 8; d++) if (orth(d)) { const j = nbr(c, d); if (!seen.has(j) && !ports.get(cells[j])) { seen.add(j); todo.push(j); } } }
+    assert.ok(seen.size < 40, `membrane, sweep ${s}: the particle reaches ${seen.size} cells: it got out`);
+    maxInside = Math.max(maxInside, seen.size);
+    if (wall.join(',') !== startWall) wallMoved = true;
+    if (p !== startP) pMoved = true;
+  }
+  assert.ok(wallMoved && pMoved, 'membrane: the wall flexed and the particle moved');
+  console.log(`bonds (membrane): a ring of 16 with orthogonal bonds flexed for 400 sweeps and held its particle (at most ${maxInside} cells inside)`);
+}
 console.log('bonds: all checks passed');

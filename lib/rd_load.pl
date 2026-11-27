@@ -692,8 +692,10 @@ rd_progress(Stage, Done, Total) :-
 % Pair1 of the To cell after it (Pair/End for one end). The output's port is
 % bound to the bond's new direction, the partner's end is redirected to it
 % when the outcome fires (an effect, bondfix/5), and a bond that would
-% stretch (its partner no longer a neighbour of To) makes the outcome
-% impossible. A bond to the other cell of the pair is not carried (the
+% stretch makes the outcome impossible: its partner is no longer a
+% neighbour of To, or To's port cannot hold the new direction (no legal
+% state has it there, as when cell/1 allows a port only orthogonal
+% directions on the Moore world). A bond to the other cell of the pair is not carried (the
 % outcome is impossible); a null port stays null.
 
 % carry/2 goals in an r/6 body, given the clause's states and direction
@@ -743,6 +745,7 @@ carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
             VX is PX - TX, VY is PY - TY,                       % from To
             M:offset(D1, d(VX, VY)),                            % (fails: stretched)
             M:bond_dir(P1, S1, D1, End),
+            \+ \+ M:cell(S1),                                   % the port can hold it (fails: stretched)
             BX is -OX, BY is -OY, M:offset(Back, d(BX, BY)),    % the partner's end points back
             WX is -VX, WY is -VY, M:offset(New, d(WX, WY)),     % and will point at To
             ( End == out -> PEnd = in ; PEnd = out ),

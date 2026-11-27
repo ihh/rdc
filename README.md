@@ -201,7 +201,13 @@ On the Moore world a chain of eight wanders and stays one list
 (`tests/test_bonds.mjs` checks after every sweep that every pointer has its
 partner and the list runs from head to tail); on the von Neumann world it
 cannot move at all, since a single step changes a monomer's parity and
-would leave a partner two cells away. Models with bonds run on the
+would leave a partner two cells away. A port may hold only some directions
+(`cell/1` decides), and a bond is never carried to a direction its new port
+cannot hold. With ports that hold only orthogonal directions on the Moore
+world a closed ring is a flexible wall (`models/test/membrane.pl`): its
+monomers step diagonally, jumping across corners, so it stays 4-connected
+as it moves, and a particle inside that steps only orthogonally can never
+pass it. Models with bonds run on the
 uniformized kernel, with pair reactions and no clocks, for now; the next
 steps (pairing for nucleic acid folding, a lookup that keeps port fields
 out of the tables) are in the proposal.
