@@ -171,7 +171,7 @@ become a spurious bond if a cell later arrives that happens to point back.
 
 ### Reserved words, in all
 
-`bond_dir/4` and `bond_type/2` (declarations), `carry/2` and `release/1`
+`bond_dir/4` and `bond_type/2` or `bond_compatible/2` (declarations), `carry/2` and `release/1`
 (reaction goals, like `swap` and `gain/2`), and optionally sugar such as
 `moves_bonds(Type)`, which carries every port of that type from home to
 neighbour under the same names. Everything else is fields and unification.
@@ -271,46 +271,121 @@ mark. That is a few tens of instructions, plus the event-driven kernels'
 update for the partner site. A monomer has two ports, so a move costs
 roughly twice a plain move. The table sizes are unchanged by the ports.
 
-## State-space budget for a two-tolerant RNA model
+## Table size
 
-On a square grid (k = 4) a port has 5 values. A single base with two ports
-has 4 x 5 x 5 = 100 states. A paired site, with 6 allowed pairs and 4
-ports, has 6 x 625 = 3,750. With empty cells, about 3,850 states fit in
-12 bits. The table key is (A, B) with the port fields removed by the copy
-lookup: about 4 + 6 + 1 kinds of state per cell, so the tables stay as
-small as for an ordinary model of a dozen kinds. Without the copy lookup
-they would be roughly 3,850^2 x 4 entries, and could not be built. The
-copy lookup is therefore not optional: it is what makes the feature
-affordable.
+For a two-tolerant RNA model (see the next section) the copy lookup is
+what makes the tables buildable: with port fields in the key they would
+be about 3,850^2 x 4 entries; without them, the size of an ordinary model
+with a dozen kinds of state.
 
-The two-tolerant rules beyond connectivity (carnaval `cell.h:128-144`,
-which forbids pairing with the next, next-but-one and next-but-two base,
-and parallel stacking) become rules on single cell states, which `cell/1`
-can state and the partner legality check enforces:
+## Carnaval readiness: the two-tolerant walk
 
-| carnaval rule | here |
+### Parallel and antiparallel bases
+
+When two bases move onto one cell, one of them is designated the
+*parallel* base and the other the *antiparallel* base. A paired cell has
+one port pair of each kind (four ports), and a single base has one port
+pair of a third kind:
+
+```prolog
+bond_dir(single, mono(_, In, _),  In,  in).
+bond_dir(single, mono(_, _, Out), Out, out).
+bond_dir(par,  pair(_, _, Ip, Op, _, _), Ip, in).
+bond_dir(par,  pair(_, _, Ip, Op, _, _), Op, out).
+bond_dir(anti, pair(_, _, _, _, Ia, Oa), Ia, in).
+bond_dir(anti, pair(_, _, _, _, Ia, Oa), Oa, out).
+% which pairs may be joined by a bond (out end first)
+bond_compatible(single, single). bond_compatible(par, par). bond_compatible(anti, anti).
+bond_compatible(single, par). bond_compatible(par, single).
+bond_compatible(single, anti). bond_compatible(anti, single).
+```
+
+`bond_type/2` becomes this compatibility relation: a bond joins an out
+port and an in port whose pairs are compatible. A `par` port never meets
+an `anti` one.
+
+### What the designation buys
+
+* **Hairpin stems are legal.** With i paired with j in cell p and i+1 with
+  j-1 in the neighbouring cell q, p has a `par` out to q and an `anti` in
+  from q. Those are different kinds, so the rule below allows them, though
+  both strands are one molecule.
+* **Next-but-one pairing is caught by a cell-level rule:** *no cell has an
+  in and an out of the same kind pointing to the same neighbour.* If i
+  pairs with i+2, the base i+1 between them points its in and its out at
+  the same cell, with one port pair. That holds whether i+1 is single or
+  itself paired.
+* **Neighbouring paired cells agree.** Since `par` meets only `par` (or a
+  single base) and `anti` only `anti`, a bond between two paired cells
+  carries the designation across. Along a stem, the parallel strand is the
+  same strand in every cell, and single bases let it change between
+  helices.
+* **Next-but-two pairing** would need three mutually adjacent cells. That
+  is impossible on the square grid, which has no triangles; on hex and
+  diagonal worlds it needs a rule of its own.
+
+### Parallel stacking needs its own rule
+
+If i pairs with j in p and i+1 with j+1 in q, the forced designations make
+p's `par` out and `anti` out point at the same neighbour, and q's two ins
+point back. The rule above sees no in and out of one kind there. Parallel
+stacking therefore needs a second cell-level rule: *a cell's `par` and
+`anti` outs never point the same way, nor do its ins.* An antiparallel
+stem never trips it, because there each cell has one in and one out
+toward the next cell.
+
+### Where the designations conflict
+
+The designation flips between the two bases of a cell and is kept along
+any bond between paired cells. A loop of bases alternating bonds and
+pairs can therefore be labelled only if it contains an even number of
+pairs. That number equals the number of steps between cells around the
+loop. On the square grid every closed walk has an even number of steps,
+so a labelling always exists. On hex or diagonal worlds a three-cell loop
+exists, and a stacked three-way junction with no unpaired bases between
+its helices has no labelling. That structure is then unrepresentable on
+those worlds, which is a real limit, but only there.
+
+### Pair formation reads the partners
+
+When base u is joined by another base to make a pair, u's port pair
+changes from `single` to `par` or `anti` without moving. If u is bonded to
+a paired neighbour w, only one choice keeps the bond valid, and that
+depends on w's designation, which is a third cell. So bonds that stay in
+place but change kind need the fix-up path's partner check: a read with no
+write, and the reaction does not fire if a bond would break. A model writes
+pairing as two outcomes, one for each designation, and at most one
+survives the check. The same check covers the reverse, a pair splitting
+into two single bases (`par` and `anti` both become `single`, which is
+compatible with everything, so that direction never fails).
+
+### The rules, all on single cells
+
+| carnaval rule (`cell.h:128-144`) | here |
 | --- | --- |
 | no pairing with the next base | impossible: a bond joins two different cells |
-| no pairing with next-but-one | no base (port pair) has its in and out pointing the same way |
-| no pairing with next-but-two | impossible on the square grid, which has no triangles; not caught on hex or diagonal worlds |
-| no parallel stacking | no two in ports of one type in a cell point the same way, and no two out ports |
+| no pairing with next-but-one | no cell has an in and an out of one kind to the same neighbour |
+| no pairing with next-but-two | impossible on the square grid; not caught on hex or diagonal worlds |
+| no parallel stacking | a cell's `par` and `anti` outs never point the same way, nor its ins |
+| stacking energy | out of scope (it needs rates that read partner cells) |
 
-The next-but-one rule has to look at a single base. A cell-level version
-("no cell has an in and an out bond of the same type to the same
-neighbour") also catches next-but-one pairing, at the cell holding i and
-i+2. But it forbids a stacked pair in a hairpin stem, where i pairs with j
-and i+1 with j-1 in the next cell: that cell is again joined to the first
-by an out and an in of the same type. Within one RNA molecule both strands
-of a stem have the same type. Between the two cells the difference is
-whether one base or two carry the bonds, and only the per-base rule sees
-it. (Two strands of different types, as in a DNA duplex given two bond
-types, never meet either rule across strands.)
+All of these are rules on one cell's state, written in `cell/1`. A
+reaction's own two output states are checked when it is compiled. The
+fix-up is the one way a state can change at runtime from outside its
+pair, so it checks the partner's new state against the bitmap of legal
+states: a base joining a pair cell can otherwise leave its old neighbour
+pointing in and out the same way. With these checks, every rule holds at
+every step.
 
-A pairing that would break a rule can be made by the reaction itself, in
-its own two output states, which `cell/1` checks at compile time, or by a
-partner fix-up: a base joining a pair site can make its old neighbour's
-base point in and out the same way. The runtime legality check rejects
-that event, so the rules hold everywhere.
+### State budget
+
+On the square grid a port has 5 values (four directions or null). A single
+base has 4 x 25 = 100 states. A paired cell has 6 base pairs (with the
+designation, A-U and U-A are different) x 625 = 3,750, fewer once the
+rules remove the illegal port combinations. With empty cells that is about
+3,850 states, 12 bits. Port fields leave the table key through the copy
+lookup, so the tables have the size of an ordinary model with about a
+dozen kinds of state.
 
 ## Assessment
 
@@ -349,3 +424,4 @@ except paired sites. Paired sites (four ports, splitting and joining
 pairs) come next, then a comparison of folding statistics with carnaval on
 the same sequences, which would show how much the missing partner-dependent
 rates matter.
+x
