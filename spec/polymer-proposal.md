@@ -390,6 +390,32 @@ rules remove the illegal port combinations. With empty cells that is about
 lookup, so the tables have the size of an ordinary model with about a
 dozen kinds of state.
 
+## Planned systems (after RNA folding and replication)
+
+Each uses only ports, ordinary writes inside a reaction's pair, and
+`carry/2` on one end:
+
+* **Assembly from monomers.** Bonds form and break at low spontaneous
+  rates: two adjacent monomers with free ports bond by writing each
+  other's ports, and a bond breaks by writing null into both ends. Both are
+  inside the pair.
+* **Growth and shrinkage at the ends.** An end monomer beside an empty cell
+  lays a new monomer bonded to it; an end monomer is removed by a reaction
+  along its own bond, so its partner is the other cell of the pair.
+* **Internal insertion and deletion**, a birth-death process close to
+  TKF91 (no insertions at the ends). Insertion, U-W to U-V-W: a reaction
+  of U with an empty cell beside both creates V there, moves the out end of
+  the U-W bond to V (`carry(home:b/out, neighbour:b/out)`; the fix-up
+  redirects W, and the stretch rule needs W to be V's neighbour), and bonds
+  U to V. Deletion, the reverse: a reaction of V with U moves the V-W
+  bond's out end to U and empties V's cell (U and W must be neighbours).
+* **A diamond builder.** A builder state carries the growing end and a
+  step counter: from the seed it steps NW, NE and SE, laying a monomer at
+  each, then SW, closing the loop with a bond to the seed: a loop of four
+  with diagonal bonds and an interior of one cell. The seed waits in an
+  inert parked state until the builder returns, so nothing else reacts
+  with it in between. Needs eight-direction bonds (the Moore world).
+
 ## Assessment
 
 **Clean?** Mostly. The core is one primitive, `carry/2`, plus `release/1`
