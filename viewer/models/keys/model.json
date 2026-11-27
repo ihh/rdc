@@ -10,7 +10,7 @@
       "id":0,
       "key_components":1,
       "key_fields": ["a@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":6,
       "table_size":9
@@ -23,7 +23,7 @@
       "id":1,
       "key_components":2,
       "key_fields": ["a@3", "a@6" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":25
@@ -36,7 +36,7 @@
       "id":2,
       "key_components":1,
       "key_fields": ["b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":5,
       "table_size":5
@@ -49,7 +49,7 @@
       "id":3,
       "key_components":2,
       "key_fields": ["a@4", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":25
@@ -62,7 +62,7 @@
       "id":4,
       "key_components":3,
       "key_fields": ["a@3", "a@6", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":125,
       "table_size":125
@@ -75,7 +75,7 @@
       "id":5,
       "key_components":2,
       "key_fields": ["a@4", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":5,
       "table_size":25
@@ -88,7 +88,7 @@
       "id":6,
       "key_components":3,
       "key_fields": ["a@3", "a@6", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":125
@@ -101,7 +101,7 @@
       "id":7,
       "key_components":1,
       "key_fields": ["a@3" ],
-      "line":84,
+      "line":93,
       "max_row":1,
       "nonempty_rows":6,
       "table_size":9
@@ -114,7 +114,7 @@
       "id":8,
       "key_components":2,
       "key_fields": ["a@3", "a@6" ],
-      "line":84,
+      "line":93,
       "max_row":1,
       "nonempty_rows":25,
       "table_size":25
@@ -127,7 +127,7 @@
       "id":9,
       "key_components":1,
       "key_fields": ["a@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":6,
       "table_size":9
@@ -140,7 +140,7 @@
       "id":10,
       "key_components":2,
       "key_fields": ["a@3", "a@6" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":25
@@ -153,7 +153,7 @@
       "id":11,
       "key_components":1,
       "key_fields": ["b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":5,
       "table_size":5
@@ -166,7 +166,7 @@
       "id":12,
       "key_components":2,
       "key_fields": ["a@4", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":25
@@ -179,7 +179,7 @@
       "id":13,
       "key_components":3,
       "key_fields": ["a@3", "a@6", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":125,
       "table_size":125
@@ -192,7 +192,7 @@
       "id":14,
       "key_components":2,
       "key_fields": ["a@4", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":5,
       "table_size":25
@@ -205,7 +205,7 @@
       "id":15,
       "key_components":3,
       "key_fields": ["a@3", "a@6", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":125
@@ -218,7 +218,7 @@
       "id":16,
       "key_components":1,
       "key_fields": ["a@3" ],
-      "line":84,
+      "line":93,
       "max_row":1,
       "nonempty_rows":6,
       "table_size":9
@@ -231,7 +231,7 @@
       "id":17,
       "key_components":2,
       "key_fields": ["a@3", "a@6" ],
-      "line":84,
+      "line":93,
       "max_row":1,
       "nonempty_rows":25,
       "table_size":25
@@ -244,7 +244,7 @@
       "id":18,
       "key_components":1,
       "key_fields": ["a@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":6,
       "table_size":9
@@ -257,7 +257,7 @@
       "id":19,
       "key_components":2,
       "key_fields": ["a@3", "a@6" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":25
@@ -270,7 +270,7 @@
       "id":20,
       "key_components":1,
       "key_fields": ["b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":5,
       "table_size":5
@@ -283,7 +283,7 @@
       "id":21,
       "key_components":2,
       "key_fields": ["a@4", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":25
@@ -296,7 +296,7 @@
       "id":22,
       "key_components":3,
       "key_fields": ["a@3", "a@6", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":125,
       "table_size":125
@@ -309,7 +309,7 @@
       "id":23,
       "key_components":2,
       "key_fields": ["a@4", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":5,
       "table_size":25
@@ -322,7 +322,7 @@
       "id":24,
       "key_components":3,
       "key_fields": ["a@3", "a@6", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":125
@@ -335,7 +335,7 @@
       "id":25,
       "key_components":1,
       "key_fields": ["a@3" ],
-      "line":84,
+      "line":93,
       "max_row":1,
       "nonempty_rows":6,
       "table_size":9
@@ -348,7 +348,7 @@
       "id":26,
       "key_components":2,
       "key_fields": ["a@3", "a@6" ],
-      "line":84,
+      "line":93,
       "max_row":1,
       "nonempty_rows":25,
       "table_size":25
@@ -361,7 +361,7 @@
       "id":27,
       "key_components":1,
       "key_fields": ["a@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":6,
       "table_size":9
@@ -374,7 +374,7 @@
       "id":28,
       "key_components":2,
       "key_fields": ["a@3", "a@6" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":25
@@ -387,7 +387,7 @@
       "id":29,
       "key_components":1,
       "key_fields": ["b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":5,
       "table_size":5
@@ -400,7 +400,7 @@
       "id":30,
       "key_components":2,
       "key_fields": ["a@4", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":25
@@ -413,7 +413,7 @@
       "id":31,
       "key_components":3,
       "key_fields": ["a@3", "a@6", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":125,
       "table_size":125
@@ -426,7 +426,7 @@
       "id":32,
       "key_components":2,
       "key_fields": ["a@4", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":5,
       "table_size":25
@@ -439,7 +439,7 @@
       "id":33,
       "key_components":3,
       "key_fields": ["a@3", "a@6", "b@3" ],
-      "line":84,
+      "line":93,
       "max_row":2,
       "nonempty_rows":25,
       "table_size":125
@@ -452,7 +452,7 @@
       "id":34,
       "key_components":1,
       "key_fields": ["a@3" ],
-      "line":84,
+      "line":93,
       "max_row":1,
       "nonempty_rows":6,
       "table_size":9
@@ -465,7 +465,7 @@
       "id":35,
       "key_components":2,
       "key_fields": ["a@3", "a@6" ],
-      "line":84,
+      "line":93,
       "max_row":1,
       "nonempty_rows":25,
       "table_size":25
@@ -642,17 +642,17 @@
   "clock_cost":null,
   "clocks":null,
   "colors": [
-    {"clause":1, "keys": [], "line":92, "ma":"7", "rows": [ [0, 3025446 ] ], "va":"0"},
-    {"clause":2, "keys": [], "line":92, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"1"},
-    {"clause":3, "keys": [], "line":92, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"2"},
-    {"clause":4, "keys": [], "line":93, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"3"},
-    {"clause":5, "keys": [], "line":93, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"5"},
-    {"clause":6, "keys": [], "line":93, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"6"},
-    {"clause":7, "keys": [], "line":94, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"7"},
+    {"clause":1, "keys": [], "line":101, "ma":"7", "rows": [ [0, 3025446 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":101, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"1"},
+    {"clause":3, "keys": [], "line":101, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"2"},
+    {"clause":4, "keys": [], "line":102, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"3"},
+    {"clause":5, "keys": [], "line":102, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"5"},
+    {"clause":6, "keys": [], "line":102, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"6"},
+    {"clause":7, "keys": [], "line":103, "ma":"7", "rows": [ [0, 1315343 ] ], "va":"7"},
     {
       "clause":8,
       "keys": [ {"off":3, "radix":5, "stride":1, "width":3} ],
-      "line":95,
+      "line":104,
       "ma":"7",
       "rows": [ [0, 5214184 ],  [1, 15254855 ],  [2, 5751403 ],  [3, 15029067 ],  [4, 12024800 ] ],
       "va":"4"
@@ -1308,6 +1308,7 @@
 	      "nv":8
 	    }
 	  ],
+	  "default_layout/1": [ {"body": {"a":"true"}, "head": [ {"a":"force"} ], "nv":0} ],
 	  "derive/3": [
 	    {"body": {"a":"true"}, "head": [ {"a":"[]"},  {"v":0},  {"v":0} ], "nv":1},
 	    {
@@ -1337,82 +1338,30 @@
 		  {
 		    "c":",",
 		    "x": [
-		      {
-			"c":"shuffle",
-			"x": [
-			  {
-			    "c":"[|]",
-			    "x": [
-			      {"a":"red"},
-			      {
-				"c":"[|]",
-				"x": [
-				  {"a":"blue"},
-				  {
-				    "c":"[|]",
-				    "x": [
-				      {"a":"green"},
-				      {
-					"c":"[|]",
-					"x": [
-					  {"a":"gold"},
-					  {"c":"[|]", "x": [ {"a":"violet"},  {"a":"[]"} ]}
-					]
-				      }
-				    ]
-				  }
-				]
-			      }
-			    ]
-			  },
-			  {"v":7}
-			]
-		      },
+		      {"c":"layout_style", "x": [ {"v":7} ]},
 		      {
 			"c":",",
 			"x": [
 			  {
-			    "c":"once",
+			    "c":"shuffle",
 			    "x": [
 			      {
-				"c":",",
+				"c":"[|]",
 				"x": [
-				  {"c":"between", "x": [ {"n":1},  {"n":100},  {"v":8} ]},
+				  {"a":"red"},
 				  {
-				    "c":",",
+				    "c":"[|]",
 				    "x": [
+				      {"a":"blue"},
 				      {
-					"c":"once",
+					"c":"[|]",
 					"x": [
+					  {"a":"green"},
 					  {
-					    "c":"mission",
-					    "x": [ {"v":4},  {"v":5},  {"v":6},  {"v":9},  {"v":10} ]
-					  }
-					]
-				      },
-				      {
-					"c":",",
-					"x": [
-					  {"c":"between", "x": [ {"n":1},  {"n":3},  {"v":11} ]},
-					  {
-					    "c":",",
+					    "c":"[|]",
 					    "x": [
-					      {
-						"c":"once",
-						"x": [
-						  {
-						    "c":"etch",
-						    "x": [
-						      {"v":9},
-						      {"v":10},
-						      {"v":7},
-						      {"v":1},
-						      {"v":12}
-						    ]
-						  }
-						]
-					      },
-					      {"c":"apart", "x": [ {"v":1},  {"v":12} ]}
+					      {"a":"gold"},
+					      {"c":"[|]", "x": [ {"a":"violet"},  {"a":"[]"} ]}
 					    ]
 					  }
 					]
@@ -1420,24 +1369,64 @@
 				    ]
 				  }
 				]
-			      }
+			      },
+			      {"v":8}
 			    ]
 			  },
 			  {
 			    "c":",",
 			    "x": [
 			      {
-				"c":"findall",
+				"c":"once",
 				"x": [
-				  {"v":13},
 				  {
 				    "c":",",
 				    "x": [
-				      {"c":"member", "x": [ {"v":14},  {"v":12} ]},
-				      {"c":"link_term", "x": [ {"v":14},  {"v":7},  {"v":13} ]}
+				      {"c":"between", "x": [ {"n":1},  {"n":100},  {"v":9} ]},
+				      {
+					"c":",",
+					"x": [
+					  {
+					    "c":"once",
+					    "x": [
+					      {
+						"c":"mission",
+						"x": [ {"v":4},  {"v":5},  {"v":6},  {"v":10},  {"v":11} ]
+					      }
+					    ]
+					  },
+					  {
+					    "c":",",
+					    "x": [
+					      {"c":"between", "x": [ {"n":1},  {"n":3},  {"v":12} ]},
+					      {
+						"c":",",
+						"x": [
+						  {
+						    "c":"once",
+						    "x": [
+						      {
+							"c":"etch",
+							"x": [
+							  {"v":7},
+							  {"v":10},
+							  {"v":11},
+							  {"v":8},
+							  {"v":1},
+							  {"v":13}
+							]
+						      }
+						    ]
+						  },
+						  {"c":"apart", "x": [ {"v":1},  {"v":13} ]}
+						]
+					      }
+					    ]
+					  }
+					]
+				      }
 				    ]
-				  },
-				  {"v":2}
+				  }
 				]
 			      },
 			      {
@@ -1446,43 +1435,15 @@
 				  {
 				    "c":"findall",
 				    "x": [
-				      {"c":"c", "x": [ {"v":15},  {"v":16},  {"a":"floor"} ]},
+				      {"v":14},
 				      {
 					"c":",",
 					"x": [
-					  {
-					    "c":"member",
-					    "x": [
-					      {
-						"c":"r",
-						"x": [
-						  {"v":17},
-						  {"v":18},
-						  {"v":19},
-						  {"v":20},
-						  {"v":21},
-						  {"v":22}
-						]
-					      },
-					      {"v":1}
-					    ]
-					  },
-					  {
-					    "c":",",
-					    "x": [
-					      {
-						"c":"between",
-						"x": [ {"v":18},  {"v":20},  {"v":15} ]
-					      },
-					      {
-						"c":"between",
-						"x": [ {"v":19},  {"v":21},  {"v":16} ]
-					      }
-					    ]
-					  }
+					  {"c":"member", "x": [ {"v":15},  {"v":13} ]},
+					  {"c":"link_term", "x": [ {"v":15},  {"v":8},  {"v":14} ]}
 					]
 				      },
-				      {"v":23}
+				      {"v":2}
 				    ]
 				  },
 				  {
@@ -1491,7 +1452,7 @@
 				      {
 					"c":"findall",
 					"x": [
-					  {"c":"c", "x": [ {"v":15},  {"v":16},  {"a":"floor"} ]},
+					  {"c":"c", "x": [ {"v":16},  {"v":17},  {"a":"floor"} ]},
 					  {
 					    "c":",",
 					    "x": [
@@ -1499,19 +1460,35 @@
 						"c":"member",
 						"x": [
 						  {
-						    "c":"h",
-						    "x": [ {"v":24},  {"v":25},  {"v":26},  {"v":27} ]
+						    "c":"r",
+						    "x": [
+						      {"v":18},
+						      {"v":19},
+						      {"v":20},
+						      {"v":21},
+						      {"v":22},
+						      {"v":23}
+						    ]
 						  },
-						  {"v":12}
+						  {"v":1}
 						]
 					      },
 					      {
-						"c":"member",
-						"x": [ {"c":"-", "x": [ {"v":15},  {"v":16} ]},  {"v":27} ]
+						"c":",",
+						"x": [
+						  {
+						    "c":"between",
+						    "x": [ {"v":19},  {"v":21},  {"v":16} ]
+						  },
+						  {
+						    "c":"between",
+						    "x": [ {"v":20},  {"v":22},  {"v":17} ]
+						  }
+						]
 					      }
 					    ]
 					  },
-					  {"v":28}
+					  {"v":24}
 					]
 				      },
 				      {
@@ -1522,11 +1499,7 @@
 					    "x": [
 					      {
 						"c":"c",
-						"x": [
-						  {"v":15},
-						  {"v":16},
-						  {"c":"door", "x": [ {"v":29} ]}
-						]
+						"x": [ {"v":16},  {"v":17},  {"a":"floor"} ]
 					      },
 					      {
 						"c":",",
@@ -1536,35 +1509,21 @@
 						    "x": [
 						      {
 							"c":"h",
-							"x": [
-							  {"v":30},
-							  {"v":31},
-							  {"c":"lock", "x": [ {"v":32} ]},
-							  {"v":27}
-							]
+							"x": [ {"v":25},  {"v":26},  {"v":27},  {"v":28} ]
 						      },
-						      {"v":12}
+						      {"v":13}
 						    ]
 						  },
 						  {
-						    "c":",",
+						    "c":"member",
 						    "x": [
-						      {
-							"c":"last",
-							"x": [
-							  {"v":27},
-							  {"c":"-", "x": [ {"v":15},  {"v":16} ]}
-							]
-						      },
-						      {
-							"c":"nth0",
-							"x": [ {"v":32},  {"v":7},  {"v":29} ]
-						      }
+						      {"c":"-", "x": [ {"v":16},  {"v":17} ]},
+						      {"v":28}
 						    ]
 						  }
 						]
 					      },
-					      {"v":33}
+					      {"v":29}
 					    ]
 					  },
 					  {
@@ -1573,77 +1532,145 @@
 					      {
 						"c":"findall",
 						"x": [
-						  {"c":"c", "x": [ {"v":15},  {"v":16},  {"v":34} ]},
+						  {
+						    "c":"c",
+						    "x": [
+						      {"v":16},
+						      {"v":17},
+						      {"c":"door", "x": [ {"v":30} ]}
+						    ]
+						  },
 						  {
 						    "c":",",
 						    "x": [
-						      {"c":"member", "x": [ {"v":35},  {"v":1} ]},
+						      {
+							"c":"member",
+							"x": [
+							  {
+							    "c":"h",
+							    "x": [
+							      {"v":31},
+							      {"v":32},
+							      {"c":"lock", "x": [ {"v":33} ]},
+							      {"v":28}
+							    ]
+							  },
+							  {"v":13}
+							]
+						      },
 						      {
 							"c":",",
 							"x": [
 							  {
-							    "c":"=",
+							    "c":"last",
 							    "x": [
-							      {"v":35},
+							      {"v":28},
 							      {
-								"c":"r",
-								"x": [
-								  {"v":36},
-								  {"v":37},
-								  {"v":38},
-								  {"v":39},
-								  {"v":40},
-								  {"v":41}
-								]
+								"c":"-",
+								"x": [ {"v":16},  {"v":17} ]
 							      }
 							    ]
+							  },
+							  {
+							    "c":"nth0",
+							    "x": [ {"v":33},  {"v":8},  {"v":30} ]
+							  }
+							]
+						      }
+						    ]
+						  },
+						  {"v":34}
+						]
+					      },
+					      {
+						"c":",",
+						"x": [
+						  {
+						    "c":"findall",
+						    "x": [
+						      {
+							"c":"c",
+							"x": [ {"v":16},  {"v":17},  {"v":35} ]
+						      },
+						      {
+							"c":",",
+							"x": [
+							  {
+							    "c":"member",
+							    "x": [ {"v":36},  {"v":1} ]
 							  },
 							  {
 							    "c":",",
 							    "x": [
 							      {
-								"c":"item_state",
-								"x": [ {"v":41},  {"v":34} ]
+								"c":"=",
+								"x": [
+								  {"v":36},
+								  {
+								    "c":"r",
+								    "x": [
+								      {"v":37},
+								      {"v":38},
+								      {"v":39},
+								      {"v":40},
+								      {"v":41},
+								      {"v":42}
+								    ]
+								  }
+								]
 							      },
 							      {
-								"c":"centre",
-								"x": [ {"v":35},  {"v":15},  {"v":16} ]
+								"c":",",
+								"x": [
+								  {
+								    "c":"item_state",
+								    "x": [ {"v":42},  {"v":35} ]
+								  },
+								  {
+								    "c":"centre",
+								    "x": [
+								      {"v":36},
+								      {"v":16},
+								      {"v":17}
+								    ]
+								  }
+								]
 							      }
 							    ]
 							  }
 							]
-						      }
+						      },
+						      {"v":43}
 						    ]
 						  },
-						  {"v":42}
-						]
-					      },
-					      {
-						"c":"append",
-						"x": [
 						  {
-						    "c":"[|]",
+						    "c":"append",
 						    "x": [
-						      {"v":23},
 						      {
 							"c":"[|]",
 							"x": [
-							  {"v":28},
+							  {"v":24},
 							  {
 							    "c":"[|]",
 							    "x": [
-							      {"v":33},
+							      {"v":29},
 							      {
 								"c":"[|]",
-								"x": [ {"v":42},  {"a":"[]"} ]
+								"x": [
+								  {"v":34},
+								  {
+								    "c":"[|]",
+								    "x": [ {"v":43},  {"a":"[]"} ]
+								  }
+								]
 							      }
 							    ]
 							  }
 							]
-						      }
+						      },
+						      {"v":3}
 						    ]
-						  },
-						  {"v":3}
+						  }
 						]
 					      }
 					    ]
@@ -1663,155 +1690,51 @@
 		]
 	      },
 	      "head": [ {"v":0},  {"v":1},  {"v":2},  {"v":3} ],
-	      "nv":43
+	      "nv":44
 	    }
 	  ],
-	  "etch/5": [
+	  "etch/6": [
 	    {
 	      "body": {
 		"c":",",
 		"x": [
-		  {"c":"layout", "x": [ {"v":1},  {"v":5} ]},
+		  {
+		    "c":"layout",
+		    "x": [ {"v":0},  {"v":2},  {"v":6},  {"c":"-", "x": [ {"v":7},  {"v":8} ]} ]
+		  },
 		  {
 		    "c":",",
 		    "x": [
 		      {
-			"c":"findall",
+			"c":"rooms",
 			"x": [
+			  {"v":1},
 			  {"v":6},
-			  {
-			    "c":",",
-			    "x": [
-			      {
-				"c":"member",
-				"x": [ {"c":"p", "x": [ {"v":7},  {"v":8} ]},  {"v":5} ]
-			      },
-			      {"c":"is", "x": [ {"v":6},  {"c":"abs", "x": [ {"v":7} ]} ]}
-			    ]
-			  },
-			  {"v":9}
+			  {"c":"-", "x": [ {"v":7},  {"v":8} ]},
+			  {"v":3},
+			  {"v":4}
 			]
 		      },
 		      {
-			"c":",",
+			"c":"findall",
 			"x": [
-			  {"c":"max_list", "x": [ {"v":9},  {"v":10} ]},
+			  {"v":9},
 			  {
 			    "c":",",
 			    "x": [
-			      {
-				"c":"findall",
-				"x": [
-				  {"v":6},
-				  {
-				    "c":",",
-				    "x": [
-				      {
-					"c":"member",
-					"x": [ {"c":"p", "x": [ {"v":11},  {"v":12} ]},  {"v":5} ]
-				      },
-				      {"c":"is", "x": [ {"v":6},  {"c":"abs", "x": [ {"v":12} ]} ]}
-				    ]
-				  },
-				  {"v":13}
-				]
-			      },
-			      {
-				"c":",",
-				"x": [
-				  {"c":"max_list", "x": [ {"v":13},  {"v":14} ]},
-				  {
-				    "c":",",
-				    "x": [
-				      {
-					"c":"is",
-					"x": [
-					  {"v":15},
-					  {
-					    "c":"min",
-					    "x": [
-					      {"n":10},
-					      {
-						"c":"/",
-						"x": [
-						  {"n":24},
-						  {"c":"max", "x": [ {"v":10},  {"f":0.1} ]}
-						]
-					      }
-					    ]
-					  }
-					]
-				      },
-				      {
-					"c":",",
-					"x": [
-					  {
-					    "c":"is",
-					    "x": [
-					      {"v":16},
-					      {
-						"c":"min",
-						"x": [
-						  {"n":10},
-						  {
-						    "c":"/",
-						    "x": [
-						      {"n":24},
-						      {"c":"max", "x": [ {"v":14},  {"f":0.1} ]}
-						    ]
-						  }
-						]
-					      }
-					    ]
-					  },
-					  {
-					    "c":",",
-					    "x": [
-					      {
-						"c":"rooms",
-						"x": [
-						  {"v":0},
-						  {"v":5},
-						  {"c":"-", "x": [ {"v":15},  {"v":16} ]},
-						  {"v":2},
-						  {"v":3}
-						]
-					      },
-					      {
-						"c":"findall",
-						"x": [
-						  {"v":17},
-						  {
-						    "c":",",
-						    "x": [
-						      {"c":"member", "x": [ {"v":6},  {"v":1} ]},
-						      {
-							"c":"hall",
-							"x": [ {"v":6},  {"v":3},  {"v":17} ]
-						      }
-						    ]
-						  },
-						  {"v":4}
-						]
-					      }
-					    ]
-					  }
-					]
-				      }
-				    ]
-				  }
-				]
-			      }
+			      {"c":"member", "x": [ {"v":10},  {"v":2} ]},
+			      {"c":"hall", "x": [ {"v":10},  {"v":4},  {"v":9} ]}
 			    ]
-			  }
+			  },
+			  {"v":5}
 			]
 		      }
 		    ]
 		  }
 		]
 	      },
-	      "head": [ {"v":0},  {"v":1},  {"v":2},  {"v":3},  {"v":4} ],
-	      "nv":18
+	      "head": [ {"v":0},  {"v":1},  {"v":2},  {"v":3},  {"v":4},  {"v":5} ],
+	      "nv":11
 	    }
 	  ],
 	  "expansion/4": [
@@ -1903,6 +1826,112 @@
 	      },
 	      "head": [ {"v":0},  {"v":1},  {"v":2},  {"v":3} ],
 	      "nv":4
+	    }
+	  ],
+	  "force_layout/2": [
+	    {
+	      "body": {
+		"c":",",
+		"x": [
+		  {
+		    "c":"seed_points",
+		    "x": [
+		      {"v":0},
+		      {
+			"c":"[|]",
+			"x": [
+			  {"c":"-", "x": [ {"n":0},  {"c":"p", "x": [ {"f":0.0},  {"f":0.0} ]} ]},
+			  {"a":"[]"}
+			]
+		      },
+		      {"v":2}
+		    ]
+		  },
+		  {
+		    "c":",",
+		    "x": [
+		      {"c":"keysort", "x": [ {"v":2},  {"v":3} ]},
+		      {
+			"c":",",
+			"x": [
+			  {"c":"pairs_keys_values", "x": [ {"v":3},  {"v":4},  {"v":5} ]},
+			  {
+			    "c":",",
+			    "x": [
+			      {"c":"length", "x": [ {"v":5},  {"v":6} ]},
+			      {
+				"c":",",
+				"x": [
+				  {
+				    "c":"is",
+				    "x": [ {"v":7},  {"c":"-", "x": [ {"v":6},  {"n":1} ]} ]
+				  },
+				  {
+				    "c":",",
+				    "x": [
+				      {
+					"c":"findall",
+					"x": [
+					  {"v":8},
+					  {
+					    "c":",",
+					    "x": [
+					      {"c":"between", "x": [ {"n":1},  {"v":7},  {"v":9} ]},
+					      {
+						"c":"findall",
+						"x": [
+						  {"v":10},
+						  {
+						    "c":";",
+						    "x": [
+						      {
+							"c":"member",
+							"x": [
+							  {
+							    "c":"e",
+							    "x": [ {"v":9},  {"v":10},  {"v":11} ]
+							  },
+							  {"v":0}
+							]
+						      },
+						      {
+							"c":"member",
+							"x": [
+							  {
+							    "c":"e",
+							    "x": [ {"v":10},  {"v":9},  {"v":12} ]
+							  },
+							  {"v":0}
+							]
+						      }
+						    ]
+						  },
+						  {"v":8}
+						]
+					      }
+					    ]
+					  },
+					  {"v":13}
+					]
+				      },
+				      {
+					"c":"relax",
+					"x": [ {"n":0},  {"n":300},  {"v":13},  {"v":5},  {"v":1} ]
+				      }
+				    ]
+				  }
+				]
+			      }
+			    ]
+			  }
+			]
+		      }
+		    ]
+		  }
+		]
+	      },
+	      "head": [ {"v":0},  {"v":1} ],
+	      "nv":14
 	    }
 	  ],
 	  "hall/3": [
@@ -2060,95 +2089,100 @@
 	      "nv":3
 	    }
 	  ],
-	  "layout/2": [
+	  "layout/4": [
 	    {
 	      "body": {
 		"c":",",
 		"x": [
-		  {
-		    "c":"seed_points",
-		    "x": [
-		      {"v":0},
-		      {
-			"c":"[|]",
-			"x": [
-			  {"c":"-", "x": [ {"n":0},  {"c":"p", "x": [ {"f":0.0},  {"f":0.0} ]} ]},
-			  {"a":"[]"}
-			]
-		      },
-		      {"v":2}
-		    ]
-		  },
+		  {"c":"force_layout", "x": [ {"v":0},  {"v":1} ]},
 		  {
 		    "c":",",
 		    "x": [
-		      {"c":"keysort", "x": [ {"v":2},  {"v":3} ]},
 		      {
-			"c":",",
+			"c":"findall",
 			"x": [
-			  {"c":"pairs_keys_values", "x": [ {"v":3},  {"v":4},  {"v":5} ]},
+			  {"v":4},
 			  {
 			    "c":",",
 			    "x": [
-			      {"c":"length", "x": [ {"v":5},  {"v":6} ]},
 			      {
-				"c":",",
+				"c":"member",
+				"x": [ {"c":"p", "x": [ {"v":5},  {"v":6} ]},  {"v":1} ]
+			      },
+			      {"c":"is", "x": [ {"v":4},  {"c":"abs", "x": [ {"v":5} ]} ]}
+			    ]
+			  },
+			  {"v":7}
+			]
+		      },
+		      {
+			"c":",",
+			"x": [
+			  {"c":"max_list", "x": [ {"v":7},  {"v":8} ]},
+			  {
+			    "c":",",
+			    "x": [
+			      {
+				"c":"findall",
 				"x": [
-				  {
-				    "c":"is",
-				    "x": [ {"v":7},  {"c":"-", "x": [ {"v":6},  {"n":1} ]} ]
-				  },
+				  {"v":4},
 				  {
 				    "c":",",
 				    "x": [
 				      {
-					"c":"findall",
+					"c":"member",
+					"x": [ {"c":"p", "x": [ {"v":9},  {"v":10} ]},  {"v":1} ]
+				      },
+				      {"c":"is", "x": [ {"v":4},  {"c":"abs", "x": [ {"v":10} ]} ]}
+				    ]
+				  },
+				  {"v":11}
+				]
+			      },
+			      {
+				"c":",",
+				"x": [
+				  {"c":"max_list", "x": [ {"v":11},  {"v":12} ]},
+				  {
+				    "c":",",
+				    "x": [
+				      {
+					"c":"is",
 					"x": [
-					  {"v":8},
+					  {"v":2},
 					  {
-					    "c":",",
+					    "c":"min",
 					    "x": [
-					      {"c":"between", "x": [ {"n":1},  {"v":7},  {"v":9} ]},
+					      {"n":10},
 					      {
-						"c":"findall",
+						"c":"/",
 						"x": [
-						  {"v":10},
-						  {
-						    "c":";",
-						    "x": [
-						      {
-							"c":"member",
-							"x": [
-							  {
-							    "c":"e",
-							    "x": [ {"v":9},  {"v":10},  {"v":11} ]
-							  },
-							  {"v":0}
-							]
-						      },
-						      {
-							"c":"member",
-							"x": [
-							  {
-							    "c":"e",
-							    "x": [ {"v":10},  {"v":9},  {"v":12} ]
-							  },
-							  {"v":0}
-							]
-						      }
-						    ]
-						  },
-						  {"v":8}
+						  {"n":24},
+						  {"c":"max", "x": [ {"v":8},  {"f":0.1} ]}
 						]
 					      }
 					    ]
-					  },
-					  {"v":13}
+					  }
 					]
 				      },
 				      {
-					"c":"relax",
-					"x": [ {"n":0},  {"n":300},  {"v":13},  {"v":5},  {"v":1} ]
+					"c":"is",
+					"x": [
+					  {"v":3},
+					  {
+					    "c":"min",
+					    "x": [
+					      {"n":10},
+					      {
+						"c":"/",
+						"x": [
+						  {"n":24},
+						  {"c":"max", "x": [ {"v":12},  {"f":0.1} ]}
+						]
+					      }
+					    ]
+					  }
+					]
 				      }
 				    ]
 				  }
@@ -2162,8 +2196,72 @@
 		  }
 		]
 	      },
-	      "head": [ {"v":0},  {"v":1} ],
-	      "nv":14
+	      "head": [ {"a":"force"},  {"v":0},  {"v":1},  {"c":"-", "x": [ {"v":2},  {"v":3} ]} ],
+	      "nv":13
+	    },
+	    {
+	      "body": {
+		"c":",",
+		"x": [
+		  {
+		    "c":"slots",
+		    "x": [
+		      {"v":0},
+		      {
+			"c":"[|]",
+			"x": [
+			  {"c":"-", "x": [ {"n":0},  {"c":"p", "x": [ {"n":0},  {"n":0} ]} ]},
+			  {"a":"[]"}
+			]
+		      },
+		      {"v":2}
+		    ]
+		  },
+		  {
+		    "c":",",
+		    "x": [
+		      {"c":"keysort", "x": [ {"v":2},  {"v":3} ]},
+		      {"c":"pairs_keys_values", "x": [ {"v":3},  {"v":4},  {"v":1} ]}
+		    ]
+		  }
+		]
+	      },
+	      "head": [ {"a":"lattice"},  {"v":0},  {"v":1},  {"c":"-", "x": [ {"n":8},  {"n":8} ]} ],
+	      "nv":5
+	    }
+	  ],
+	  "layout_style/1": [
+	    {
+	      "body": {
+		"c":";",
+		"x": [
+		  {
+		    "c":"->",
+		    "x": [
+		      {
+			"c":",",
+			"x": [
+			  {"c":"recall", "x": [ {"a":"layout"},  {"v":1} ]},
+			  {
+			    "c":"memberchk",
+			    "x": [
+			      {"v":1},
+			      {
+				"c":"[|]",
+				"x": [ {"a":"force"},  {"c":"[|]", "x": [ {"a":"lattice"},  {"a":"[]"} ]} ]
+			      }
+			    ]
+			  }
+			]
+		      },
+		      {"c":"=", "x": [ {"v":0},  {"v":1} ]}
+		    ]
+		  },
+		  {"c":"default_layout", "x": [ {"v":0} ]}
+		]
+	      },
+	      "head": [ {"v":0} ],
+	      "nv":2
 	    }
 	  ],
 	  "level/1": [
@@ -3705,6 +3803,151 @@
 	      },
 	      "head": [ {"c":"[|]", "x": [ {"v":0},  {"v":1} ]},  {"c":"[|]", "x": [ {"v":2},  {"v":3} ]} ],
 	      "nv":5
+	    }
+	  ],
+	  "slots/3": [
+	    {"body": {"a":"true"}, "head": [ {"a":"[]"},  {"v":0},  {"v":0} ], "nv":1},
+	    {
+	      "body": {
+		"c":",",
+		"x": [
+		  {
+		    "c":"memberchk",
+		    "x": [ {"c":"-", "x": [ {"v":0},  {"c":"p", "x": [ {"v":6},  {"v":7} ]} ]},  {"v":4} ]
+		  },
+		  {
+		    "c":",",
+		    "x": [
+		      {
+			"c":"findall",
+			"x": [
+			  {"c":"p", "x": [ {"v":8},  {"v":9} ]},
+			  {
+			    "c":",",
+			    "x": [
+			      {
+				"c":"member",
+				"x": [
+				  {"c":"-", "x": [ {"v":10},  {"v":11} ]},
+				  {
+				    "c":"[|]",
+				    "x": [
+				      {"c":"-", "x": [ {"n":1},  {"n":0} ]},
+				      {
+					"c":"[|]",
+					"x": [
+					  {"c":"-", "x": [ {"n":-1},  {"n":0} ]},
+					  {
+					    "c":"[|]",
+					    "x": [
+					      {"c":"-", "x": [ {"n":0},  {"n":1} ]},
+					      {
+						"c":"[|]",
+						"x": [
+						  {"c":"-", "x": [ {"n":0},  {"n":-1} ]},
+						  {"a":"[]"}
+						]
+					      }
+					    ]
+					  }
+					]
+				      }
+				    ]
+				  }
+				]
+			      },
+			      {
+				"c":",",
+				"x": [
+				  {
+				    "c":"is",
+				    "x": [ {"v":8},  {"c":"+", "x": [ {"v":6},  {"v":10} ]} ]
+				  },
+				  {
+				    "c":",",
+				    "x": [
+				      {
+					"c":"is",
+					"x": [ {"v":9},  {"c":"+", "x": [ {"v":7},  {"v":11} ]} ]
+				      },
+				      {
+					"c":",",
+					"x": [
+					  {
+					    "c":"=<",
+					    "x": [ {"c":"abs", "x": [ {"v":8} ]},  {"n":3} ]
+					  },
+					  {
+					    "c":",",
+					    "x": [
+					      {
+						"c":"=<",
+						"x": [ {"c":"abs", "x": [ {"v":9} ]},  {"n":3} ]
+					      },
+					      {
+						"c":"\\+",
+						"x": [
+						  {
+						    "c":"memberchk",
+						    "x": [
+						      {
+							"c":"-",
+							"x": [
+							  {"v":12},
+							  {"c":"p", "x": [ {"v":8},  {"v":9} ]}
+							]
+						      },
+						      {"v":4}
+						    ]
+						  }
+						]
+					      }
+					    ]
+					  }
+					]
+				      }
+				    ]
+				  }
+				]
+			      }
+			    ]
+			  },
+			  {"v":13}
+			]
+		      },
+		      {
+			"c":",",
+			"x": [
+			  {"c":"=", "x": [ {"v":13},  {"c":"[|]", "x": [ {"v":14},  {"v":15} ]} ]},
+			  {
+			    "c":",",
+			    "x": [
+			      {"c":"random_member", "x": [ {"v":16},  {"v":13} ]},
+			      {
+				"c":"slots",
+				"x": [
+				  {"v":3},
+				  {
+				    "c":"[|]",
+				    "x": [ {"c":"-", "x": [ {"v":1},  {"v":16} ]},  {"v":4} ]
+				  },
+				  {"v":5}
+				]
+			      }
+			    ]
+			  }
+			]
+		      }
+		    ]
+		  }
+		]
+	      },
+	      "head": [
+		{"c":"[|]", "x": [ {"c":"e", "x": [ {"v":0},  {"v":1},  {"v":2} ]},  {"v":3} ]},
+		{"v":4},
+		{"v":5}
+	      ],
+	      "nv":17
 	    }
 	  ],
 	  "spare/3": [
@@ -5550,31 +5793,31 @@
     "clause 1.5 (line 0): unfolded colour/1 into 1 branch(es), est. table 57 -> 57",
     "clause 1.4 (line 0): unfolded colour/1 into 1 branch(es), est. table 57 -> 57",
     "clause 1 (line 0): unfolded cell/1 into 8 branch(es), est. table 87,057 -> 1,096",
-    "clause 2.5 (line 84): unfolded walker/3 into 2 branch(es), est. table 327 -> 98",
-    "clause 2.5.1.6 (line 84): unfolded swap/0 into 1 branch(es), est. table 41 -> 41",
-    "clause 2.5.1 (line 84): unfolded cell/1 into 1 branch(es), est. table 41 -> 41",
-    "clause 2.5.2.7 (line 84): unfolded colour/1 into 1 branch(es), est. table 57 -> 57",
-    "clause 2.5.2 (line 84): unfolded cell/1 into 1 branch(es), est. table 57 -> 57",
-    "clause 2.4 (line 84): unfolded walker/3 into 2 branch(es), est. table 1,507 -> 214",
-    "clause 2.4.1.6 (line 84): unfolded item/1 into 1 branch(es), est. table 57 -> 57",
-    "clause 2.4.1 (line 84): unfolded cell/1 into 1 branch(es), est. table 57 -> 57",
-    "clause 2.4.2.7 (line 84): unfolded colour/1 into 1 branch(es), est. table 157 -> 157",
-    "clause 2.4.2 (line 84): unfolded cell/1 into 1 branch(es), est. table 157 -> 157",
-    "clause 2.3 (line 84): unfolded walker/3 into 2 branch(es), est. table 1,507 -> 214",
-    "clause 2.3.1.6 (line 84): unfolded item/1 into 1 branch(es), est. table 57 -> 57",
-    "clause 2.3.1 (line 84): unfolded cell/1 into 1 branch(es), est. table 57 -> 57",
-    "clause 2.3.2.7 (line 84): unfolded colour/1 into 1 branch(es), est. table 157 -> 157",
-    "clause 2.3.2 (line 84): unfolded cell/1 into 1 branch(es), est. table 157 -> 157",
-    "clause 2.2 (line 84): unfolded walker/3 into 2 branch(es), est. table 1,507 -> 37",
-    "clause 2.2.1.6 (line 84): unfolded item/1 into 1 branch(es), est. table 37 -> 37",
-    "clause 2.2.1 (line 84): unfolded cell/1 into 1 branch(es), est. table 37 -> 37",
-    "clause 2.2.2 (line 84): unfolded cell/1 into 0 branch(es), est. table 0 -> 0",
-    "clause 2.1 (line 84): unfolded walker/3 into 2 branch(es), est. table 327 -> 98",
-    "clause 2.1.1.6 (line 84): unfolded swap/0 into 1 branch(es), est. table 41 -> 41",
-    "clause 2.1.1 (line 84): unfolded cell/1 into 1 branch(es), est. table 41 -> 41",
-    "clause 2.1.2.7 (line 84): unfolded colour/1 into 1 branch(es), est. table 57 -> 57",
-    "clause 2.1.2 (line 84): unfolded cell/1 into 1 branch(es), est. table 57 -> 57",
-    "clause 2 (line 84): unfolded step/4 into 5 branch(es), est. table 87,057 -> 5,175"
+    "clause 2.5 (line 93): unfolded walker/3 into 2 branch(es), est. table 327 -> 98",
+    "clause 2.5.1.6 (line 93): unfolded swap/0 into 1 branch(es), est. table 41 -> 41",
+    "clause 2.5.1 (line 93): unfolded cell/1 into 1 branch(es), est. table 41 -> 41",
+    "clause 2.5.2.7 (line 93): unfolded colour/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 2.5.2 (line 93): unfolded cell/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 2.4 (line 93): unfolded walker/3 into 2 branch(es), est. table 1,507 -> 214",
+    "clause 2.4.1.6 (line 93): unfolded item/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 2.4.1 (line 93): unfolded cell/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 2.4.2.7 (line 93): unfolded colour/1 into 1 branch(es), est. table 157 -> 157",
+    "clause 2.4.2 (line 93): unfolded cell/1 into 1 branch(es), est. table 157 -> 157",
+    "clause 2.3 (line 93): unfolded walker/3 into 2 branch(es), est. table 1,507 -> 214",
+    "clause 2.3.1.6 (line 93): unfolded item/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 2.3.1 (line 93): unfolded cell/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 2.3.2.7 (line 93): unfolded colour/1 into 1 branch(es), est. table 157 -> 157",
+    "clause 2.3.2 (line 93): unfolded cell/1 into 1 branch(es), est. table 157 -> 157",
+    "clause 2.2 (line 93): unfolded walker/3 into 2 branch(es), est. table 1,507 -> 37",
+    "clause 2.2.1.6 (line 93): unfolded item/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 2.2.1 (line 93): unfolded cell/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 2.2.2 (line 93): unfolded cell/1 into 0 branch(es), est. table 0 -> 0",
+    "clause 2.1 (line 93): unfolded walker/3 into 2 branch(es), est. table 327 -> 98",
+    "clause 2.1.1.6 (line 93): unfolded swap/0 into 1 branch(es), est. table 41 -> 41",
+    "clause 2.1.1 (line 93): unfolded cell/1 into 1 branch(es), est. table 41 -> 41",
+    "clause 2.1.2.7 (line 93): unfolded colour/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 2.1.2 (line 93): unfolded cell/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 2 (line 93): unfolded step/4 into 5 branch(es), est. table 87,057 -> 5,175"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

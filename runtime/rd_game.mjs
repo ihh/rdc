@@ -466,8 +466,8 @@ export class Game {
   toolAllowed(id, tool) { return id === null || !this.toolsBy || this.toolsOf(id).includes(tool); }
   // random_between(L, H, X) in a script: from the script generator
   randomBetween(l, h) { return l + Math.floor(this.scriptRng() * (h - l + 1)); }
-  // set a number in a memory (tests, tools): stored as a JSON term
-  memSet(m, key, n) { m.set(key, JSON.stringify(Number.isInteger(n) ? { n } : { f: n })); }
+  // set a number or an atom (a string) in a memory (tests, tools): stored as a JSON term
+  memSet(m, key, v) { m.set(key, JSON.stringify(typeof v === 'string' ? { a: v } : Number.isInteger(v) ? { n: v } : { f: v })); }
   // a value in a memory as text (writeq's form), or undefined
   memText(m, key) { const s = m.get(key); return s === undefined ? undefined : termText(JSON.parse(s)); }
   // a number in a memory (a JSON term), or undefined

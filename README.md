@@ -1251,9 +1251,14 @@ level is won (the levels are a curriculum for agents as well as people):
   corridors, repulsion between rooms, square roots only), and etches rooms
   and corridors (the integer line-drawing algorithm) into solid rock,
   rejecting a layout in which any corridor touches a room or corridor it
-  should not. You carry one key at a time. `tests/test_keys.mjs` checks 180
-  dungeons: solvable under the one-key rule, etched as the graph says, and no
-  door bypassable at any stage.
+  should not. A lattice layout is the alternative: each room on a free slot
+  of a 7×7 grid beside its parent's, so corridors run straight and every
+  layout that finds its slots passes (`default_layout(lattice)` in the
+  model, or `store(layout, lattice)` in the world's memory before a
+  restart). You carry one key at a time. `tests/test_keys.mjs` checks 180
+  force-directed and 60 lattice dungeons: solvable under the one-key rule,
+  etched as the graph says, and no door bypassable at any stage. Lattice
+  dungeons generate in 6 ms on average, force-directed ones in 90.
 
 `models/games/dungeon.pl` runs at a fifth of its natural speed because its
 rates go through `slow(R0, R) :- R is R0 / 5.`, which is ordinary Prolog

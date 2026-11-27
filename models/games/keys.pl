@@ -12,9 +12,15 @@
 %      room before the door, so the key is always found without passing the
 %      door it opens. A key may itself sit behind a door of another colour,
 %      whose key is found in the same way.
-%   2. A force-directed layout gives each room a point in the plane: springs
-%      pull joined rooms toward a rest length, every pair of rooms pushes
-%      apart, and a weak pull toward the start room keeps it in the middle.
+%   2. A layout gives each room a point in the plane. The default is
+%      force-directed: springs pull joined rooms toward a rest length, every
+%      pair of rooms pushes apart, and a weak pull toward the start room
+%      keeps it in the middle. The other is a lattice: the start room takes
+%      the centre of 7 by 7 slots, and each other room a free slot beside its
+%      parent's, chosen at random, so corridors run straight along the rows
+%      and columns. default_layout/1 below chooses (force or lattice), and
+%      the world's memory overrides it: store(layout, lattice) from a world
+%      script, before a restart.
 %   3. The board starts as solid wall. The layout is scaled into it, and
 %      each room is etched as a rectangle around its point, each corridor
 %      along the line between its rooms' centres, drawn by the integer
@@ -25,9 +31,12 @@
 %      those leaving the same room. With every door shut, the open cells then
 %      fall into exactly the pieces the graph's locks make, so no door can be
 %      bypassed. A layout that fails is run again from a new random start (a
-%      dungeon needs 1.04 layouts on average at level 1 and 1.4 from level 3,
-%      at most 7 in 1,800 dungeons), and after three failures the mission is
-%      drawn again.
+%      force-directed dungeon needs 1.04 layouts on average at level 1 and
+%      1.4 from level 3, at most 7 in 1,800 dungeons), and after three
+%      failures the mission is drawn again. A lattice layout passes the
+%      checks whenever it finds a slot for every room: rooms 8 cells apart
+%      and at most 5 wide keep 3 cells of wall between them, and a straight
+%      corridor passes no other room.
 %
 % The start room is centred on (28, 28), so the fixed spawn cells of spawn/3
 % are always inside it.
@@ -125,6 +134,10 @@ meter(level, memory(level)).
 show(level, number(2), 'LEVEL', top_right).
 
 level(L) :- ( recall(level, L0) -> L = L0 ; L = 1 ).
+% the layout: the world's memory under layout (force or lattice), else the
+% default, which this line sets
+default_layout(force).
+layout_style(S) :- ( recall(layout, S0), memberchk(S0, [force, lattice]) -> S = S0 ; default_layout(S) ).
 
 % an escaped delver goes back to a free spawn cell, holding what it held
 happen(inf, terminal(back), 4) :-
@@ -176,12 +189,12 @@ begin :-
 % A layout that fails the checks of apart/2 is run again from a new random
 % start, three times for each mission, and then the mission is drawn again.
 dungeon(L, Rooms, Links, Cells) :-
-    expansion(L, Locks, Nest, Side),
+    expansion(L, Locks, Nest, Side), layout_style(Style),
     shuffle([red, blue, green, gold, violet], Names),
     once(( between(1, 100, _),
            once(mission(Locks, Nest, Side, Nodes, Edges)),
            between(1, 3, _),
-           once(etch(Nodes, Edges, Names, Rooms, Halls)),
+           once(etch(Style, Nodes, Edges, Names, Rooms, Halls)),
            apart(Rooms, Halls) )),
     findall(Link, ( member(H, Halls), link_term(H, Names, Link) ), Links),
     findall(c(X, Y, floor), ( member(r(_, X0, Y0, X1, Y1, _), Rooms),
@@ -249,8 +262,30 @@ room(Item, Id, g(Id, S, Ns, Es), g(Id1, S, [n(Id, Item)|Ns], Es)) :- Id1 is Id +
 link(A, B, L, g(N, S, Ns, Es), g(N, S, Ns, [e(A, B, L)|Es])).
 spare(S, g(N, S, Ns, Es), g(N, S1, Ns, Es)) :- S1 is S + 1.
 
-% 2. The layout: layout(Edges, Points), a point p(X, Y) for each room, in
-% the order of their ids. The start room is fixed at the origin, and each
+% 2. The layouts: layout(Style, Edges, Points, Scale), a point p(X, Y) for
+% each room, in the order of their ids, with the start room at the origin,
+% and the cells a unit of the plane spans along each axis, SX-SY.
+layout(force, Edges, Points, SX-SY) :-
+    force_layout(Edges, Points),
+    findall(E, ( member(p(X, _), Points), E is abs(X) ), Xs), max_list(Xs, FarX),
+    findall(E, ( member(p(_, Y), Points), E is abs(Y) ), Ys), max_list(Ys, FarY),
+    SX is min(10, 24 / max(FarX, 0.1)), SY is min(10, 24 / max(FarY, 0.1)).
+layout(lattice, Edges, Points, 8-8) :-
+    slots(Edges, [0-p(0, 0)], Placed),
+    keysort(Placed, Sorted), pairs_keys_values(Sorted, _, Points).
+
+% The lattice: slots p(I, J) with I and J from -3 to 3, 8 cells apart. Each
+% room, in edge order (a parent before its children), takes a free slot
+% beside its parent's at random; slots/3 fails when there is none.
+slots([], Placed, Placed).
+slots([e(P, C, _)|Es], Placed0, Placed) :-
+    memberchk(P-p(I, J), Placed0),
+    findall(p(I2, J2), ( member(DI-DJ, [1-0, -1-0, 0-1, 0-(-1)]), I2 is I + DI, J2 is J + DJ,
+                         abs(I2) =< 3, abs(J2) =< 3, \+ memberchk(_-p(I2, J2), Placed0) ), Free),
+    Free = [_|_], random_member(S, Free),
+    slots(Es, [C-S|Placed0], Placed).
+
+% The force-directed layout: force_layout(Edges, Points). The start room is fixed at the origin, and each
 % other room starts at its parent's point moved by up to one unit at random
 % along each axis. Then, round after round, every room but the start moves
 % by a fifth of the sum of the forces on it, computed from the points of the
@@ -261,7 +296,7 @@ spare(S, g(N, S, Ns, Es), g(N, S1, Ns, Es)) :- S1 is S + 1.
 % and the layout stops early once no room moves more than 0.01 (after about
 % 60 rounds at level 1 and 100 from level 3). The arithmetic is plain: the
 % only function beyond the four operations is the square root.
-layout(Edges, Points) :-
+force_layout(Edges, Points) :-
     seed_points(Edges, [0-p(0.0, 0.0)], Placed),
     keysort(Placed, Sorted), pairs_keys_values(Sorted, _, Points0),
     length(Points0, N), N1 is N - 1,
@@ -325,9 +360,10 @@ springs([J|Js], All, X, Y, FX0, FY0, FX, FY) :-
     FX1 is FX0 + S * DX, FY1 is FY0 + S * DY,
     springs(Js, All, X, Y, FX1, FY1, FX, FY).
 
-% 3. Etching. The layout is scaled along each axis so that the room
-% farthest from the start room along it has its centre 24 cells from
-% (28, 28), or by 10 cells a unit if that is less. The start room's point is
+% 3. Etching. The layout is scaled along each axis: the lattice by 8 cells
+% a unit, the force-directed layout so that the room farthest from the
+% start room along it has its centre 24 cells from (28, 28), or by 10 cells
+% a unit if that is less. The start room's point is
 % the origin, so adding 28 to each scaled coordinate puts the start room's
 % centre on (28, 28), and each room's centre is rounded to a cell. A room is
 % 3 or 5 cells wide and high at random (the start room 5 by 5), so every room
@@ -336,11 +372,8 @@ springs([J|Js], All, X, Y, FX0, FY0, FX, FY) :-
 % takes the cells of the line outside the parent room, up to the first that
 % touches the child room, and a locked corridor has its door on that last
 % cell.
-etch(Nodes, Edges, Names, Rooms, Halls) :-
-    layout(Edges, Points),
-    findall(E, ( member(p(X, _), Points), E is abs(X) ), Xs), max_list(Xs, FarX),
-    findall(E, ( member(p(_, Y), Points), E is abs(Y) ), Ys), max_list(Ys, FarY),
-    SX is min(10, 24 / max(FarX, 0.1)), SY is min(10, 24 / max(FarY, 0.1)),
+etch(Style, Nodes, Edges, Names, Rooms, Halls) :-
+    layout(Style, Edges, Points, SX-SY),
     rooms(Nodes, Points, SX-SY, Names, Rooms),
     findall(H, ( member(E, Edges), hall(E, Rooms, H) ), Halls).
 

@@ -54,18 +54,24 @@ const code = t => { if (!codes.has(t)) throw new Error('no state ' + t); return 
 // run begin/0 and must agree), and timed on its own as a game without Prolog
 // builds it (the interpreter alone)
 let timeSim = null;
-async function setup(seed, level) {
+async function setup(seed, level, style = 'force') {
   const sim = await instantiate(wasm, meta);
   const game = new Game(sim, meta, null, rdc.play); game.checkFast = true;
   const N = game.levelSize(); sim.configure(N, N); sim.seed(seed); game.seed = seed;
   game.start();
-  if (level > 1) {                     // the curriculum's level, as a world script would store it
-    game.memSet(game.worldMem, 'level', level); game.restartWorld();
+  if (level > 1 || style !== 'force') {   // the curriculum's level and the layout, as a world script would store them
+    game.memSet(game.worldMem, 'level', level);
+    if (style !== 'force') game.memSet(game.worldMem, 'layout', style);
+    game.restartWorld();
   }
   timeSim ??= await instantiate(wasm, meta);
   const solo = new Game(timeSim, meta, null, null); timeSim.configure(N, N); timeSim.seed(seed); solo.seed = seed;
   let t0 = performance.now(); solo.start(); let ms = performance.now() - t0;
-  if (level > 1) { solo.memSet(solo.worldMem, 'level', level); t0 = performance.now(); solo.restartWorld(); ms = performance.now() - t0; }
+  if (level > 1 || style !== 'force') {
+    solo.memSet(solo.worldMem, 'level', level);
+    if (style !== 'force') solo.memSet(solo.worldMem, 'layout', style);
+    t0 = performance.now(); solo.restartWorld(); ms = performance.now() - t0;
+  }
   assert.deepEqual([...timeSim.grid()], [...sim.grid()], `seed ${seed} level ${level}: the same dungeon without Prolog`);
   assert.deepEqual([...(game.scriptErrors || []), ...(solo.scriptErrors || [])], [], `seed ${seed} level ${level}: no script failed`);
   const term = i => decode(meta.cell_type, sim.grid()[i]);
@@ -221,14 +227,29 @@ function floodOpen(B, opened) {
 // --- (a), (b), (c), (g), (h) over seeds and levels
 const times = [], timesAt = new Map(), boards = new Map();
 const cases = [];
-for (let level = 1; level <= 6; level++) for (let s = 1; s <= 30; s++) cases.push([level === 1 ? s : 100 * level + s, level]);
-for (const [seed, level] of cases) {
-  const { sim, game, N, ms } = await setup(seed, level);
-  times.push(ms);
-  if (!timesAt.has(level)) timesAt.set(level, []);
-  timesAt.get(level).push(ms);
-  const B = board(sim, N), { rooms, links } = graph(game), where = `seed ${seed}, level ${level}`;
-  if (level === 1) boards.set(seed, Array.from(sim.grid()));
+for (let level = 1; level <= 6; level++) for (let s = 1; s <= 30; s++) cases.push([level === 1 ? s : 100 * level + s, level, 'force']);
+// the lattice layout (store(layout, lattice)): 10 seeds at each level
+for (let level = 1; level <= 6; level++) for (let s = 1; s <= 10; s++) cases.push([1000 * level + s, level, 'lattice']);
+let latticeMs = [];
+for (const [seed, level, style] of cases) {
+  const { sim, game, N, ms } = await setup(seed, level, style);
+  const B = board(sim, N), { rooms, links } = graph(game), where = `seed ${seed}, level ${level}, ${style} layout`;
+  if (style === 'force') {
+    times.push(ms);
+    if (!timesAt.has(level)) timesAt.set(level, []);
+    timesAt.get(level).push(ms);
+    if (level === 1) boards.set(seed, Array.from(sim.grid()));
+  } else {
+    latticeMs.push(ms);
+    // on the lattice: room centres 8 cells apart from (28, 28), each joined
+    // room beside its parent's slot, so every corridor is straight
+    const centre = r => [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2];
+    for (const r of rooms) for (const v of centre(r)) assert.equal(Math.abs(v - 28) % 8, 0, `${where}: room ${r.id} on a slot`);
+    for (const l of links) {
+      const [ux, uy] = centre(rooms.find(r => r.id === l.from)), [vx, vy] = centre(rooms.find(r => r.id === l.to));
+      assert.equal(Math.abs(ux - vx) + Math.abs(uy - vy), 8, `${where}: rooms ${l.from} and ${l.to} on neighbouring slots`);
+    }
+  }
   const locks = links.filter(l => l.colour);
   assert.ok(B.colours.length >= 2, `${where}: at least two colours (${B.colours})`);
   assert.equal(B.colours.length, locks.length, `${where}: one door per colour`);
@@ -314,8 +335,8 @@ for (const [seed, level] of cases) {
 }
 const mean = ts => ts.reduce((a, b) => a + b, 0) / ts.length;
 const maxMs = Math.max(...times), meanMs = mean(times);
-console.log(`keys: ${cases.length} dungeons solvable with one key at a time, etched and connected as their `
-  + `graphs say, with no door bypassed; generation ${meanMs.toFixed(0)} ms mean, ${maxMs.toFixed(0)} ms at most `
+console.log(`keys: ${times.length} dungeons solvable with one key at a time, etched and connected as their `
+  + `graphs say, with no door bypassed (force-directed layout); generation ${meanMs.toFixed(0)} ms mean, ${maxMs.toFixed(0)} ms at most `
   + `(by level, mean/most: ${[...timesAt].map(([l, ts]) => `${l}: ${mean(ts).toFixed(0)}/${Math.max(...ts).toFixed(0)}`).join(', ')})`);
 // Generation draws layouts until one passes the checks, so its time has a
 // long tail: from level 3, one dungeon in four needs a second layout and one
@@ -325,6 +346,7 @@ console.log(`keys: ${cases.length} dungeons solvable with one key at a time, etc
 // 6 took over 250 ms (351 ms). The bounds below check the mean, and that no
 // dungeon of these seeds takes over 750 ms, about twice the worst seen.
 assert.ok(meanMs < 100, `generation took ${meanMs.toFixed(0)} ms on average`);
+console.log(`keys: ${latticeMs.length} lattice dungeons pass the same checks; generation ${mean(latticeMs).toFixed(0)} ms mean, ${Math.max(...latticeMs).toFixed(0)} ms at most`);
 assert.ok(maxMs < 750, `generation took ${maxMs.toFixed(0)} ms`);
 
 // --- (d) determinism
