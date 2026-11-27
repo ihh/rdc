@@ -49,6 +49,7 @@ dt{color:var(--dim)} dd{margin:0;font-family:var(--mono);text-align:right}
       <div class="panel">
         <div class="row">
           <select id="model" aria-label="trainer file"></select>
+          <select id="policy" aria-label="policy" hidden></select>
           <button id="start" class="primary" disabled>Train</button>
           <button id="pause" disabled>Pause</button>
           <label class="ctl"><input type="checkbox" id="gpu" checked> GPU</label>
@@ -58,9 +59,20 @@ dt{color:var(--dim)} dd{margin:0;font-family:var(--mono);text-align:right}
         <div id="status">loading the compiler...</div>
       </div>
       <div class="panel">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <h2 style="margin:0">Watch the agent</h2>
+          <span class="row" style="margin:0">
+            <label class="ctl"><input type="checkbox" id="watch" checked> replays</label>
+            <label class="ctl">speed <select id="speed" aria-label="replay speed"><option value="1">1x</option><option value="2" selected>2x</option><option value="4">4x</option></select></label>
+          </span>
+        </div>
+        <canvas id="replay" width="660" height="440" style="height:auto;aspect-ratio:3/2"></canvas>
+        <p class="note" id="replay-caption">A held-out episode from the latest validation plays here, over and over, newest first.</p>
+      </div>
+      <div class="panel">
         <h2>Return per episode</h2>
         <canvas id="chart-return" width="700" height="220"></canvas>
-        <div class="legend"><span><i style="background:var(--accent)"></i>training (sampled presses)</span><span><i style="background:var(--val)"></i>validation (held-out seeds, keys held where the logit is positive)</span></div>
+        <div class="legend"><span><i style="background:var(--accent)"></i>training (sampled presses)</span><span><i style="background:var(--val)"></i>validation (held-out seeds)</span></div>
         <h2>Decisions per episode</h2>
         <canvas id="chart-length" width="700" height="220"></canvas>
       </div>

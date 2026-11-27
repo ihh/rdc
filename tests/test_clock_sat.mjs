@@ -4,12 +4,14 @@
 // key at rate 10 on a clock of mean 0.1 steps on every ring, as regularly as
 // the clock (shape 30: cv 0.18); idle at 0.5 a bond, a fifth of the rings
 // step; two keys held split the rings; a tap is one step.
-// tests/test_clock_sat.mjs OUT_CLOCKED_KEYS
+// With a profiling build, the worst event under saturation everywhere
+// (every arrow held on a board of players) stays within the certificate.
+// tests/test_clock_sat.mjs OUT_CLOCKED_KEYS [OUT_CLOCKED_KEYS_PROFILE]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { instantiate, decode } from '../runtime/rd_runtime.mjs';
+import { instantiate, decode, readProfile, resetProfile } from '../runtime/rd_runtime.mjs';
 
-const [dir] = process.argv.slice(2);
+const [dir, profDir] = process.argv.slice(2);
 const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`)), wasm = fs.readFileSync(`${dir}/model.wasm`);
 assert.equal(meta.kernel.kind, 'clocked');
 const code = t => { for (let c = 0n; c < 4n; c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } };
@@ -64,4 +66,16 @@ async function walk(seed, mask, T) {
   assert.equal(sim.cursorSite(0), start - N, 'a tap: one step up');
   assert.equal(sim.indicators(start - N), 1, 'the latch released');
 }
-console.log(`saturating clocks: held right ${held.n} steps in 3 s (cv ${held.cv.toFixed(2)}), two keys ${two.r} right and ${two.dn} down, idle ${idle.toFixed(2)} steps a second, a tap one step`);
+let prof = '';
+if (profDir) {
+  const pm = JSON.parse(fs.readFileSync(`${profDir}/model.json`)), sim = await instantiate(fs.readFileSync(`${profDir}/model.wasm`), pm);
+  sim.configure(N, N); sim.seed(1); const g = sim.grid();
+  for (let i = 0; i < g.length; i++) g[i] = (i * 7) % 3 ? E : ME; for (let i = 0; i < g.length; i++) sim.touch(i);
+  const all = 1 | bit('right') | bit('down') | bit('left') | bit('up');
+  resetProfile(sim);
+  for (let t = 0.01; t < 2; t += 0.01) { for (let i = 0; i < g.length; i++) sim.setIndicators(i, all); sim.runUntil(t); }
+  const p = readProfile(sim), cert = pm.certificate.total_worst_case_per_attempt;
+  assert.ok(p.max <= cert, `worst event ${p.max} within the certificate ${cert}`);
+  prof = `; worst event ${p.max} <= certificate ${cert}`;
+}
+console.log(`saturating clocks: held right ${held.n} steps in 3 s (cv ${held.cv.toFixed(2)}), two keys ${two.r} right and ${two.dn} down, idle ${idle.toFixed(2)} steps a second, a tap one step${prof}`);

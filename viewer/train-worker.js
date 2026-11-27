@@ -7,7 +7,7 @@
 // Messages in:  compile {path, text}; start {policy, bitmaps, gpu, checkpoint,
 //               ports (to rollout workers, viewer/rollout-worker.js)};
 //               pause; resume; checkpoint {id}
-// Messages out: ready; compiled {status, detail, meta, agent}; started {on};
+// Messages out: ready; compiled {status, detail, meta, agent, wasm}; started {on};
 //               report {r}; paused; checkpoint {id, ck}; error {detail}
 importScripts('compiler/swipl/swipl-web.js', 'compiler/rdc_core.js');
 let rdc, M, compiled = null, tr = null, running = false, looping = false;
@@ -58,7 +58,7 @@ onmessage = async ({ data }) => {
       const r = rdc.compile(data.path, data.text);
       if (r.status === 'ok' && !r.agent) { postMessage({ type: 'compiled', status: 'error', detail: 'no policy_value/2: not a trainer file' }); return; }
       compiled = r.status === 'ok' ? { path: data.path, meta: JSON.parse(r.json), agent: JSON.parse(r.agent), wasm: r.wasm } : null;
-      postMessage({ type: 'compiled', status: r.status, detail: r.detail, meta: r.json, agent: r.agent });
+      postMessage({ type: 'compiled', status: r.status, detail: r.detail, meta: r.json, agent: r.agent, wasm: r.status === 'ok' ? r.wasm.slice() : null });
     } else if (data.type === 'start') {
       const { meta, agent, wasm, path } = compiled;
       rdc.play.load(path);

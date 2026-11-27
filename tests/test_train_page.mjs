@@ -4,7 +4,8 @@
 // OffscreenCanvas, trains on the GPU (or the CPU where headless Chrome has no
 // WebGPU) with its games in two rollout workers, and reaches the best
 // validation; then a checkpoint saved in IndexedDB resumes in a fresh page,
-// with the games in the trainer's worker. tests/test_train_page.mjs
+// with the games in the trainer's worker. A validation episode replays on
+// the page. tests/test_train_page.mjs
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
 
@@ -47,6 +48,9 @@ try {
   const reps = await page.evaluate(() => window.rdTrain.reports.map(r => ({ step: r.step, v: r.validation, best: r.best })));
   assert.notEqual(await page.evaluate(() => document.body.dataset.state), 'error', await page.evaluate(() => document.getElementById('status').textContent));
   const learned = reps.find(r => r.v && r.v.meanReturn === 1 && r.v.meanLength < 3);
+  // a validation episode replays on the page (its own simulation, no Prolog)
+  await until(page, () => /walker at [\d,]+ decisions/.test(document.getElementById('replay-caption').textContent), 30000);
+  const caption = await page.evaluate(() => document.getElementById('replay-caption').textContent);
   if (process.env.SHOT) { await page.setViewport({ width: 1100, height: 760 }); await new Promise(ok => setTimeout(ok, 1500)); await page.screenshot({ path: process.env.SHOT }); }
   // the best checkpoint reaches IndexedDB; a fresh page resumes from it
   await page.evaluate(() => document.getElementById('pause').click());
@@ -69,5 +73,5 @@ try {
   });
   if (atlas.icons) assert.ok(atlas.centre > atlas.corner + 0.3, `an icon in the middle of the tile: ${JSON.stringify(atlas)}`);
   assert.deepEqual(errors, []);
-  console.log(`train page: corridor learned in the browser on the ${on} with 2 rollout workers in ${learned.step} decisions (validation ${learned.v.meanLength.toFixed(2)}); resumed from IndexedDB (${st2.match(/[\d,]+ decisions/)[0]}); ${atlas.icons ? `gems' ${atlas.icons} icon tints drawn` : 'icons not fetched (offline?)'}`);
+  console.log(`train page: replaying "${caption}"; corridor learned in the browser on the ${on} with 2 rollout workers in ${learned.step} decisions (validation ${learned.v.meanLength.toFixed(2)}); resumed from IndexedDB (${st2.match(/[\d,]+ decisions/)[0]}); ${atlas.icons ? `gems' ${atlas.icons} icon tints drawn` : 'icons not fetched (offline?)'}`);
 } finally { await browser.close(); server.close(); }

@@ -172,12 +172,15 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   Ind == true -> KSlot is (End1a + 7) // 8 * 8, End1 is KSlot + 8
     ;   KSlot = 0, End1 = End1a ),
     nb_setval(rd_kappa_slot, KSlot),
-    % saturating clocks: a class with an explicit mean may have rings whose
-    % outcomes' total rate exceeds 1/mean; such a ring enumerates every bond's
+    % saturating clocks: a class whose explicit mean is longer than its bound
+    % allows has rings whose outcomes' total rate may exceed 1/mean; such a
+    % ring enumerates every bond's
     % outcomes with their actual rates (an i32 slot holding the address of
     % the runtime's ring buffer) and fires through attempt in exact mode (the
     % global after the cursor globals, set while it runs)
-    (   ClockSpec1 = clocks(_, SatCls, _), member(cl(_, SatM, _), SatCls), SatM \== default
+    % (a class saturates when mean * deg * its bound > 1, known here)
+    (   ClockSpec1 = clocks(_, SatCls, _), ( memberchk(world(world(_, SatK, _, _)), Opts) -> true ; SatK = 4 ),
+        member(cl(_, SatM, SatB), SatCls), SatM \== default, SatM * SatK * SatB > 1.0 + 1e-12
     ->  RSlot is (End1 + 7) // 8 * 8, End1r is RSlot + 8,
         ( CursorFx == false, Ind == false -> GX = 37 ; GX = 39 ), nb_setval(rd_exact_global, GX)
     ;   RSlot = 0, End1r = End1, nb_setval(rd_exact_global, none) ),
@@ -396,9 +399,11 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     append([Data4, [data(ZigOff, ZigBytes)], SiteData], Data),
     wasm_module_bytes(module(Types, Funcs, mem(Pages), Globals, Exports, Data), Bytes),
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
-    (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost),
+    (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost0),
         clock_cost_parts(ClockFns0, CFixed, CPerLevel),
-        ClockCert = _{ fixed: CFixed, per_tree_level: CPerLevel, tree_levels_assumed: 8 }
+        sat_cost(Dispatch, Placed, SatCost),
+        ClockCost is ClockCost0 + SatCost,
+        ClockCert = _{ fixed: CFixed, per_tree_level: CPerLevel, tree_levels_assumed: 8, saturating_ring: SatCost }
     ;   ClockCost = 0, ClockCert = null ),
     certificate(Dispatch, Placed, StepPlain, DirCost + ClockCost, Cert),
     (   Switch == true
@@ -1830,6 +1835,44 @@ certificate(Dispatch, Placed, StepPlain, DirCost, Cert) :-
               runtime_recursion: 0, heap_allocation_per_attempt: 0,
               scratch_bytes: 16 }.
 
+% A saturating clock's ring (sat_ring) beyond what the event code counts
+% once: the other k - 1 passes of the bond loop and of the walk; the
+% summing loop over the most outcomes a pair can have, in every bond; k
+% enumerations, each scanning every unit's longest row (no row-total skip),
+% with a rate evaluation per outcome of a thinned unit; and the exact
+% attempt beyond the ordinary one (every unit may scan its row, evaluating
+% rates). 0 without saturating classes.
+sat_cost(Dispatch, Placed, Cost) :-
+    (   nb_getval(rd_sat_parts, sat(NBond, NSum, NWalk))
+    ->  nb_getval(rd_world_degree, K),
+        ( Dispatch == none -> DCost = 0 ; Dispatch = a(_,_) -> DCost = 6 ; DCost = 12 ),
+        eval_worst(EvalW),
+        aggregate_all(max(O), ( member(G, Placed), aggregate_all(sum(M), member(pu(_,_,_,_,_,M), G), O) ), MaxOut0),
+        ( var(MaxOut0) -> MaxOut = 0 ; MaxOut = MaxOut0 ),
+        ( aggregate_all(max(C), ( member(G, Placed), foldl(full_scan_cost(enumerate, EvalW), G, 0, C0), C is DCost + C0 ), EW) -> true ; EW = 0 ),
+        ( aggregate_all(max(C), ( member(G, Placed), foldl(full_scan_cost(attempt, EvalW), G, 0, C0), C is DCost + C0 ), AW) -> true ; AW = 0 ),
+        ( aggregate_all(max(W), ( member(G, Placed), foldl(unit_cost, G, 0-0, Sc-MF), W is DCost + Sc + MF + 2 ), OW) -> true ; OW = 0 ),
+        Cost is (K - 1) * NBond + K * MaxOut * NSum + K * (EW + 4) + (K - 1) * NWalk + max(0, AW - OW)
+    ;   Cost = 0 ).
+
+% a unit scanning its longest row in full (and firing once), with a rate
+% evaluation per outcome when its outcomes are thinned
+full_scan_cost(Mode, EvalW, PU, C0, C) :-
+    PU = pu(U,_,_,_,_,MaxRow),
+    unit_pieces(Mode, PU, pieces(Prefix, LoopPre, Fire, LoopPost)),
+    instr_count(Prefix, NP), instr_count(LoopPre, NB), instr_count(LoopPost, NA), worst_path(Fire, NF),
+    ( unit_timed(U) -> E = EvalW ; E = 0 ),
+    ( Mode == enumerate -> Iter is NB + NF + NA + 1 + E, Last = 0 ; Iter is NB + 1 + NA + E, Last is 4 + NF ),
+    C is C0 + 1 + NP + MaxRow * Iter + Last.
+
+% the costliest evaluation of a time-dependent (or indicator) rate (function
+% 23: the switch, then one expression's code)
+eval_worst(W) :-
+    nb_getval(rd_texprs, Es),
+    (   Es == [] -> W = 0
+    ;   aggregate_all(max(N), ( member(E, Es), texpr_wasm(E, 1, C), instr_count(C, N) ), M),
+        length(Es, L), W is M + L + 8 ).
+
 % Worst case of the epoch gap beyond its inline code: the ziggurat's slow
 % path (two uniforms, an exp and a log) for exact epochs, or a batch refill
 % (two tries of three uniforms, three logs and a cosine) for batches.
@@ -2353,6 +2396,7 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
                local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
                f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
                call(1) ], FireTail ], Plain),
+    nb_setval(rd_sat_parts, none),
     (   nb_getval(rd_exact_global, GX), GX \== none
     ->  sat_ring(GridOff, ClsBase, GX, Nb, GB, DB3, FireTail, Sat),
         ClsFlag is ClsBase + 20,
@@ -2393,7 +2437,7 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
 % that fires has its effects. Locals: 3 the direction, 4 the neighbour,
 % 7 its state, 13 the outcome count, 14 a counter (reset), 16 S, 17 T_d,
 % 18 u.
-sat_ring(GridOff, ClsBase, GX, Nb, GB, DB3, FireTail, Sat) :-
+sat_ring(_GridOff, ClsBase, GX, Nb, GB, DB3, FireTail, Sat) :-
     nb_getval(rd_ring_slot, RS), MeanOff is ClsBase + 8,
     Buf = [i32_const(RS), i32_load(0)],
     TotAddr = [ i32_const(RS), i32_load(0), i32_const(98304), i32_add, local_get(3), i32_const(3), i32_shl, i32_add ],
@@ -2422,7 +2466,11 @@ sat_ring(GridOff, ClsBase, GX, Nb, GB, DB3, FireTail, Sat) :-
              local_get(18), local_get(17), f64_sub, local_set(18),
              local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], Walk),
     append([ Nb, GB, [local_set(7), i32_const(1), global_set(GX), local_get(6), local_get(7)], DB3,
-             [ local_get(18), call(1), i32_const(0), global_set(GX) ], FireTail, [ br(2) ] ], Chosen).
+             [ local_get(18), call(1), i32_const(0), global_set(GX) ], FireTail, [ br(2) ] ], Chosen),
+    % (for the certificate: the event code counts each piece once)
+    maplist(instr_count, [BondBody, SumLoop, Walk, Chosen], [NBond, NSum, NWalk, NChosen]),
+    NWalk1 is NWalk - NChosen,
+    nb_setval(rd_sat_parts, sat(NBond, NSum, NWalk1)).
 
 profile_record(ProfOff, Record) :-
     prof_bins(NB), Max is NB - 1, SumOff is ProfOff + 4*NB, MaxOff is SumOff + 8,

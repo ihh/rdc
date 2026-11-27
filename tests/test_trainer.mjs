@@ -37,7 +37,9 @@ for (let k = 0; k < 40; k++) {
   if (r.validation && r.validation.meanReturn === 1 && r.validation.meanLength < 3) break;
 }
 assert.ok(r.validation && r.validation.meanReturn === 1, `validated: ${JSON.stringify(r.validation)}`);
-assert.deepEqual(bestSeen, { meanReturn: tr.best.meanReturn, meanLength: tr.best.meanLength });
+assert.deepEqual({ meanReturn: bestSeen.meanReturn, meanLength: bestSeen.meanLength }, { meanReturn: tr.best.meanReturn, meanLength: tr.best.meanLength });
+assert.equal(bestSeen.example.terminal, 0, 'a validation keeps an example episode to watch');
+assert.ok(bestSeen.example.record.events.some(e => e[1] === 'join'), 'its log replays the join');
 assert.equal(tr.history.length, tr.updates);
 
 // checkpoints: restored into a fresh trainer, the same parameters, optimizer

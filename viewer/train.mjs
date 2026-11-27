@@ -1,8 +1,11 @@
 // The trainer page: picks a trainer file (any bundled model with
 // policy_value/2), trains it in a worker (train-worker.js), charts the run,
 // and keeps checkpoints: downloaded as files and saved in IndexedDB (the best
-// validation automatically). ?model=PATH picks a file, &auto=1 starts at once.
+// validation automatically). Each validation's first episode replays above the
+// charts (train_replay.mjs). ?model=PATH picks a file, &policy=NAME a policy,
+// &auto=1 starts at once.
 import { iconBitmaps } from '../runtime/rd_atlas.mjs';
+import { Replayer } from './train_replay.mjs';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -69,7 +72,12 @@ async function start(checkpoint = null) {
   state('compiling'); status(`compiling ${path}...`); $('start').disabled = true;
   const c = await new Promise(ok => { pending.set('compile', ok); worker.postMessage({ type: 'compile', path }); });
   if (c.status !== 'ok') { status(`${c.status}: ${c.detail}`, true); state('error'); $('start').disabled = false; return; }
-  const meta = JSON.parse(c.meta), agent = JSON.parse(c.agent), policy = agent.policies[0];
+  const meta = JSON.parse(c.meta), agent = JSON.parse(c.agent), sel = $('policy');
+  // the policies of the file (gems: the explorer and the hunter), the chosen one kept
+  const names = agent.policies.map(p => p.policy), want = sel.value || params.get('policy');
+  sel.innerHTML = names.map(n => `<option>${n}</option>`).join(''); sel.hidden = names.length < 2;
+  if (names.includes(want)) sel.value = want;
+  const policy = agent.policies.find(p => p.policy === sel.value) || agent.policies[0];
   run = { path, policy, reports: [] };
   window.rdTrain.reports = run.reports;
   if (!checkpoint && $('resume').checked) {
@@ -78,6 +86,7 @@ async function start(checkpoint = null) {
   }
   status('drawing the tiles...');
   const bitmaps = await iconBitmaps(meta);
+  await replayer.load(meta, c.wasm, await iconBitmaps(meta));   // (its own copies: the others go to the workers)
   // rollout workers, each with a port to the trainer's worker and its own copy of the icons
   for (const w of rollouts) w.terminate();
   rollouts = [];
@@ -96,7 +105,7 @@ async function start(checkpoint = null) {
 function report(r) {
   run.reports.push(r);
   if (r.best) ask().then(ck => store('put', { key: keyOf(), ck, saved: Date.now() })).catch(() => {});
-  if (r.validation) run.lastVal = r.validation;
+  if (r.validation) { run.lastVal = r.validation; replayer.offer(r.validation.example, r.step); }
   run.last = r;
   stats(); charts();
 }
@@ -143,6 +152,11 @@ function chart(cv, series) {
 
 // ---------------------------------------------------------------- controls
 $('start').onclick = () => start();
+const replayer = new Replayer($('replay'), $('replay-caption'));
+$('watch').onchange = () => replayer.setOn($('watch').checked);
+$('speed').onchange = () => { replayer.speed = +$('speed').value; };
+replayer.speed = +$('speed').value;
+window.rdTrain.replayer = replayer;
 $('pause').onclick = () => {
   const st = document.body.dataset.state;
   if (st === 'training') { worker.postMessage({ type: 'pause' }); $('pause').disabled = true; }

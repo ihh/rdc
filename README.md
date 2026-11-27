@@ -1138,7 +1138,12 @@ CPU reference otherwise. The page charts the return and episode length of
 training and of validation (held-out seeds, keys held where the logit is
 positive), and keeps checkpoints: the best validation is saved in the
 browser's IndexedDB automatically, and checkpoints download and load as
-files; one restores only into the same network (signature and layer list).
+files; one restores only into the same network (signature and layer list). A
+held-out episode from each validation replays above the charts, over and
+over, the newest first (`viewer/train_replay.mjs`): the worker sends its
+seed, begin script and event log, and the page replays it on its own copy of
+the simulation without Prolog, drawing the agent's view with its icons and
+sight, so you can watch the agent improve without slowing the training.
 The agent's tiles are drawn as the viewer draws them (`runtime/rd_appearance.mjs`:
 colour, hashed where `color/2` is silent, and each icon with its tint, scale,
 offset and angle), by `runtime/rd_atlas.mjs` on an OffscreenCanvas in the

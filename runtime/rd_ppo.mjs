@@ -173,21 +173,29 @@ export class PPO {
   // seeds, so it is repeatable: holding a key only where its logit is
   // positive would freeze a policy whose prior makes presses rare (a player
   // that steps now and then holds each key a twentieth of the time).
+  // The first episode is kept as an example to watch: its seed, stage,
+  // begin script and event log replay it exactly (Game.replay), with the
+  // agent's terminal and its return.
   async validate(envs, seeds, stage = 1) {
-    let ret = 0, length = 0;
+    let ret = 0, length = 0, example = null, firstRet = 0;
     const rng = rng32(seeds.reduce((a, s) => (a * 31 + s) >>> 0, 7));
+    const keep = env => ({ seed: seeds[0], stage, script: env.game.beginScript, record: env.game.record(),
+                           terminal: env.ids[0], policy: this.policy.policy, ret: firstRet });
     for (let s0 = 0; s0 < seeds.length; s0 += envs.length) {
       const live = seeds.slice(s0, s0 + envs.length).map((seed, k) => (envs[k].reset(seed, stage), envs[k]));
       for (let n = 0; n < this.learn.episode_limit && live.length; n++) {
         const o = this.observeAll(live), f = await this.learner.forward(o.cells, o.side, live.length), nk = this.net.nk;
         for (let k = live.length - 1; k >= 0; k--) {
           const r = live[k].step(new Map([[o.agents[k].terminal, Uint8Array.from(f.logits.subarray(k * nk, (k + 1) * nk), z => rng() < sigmoid(z) ? 1 : 0)]]));
-          ret += r.rewards.get(o.agents[k].terminal) ?? 0; length++;
-          if (r.done) live.splice(k, 1);
+          const got = r.rewards.get(o.agents[k].terminal) ?? 0;
+          ret += got; length++;
+          if (s0 === 0 && live[k] === envs[0]) firstRet += got;
+          if (r.done) { if (s0 === 0 && live[k] === envs[0]) example = keep(envs[0]); live.splice(k, 1); }
         }
       }
+      if (s0 === 0 && !example) example = keep(envs[0]);
     }
-    return { meanReturn: ret / seeds.length, meanLength: length / seeds.length };
+    return { meanReturn: ret / seeds.length, meanLength: length / seeds.length, example };
   }
 }
 
