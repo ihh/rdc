@@ -286,10 +286,13 @@ process_rows([], _, _, _, [], [], []).
 process_rows([Key-Outs|T], CT, PassRecs, Where, [Key-Os|Rows], CopySets, Demote) :-
     foldl(process_outcome(CT, PassRecs, Where), Outs, []-([]-[]), Os0-(CS0-D0)),
     sort(Os0, Os1),                   % one event per distinct answer (set semantics)
-    exclude([o(_,_,R,_)]>>(rate_ub(R, U), U =:= 0), Os1, Os2),
-    maplist([o(C,D,R,G),o(R,C,D,G)]>>true, Os2, Os),
+    exclude(zero_rate, Os1, Os2),
+    maplist(rate_first, Os2, Os),
     process_rows(T, CT, PassRecs, Where, Rows, CS1, D1),
     append(CS0, CS1, CopySets), append(D0, D1, Demote).
+
+zero_rate(o(_,_,R,_)) :- rate_ub(R, U), U =:= 0.
+rate_first(o(C,D,R,G), o(R,C,D,G)).
 
 process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs0), Os-(CS-Dm), [o(Cb,Db,Rate,Gs)|Os]-(CS2-Dm2)) :-
     (   maplist(=('$t'), TVs) -> true

@@ -177,21 +177,31 @@ row_peak(Os, T) :-
 % Raw merged tables up to EnumLimit entries are enumerated to find out.
 % A pair that fails the cap is remembered (by the units' origins), since it
 % fails again in every later round of the same group.
-merge_group(MaxMerge, Units, Out) :- merge_group(MaxMerge, Units, [], Out).
+% A pair's merged size depends only on its two units, so it is kept from
+% round to round (Sizes: an assoc from the pair's origins), and each unit's
+% bit ranges are found once per round: a round costs a pass over the pairs
+% rather than recomputing every pair's components.
+merge_group(MaxMerge, Units, Out) :- empty_assoc(Sizes), merge_group(MaxMerge, Units, [], Sizes, Out).
 
-merge_group(MaxMerge, Units, Failed, Out) :-
+merge_group(MaxMerge, Units, Failed, Sizes0, Out) :-
     EnumLimit is min(65536, max(4096, MaxMerge * 16)),
-    findall(c(Growth, I, J),
+    maplist(unit_ranges, Units, Ranges),
+    findall(c(Growth, I, J)-(Key-Raw),
             ( nth0(I, Units, U1), nth0(J, Units, U2), I < J,
               \+ failed_pair(U1, U2, Failed),
-              merged_comps(U1, U2, _, Raw), Raw =< EnumLimit,
+              arg(6, U1, O1), arg(6, U2, O2), Key = O1-O2,
+              (   get_assoc(Key, Sizes0, Raw) -> true
+              ;   nth0(I, Ranges, R1), nth0(J, Ranges, R2), ranges_size(R1, R2, Raw) ),
+              Raw =< EnumLimit,
               arg(3, U1, S1), arg(3, U2, S2), Growth is Raw - S1 - S2 ),
-            Cands0),
+            Found),
+    pairs_keys_values(Found, Cands0, KRs),
+    foldl([K-R, A0, A1]>>put_assoc(K, A0, R, A1), KRs, Sizes0, Sizes),
     msort(Cands0, Cands),
     first_merge(Cands, Units, MaxMerge, Failed, Result),
     (   Result = merged(I, J, U, Failed1)
     ->  nth0(J, Units, _, Rest0), nth0(I, Rest0, _, Rest1), nth0(I, Units1, U, Rest1),
-        merge_group(MaxMerge, Units1, Failed1, Out)
+        merge_group(MaxMerge, Units1, Failed1, Sizes, Out)
     ;   Out = Units ).
 
 first_merge([], _, _, _, none).
@@ -220,7 +230,10 @@ mask_runs(M, Pos, Runs) :-
 run_len(M, L0, L) :- ( M /\ 1 =:= 1 -> M1 is M >> 1, L1 is L0+1, run_len(M1, L1, L) ; L = L0 ).
 
 merged_comps(U1, U2, Comps, Size) :-
-    unit_ranges(U1, R1), unit_ranges(U2, R2), append(R1, R2, Rs),
+    unit_ranges(U1, R1), unit_ranges(U2, R2), ranges_comps(R1, R2, Comps, Size).
+ranges_size(R1, R2, Size) :- ranges_comps(R1, R2, _, Size).
+ranges_comps(R1, R2, Comps, Size) :-
+    append(R1, R2, Rs),
     findall(Src, member(r(Src,_,_,_), Rs), Ss0), sort(Ss0, Ss),
     findall(C, (member(Src, Ss), src_components(Src, Rs, Cs), member(C, Cs)), Comps0),
     strides(Comps0, 1, Comps),
@@ -239,13 +252,18 @@ take_overlapping([r(O,W,K)|T], End, [r(O,W,K)|G], Rest) :- O < End, !,
     End1 is max(End, O+W), take_overlapping(T, End1, G, Rest).
 take_overlapping(Rest, _, [], Rest).
 
-component(Src, Group, k(Src, O, W, R, _, id)) :-
-    aggregate_all(min(X), member(r(X,_,_), Group), O),
-    aggregate_all(max(E), (member(r(X,Y,_), Group), E is X+Y), End),
+% (one pass over the group: its span, and whether every range is the same
+% key component, whose largest radix is then the component's)
+component(Src, [r(O0,W0,K0)|Rs], k(Src, O, W, R, _, id)) :-
+    E0 is O0 + W0, ( K0 = kc(R00) -> Same0 = R00 ; Same0 = no ),
+    span(Rs, O0, W0, O0, E0, Same0, O, End, Same),
     W is End - O,
-    (   Group = [r(O,W,kc(_))|_], forall(member(r(O2,W2,K2), Group), (O2 == O, W2 == W, K2 = kc(_)))
-    ->  aggregate_all(max(R0), member(r(_,_,kc(R0)), Group), R)
-    ;   R is 1 << W ).
+    ( Same == no -> R is 1 << W ; R = Same ).
+span([], _, _, O, E, S, O, E, S).
+span([r(O1,W1,K1)|Rs], OF, WF, O0, E0, S0, O, E, S) :-
+    Oa is min(O0, O1), Ea is max(E0, O1 + W1),
+    (   S0 \== no, O1 == OF, W1 == WF, K1 = kc(R1) -> Sa is max(S0, R1) ; Sa = no ),
+    span(Rs, OF, WF, Oa, Ea, Sa, O, E, S).
 
 strides([], _, []).
 strides([k(S,O,W,R,St,M)|T], St, [k(S,O,W,R,St,M)|T2]) :-
@@ -324,27 +342,34 @@ compress(U0, U) :-
 
 %% Relative outcomes ---------------------------------------------------------
 
+% (Programs are looked up by index in a term, ProgT, rather than a list,
+% and the observations grouped by sorting, so that the work grows with the
+% number of outcomes, not its square.)
 link_outcomes(u(T, Comps, Size, Rows, Progs, Os), u(T, Comps, Size, Rows2, Progs2, Os)) :-
     nb_getval(rd_units_ct, CT),
-    findall(L-OutV-RelV,
-            ( member(Key-Outcomes, Rows), member(o(_,C,D,P), Outcomes), nth0(P, Progs, Prog),
+    ProgT =.. [progs|Progs],
+    findall(L-(OutV-RelV),
+            ( member(Key-Outcomes, Rows), member(o(_,C,D,P), Outcomes), P1 is P + 1, arg(P1, ProgT, Prog),
               link_candidate(CT, Comps, Key, Prog, C, D, L, OutV, RelV) ),
-            Obs),
-    findall(L, member(L-_-_, Obs), Ls0), sort(Ls0, Ls),
-    findall(gain(G, L), ( member(L, Ls),
-                          findall(X, member(L-X-_, Obs), Xs), sort(Xs, SX), length(SX, NX),
-                          findall(Y, member(L-_-Y, Obs), Ys), sort(Ys, SY), length(SY, NY),
+            Obs0),
+    keysort(Obs0, Obs), group_pairs_by_key(Obs, ByLink),
+    findall(gain(G, L), ( member(L-XYs, ByLink), pairs_keys_values(XYs, Xs, Ys),
+                          sort(Xs, SX), length(SX, NX), sort(Ys, SY), length(SY, NY),
                           NY < NX, G is NY - NX ), Gains0),
     msort(Gains0, Gains),
     choose_links(Gains, [], Chosen),
     (   Chosen == [] -> Rows2 = Rows, Progs2 = Progs
-    ;   foldl(relink_row(CT, Comps, Progs, Chosen), Rows, []-[], Rows1r-NewProgsRev),
+    ;   length(Progs, NP),
+        foldl(relink_row(CT, Comps, ProgT, NP, Chosen), Rows, []-([]-0), Rows1r-(NewProgsRev-_)),
         reverse(Rows1r, Rows1),
         reverse(NewProgsRev, NewProgs0),
         append(Progs, NewProgs0, AllProgs),
         dedupe_progs(AllProgs, Progs2, Map),
-        maplist({Map}/[K-Os0, K-Os1]>>maplist({Map}/[o(R,C,D,P), o(R,C,D,P1)]>>nth0(P, Map, P1), Os0, Os1),
-                Rows1, Rows2) ).
+        MapT =.. [map|Map],
+        maplist(renumber_row(MapT), Rows1, Rows2) ).
+
+renumber_row(MapT, K-Os0, K-Os1) :- maplist(renumber_outcome(MapT), Os0, Os1).
+renumber_outcome(MapT, o(R,C,D,P), o(R,C,D,P1)) :- I is P + 1, arg(I, MapT, P1).
 
 % One output position takes at most one link; one component may feed several.
 choose_links([], Acc, Acc).
@@ -369,24 +394,27 @@ link_candidate(ct(_, TagW, Alts), Comps, Key, Prog, C, D, l(I, Dst, DO), OutV, R
 
 ct_w(ct(W,_,_), W).
 
-relink_row(CT, Comps, Progs, Chosen, Key-Os, Rows0-NP0, [Key-Os2|Rows0]-NP1) :-
-    foldl(relink_outcome(CT, Comps, Progs, Chosen, Key), Os, []-NP0, Os1-NP1),
+% NP: the number of programs before relinking; New-K: the new programs
+% (newest first) and how many
+relink_row(CT, Comps, ProgT, NP, Chosen, Key-Os, Rows0-New0, [Key-Os2|Rows0]-New1) :-
+    foldl(relink_outcome(CT, Comps, ProgT, NP, Chosen, Key), Os, []-New0, Os1-New1),
     reverse(Os1, Os2).
 
-relink_outcome(CT, Comps, Progs, Chosen, Key, o(R,C,D,P), Acc0-NP0, [o(R,C1,D1,P1)|Acc0]-NP1) :-
-    nth0(P, Progs, Prog),
+relink_outcome(CT, Comps, ProgT, NP, Chosen, Key, o(R,C,D,P), Acc0-(New0-K0), [o(R,C1,D1,P1)|Acc0]-New1) :-
+    I0 is P + 1, arg(I0, ProgT, Prog),
     findall(L-OutV-RelV, ( member(L, Chosen),
                            link_candidate(CT, Comps, Key, Prog, C, D, L, OutV, RelV) ), Apply),
     (   Apply == []
-    ->  C1 = C, D1 = D, P1 = P, NP1 = NP0
-    ;   foldl({Comps,Key}/[l(I,Dst,DO)-_-_, s(Ca,Da,Ex0), s(Cb,Db,Ex1)]>>(
-                  nth0(I, Comps, k(Src,O,W,R0,St,id)), V is (Key // St) mod R0,
-                  ( Dst == c -> Cb is Ca - (V << DO), Db = Da ; Db is Da - (V << DO), Cb = Ca ),
-                  append(Ex0, [cp(Src,O,W,Dst,DO)], Ex1)),
-              Apply, s(C, D, []), s(C1, D1, Extra)),
+    ->  C1 = C, D1 = D, P1 = P, New1 = New0-K0
+    ;   foldl(apply_link(Comps, Key), Apply, s(C, D, []), s(C1, D1, Extra)),
         append(Prog, Extra, NewProg),
-        length(Progs, NP), length(NP0, K), P1 is NP + K,
-        NP1 = [NewProg|NP0] ).
+        P1 is NP + K0, K1 is K0 + 1,
+        New1 = [NewProg|New0]-K1 ).
+
+apply_link(Comps, Key, l(I,Dst,DO)-_-_, s(Ca,Da,Ex0), s(Cb,Db,Ex1)) :-
+    nth0(I, Comps, k(Src,O,W,R0,St,id)), V is (Key // St) mod R0,
+    ( Dst == c -> Cb is Ca - (V << DO), Db = Da ; Db is Da - (V << DO), Cb = Ca ),
+    append(Ex0, [cp(Src,O,W,Dst,DO)], Ex1).
 
 %% Classes --------------------------------------------------------------------
 

@@ -4295,7 +4295,12 @@
       {
 	"agents":0,
 	"dynamic":false,
-	"keys": ["down", "left", "right", "up" ],
+	"keys": [
+	  {"moves":true, "name":"down", "rules": [1 ], "step": [0, 1 ]},
+	  {"moves":true, "name":"left", "rules": [1 ], "step": [-1, 0 ]},
+	  {"moves":true, "name":"right", "rules": [1 ], "step": [1, 0 ]},
+	  {"moves":true, "name":"up", "rules": [1 ], "step": [0, -1 ]}
+	],
 	"name":"delver",
 	"spawn_vm":null,
 	"spawns": [ [28, 28 ],  [29, 28 ],  [28, 29 ],  [29, 29 ] ],

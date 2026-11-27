@@ -188,20 +188,48 @@ first_answer(Model, M, Cls, S, Val) :-
 % The keys a character plays with (the viewer's buttons): those a rate
 % reads in a reaction clause whose source can be a state of the character's
 % kind, one with the functor of its starting state (player(none) and
-% player(key(red)) are one kind), run on each legal state of that kind, as
-% names, sorted.
+% player(key(red)) are one kind), run on each legal state of that kind,
+% sorted by name. Each is _{name, step}: step is the offset [DX, DY] of the
+% key's direction, or null. A key's direction is the one in which it moves
+% the character (an r/6 clause for that direction reads it in a rate and
+% swaps the cursor to the neighbour), or, if it
+% moves it in none, the one direction in which any reaction reads it (gems'
+% w, a, s and d drop a stone to one side). A key read by an r/5 or site
+% reaction, or in several directions, has none. moves: whether it moves the
+% character; rules: the reaction clauses that read it (r/6 clauses by
+% their number among the r/6 clauses, others negated), those that move the
+% character if any. The viewer lays four keys out as a compass when their
+% steps are the four directions of a square grid and the same clauses read
+% them (the arrows, say, all read by one clause that walks).
 character_keys(Model, M, SCs, St, Keys) :-
     functor(St, F, Ar),
     findall(S, ( member(_-S, SCs), functor(S, F, Ar) ), Kind),
-    model_rclauses(Model, R0),
-    ( model_dir_rclauses(Model, Rs) -> append(Rs, R1) ; R1 = [] ),
+    model_rclauses(Model, R0), length(R0, N5),
+    ( model_dir_rclauses(Model, Rs) -> true ; Rs = [] ),
     model_site_clauses(Model, Sites),
-    findall(H-B, ( member(rc(_, H, B, _, _), R0) ; member(rc(_, H, B, _, _), R1) ; member(sc(H, B, _), Sites) ), Cls),
-    findall(KS, ( member(H-B, Cls), member(T, Kind), copy_term(H-B, H1-B1), arg(1, H1, A), \+ A \= T, A = T,
-                  functor(H1, _, HA), ( HA =:= 3 -> RI = 3 ; RI = 5 ),
-                  catch(run_bounded(Model, findall(Rt, ( M:B1, arg(RI, H1, Rt) ), Rts), character_keys), _, fail),
-                  member(Rt1, Rts), sub_term(K, Rt1), compound(K), K = '$key'(KN), atom_string(KN, KS) ), Ks0),
-    sort(Ks0, Keys).
+    model_world(Model, world(_, _, Offs, _)),
+    % each clause with its direction (any: an r/5 or site reaction; an r/6
+    % clause appears in its direction's list after the r/5 ones)
+    findall(Dir-Id-(H-B), ( member(rc(I, H, B, _, _), R0), Dir = any, Id is -I
+                          ; nth0(D, Rs, RD), member(rc(I, H, B, _, _), RD), I > N5, Dir = D, Id is I - N5
+                          ; nth1(J, Sites, sc(H, B, _)), Dir = any, Id is -1000 - J ), Cls),
+    findall(KN-(Dir-Moves-Id),
+                    ( member(Dir-Id-(H-B), Cls), member(T, Kind), copy_term(H-B, H1-B1), arg(1, H1, A), \+ A \= T, A = T,
+                      functor(H1, _, HA), ( HA =:= 3 -> RI = 3 ; RI = 5 ),
+                      catch(run_bounded(Model, findall(Rt-Es, ( with_effects(M:B1, Es), arg(RI, H1, Rt) ), REs), character_keys), _, fail),
+                      member(Rt1-Es1, REs), sub_term(K, Rt1), compound(K), K = '$key'(KN),
+                      ( HA =:= 5, memberchk(swap, Es1) -> Moves = true ; Moves = false ) ), KDs0),
+    sort(KDs0, KDs), pairs_keys(KDs, KNs0), sort(KNs0, KNs),
+    findall(_{ name: KS, step: Step, moves: Mv, rules: Ids },
+            ( member(KN, KNs), atom_string(KN, KS),
+              findall(Dir, member(KN-(Dir-true-_), KDs), MDs0), sort(MDs0, MDs),
+              findall(Dir, member(KN-(Dir-_-_), KDs), ADs0), sort(ADs0, ADs),
+              (   ( MDs = [D] ; MDs == [], ADs = [D] ), integer(D), nth0(D, Offs, d(DX, DY)) -> Step = [DX, DY]
+              ;   Step = null ),
+              ( MDs == [] -> Mv = false, findall(Id, member(KN-(_-_-Id), KDs), Ids0)
+              ; Mv = true, findall(Id, member(KN-(_-true-Id), KDs), Ids0) ),
+              sort(Ids0, Ids) ),
+            Keys).
 
 % The states (codes) some reaction of which has a rate reading a key: a
 % reaction clause (pair, per direction, or site) whose source unifies with

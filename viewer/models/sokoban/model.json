@@ -2722,7 +2722,13 @@
       {
 	"agents":0,
 	"dynamic":false,
-	"keys": ["down", "left", "r", "right", "up" ],
+	"keys": [
+	  {"moves":true, "name":"down", "rules": [5 ], "step": [0, 1 ]},
+	  {"moves":true, "name":"left", "rules": [5 ], "step": [-1, 0 ]},
+	  {"moves":false, "name":"r", "rules": [-1 ], "step":null},
+	  {"moves":true, "name":"right", "rules": [5 ], "step": [1, 0 ]},
+	  {"moves":true, "name":"up", "rules": [5 ], "step": [0, -1 ]}
+	],
 	"name":"keeper",
 	"spawn_vm":null,
 	"spawns": [ [8, 8 ] ],

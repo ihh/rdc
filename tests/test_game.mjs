@@ -49,12 +49,20 @@ const holdUntil = (game, id, key, cond) => {
   return cond();
 };
 const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir, memoryDir, routeDir] = process.argv.slice(2);
-// each character's keys (the viewer's buttons): those its kind's rules read;
-// gems' explorer also drops stones with w, a, s and d, the hunter only moves
+// each character's keys (the viewer's buttons): those its kind's rules read,
+// each with its direction (the one it moves the character in, else the one
+// it acts in), whether it moves it, and the rules reading it. gems' explorer
+// walks with the arrows and drops stones with w, a, s and d (two compasses);
+// the hunter crawls with the arrows (its turning rule reads each arrow on
+// the other three bonds, but only the crawl moves it)
 {
   const chars = JSON.parse(fs.readFileSync(`${gemsDir}/model.json`)).game.characters;
-  assert.deepEqual(chars.map(c => [c.name, c.keys]), [['explorer', ['a', 'd', 'down', 'left', 'right', 's', 'up', 'w']],
-                                                      ['hunter', ['down', 'left', 'right', 'up']]], 'each character\'s keys');
+  const keys = c => c.keys.map(k => [k.name, k.step && k.step.join(','), k.moves, k.rules.join(',')]);
+  assert.deepEqual(chars.map(c => [c.name, keys(c)]), [
+    ['explorer', [['a', '-1,0', false, '6'], ['d', '1,0', false, '6'], ['down', '0,1', true, '5'], ['left', '-1,0', true, '5'],
+                  ['right', '1,0', true, '5'], ['s', '0,1', false, '6'], ['up', '0,-1', true, '5'], ['w', '0,-1', false, '6']]],
+    ['hunter', [['down', '0,1', true, '1'], ['left', '-1,0', true, '1'], ['right', '1,0', true, '1'], ['up', '0,-1', true, '1']]]],
+    'each character\'s keys');
 }
 const R = 'ArrowRight', U = 'ArrowUp';
 

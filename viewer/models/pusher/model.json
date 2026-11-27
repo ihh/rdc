@@ -1623,7 +1623,16 @@
       {
 	"agents":0,
 	"dynamic":false,
-	"keys": ["a", "d", "down", "left", "right", "s", "up", "w" ],
+	"keys": [
+	  {"moves":false, "name":"a", "rules": [6 ], "step": [-1, 0 ]},
+	  {"moves":false, "name":"d", "rules": [6 ], "step": [1, 0 ]},
+	  {"moves":true, "name":"down", "rules": [5 ], "step": [0, 1 ]},
+	  {"moves":true, "name":"left", "rules": [5 ], "step": [-1, 0 ]},
+	  {"moves":true, "name":"right", "rules": [5 ], "step": [1, 0 ]},
+	  {"moves":false, "name":"s", "rules": [6 ], "step": [0, 1 ]},
+	  {"moves":true, "name":"up", "rules": [5 ], "step": [0, -1 ]},
+	  {"moves":false, "name":"w", "rules": [6 ], "step": [0, -1 ]}
+	],
 	"name":"pusher",
 	"spawn_vm":null,
 	"spawns": [ [4, 3 ],  [13, 7 ] ],

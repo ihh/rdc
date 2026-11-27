@@ -114,7 +114,7 @@
       {
 	"agents":0,
 	"dynamic":false,
-	"keys": ["t" ],
+	"keys": [ {"moves":false, "name":"t", "rules": [-2 ], "step":null} ],
 	"name":"looker",
 	"spawn_vm":null,
 	"spawns": [ [8, 8 ] ],

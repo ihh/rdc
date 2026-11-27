@@ -1275,13 +1275,18 @@ hex worlds the viewer draws hexagonal tiles, and sight and icon facing
 follow the hex geometry. The viewer's terminal joins as the character chosen
 from the cards below the board (each shows its starting state's icon, or
 its colour), or watches. While it plays, the character's keys are buttons on
-the board, held as long as they are pressed, for touch screens: up, down,
-left and right as a compass in the bottom left corner, and in the bottom
-right w, a, s and d as a second compass (when it has all four) and any
-other key as a round button with its name. A character's keys are those
-read by the rates of reactions whose source is a state of its kind (the
-functor of its starting state); the compiler lists them (`keys` in each
-character of `model.json`). `runtime/rd_game.mjs` runs the tick loop
+the board, held as long as they are pressed, for touch screens. A
+character's keys are those read by the rates of reactions whose source is a
+state of its kind (the functor of its starting state), and the compiler
+gives each a direction: the one in which it moves the character (an `r/6`
+clause for that direction reads it and swaps the cursor to the neighbour),
+or else the one direction any reaction reads it in
+(gems' w, a, s and d drop a stone to one side). Four keys whose directions
+are up, left, right and down and which the same clauses read form a
+compass: the arrows that walk, the four drop keys. The compass that moves
+the character sits in the bottom left corner; other compasses and every
+other key (a round button with its name) sit in the bottom right. The
+viewer never looks at a key's name except to label its button. `runtime/rd_game.mjs` runs the tick loop
 (joins and keys, the simulation to the tick's end with the timers ringing on
 the way, cursors, latches and gains read back after each slice, meters) at
 60 ticks a second and has no DOM code.

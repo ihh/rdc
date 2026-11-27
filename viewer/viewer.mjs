@@ -639,13 +639,27 @@ window.addEventListener('keydown', ev => {
 });
 window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (!ev.repeat) game.keyDown(ev.key, me); } });
 window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); game.keyUp(ev.key, me); } });
-// On-screen keys for the character this page plays (its keys: those its
-// kind's rules read, from the compiler): up, down, left and right as a
-// compass in the bottom left corner; in the bottom right, w, a, s and d as a
-// second compass when it has all four, and any other key as a round button
-// labelled with its name. Holding a button holds the key.
-const ARROWS = { up: ['▲', 2, 1], left: ['◀', 1, 2], right: ['▶', 3, 2], down: ['▼', 2, 3] };
-const WASD = { w: ['w', 2, 1], a: ['a', 1, 2], d: ['d', 3, 2], s: ['s', 2, 3] };
+// On-screen keys for the character this page plays (its keys, from the
+// compiler: name, step, moves, rules). Four keys whose steps are up, left,
+// right and down and which the same rules read form a compass; the one that
+// moves the character (else the first) sits in the bottom left corner, any
+// other compass and every other key (a round button) in the bottom right.
+// Nothing here looks at a key's name, except to label it: a one-letter key
+// shows its letter, a longer one the arrow of its direction. Holding a
+// button holds the key.
+const COMPASS = [['0,-1', '▲', 2, 1], ['-1,0', '◀', 1, 2], ['1,0', '▶', 3, 2], ['0,1', '▼', 2, 3]];
+function compasses(keys) {
+  const byRules = new Map();
+  for (const k of keys) if (k.step) {
+    const r = JSON.stringify(k.rules), slot = String(k.step);
+    if (!byRules.has(r)) byRules.set(r, new Map());
+    const m = byRules.get(r); if (!m.has(slot)) m.set(slot, k); else m.set(slot, null);   // (two keys one way: no compass)
+  }
+  const out = [];
+  for (const m of byRules.values())
+    if (COMPASS.every(([slot]) => m.get(slot))) out.push(COMPASS.map(([slot, glyph, col, row]) => ({ k: m.get(slot), glyph, col, row })));
+  return out.sort((a, b) => b[0].k.moves - a[0].k.moves);
+}
 let padFor = null;
 function buildPads() {
   const ch = game && me !== null ? game.g.characters.find(c => c.name === $('character').value) : null;
@@ -655,23 +669,27 @@ function buildPads() {
   const dir = $('pad-dir'), act = $('pad-act');
   dir.innerHTML = ''; act.innerHTML = '';
   if (!ch) { dir.hidden = act.hidden = true; return; }
-  const names = ch.keys || [], letters = ['w', 'a', 's', 'd'].every(n => names.includes(n));
-  const arrows = document.createElement('div'), wasd = document.createElement('div');
-  arrows.className = 'compass'; wasd.className = 'compass letters';
-  for (const name of names) {
-    const k = game.g.keys.find(k => k.key === name); if (!k) continue;
-    const b = document.createElement('button'), at = ARROWS[name] || (letters && WASD[name]);
-    b.type = 'button'; b.setAttribute('aria-label', name);
-    if (at) { b.textContent = at[0]; b.style.gridColumn = at[1]; b.style.gridRow = at[2]; (ARROWS[name] ? arrows : wasd).append(b); }
-    else { b.textContent = name; act.append(b); }
-    const press = ev => { ev.preventDefault(); b.setPointerCapture(ev.pointerId); b.classList.add('down'); if (game && me !== null) game.keyDown(k.code, me); };
-    const lift = () => { if (!b.classList.contains('down')) return; b.classList.remove('down'); if (game && me !== null) game.keyUp(k.code, me); };
+  const keys = (ch.keys || []).filter(k => game.g.keys.some(g => g.key === k.name));
+  const button = (k, label) => {
+    const code = game.g.keys.find(g => g.key === k.name).code, b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('aria-label', k.name); b.textContent = label;
+    const press = ev => { ev.preventDefault(); b.setPointerCapture(ev.pointerId); b.classList.add('down'); if (game && me !== null) game.keyDown(code, me); };
+    const lift = () => { if (!b.classList.contains('down')) return; b.classList.remove('down'); if (game && me !== null) game.keyUp(code, me); };
     b.addEventListener('pointerdown', press);
     for (const e of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(e, lift);
     b.addEventListener('contextmenu', ev => ev.preventDefault());
-  }
-  if (arrows.childElementCount) dir.append(arrows);
-  if (wasd.childElementCount) act.append(wasd);
+    return b;
+  };
+  const placed = new Set();
+  compasses(keys).forEach((cs, i) => {
+    const box_ = document.createElement('div'); box_.className = 'compass';
+    for (const { k, glyph, col, row } of cs) {
+      const b = button(k, [...k.name].length === 1 ? k.name : glyph);
+      b.style.gridColumn = col; b.style.gridRow = row; box_.append(b); placed.add(k);
+    }
+    (i === 0 ? dir : act).append(box_);
+  });
+  for (const k of keys) if (!placed.has(k)) act.append(button(k, k.name));
   dir.hidden = !dir.childElementCount; act.hidden = !act.childElementCount;
 }
 // The characters as a row of cards, each with its starting state's icon (or

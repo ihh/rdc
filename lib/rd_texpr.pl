@@ -318,8 +318,8 @@ iv(-A, L, H) :- !, iv(A, L0, H0), neg(H0, L), neg(L0, H).
 iv(A+B, L, H) :- !, iv(A, L1, H1), iv(B, L2, H2), add(L1, L2, L), add(H1, H2, H).
 iv(A-B, L, H) :- !, iv(A+(-B), L, H).
 iv(A*B, L, H) :- !, iv(A, L1, H1), iv(B, L2, H2),
-    findall(P, ( member(X, [L1,H1]), member(Y, [L2,H2]), mul(X, Y, P) ), Ps),
-    min_l(Ps, L), max_l(Ps, H).
+    mul(L1, L2, P1), mul(L1, H2, P2), mul(H1, L2, P3), mul(H1, H2, P4),
+    min_l([P1, P2, P3, P4], L), max_l([P1, P2, P3, P4], H).
 iv(A/B, L, H) :- !, iv(B, L2, H2),
     (   gt0(L2) -> inv(H2, IL), inv(L2, IH), iv(A*'$iv'(IL, IH), L, H)
     ;   lt0(H2) -> inv(L2, IH0), inv(H2, IL0), iv(A*'$iv'(IL0, IH0), L, H)
