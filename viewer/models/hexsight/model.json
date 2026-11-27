@@ -100,8 +100,26 @@
   "gains": {"meters": [], "offset":11584},
   "game": {
     "begin":true,
+    "begin_count":1,
+    "begin_vm": [
+      {
+	"body": {"c":"write", "x": [ {"n":10},  {"n":8},  {"a":"wall"} ]},
+	"head": [],
+	"nv":0,
+	"preds": {}
+      }
+    ],
     "blank":"0",
-    "characters": [ {"agents":0, "name":"looker", "spawns": [ [8, 8 ] ], "state":"2"} ],
+    "characters": [
+      {
+	"agents":0,
+	"dynamic":false,
+	"name":"looker",
+	"spawn_vm":null,
+	"spawns": [ [8, 8 ] ],
+	"state":"2"
+      }
+    ],
     "drive": [],
     "keys": [ {"code":"t", "key":"t", "latch_ms":250} ],
     "may_be_unresponsive": [],
@@ -123,7 +141,17 @@
       {"keys": [], "ma":"3", "rows": [0 ], "va":"2"}
     ],
     "triggers": [],
-    "views": []
+    "views": [],
+    "vm_states": [
+      ["0",  {"a":"empty"} ],
+      ["1",  {"a":"wall"} ],
+      ["2",  {"c":"me", "x": [ {"n":0} ]} ],
+      ["6",  {"c":"me", "x": [ {"n":1} ]} ],
+      ["10",  {"c":"me", "x": [ {"n":2} ]} ],
+      ["14",  {"c":"me", "x": [ {"n":3} ]} ],
+      ["18",  {"c":"me", "x": [ {"n":4} ]} ],
+      ["22",  {"c":"me", "x": [ {"n":5} ]} ]
+    ]
   },
   "grid_offset":11592,
   "groups": [

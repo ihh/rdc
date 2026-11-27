@@ -187,7 +187,7 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_gpu_nn.mjs out/gems_train out/test_corridor
 	node tests/test_trainer.mjs out/test_corridor
 	$(SWIPL) rdc.pl -- models/test/duo.pl out/test_duo > /dev/null
-	node tests/test_rollout.mjs out/test_duo out/test_corridor
+	node tests/test_rollout.mjs out/gems out/test_duo out/test_corridor
 	node tests/test_train_page.mjs
 	$(SWIPL) rdc.pl -- models/test/memory.pl out/test_memory > /dev/null
 	$(SWIPL) rdc.pl -- models/games/sokoban.pl out/sokoban > /dev/null

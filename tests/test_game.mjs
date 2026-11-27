@@ -457,16 +457,16 @@ const R = 'ArrowRight', U = 'ArrowUp';
   const me = joined(game, 'runner'), flagAt = () => [...sim.grid()].findIndex(c => decode(meta.cell_type, c) === 'flag');
   assert.equal(flagAt(), 2 * N + 4, 'level 1: the flag two cells right of the start');
   let k = 0;
-  while (game.worldMem.get('level') === undefined && k++ < 600) game.tick();
-  assert.equal(game.worldMem.get('level'), '2', 'every terminal arrived: the world stored level 2');
+  while (game.memText(game.worldMem, 'level') === undefined && k++ < 600) game.tick();
+  assert.equal(game.memText(game.worldMem, 'level'), '2', 'every terminal arrived: the world stored level 2');
   assert.equal(flagAt(), 2 * N + 6, 'and restarted: begin/0 read the level, the flag farther away');
   assert.equal(me.site, 2 * N + 2, 'the runner respawned at the start');
   assert.equal(me.meters.get('arrived'), 0, 'its meters at their initial values');
-  assert.equal(me.mem.get('trips'), '1', 'its memory kept');
-  while (game.worldMem.get('level') === '2' && k++ < 1200) game.tick();
-  assert.equal(game.worldMem.get('level'), '3'); assert.equal(me.mem.get('trips'), '2');
+  assert.equal(game.memText(me.mem, 'trips'), '1', 'its memory kept');
+  while (game.memText(game.worldMem, 'level') === '2' && k++ < 1200) game.tick();
+  assert.equal(game.memText(game.worldMem, 'level'), '3'); assert.equal(game.memText(me.mem, 'trips'), '2');
   assert.equal(game.metersOf(me.id).get('level'), 3, 'meter(level, memory(level)) shows it');
-  const [d1, d2] = game.worldMem.get('draws').split('-');
+  const [d1, d2] = game.memText(game.worldMem, 'draws').split('-');
   assert.notEqual(d1, d2, 'a helper drawing random numbers draws afresh (not tabled)');
   assert.equal(flagAt(), 2 * N + 8, 'level 3');
   // death and respawn by the terminal's own timer
@@ -503,14 +503,36 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.deepEqual(at(), [3, 10], 'and round the wall to (3, 10)');
   assert.equal(term(10 * N + 10), 'wall'); assert.ok(!crossed);
   for (let k = 0; k < 6; k++) game.tick();          // (the next check, at 20 a second)
-  assert.equal(me.mem.get('target'), 'none', 'arrived: the target cleared');
+  assert.equal(game.memText(me.mem, 'target'), 'none', 'arrived: the target cleared');
   assert.ok(me.down.size === 0, 'and every key released');
   // tool_for/2: the tool only while the cursor is on a walker
   assert.deepEqual(game.toolsOf(me.id), ['goto']);
   game.kill(me);
   assert.deepEqual(game.toolsOf(me.id), [], 'no cursor: no tools');
   game.paintWith(2 * N + 5, 'goto', me.id); game.tick();
-  assert.equal(me.mem.get('target'), 'none', 'a tool the state does not allow does nothing');
+  assert.equal(game.memText(me.mem, 'target'), 'none', 'a tool the state does not allow does nothing');
+}
+
+// --- dynamic spawning: spawn/3 clauses that read the game are run at each
+// spawning (here the world's memory, then any empty cell)
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-spawn-'));
+  const src = ['cell(empty). cell(me).', 'r(me, empty, empty, me, R, 0) :- key(right, G), R = 10 * G.', 'world_size(8, 8).',
+               'character(scout, me).', 'spawn(scout, X, Y) :- recall(start, X-Y).', 'spawn(scout, X, Y) :- read(X, Y, empty).',
+               'begin :- store(start, 3-5).', ''].join('\n');
+  fs.writeFileSync(`${tmp}/s.pl`, src);
+  const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/s.pl`, `${tmp}/m`], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`));
+  assert.deepEqual(meta.game.characters.map(c => [c.name, c.dynamic, c.spawns]), [['scout', true, []]], 'its spawn cells are found at each spawning');
+  rdc.play.load('models/test/spawn_inline.pl', src);
+  const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
+  const game = new Game(sim, meta, null, rdc.play); games.push(game);
+  sim.configure(8, 8); sim.seed(1); game.seed = 1; game.start();
+  const a = joined(game, 'scout'), b = joined(game, 'scout');
+  assert.equal(a.site, 5 * 8 + 3, 'the first at the start in the world\'s memory');
+  assert.equal(b.site, 0, 'the next at the first empty cell (the start is taken)');
+  fs.rmSync(tmp, { recursive: true });
 }
 
 // --- two terminals, each with its own keyboard and meters: a coin pays the
@@ -584,15 +606,53 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('tallypair', base + 'twice(N) :- tally(a, N).\nr(a, b(0), a, a, R) :- twice(N), R is N.\n', 'line(3,r(a,b(0)');   // tally_outside_a_site_reaction, with the line
   fs.rmSync(tmp, { recursive: true });
 }
-// the bundled games' straight-line timers compile (rd_pattern); gems'
-// hunter curriculum (a search for a free cell near the explorer, memory,
-// respawn) runs in Prolog
-{
-  const pg = JSON.parse(fs.readFileSync(`${pusherDir}/model.json`)).game;
-  assert.ok(pg.triggers.every(t => t.fast), 'pusher: every timer compiled');
-  const gg = JSON.parse(fs.readFileSync(`${gemsDir}/model.json`)).game;
-  assert.deepEqual(gg.triggers.map(t => [t.owner, !!t.fast]), [['won', true], ['lost', false], ['caught', true], ['nearer', false]]);
+// every script of the bundled games compiles for the interpreter
+// (rd_pattern, runtime/rd_vm.mjs), gems' hunter curriculum included (a search
+// for a free cell near the explorer, memory, respawn), and begin/0 too
+for (const dir of [pusherDir, gemsDir, memoryDir, routeDir]) {
+  const g = JSON.parse(fs.readFileSync(`${dir}/model.json`)).game;
+  assert.ok(g.triggers.every(t => t.fast) && g.begin_vm.every(Boolean), `${dir}: every script compiled`);
 }
+// --- no script can stop the game: one that errors, one that never ends (in
+// the interpreter and in Prolog), one that makes a cyclic term, and one that
+// needs Prolog in a game without it each fail with no effects, are recorded,
+// and the scripts after them run
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-robust-'));
+  const src = ['cell(empty). cell(me).', 'r(me, empty, empty, me, 1.0).', 'world_size(8, 8).',
+               'character(scout, me). spawn(scout, 1, 1).', 'spin(N) :- M is N + 1, spin(M).',
+               'begin :- X is 1 // 0, store(bad, X).', 'begin :- spin(0).',
+               'begin :- X = f(X), Y = f(Y), ( X == Y -> store(cyclic, yes) ; store(cyclic, no) ).',
+               'begin :- store(ok, 1).', ''].join('\n');
+  fs.writeFileSync(`${tmp}/s.pl`, src);
+  const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/s.pl`, `${tmp}/m`], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`)), wasm = fs.readFileSync(`${tmp}/m/model.wasm`);
+  assert.ok(meta.game.begin_vm.every(Boolean), 'every begin/0 clause compiled');
+  rdc.play.load('models/test/robust_inline.pl', src);
+  const play = async (m, prolog, check) => {
+    const sim = await instantiate(wasm, m), game = new Game(sim, m, null, prolog); game.checkFast = check;
+    sim.configure(8, 8); sim.seed(1); game.seed = 1;
+    const t0 = performance.now(); game.start();
+    return { game, ms: performance.now() - t0, whats: (game.scriptErrors || []).map(e => e.what) };
+  };
+  const inProlog = { ...meta, game: { ...meta.game, begin_vm: meta.game.begin_vm.map(() => null) } };
+  for (const [label, m, prolog, check] of [['interpreter alone', meta, null, false], ['checked', meta, rdc.play, true], ['Prolog alone', inProlog, rdc.play, false]]) {
+    const { game, ms, whats } = await play(m, prolog, check);
+    const cyclicFails = !prolog;            // (left to Prolog, which this game lacks)
+    assert.deepEqual(whats, ['begin/0 clause 1', 'begin/0 clause 2', ...(cyclicFails ? ['begin/0 clause 3'] : [])], `${label}: the failed scripts recorded`);
+    assert.match(game.scriptErrors[1].message, /too.long/, `${label}: the runaway stopped by its budget`);
+    assert.equal(game.memText(game.worldMem, 'cyclic'), cyclicFails ? undefined : 'yes', `${label}: the cyclic term`);
+    assert.equal(game.memText(game.worldMem, 'ok'), '1', `${label}: the script after them ran`);
+    assert.ok(ms < 8000, `${label}: the runaway stopped in ${ms.toFixed(0)} ms`);
+    console.log(`robust (${label}): ${whats.length} scripts failed and were recorded, ${ms.toFixed(0)} ms`);
+  }
+  fs.rmSync(tmp, { recursive: true });
+}
+
+const failed = games.flatMap(g => g.scriptErrors || []);
+assert.deepEqual(failed, [], 'no script of the bundled games failed');
 const checks = games.reduce((n, g) => n + (g.fastChecks || 0), 0);
 assert.ok(checks > 500, `straight-line programs checked against Prolog: ${checks}`);
-console.log(`game layer: all checks passed (${checks} timer runs agreed with Prolog)`);
+const fallbacks = games.reduce((n, g) => n + (g.vmFallbacks || 0), 0);
+console.log(`game layer: all checks passed (${checks} script runs in the interpreter agreed with Prolog; ${fallbacks} fell back to Prolog)`);

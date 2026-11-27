@@ -26,8 +26,11 @@ spectators(whole_board | none).       what a terminal without a cursor sees (def
 
 Characters and agents:
 character(Name, State).               a character a person may choose, or an agent be given
-spawn(Name, X, Y).                    where it may start, in order of preference (the first
-                                      cell holding no cursor; placing and writing are one act)
+spawn(Name, X, Y).                    where it may start, in order of preference: a terminal
+                                      spawns (when it joins, and at a restart) by respawn/4 at
+                                      the first cell holding no cursor;
+                                      a body may read the game (recall/2, read/3), and is then
+                                      run at each spawning, as a world script
 agents(Name, N).                      up to N agent terminals of this character
 drive(Policy, State, Features).       which policy plays a state, and what it knows of itself
 reward(Policy, Meter).                the meter whose gains reward the policy
@@ -84,16 +87,20 @@ game_json(Model, CT, HCs, J) :-
     forall(( member(hc(H0, _, L0), HCs), ( functor(H0, key, 3) ; functor(H0, input_key, 2) ; functor(H0, rotate, 2) ; functor(H0, rotate, 3) ; functor(H0, turns, 1) ) ),
            rd_error(game_predicate_removed, line(L0, H0)-'see rate_unification_plan.md: keys are key/2 in rates, icons turn with face(Dir)')),
     ( memberchk(hc(begin, _, _), HCs) -> Begin = true ; Begin = false ),
+    % begin/0: a program for the game's interpreter per clause (rd_pattern),
+    % or null (that clause runs in Prolog)
+    findall(BV, ( member(hc(begin, BB, _), HCs), ( compile_script(Model, CT, [], BB, BV0) -> BV = BV0 ; BV = null ) ), BeginVM),
+    length(BeginVM, BeginCount),
     % paint(Tool, X, Y): tools written in Prolog, one palette entry per name
     findall(TS, ( member(hc(H3, _, L3), HCs), functor(H3, paint, 3), arg(1, H3, T3),
                   ( ground(T3) -> format(string(TS), '~q', [T3]) ; rd_error(paint_tool_not_named, line(L3, H3)) ) ), TS0),
     list_to_set(TS0, PaintTools),
     findall(PF, ( member(TS1, PaintTools),
                   findall(H4-B4, ( member(hc(H4, B4, _), HCs), functor(H4, paint, 3), arg(1, H4, T4), format(string(TS1), '~q', [T4]) ), HBs),
-                  (   HBs = [paint(_, PX, PY)-PB], compile_paint(Model, CT, PX, PY, PB, PF0) -> PF = PF0 ; PF = null ) ), PaintFast),
+                  (   HBs = [paint(_, PX, PY)-PB], var(PX), var(PY), PX \== PY, compile_script(Model, CT, [PX, PY], PB, PF0) -> PF = PF0 ; PF = null ) ), PaintFast),
     % timers: happen(Shape, world(Name) | terminal(Name), Rate)
     findall(T, ( member(hc(H, B, L), HCs), functor(H, happen, 3), trigger_json(H, L, T0),
-                 fast_json(compile_trigger(Model, CT, B), T0, T) ), Triggers),
+                 ( compile_script(Model, CT, [], B, P0) -> T = T0.put(fast, P0) ; T = T0.put(fast, null) ) ), Triggers),
     % the meters terminal scripts read (an agent is given these)
     findall(MS, ( member(hc(happen(_, terminal(_), _), B5, _), HCs), sub_term(G5, B5), compound(G5),
                   G5 = measure(_, Me5, _), atom(Me5), atom_string(Me5, MS) ), Obs0), sort(Obs0, Observed),
@@ -121,12 +128,15 @@ game_json(Model, CT, HCs, J) :-
     code(CT, Blank0, Blank),
     % characters
     answers(Model, HCs, character(_, _), Chs),
-    answers_in_order(Model, HCs, spawn(_, _, _), Sps),        % (in order of preference)
     answers(Model, HCs, agents(_, _), Ags),
-    findall(_{ name: NmS, state: SC, spawns: Pts, agents: NA },
+    % spawn(Name, X, Y), in order of preference: its answers now when its
+    % clauses are pure (spawns), or, when they read the game (the world's
+    % memory, the board), found at each spawning (dynamic)
+    findall(_{ name: NmS, state: SC, spawns: Pts, dynamic: Dyn, spawn_vm: SV, agents: NA },
             ( member(character(Nm, St), Chs), str(Nm, NmS), code(CT, St, SC),
-              findall([X, Y], ( member(spawn(Nm, X, Y), Sps), integer(X), integer(Y) ), Pts),
-              ( Pts == [] -> rd_error(character_without_spawn, Nm) ; true ),
+              spawn_cells(Model, M, HCs, Nm, Pts, Dyn),
+              ( Dyn == true, compile_script(Model, CT, [SX, SY], spawn(Nm, SX, SY), SV0) -> SV = SV0 ; SV = null ),
+              ( Pts == [], Dyn == false -> rd_error(character_without_spawn, Nm) ; true ),
               ( member(agents(Nm, NA0), Ags) -> ( integer(NA0), NA0 >= 0 -> NA = NA0 ; rd_error(bad_agents, agents(Nm, NA0)) ) ; NA = 0 ) ),
             Characters),
     % unresponsive states
@@ -149,7 +159,8 @@ game_json(Model, CT, HCs, J) :-
     findall(_{ policy: PS, meter: MS }, ( member(reward(P, Me), Rws),
                                           ( memberchk(Me, MNs) -> true ; rd_error(reward_meter_undeclared, reward(P, Me)) ),
                                           str(P, PS), str(Me, MS) ), Rewards),
-    J = _{ begin: Begin, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers, drive: Drive, rewards: Rewards,
+    vm_states(Model, CT, VMStates),
+    J = _{ begin: Begin, begin_count: BeginCount, begin_vm: BeginVM, vm_states: VMStates, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers, drive: Drive, rewards: Rewards,
            characters: Characters, observed_meters: Observed, spectators: SpecJ,
            views: Views, sights: Sights, remember: Remembers, transparent: TranspJ,
            remove_unresponsive: Unresp, may_be_unresponsive: MayBe, responsive: Responsive, tools_by_state: ToolsBy,
@@ -207,8 +218,6 @@ drive_of(Model, M, DCs, S, P, F) :-
     ( atom(P), is_list(F), forall(member(X, F), number(X)) -> true
     ; rd_error(bad_drive, drive(P, S, F)-'drive(Policy, State, Features): Policy an atom, Features a list of numbers') ).
 
-% the script's straight-line program (rd_pattern), if its body is one
-fast_json(Goal, J0, J) :- ( call(Goal, P) -> J = J0.put(fast, P) ; J = J0.put(fast, null) ).
 
 % happen(Shape, Owner, Rate): gamma waits of shape Shape (inf: regular, 1:
 % exponential) and mean 1/Rate, for the owner's one clock: world(Name) (or a
@@ -241,6 +250,15 @@ answers_open(Model, HCs, Template, As) :-
                        findall(T, M:B1, As0), sort(As0, As1) ), Ass),
         game(F/Ar)),
     append(Ass, As).
+
+% A character's spawn cells: spawn(Name, X, Y)'s answers for it, in the
+% order found (each once), or [] and dynamic when its clauses read the game
+spawn_cells(Model, M, HCs, Nm, Pts, Dyn) :-
+    findall(H-B, ( member(hc(H, B, _), HCs), H = spawn(N0, _, _), \+ N0 \= Nm ), Cls),
+    catch(( run_bounded(Model, findall([X, Y], ( member(spawn(N1, X, Y)-B1, Cls), copy_term(spawn(N1, X, Y)-B1, spawn(Nm, X, Y)-B2),
+                                                  M:B2, integer(X), integer(Y) ), Pts0), spawn),
+            foldl([P, S0, S]>>( memberchk(P, S0) -> S = S0 ; append(S0, [P], S) ), Pts0, [], Pts), Dyn = false ),
+          rd(game_read_outside_a_trigger, _), ( Pts = [], Dyn = true )).
 
 % the same, ground, in the order found (each answer once)
 answers_in_order(Model, HCs, Template, As) :-

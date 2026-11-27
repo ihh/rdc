@@ -663,6 +663,11 @@ function renderHud() {
   const o = game.over || (me !== null && game.terminal(me) && game.terminal(me).over);
   $('hud-over').hidden = !o;
   if (o) $('hud-over').innerHTML = `<p>${esc(o.message)}</p><p class="note">Reset to play again</p>`;
+  // a script that failed with an error (the game carried on without its effects)
+  const errs = game.scriptErrors || [], last = errs[errs.length - 1], el = $('script-error');
+  el.hidden = !last;
+  if (last) { const text = `Script error (${game.scriptErrorCount} so far; the game went on without its effects): ${last.what} at tick ${last.tick}: ${last.message}`;
+              if (el.textContent !== text) el.textContent = text; }
 }
 $('step').onclick = () => { sim.run(N * N); draw(); };
 $('reset').onclick = reset;

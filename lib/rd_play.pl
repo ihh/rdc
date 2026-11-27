@@ -1,7 +1,8 @@
 :- module(rd_play, [ play_load/2,     % +File, -Counts (begin and happen)
                      play_seed/1,     % +Seed
                      play_run/4,      % +begin|happen, +Index, +Self, -Json
-                     play_paint/5     % +Tool, +X, +Y, +Self, -Json
+                     play_paint/5,    % +Tool, +X, +Y, +Self, -Json
+                     play_spawns/3    % +Name, +Self, -Json
                    ]).
 
 /** <module> Running a game's triggers while it is played.
@@ -37,7 +38,9 @@ tabulated, at compile time) they raise game_read_outside_a_trigger.
 %!  play_load(+File, -Counts)
 %   Load the model for play. Counts: _{begin: Nb, happen: Nh}.
 play_load(File, _{ begin: NB, happen: NH }) :-
-    load_model(File, [], Model),
+    % untabled: a helper's answers come in clause order, as the game's
+    % interpreter gives them (rd_pattern, runtime/rd_vm.mjs)
+    load_model(File, [untabled(true)], Model),
     infer_cell_type(Model, CT),
     model_module(Model, M),
     model_hclauses(Model, hclauses(HCs, _)),
@@ -58,9 +61,16 @@ play_run(Kind, I, Self, Json) :-
     ;   nth0(I, Hs, Body0) ),
     copy_term(Body0, Body),                 % (bindings of a cut query outlive it)
     ( integer(Self), Self >= 0 -> S = Self ; S = none ),
-    catch(( b_setval(rd_self, S), run_body(M, Body, Es), maplist(effect_json(CT, S), Es, J0), exclude(==(none), J0, J) ),
+    ( atom_string(begin, Kind) -> script_limit(begin, Lim) ; script_limit(timer, Lim) ),
+    catch(( b_setval(rd_self, S), run_body(M, Body, Es, Lim), maplist(effect_json(CT, S), Es, J0), exclude(==(none), J0, J) ),
           Err, error_json(Err, J)),
     with_output_to(string(Json), json_write(current_output, J, [width(0)])).
+
+% A run's budget of inferences: a script that runs past it is stopped (an
+% error, which the game takes as a failed run), so that no script, however
+% written, can hang the game. begin/0 builds levels and gets more.
+script_limit(begin, 5000000).
+script_limit(timer, 500000).
 
 %!  play_paint(+Tool, +X, +Y, +Self, -Json)
 %   A painting tool written in Prolog, used at (X, Y) by terminal Self (an
@@ -71,18 +81,36 @@ play_paint(ToolText, X, Y, Self, Json) :-
     nb_getval(rd_play, play(M, CT, _, _)),
     ( integer(Self), Self >= 0 -> S = Self ; S = none ),
     catch(( term_to_atom(Tool, ToolText),
-            b_setval(rd_self, S), run_body(M, paint(Tool, X, Y), Es), maplist(effect_json(CT, S), Es, J0), exclude(==(none), J0, J) ),
+            script_limit(timer, Lim), b_setval(rd_self, S), run_body(M, paint(Tool, X, Y), Es, Lim), maplist(effect_json(CT, S), Es, J0), exclude(==(none), J0, J) ),
+          Err, error_json(Err, J)),
+    with_output_to(string(Json), json_write(current_output, J, [width(0)])).
+
+%!  play_spawns(+Name, +Self, -Json)
+%   A character's spawn cells now (spawn(Name, X, Y) whose clauses read the
+%   game), in the order found, each once: [[X, Y], ...].
+play_spawns(NameText, Self, Json) :-
+    nb_getval(rd_play, play(M, _, _, _)),
+    ( integer(Self), Self >= 0 -> S = Self ; S = none ),
+    catch(( term_to_atom(N, NameText), b_setval(rd_self, S),
+            setup_call_cleanup(asserta(rd_load:board_hook(rd_play), Ref),
+                               ( script_limit(timer, Lim),
+                                 call_with_inference_limit(findall([X, Y], ( M:spawn(N, X, Y), integer(X), integer(Y) ), L0), Lim, R),
+                                 ( R == inference_limit_exceeded -> throw(rd(script_ran_too_long, spawn(N))) ; true ) ),
+                               erase(Ref)),
+            foldl([P, A0, A]>>( memberchk(P, A0) -> A = A0 ; append(A0, [P], A) ), L0, [], J) ),
           Err, error_json(Err, J)),
     with_output_to(string(Json), json_write(current_output, J, [width(0)])).
 
 % a state code from JavaScript: a decimal string (codes may pass 2^53)
 code_of(T, C) :- ( number(T) -> C = T ; atom(T) -> atom_number(T, C) ; number_string(C, T) ).
 
-run_body(M, Body, Es) :-
+run_body(M, Body, Es, Limit) :-
     retractall(rd_load:trigger_effect(_)),
     setup_call_cleanup(
         asserta(rd_load:board_hook(rd_play), Ref),
-        ( once(M:Body) -> findall(E, rd_load:trigger_effect(E), Es) ; Es = [] ),
+        ( call_with_inference_limit(once(M:Body), Limit, R),
+          ( R == inference_limit_exceeded -> throw(rd(script_ran_too_long, Limit)) ; true )
+        -> findall(E, rd_load:trigger_effect(E), Es) ; Es = [] ),
         ( erase(Ref), retractall(rd_load:trigger_effect(_)) )).
 
 % a script's effects; those that name a terminal must name its own
@@ -110,9 +138,9 @@ effect_json(_, S, E, [KS, T, KeyS]) :-
     E =.. [K, T, Key], memberchk(K, [press, release]), !,
     own(S, T, E), ( atom(Key) -> atom_string(Key, KeyS) ; rd_error(press_needs_a_key, E) ), atom_string(K, KS).
 % store(Key, Value): in the script's memory (its terminal's, or the world's),
-% Value kept as text (writeq), so memory serializes
-effect_json(_, _, store(K, V), ["store", KS, VS]) :- !,
-    ( atom(K), ground(V) -> atom_string(K, KS), format(string(VS), '~q', [V])
+% Value kept as a JSON term (term_json/2), so memory serializes
+effect_json(_, _, store(K, V), ["store", KS, VJ]) :- !,
+    ( atom(K), ground(V), term_json(V, VJ) -> atom_string(K, KS)
     ; rd_error(store_needs_a_key_and_a_ground_value, store(K, V)) ).
 effect_json(_, S, restart, ["restart"]) :- !,
     ( S == none -> true ; rd_error(restart_in_a_terminal_script, 'restart rebuilds the world: a world script (begin/0, happen(_, world(_), _)) does it') ).
@@ -121,6 +149,18 @@ effect_json(_, _, E, [KS, TS]) :-
     atom_string(K, KS), format(string(TS), '~w', [T]).
 own(S, T, E) :- ( integer(S), T == S -> true ; rd_error(not_its_own_terminal, E-'a script acts only for its terminal (self/1)') ).
 
+% Terms in the game's memory, as JSON (runtime/rd_vm.mjs reads and writes the
+% same): {n: Integer}, {f: Float}, {a: Atom} ([] is {a: "[]"}), {c: Name,
+% x: [Args]}
+term_json(T, _{ n: T }) :- integer(T), !.
+term_json(T, _{ f: T }) :- float(T), !.
+term_json([], _{ a: "[]" }) :- !.
+term_json(T, _{ a: S }) :- atom(T), !, atom_string(T, S).
+term_json(T, _{ c: S, x: Js }) :- compound(T), compound_name_arguments(T, F, As), atom_string(F, S), maplist(term_json, As, Js).
+json_term(D, T) :- get_dict(n, D, T), !.
+json_term(D, T) :- get_dict(f, D, F), !, T is float(F).
+json_term(D, T) :- get_dict(a, D, S), !, ( S == "[]" -> T = [] ; atom_string(T, S) ).
+json_term(D, T) :- get_dict(c, D, S), get_dict(x, D, Js), atom_string(F, S), maplist(json_term, Js, As), compound_name_arguments(T, F, As).
 error_json(rd(K, D), _{ error: S }) :- !, format(string(S), "~w: ~W", [K, D, [quoted(true), max_depth(12)]]).
 error_json(E, _{ error: S }) :- message_to_codes(E, S).
 message_to_codes(E, S) :-
@@ -145,7 +185,7 @@ board_locate(T, X, Y) :- own_read(T), call(':='(L, rdLocate(T))), L = [X, Y].
 board_removed(T) :- own_read(T), call(':='(R, rdRemoved(T))), R == true.
 board_cursor_at(X, Y, T) :- integer(X), integer(Y), call(':='(T0, rdCursorAt(X, Y))), T0 >= 0, T = T0.
 board_measure(T, Me, V) :-
-    own_read(T), atom_string(Me, MS), call(':='(V0, rdMeasure(T, MS))), number(V0), V = V0.
+    own_read(T), atom_string(Me, MS), call(':='(J, rdMeasure(T, MS))), J \== none, J \== "none", json_number(J, V0), V = V0.
 % a terminal's script reads only its terminal; a world script (no self) reads
 % any (a curriculum over every terminal)
 own_read(T) :- b_getval(rd_self, S),
@@ -161,7 +201,14 @@ board_count(P, N) :-
 board_recall(K, V) :-
     atom(K), atom_string(K, KS), call(':='(Str0, rdRecall(KS))),
     text_to_string(Str0, Str), Str \== "",                % (the bridge gives an atom or a string)
-    term_string(V0, Str), V = V0.
+    atom_json_dict(Str, D, [value_string_as(string)]), json_term(D, V0), V = V0.
+% random_between/3 while the game plays: the game's script generator
+board_random(L, H, X) :-
+    integer(L), integer(H), H >= L, number_string(L, LS), number_string(H, HS),
+    call(':='(J, rdRandom(LS, HS))), json_number(J, X0), X = X0.
+% a number from the game as a JSON term ({n: Int} or {f: Float}): the bridge
+% carries numbers beyond 32 bits only as text
+json_number(J, N) :- text_to_string(J, S), atom_json_dict(S, D, []), json_term(D, N), number(N).
 board_terminal(T) :- call(':='(L, rdTerminals(0))), member(T, L).
 % route(X0, Y0, X1, Y1, Free, Dirs): defined in lib/rd_route.pl; the game
 % runs it natively (rdRoute). With checking on (rdCheckNative), the
@@ -196,6 +243,7 @@ board_cursor_at(_, _, _) :- rd_error(game_read_outside_a_trigger, cursor_at/3).
 board_measure(_, _, _) :- rd_error(game_read_outside_a_trigger, measure/3).
 board_count(_, _) :- rd_error(game_read_outside_a_trigger, count_type/2).
 board_recall(_, _) :- rd_error(game_read_outside_a_trigger, recall/2).
+board_random(L, H, X) :- random_between(L, H, X).
 board_terminal(_) :- rd_error(game_read_outside_a_trigger, terminal/1).
 board_route(_, _, _, _, _, _) :- rd_error(game_read_outside_a_trigger, route/6).
 :- endif.

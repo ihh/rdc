@@ -187,5 +187,13 @@ So that both forms stay possible without a redesign:
 4. **Snapshots.** The whole replicated state (board, kernel and generator
    state, cells' clocks, world timers, cursors) can be saved and restored,
    for rewinds and checkpoints, and hashed canonically.
+   (Not started; for when this plan is taken up. Proposed form: one JSON
+   document with the game layer's state, namely the world's and each
+   terminal's memory (already JSON terms), stock meters, terminals'
+   cursors, keys, latches, remembered cells and timers, world timers, the
+   tick, pending messages and sprays, and the two generators' states; the
+   grid and the kernel's state (its generator, clock times and event tree,
+   cursor map) as base64 blobs inside it; a canonical form of the document
+   for the hash. The board stays binary: one code per site, not a term.)
 5. **World-state rules in the law.** Cursor clashes and write preconditions
    are decided by the replicated world, not by a server.

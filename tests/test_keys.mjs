@@ -50,17 +50,24 @@ for (let c = 0n; c < 1024n; c++) {
 }
 const code = t => { if (!codes.has(t)) throw new Error('no state ' + t); return codes.get(t); };
 
+// A dungeon: built with checking on (the game's interpreter and Prolog both
+// run begin/0 and must agree), and timed on its own as a game without Prolog
+// builds it (the interpreter alone)
+let timeSim = null;
 async function setup(seed, level) {
   const sim = await instantiate(wasm, meta);
   const game = new Game(sim, meta, null, rdc.play); game.checkFast = true;
   const N = game.levelSize(); sim.configure(N, N); sim.seed(seed); game.seed = seed;
-  let t0 = performance.now();
   game.start();
-  let ms = performance.now() - t0;
   if (level > 1) {                     // the curriculum's level, as a world script would store it
-    game.worldMem.set('level', String(level));
-    t0 = performance.now(); game.restartWorld(); ms = performance.now() - t0;
+    game.memSet(game.worldMem, 'level', level); game.restartWorld();
   }
+  timeSim ??= await instantiate(wasm, meta);
+  const solo = new Game(timeSim, meta, null, null); timeSim.configure(N, N); timeSim.seed(seed); solo.seed = seed;
+  let t0 = performance.now(); solo.start(); let ms = performance.now() - t0;
+  if (level > 1) { solo.memSet(solo.worldMem, 'level', level); t0 = performance.now(); solo.restartWorld(); ms = performance.now() - t0; }
+  assert.deepEqual([...timeSim.grid()], [...sim.grid()], `seed ${seed} level ${level}: the same dungeon without Prolog`);
+  assert.deepEqual([...(game.scriptErrors || []), ...(solo.scriptErrors || [])], [], `seed ${seed} level ${level}: no script failed`);
   const term = i => decode(meta.cell_type, sim.grid()[i]);
   return { sim, game, N, ms, term };
 }
@@ -135,9 +142,9 @@ function flood(B, closed = -1) {
 // e(From, To, open | lock(Colour, DoorX, DoorY))
 function graph(game) {
   const room = /r\((\d+),(\d+),(\d+),(\d+),(\d+),(\w+(?:\(\w+\))?)\)/g;
-  const rooms = [...game.worldMem.get('rooms').matchAll(room)]
+  const rooms = [...game.memText(game.worldMem, 'rooms').matchAll(room)]
     .map(m => ({ id: +m[1], x0: +m[2], y0: +m[3], x1: +m[4], y1: +m[5], item: m[6] }));
-  const links = [...game.worldMem.get('links').matchAll(/e\((\d+),(\d+),(open|lock\((\w+),(\d+),(\d+)\))\)/g)]
+  const links = [...game.memText(game.worldMem, 'links').matchAll(/e\((\d+),(\d+),(open|lock\((\w+),(\d+),(\d+)\))\)/g)]
     .map(m => ({ from: +m[1], to: +m[2], colour: m[4] || null, door: m[4] ? [+m[5], +m[6]] : null }));
   return { rooms, links };
 }
@@ -386,8 +393,8 @@ assert.ok(maxMs < 750, `generation took ${maxMs.toFixed(0)} ms`);
   assert.ok(holdUntil(R, () => me.site === at(33)), 'through the blue door');
   assert.equal(term(at(33)), 'player(none)');
   assert.equal(keysOnBoard(), 0, 'every key used');
-  assert.equal(game.worldMem.get('level'), '1', 'begin/0 stores level 1');
-  assert.ok(holdUntil(R, () => game.worldMem.get('level') === '2'),
+  assert.equal(game.memText(game.worldMem, 'level'), '1', 'begin/0 stores level 1');
+  assert.ok(holdUntil(R, () => game.memText(game.worldMem, 'level') === '2'),
     'out through the exit: the world stores level 2');
   for (let k = 0; k < 3; k++) game.tick();
   assert.equal(me.site, START(N), 'and restarts: the delver back at the start');
@@ -418,7 +425,7 @@ console.log('keys: carrying one key, exchanging, doors and the exit behave');
   };
   const waitFor = (cond, ticks) => { for (let k = 0; k < ticks && !cond(); k++) game.tick(); return cond(); };
   const row = () => [28, 29, 30, 31].map(x => term(at(x)));
-  const level = () => game.worldMem.get('level');
+  const level = () => game.memText(game.worldMem, 'level');
   assert.ok(holdUntil(b, 'ArrowRight', () => Bt.meters.get('escaped') === 1), 'the second delver escapes');
   assert.ok(waitFor(() => term(at(31)) === 'exit', 60), 'its terminal frees the exit');
   assert.equal(term(Bt.site), 'player(none)', 'and puts it back on a spawn cell');

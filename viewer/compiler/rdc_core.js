@@ -81,7 +81,14 @@
       if (!Array.isArray(out)) throw new Error('paint: ' + out.error);
       return out;
     }
-    const play = { load: playLoad, seed: playSeed, run: playRun, paint: playPaint, counts: { begin: 0, happen: 0 } };
+    function playSpawns(name, self = -1) {
+      const r = swipl.prolog.query('rd_play:play_spawns(N, S, J)', { N: name, S: self }).once();
+      if (!r.success) throw new Error('spawns failed: ' + log.slice(-3).join(' '));
+      const out = JSON.parse(String(r.J));
+      if (!Array.isArray(out)) throw new Error('spawns: ' + out.error);
+      return out;
+    }
+    const play = { load: playLoad, seed: playSeed, run: playRun, paint: playPaint, spawns: playSpawns, counts: { begin: 0, happen: 0 } };
     return { compile, query, play };
   }
   const api = { create };

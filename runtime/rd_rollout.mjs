@@ -20,7 +20,8 @@ import { Net, gae, pressLogp, sigmoid, rng32 } from './rd_nn_ref.mjs';
 // Can this model's games run without Prolog, given begin scripts?
 export function prologFree(meta) {
   const g = meta.game;
-  return !!g && g.triggers.every(t => t.fast);
+  return !!g && g.triggers.every(t => t.fast) && (g.paint_fast || []).every(Boolean)
+    && (g.begin_vm || []).every(Boolean) && g.characters.every(c => !c.dynamic || c.spawn_vm);
 }
 
 export class Rollout {

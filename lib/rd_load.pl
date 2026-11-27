@@ -21,6 +21,7 @@
                      '$rd_read'/3, '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1,
                      '$rd_cursor_at'/3, '$rd_measure'/3, '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1,   % a script's reads
                      '$rd_route'/6,         % route/6 (lib/rd_route.pl; native in the game layer)
+                     '$rd_random_between'/3, '$rd_random_member'/2,   % (the game's generator while it plays)
                      '$rd_tally'/2,         % tally/2 (in a site reaction)
                      model_site_clauses/2,  % +Model, -[sc(r(A, C, Rate), Body, Line)]
                      game_effect/1,         % ?Effect: an effect only a trigger may have
@@ -259,7 +260,10 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     forall(member(T, Terms), check_clause(T, Defined)),
     check_stratified(Other, Defined),
     variant_sha1(File-Terms, Hash), sub_atom(Hash, 0, 12, _, Short),
-    atom_concat(rdm_, Short, M),
+    % (untabled(true): a module of its own, nothing tabled; the game plays its
+    % scripts in one, so that a helper's answers come in clause order, as
+    % the game's interpreter gives them)
+    ( memberchk(untabled(true), Options) -> atom_concat(rdu_, Short, M) ; atom_concat(rdm_, Short, M) ),
     % a predicate that (perhaps through others) has side effects is not tabled:
     % a tabled predicate's answers are reused without running its body again
     gain_callers(Other, Defined, Untabled0),
@@ -267,7 +271,8 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     % a level generator is: its answers are drawn afresh at each run, and no
     % table outlives the run
     script_only(Terms, Defined, ScriptOnly),
-    append(Untabled0, ScriptOnly, Untabled1), sort(Untabled1, Untabled),
+    append(Untabled0, ScriptOnly, Untabled1), sort(Untabled1, Untabled2),
+    ( memberchk(untabled(true), Options) -> Untabled = Defined ; Untabled = Untabled2 ),
     install_module(M, Other, Defined, Untabled),
     % the predicates that (perhaps through others) read or change the game
     findall(P-Q, ( member(t(H8,B8,_,_), Other), functor(H8, F8, A8), P = F8/A8,
@@ -402,7 +407,8 @@ install_module(M, Terms, Defined, Untabled) :-
       format(S, ':- module(~q, []).~n', [M]),
       forall(member(I, ['$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1, '$rd_effect'/1, '$rd_read'/3,
                         '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1, '$rd_cursor_at'/3, '$rd_measure'/3,
-                        '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1, '$rd_route'/6, '$rd_tally'/2]),
+                        '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1, '$rd_route'/6, '$rd_tally'/2,
+                        '$rd_random_between'/3, '$rd_random_member'/2]),
              format(S, ':- import(rd_load:(~q)).~n', [I])),
       forall(member(P, Defined),
              ( memberchk(P, Untabled) -> format(S, ':- discontiguous ~q.~n', [P])
@@ -519,6 +525,11 @@ builtin_clause(count_type(P, N), '$rd_count'(P, N)).
 builtin_clause(recall(K, V), '$rd_recall'(K, V)).  % (the script's memory: its terminal's, or the world's)
 builtin_clause(terminal(T), '$rd_terminal'(T)).    % (the terminals, in the order they joined)
 builtin_clause(route(X0, Y0, X1, Y1, F, Ds), '$rd_route'(X0, Y0, X1, Y1, F, Ds)).   % (a shortest path's directions over cells matching F)
+% random numbers: while the game plays, from its seeded script generator (so
+% a script draws the same in Prolog and in the game's own interpreter, and
+% replays); otherwise SWI-Prolog's
+builtin_clause(random_between(L, H, X), '$rd_random_between'(L, H, X)).
+builtin_clause(random_member(X, Xs), '$rd_random_member'(X, Xs)).
 builtin_clause(tally(P, N), '$rd_tally'(P, N)).    % (in a site reaction: neighbours in a state)
 builtin_clause(key(K, G), G = '$key'(K)).          % (in a rate: 1 where a cursor's terminal has key K active)
 builtin_clause(idle(G), G = '$idle').              % (in a rate: 1 where no cursor is)
@@ -551,6 +562,9 @@ no_game_effects(Es, Where) :-
 '$rd_count'(P, N) :- game_hook(count_type(P, N), H), H:board_count(P, N).
 '$rd_recall'(K, V) :- game_hook(recall(K, V), H), H:board_recall(K, V).
 '$rd_terminal'(T) :- game_hook(terminal(T), H), H:board_terminal(T).
+'$rd_random_between'(L, H, X) :- ( board_hook(Hk) -> Hk:board_random(L, H, X) ; random_between(L, H, X) ).
+'$rd_random_member'(X, Xs) :-
+    is_list(Xs), length(Xs, N), N > 0, N1 is N - 1, '$rd_random_between'(0, N1, I), nth0(I, Xs, X).
 '$rd_route'(X0, Y0, X1, Y1, F, Ds) :- game_hook(route(X0, Y0, X1, Y1, F, Ds), H), H:board_route(X0, Y0, X1, Y1, F, Ds).
 
 % tally(Pattern, N) in a site reaction, while lib/rd_site.pl tabulates it for

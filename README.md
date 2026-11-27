@@ -1010,10 +1010,15 @@ included, and proofs that reach the same new states with different gains are
 different events: their rates add, and a firing commits to one of them, with
 its gains (`( all_gain(m, 1) ; all_gain(m, 2) )` scores 1 or 2 at random).
 
-A terminal joins as a character: `character(Name, State)` with
-`spawn(Name, X, Y)`, in order of preference, puts its cursor on the first
-spawn cell holding no cursor and writes the character's state there, as one
-act. Cursors never share a cell, and a terminal that finds no free spawn
+A terminal joins as a character, `character(Name, State)`, and spawns:
+spawning is `respawn(T, X, Y, State)` at the first of the character's
+`spawn(Name, X, Y)` cells (in order of preference) holding no cursor, the
+cursor placed and the character's state written as one act. A terminal
+spawns when it joins and when the world restarts; `begin/0` runs before
+any terminal exists. Spawn cells are found at compile time when the clauses are pure; a
+clause that reads the game (`spawn(hero, X, Y) :- recall(start, X-Y).` or
+`spawn(hero, X, Y) :- read(X, Y, floor).`) is run at each spawning, as a
+world script, so a generated level can put its start anywhere. Cursors never share a cell, and a terminal that finds no free spawn
 cell watches (`spectators(whole_board)`, the default). `agents(Name, N)`
 allows N agent terminals of a character. Death is permanent: a removed
 cursor plays no more, and lives belong in the cell's state (gems'
@@ -1037,7 +1042,7 @@ Value)` (the script's memory: its terminal's, or the world's), and act with
 placed and state written as one act, which undoes a death),
 `remove_cursor(T)`, `press(T, Key)` and `release(T, Key)` (the terminal's own
 keys, as a tool driving its keyboard), `store(Key, Value)` (a ground value,
-kept as text, so memories serialize), `restart` (a world script: `begin/0`
+kept as a JSON term, so memories serialize), `restart` (a world script: `begin/0`
 rebuilds the board and may read the world's memory, and every terminal
 respawns as at the start, its stock meters reset, memories kept),
 `gain(T, Meter, N)`, `all_gain(Meter, N)`,
@@ -1087,17 +1092,42 @@ the WebAssembly build of SWI-Prolog that also compiles models in the browser
 run, with the board, terminals and meters reached through functions the game
 provides.
 
-The bodies games write most often never reach Prolog. The pattern compiler
-(`lib/rd_pattern.pl`) turns a script whose body is a straight line of
-deterministic steps (read the terminal or its cursor, read a cell with a
-pattern, test a meter or a count, compute, write, place, gain, show a
-message) into a small program the game runs in JavaScript
-(`runtime/rd_fast.mjs`). A variable bound by a read pattern becomes a table
-from the code read, and a call to a pure predicate with one answer is
-evaluated at compile time. Every timer of the bundled games compiles.
-Anything else runs in Prolog, and `tests/test_game.mjs` runs both ways on
-every script and checks that the effects agree. Reactions cannot call
-scripts' goals: a reaction that reads the game is rejected.
+Scripts need not reach Prolog at all. The script compiler
+(`lib/rd_pattern.pl`) turns a script, with every helper predicate it
+reaches, into a program for the game's own interpreter
+(`runtime/rd_vm.mjs`), a small backtracking interpreter of the same Prolog:
+unification, if-then-else, negation, `forall/2`, `once/1`, `findall/3`,
+`aggregate_all/3`, SWI-Prolog's integer and float arithmetic and standard
+order of terms, the list predicates (SWI-Prolog's own definitions,
+`lib/rd_vm_prelude.pl`), the atom predicates, and the game's reads and
+effects. A helper is taken as its clauses, in clause order (while the game
+plays, Prolog runs scripts in a module where nothing is tabled, so it gives
+the same order). Cells are read as terms
+through a table of the model's states. Every script of the bundled games
+compiles, level generators included, so these games play without Prolog,
+and agent training runs them in rollout workers. A script that uses
+anything else runs in Prolog, and a run the interpreter cannot finish the
+way SWI-Prolog would (an integer beyond 2^53, an error) falls back to
+Prolog. That includes a cyclic term (`X = f(X)`), which the interpreter
+never walks: a walk over a term stops after four million nodes.
+`tests/test_game.mjs` runs both on every script and checks the effects and
+the random numbers drawn (988 runs, none falling back), and
+`node tools/vm_diff.mjs MODEL.pl` does the same for any model.
+
+No script can stop the game. Each run has a budget: 5 million steps of the
+interpreter (inferences in Prolog) for `begin/0`, which builds levels (the
+keys generator takes up to 2.1 million), and 500,000 for every other
+script. A run that errors, exceeds its budget, or needs Prolog in a game
+without it fails, with no effects. The game records it in `scriptErrors`
+(the last 20, each with the tick, the script and the message), the viewer
+shows the latest under the board, and play continues. A runaway `begin/0`
+stops in about 2 seconds in the interpreter and 0.14 seconds in Prolog.
+The tests require that no script of the bundled games fails; only check
+mode throws, and only when the interpreter and Prolog disagree.
+`random_between/3` and `random_member/2` in scripts draw from the game's
+own seeded generator, in Prolog and the interpreter alike, so scripts
+replay. Values in memory are JSON terms. Reactions cannot call scripts'
+goals: a reaction that reads the game is rejected.
 
 `models/games/gems.pl` uses the rest of the layer: a 40×40 cave generated by
 a `begin/0` clause that writes every site from a hash of its coordinates,

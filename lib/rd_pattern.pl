@@ -1,204 +1,170 @@
-:- module(rd_pattern, [ compile_trigger/4,     % +Model, +CT, +Body, -Prog (fails: run in Prolog)
-                        compile_paint/6 ]).    % +Model, +CT, +X, +Y, +Body, -Prog (X, Y: registers 0, 1)
+:- module(rd_pattern, [ compile_script/5,      % +Model, +CT, +HeadArgs, +Body, -Prog (fails: run in Prolog)
+                        vm_states/3 ]).        % +Model, +CT, -States (null when too many)
 
-/** <module> The pattern compiler: common trigger bodies as straight-line programs.
+/** <module> The script compiler: scripts as programs for the game's interpreter.
 
-A script (happen/3, a world's or a terminal's; paint/3) runs in Prolog while
-the game is played (rd_play), about 0.1 ms a run. The bodies games write
-most often are straight lines of deterministic steps: find the terminal's
-cursor, read the cell there, test a meter or a count, compute, write, place
-or remove the cursor, gain, show a message. compile_trigger/4 turns such a body
-into a program the game runs in JavaScript (runtime/rd_fast.mjs) without
-Prolog; any other body fails here and runs in Prolog as before.
+A script (begin/0, happen/3, paint/3, a spawn/3 query) is Prolog run while
+the game plays. compile_script/5 turns one, with every helper predicate it
+reaches, into a program for runtime/rd_vm.mjs, a small backtracking
+interpreter of the same Prolog: unification, conjunction, disjunction,
+if-then-else, negation, forall/2, once/1, findall/3, aggregate_all/3 (count,
+sum, bag, set, max, min), arithmetic with SWI-Prolog's integers and floats,
+the standard order of terms, the list predicates the dialect allows, and the
+game's reads and effects. The game runs the program instead of Prolog, so a
+game whose scripts all compile needs no Prolog to play (agent training's
+rollout workers have none). A script that uses anything else fails here and
+runs in Prolog; a run that meets something the interpreter cannot do (an
+integer beyond 2^53, say) falls back to Prolog for that run. The tests run
+both on every script and compare the effects (tests/test_game.mjs).
 
-A program is a list of steps over registers: numbers (coordinates, meter
-values, counts, arithmetic) and state codes (a cell read). A variable bound
-in a read pattern, c(G, caught) say, is a function of the code read, and a
-later term using it is a table from that code. Calls to pure predicates
-whose arguments are known at compile time and that have one answer are
-evaluated now. Steps either succeed or fail; a failure means no effects, as
-a failed body in Prolog. The tests run both ways on every trigger and
-compare the effects (tests/test_game.mjs).
+A helper predicate is taken as its clauses, in clause order. While the game
+plays, Prolog runs its scripts in a module where nothing is tabled
+(load_model's untabled(true)), so it gives a helper's answers in clause
+order too; tabling serves only to compile the rules. A clause the compiler
+cannot write (a string, an integer beyond 2^53, a float that is not finite)
+declines the whole script.
 
-A script's terminal is its own (self/1): the steps that name a terminal
-take only that one.
-
-Steps (JSON):
-  self  locate(x, y)  removed  cursor_at(x, y)  read(x, y, codes, reg)
-  measure(meter, reg)  count(codes, reg)  set(reg, expr)
-  test(op, expr, expr)  write(x, y, code)  spray(code, x1, y1, x2, y2, secs)
-  place(x, y)  remove_cursor
-  gain(meter, expr)  all_gain(meter, expr)  say/pause/finish(text)
-Expressions: {k:num, v}, {k:reg, r}, {k:op, op, a, b}, {k:tab, r, map}.
-A code: {k:code, v} or {k:tab, r, map}.
+Programs are JSON. Terms: {v: I} (a variable of the clause), {n: Int},
+{f: Float}, {a: Atom} ([] is {a: "[]"}), {c: Name, x: [Args]}. A program is
+{nv, head: [Terms], body: Term, preds: {"name/arity": [Clause]}}, a clause
+{nv, head: [Terms], body: Term}. The states of the model's cells, as terms
+(vm_states/3), let the interpreter read a cell as a term and write a term as
+a cell.
 */
 
 :- use_module(rd_load).
 :- use_module(rd_type).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
+:- use_module(library(pairs)).
 
-%!  compile_trigger(+Model, +CT, +Body, -Prog) is semidet.
-compile_trigger(Model, CT, Body0, Prog) :-
-    copy_term(Body0, Body),
-    model_module(Model, M),
-    catch(( conj(Body, Gs), steps(Gs, c(Model, M, CT), env([], 0), Steps) ), _, fail),
-    Prog = Steps.
-
-%!  compile_paint(+Model, +CT, +X, +Y, +Body, -Prog) is semidet.
-%   A paint(Tool, X, Y) clause: X and Y are registers 0 and 1, set by the game.
-compile_paint(Model, CT, X0, Y0, Body0, Prog) :-
-    copy_term(X0-Y0-Body0, X-Y-Body),
-    var(X), var(Y), X \== Y,
-    model_module(Model, M),
-    catch(( conj(Body, Gs), steps(Gs, c(Model, M, CT), env([Y-reg(1), X-reg(0)], 2), Steps) ), _, fail),
-    Prog = Steps.
-
-conj((A, B), L) :- !, conj(A, L1), conj(B, L2), append(L1, L2, L).
-conj(true, []) :- !.
-conj(G, [G]).
-
-% env(Bindings, NextReg): Bindings, Var-Value with Value num(N), const(T),
-% reg(R) (a number at run time), code(R, Pattern) (a state code at run time,
-% read with Pattern), from(R, Pattern) (a variable of Pattern, a function of
-% code register R)
-steps([], _, _, []).
-steps([G|Gs], C, E0, Steps) :-
-    step(G, C, E0, E1, S),
-    steps(Gs, C, E1, Rest),
-    append(S, Rest, Steps).
-
-% (no lambdas over the environment: yall would copy its variables)
-bind_all([], _, E, E).
-bind_all([V|Vs], Val, E0, E) :- bind(V, Val, E0, E1), bind_all(Vs, Val, E1, E).
-known_or_free([], _).
-known_or_free([X|Xs], E) :- ( ground(X) -> true ; fresh(X, E) ), known_or_free(Xs, E).
-
-fresh(V, env(B, _)) :- var(V), \+ ( member(W-_, B), W == V ).
-bound(V, env(B, _), Val) :- var(V), member(W-Val, B), W == V, !.
-newreg(env(B, N), N, env(B, N1)) :- N1 is N + 1.
-bind(V, Val, env(B, N), env([V-Val|B], N)).
-
-step(self(T), _, E0, E1, [_{op: "self"}]) :- !,           % (fails in a world timer)
-    fresh(T, E0), bind(T, self, E0, E1).
-step(locate(T, X, Y), _, E0, E3, [_{op: "locate", x: RX, y: RY}]) :- !,
-    bound(T, E0, self), fresh(X, E0), fresh(Y, E0), X \== Y,
-    newreg(E0, RX, E1), newreg(E1, RY, E2),
-    bind(X, reg(RX), E2, E2a), bind(Y, reg(RY), E2a, E3).
-step(removed(T), _, E0, E0, [_{op: "removed"}]) :- !, bound(T, E0, self).
-step(cursor_at(X, Y, T), C, E0, E1, [_{op: "cursor_at", x: XJ, y: YJ, reg: R}]) :- !,
-    num_expr(X, C, E0, XJ), num_expr(Y, C, E0, YJ), fresh(T, E0),
-    newreg(E0, R, Ea), bind(T, reg(R), Ea, E1).
-step(read(X, Y, P), C, E0, E2, [_{op: "read", x: XJ, y: YJ, codes: Cs, reg: R}]) :- !,
-    num_expr(X, C, E0, XJ), num_expr(Y, C, E0, YJ),
-    pattern_ok(P, E0), codes_of(P, C, Cs), Cs \== [],
-    newreg(E0, R, E1),
-    term_variables(P, Vs), bind_all(Vs, from(R, P), E1, E2).
-step(measure(T, Me, V), C, E0, E1, Steps) :- !,
-    bound(T, E0, self), atom(Me), atom_string(Me, MS),
-    (   fresh(V, E0) -> newreg(E0, R, Ea), bind(V, reg(R), Ea, E1), Steps = [_{op: "measure", meter: MS, reg: R}]
-    ;   newreg(E0, R, E1), num_expr(V, C, E0, VJ),
-        Steps = [_{op: "measure", meter: MS, reg: R}, _{op: "test", test: "=:=", a: _{k: "reg", r: R}, b: VJ}] ).
-step(count_type(P, N), C, E0, E1, Steps) :- !,
-    pattern_ok(P, E0), codes_of(P, C, Cs),
-    (   fresh(N, E0) -> newreg(E0, R, Ea), bind(N, reg(R), Ea, E1), Steps = [_{op: "count", codes: Cs, reg: R}]
-    ;   newreg(E0, R, E1), num_expr(N, C, E0, NJ),
-        Steps = [_{op: "count", codes: Cs, reg: R}, _{op: "test", test: "=:=", a: _{k: "reg", r: R}, b: NJ}] ).
-step(X is Expr, C, E0, E1, Steps) :- !,
-    num_expr(Expr, C, E0, EJ),
-    (   fresh(X, E0) -> newreg(E0, R, Ea), bind(X, reg(R), Ea, E1), Steps = [_{op: "set", reg: R, expr: EJ}]
-    ;   num_expr(X, C, E0, XJ), E1 = E0, Steps = [_{op: "test", test: "=:=", a: XJ, b: EJ}] ).
-step(G, C, E0, E0, [_{op: "test", test: OS, a: AJ, b: BJ}]) :-
-    G =.. [Op, A, B], memberchk(Op, [<, >, =<, >=, =:=, =\=]), !,
-    atom_string(Op, OS), num_expr(A, C, E0, AJ), num_expr(B, C, E0, BJ).
-step(write(X, Y, S), C, E0, E0, [_{op: "write", x: XJ, y: YJ, code: SJ}]) :- !,
-    num_expr(X, C, E0, XJ), num_expr(Y, C, E0, YJ), code_expr(S, C, E0, SJ).
-step(spray(P, X1, Y1, X2, Y2, Sec), C, E0, E0, [_{op: "spray", code: PJ, x1: A, y1: B, x2: D, y2: F, secs: SJ}]) :- !,
-    code_expr(P, C, E0, PJ), num_expr(X1, C, E0, A), num_expr(Y1, C, E0, B),
-    num_expr(X2, C, E0, D), num_expr(Y2, C, E0, F), num_expr(Sec, C, E0, SJ).
-step(place(T, X, Y), C, E0, E0, [_{op: "place", x: XJ, y: YJ}]) :- !,
-    bound(T, E0, self), num_expr(X, C, E0, XJ), num_expr(Y, C, E0, YJ).
-step(remove_cursor(T), _, E0, E0, [_{op: "remove_cursor"}]) :- !, bound(T, E0, self).
-step(gain(T, Me, N), C, E0, E0, [_{op: "gain", meter: MS, n: NJ}]) :- !,
-    bound(T, E0, self), atom(Me), atom_string(Me, MS), num_expr(N, C, E0, NJ).
-step(all_gain(Me, N), C, E0, E0, [_{op: "all_gain", meter: MS, n: NJ}]) :- !,
-    atom(Me), atom_string(Me, MS), num_expr(N, C, E0, NJ).
-step(G, _, E0, E0, [_{op: KS, text: TS}]) :-
-    G =.. [K, T], memberchk(K, [say, pause, finish]), !,
-    ground(T), atom_string(K, KS), format(string(TS), '~w', [T]).
-step(true, _, E, E, []) :- !.
-% a pure predicate whose arguments are known (or free) now, with one answer
-step(G, c(Model, M, _), E0, E1, []) :-
-    callable(G), \+ control(G), functor(G, F, A), current_predicate(M:F/A),
-    \+ reaches_game(Model, F/A),
-    G =.. [_|Args], known_or_free(Args, E0),
-    term_variables(G, Vs),
-    run_bounded(Model, findall(Vs, M:G, Ans), pattern),
-    Ans = [Vs1], ground(Vs1),
-    foldl([V, V1, Ea, Eb]>>bind(V, const(V1), Ea, Eb), Vs, Vs1, E0, E1),
-    Vs = Vs1.
-
-control((_, _)). control((_ ; _)). control((_ -> _)). control(\+ _). control(forall(_, _)).
-control(findall(_, _, _)). control(aggregate_all(_, _, _)). control(once(_)).
-
-% (a predicate that reads or changes the game, directly or not)
-reaches_game(Model, F/A) :-
+%!  compile_script(+Model, +CT, +HeadArgs, +Body, -Prog) is semidet.
+%   HeadArgs: the script's arguments the game binds (paint/3's X and Y, a
+%   spawn query's outputs), as Prolog terms sharing variables with Body.
+compile_script(Model, _CT, HeadArgs0, Body0, Prog) :-
+    copy_term(HeadArgs0-Body0, HeadArgs-Body),
     model_hclauses(Model, hclauses(HCs, _)),
-    reach([F/A], HCs, [], Seen),
-    member(G, Seen), builtin_goal(G), \+ memberchk(G, [tally/2, key/2, idle/1]), !.
-reach([], _, S, S).
-reach([P|Ps], HCs, S0, S) :-
-    (   memberchk(P, S0) -> reach(Ps, HCs, S0, S)
-    ;   findall(Q, ( member(hc(H, B, _), HCs), functor(H, F, A), P = F/A, sub_goal(B, G), functor(G, F2, A2), Q = F2/A2 ), Qs),
-        append(Ps, Qs, Ps1), reach(Ps1, HCs, [P|S0], S) ).
-sub_goal(V, _) :- var(V), !, fail.
-sub_goal(G, X) :- control(G), !, G =.. [_|As], member(A, As), sub_goal(A, X).
-sub_goal(G, G).
+    catch(( goals_ok(Body, HCs, [], Seen), clause_json(HeadArgs, Body, Nv, HJ, BJ),
+            preds_json(Seen, HCs, PredsJ) ),
+          _, fail),
+    Prog = _{ nv: Nv, head: HJ, body: BJ, preds: PredsJ }.
 
-% a read pattern: its variables are fresh, or none
-pattern_ok(P, E) :- term_variables(P, Vs), forall(member(V, Vs), fresh(V, E)).
+%% Which goals the interpreter runs ----------------------------------------
 
-% the codes of the legal states matching P
-codes_of(P, c(Model, M, CT), Cs) :-
+% control constructs: their goal arguments are checked
+control_goal((A, B), [A, B]).
+control_goal((A ; B), [A, B]).
+control_goal((A -> B), [A, B]).
+control_goal(\+ A, [A]).
+control_goal(once(A), [A]).
+control_goal(forall(A, B), [A, B]).
+control_goal(findall(_, A, _), [A]).
+control_goal(aggregate_all(S, A, _), [A]) :- nonvar(S), aggregate_spec(S).
+aggregate_spec(count). aggregate_spec(sum(_)). aggregate_spec(bag(_)). aggregate_spec(set(_)).
+aggregate_spec(max(_)). aggregate_spec(min(_)).
+
+% built-in predicates the interpreter has
+vm_builtin(true/0). vm_builtin(fail/0). vm_builtin(false/0).
+vm_builtin((=)/2). vm_builtin((\=)/2). vm_builtin((==)/2). vm_builtin((\==)/2).
+vm_builtin((@<)/2). vm_builtin((@>)/2). vm_builtin((@=<)/2). vm_builtin((@>=)/2). vm_builtin(compare/3).
+vm_builtin((is)/2). vm_builtin((=:=)/2). vm_builtin((=\=)/2).
+vm_builtin((<)/2). vm_builtin((>)/2). vm_builtin((=<)/2). vm_builtin((>=)/2).
+vm_builtin(between/3). vm_builtin(succ/2). vm_builtin(plus/3).
+vm_builtin(length/2). vm_builtin(msort/2). vm_builtin(sort/2). vm_builtin(sort/4). vm_builtin(keysort/2).
+vm_builtin(list_to_set/2).
+vm_builtin(atom/1). vm_builtin(number/1). vm_builtin(integer/1). vm_builtin(atomic/1). vm_builtin(compound/1).
+vm_builtin(nonvar/1). vm_builtin('$proper'/1). vm_builtin('$integer'/1).
+vm_builtin(sub_atom/5). vm_builtin(atom_length/2). vm_builtin(atom_chars/2).
+vm_builtin(atomic_list_concat/2). vm_builtin(atomic_list_concat/3).
+vm_builtin(functor/3). vm_builtin(arg/3). vm_builtin((=..)/2).
+% (the loader's guard on negation: ground/1, and throw/1 for the error, which
+% the interpreter leaves to Prolog)
+vm_builtin(ground/1). vm_builtin(throw/1).
+% the game: reads, effects, random numbers (the game's script generator)
+vm_builtin(read/3). vm_builtin(write/3). vm_builtin(place/3). vm_builtin(respawn/4).
+vm_builtin(remove_cursor/1). vm_builtin(press/2). vm_builtin(release/2). vm_builtin(store/2).
+vm_builtin(restart/0). vm_builtin(gain/3). vm_builtin(all_gain/2). vm_builtin(spray/6).
+vm_builtin(say/1). vm_builtin(pause/1). vm_builtin(finish/1).
+vm_builtin(self/1). vm_builtin(terminal/1). vm_builtin(locate/3). vm_builtin(removed/1).
+vm_builtin(cursor_at/3). vm_builtin(measure/3). vm_builtin(count_type/2). vm_builtin(recall/2).
+vm_builtin(route/6). vm_builtin(random_between/3). vm_builtin(random_member/2).
+
+% goals_ok(+Goal, +M, +Seen0, -Seen): the goal and everything it reaches is
+% something the interpreter runs; Seen: the helper predicates reached
+% (HCs: the model's clauses as installed, hc(Head, Body, Line))
+goals_ok(G, _, _, _) :- var(G), !, fail.
+goals_ok(G, HCs, S0, S) :- control_goal(G, Gs), !, foldl([X, A0, A]>>goals_ok(X, HCs, A0, A), Gs, S0, S).
+goals_ok(G, _, S, S) :- functor(G, F, A), vm_builtin(F/A), !.
+% a list predicate the model does not define itself: the prelude's clauses
+goals_ok(G, HCs, S0, S) :-
+    functor(G, F, A), prelude_pred(F/A), \+ model_defines(HCs, F/A), !,
+    (   memberchk(prelude(F/A), S0) -> S = S0
+    ;   findall(B, ( prelude_clause(H, B), functor(H, F, A) ), Bs),
+        foldl([B1, A0, A1]>>goals_ok(B1, HCs, A0, A1), Bs, [prelude(F/A)|S0], S) ).
+goals_ok(G, HCs, S0, S) :-
+    functor(G, F, A),
+    (   memberchk(F/A, S0) -> S = S0
+    ;   model_defines(HCs, F/A), \+ rd_load:builtin_goal(F/A),
+        findall(B, ( member(hc(H, B, _), HCs), functor(H, F, A) ), Bs),
+        foldl([B1, A0, A1]>>goals_ok(B1, HCs, A0, A1), Bs, [F/A|S0], S) ).
+model_defines(HCs, F/A) :- member(hc(H, _, _), HCs), functor(H, F, A), !.
+
+%% JSON --------------------------------------------------------------------
+
+% a clause or a script: its variables numbered from 0
+clause_json(HeadArgs, Body, Nv, HJ, BJ) :-
+    term_variables(HeadArgs-Body, Vs), length(Vs, Nv),
+    maplist(term_vm(Vs), HeadArgs, HJ), term_vm(Vs, Body, BJ).
+
+term_vm(Vs, T, _{ v: I }) :- var(T), !, nth0(I, Vs, V), V == T, !.
+term_vm(_, T, _{ n: T }) :- integer(T), !, abs(T) =< 9007199254740991.
+term_vm(_, T, _{ f: T }) :- float(T), !, float_class(T, C), memberchk(C, [normal, subnormal, zero]).
+term_vm(_, [], _{ a: "[]" }) :- !.
+term_vm(_, T, _{ a: S }) :- atom(T), !, T \== '[]', atom_string(T, S).
+term_vm(Vs, T, _{ c: S, x: Js }) :- compound(T), !,
+    compound_name_arguments(T, F, As), atom_string(F, S), maplist(term_vm(Vs), As, Js).
+% (strings and other terms: not compiled)
+
+% the helper predicates as their clauses, in clause order (every clause
+% written, or the script declines)
+preds_json(Seen, HCs, Dict) :-
+    findall(K-Cs, ( member(P, Seen), ( P = prelude(F/A) -> true ; P = F/A ), format(atom(K), '~w/~w', [F, A]),
+                    ( P = prelude(_) -> prelude_clauses(F, A, Cs) ; pred_clauses(HCs, F, A, Cs) ) ), Ps),
+    dict_pairs(Dict, _, Ps).
+pred_clauses(HCs, F, A, Cs) :-
+    findall(H-B, ( member(hc(H, B, _), HCs), functor(H, F, A) ), HBs),
+    maplist([H-B, J]>>clause_dict(H, B, J), HBs, Cs).
+clause_dict(H, B, _{ nv: Nv, head: HJ, body: BJ }) :- H =.. [_|As], clause_json(As, B, Nv, HJ, BJ).
+
+%% The prelude: the list predicates as SWI-Prolog defines them (lib/rd_vm_prelude.pl)
+
+:- dynamic prelude_clause/2.
+prelude_file(F) :- source_file(rd_pattern:compile_script(_, _, _, _, _), Here),
+    file_directory_name(Here, D), directory_file_path(D, 'rd_vm_prelude.pl', F).
+load_prelude :-
+    (   prelude_clause(_, _) -> true
+    ;   prelude_file(F),
+        setup_call_cleanup(open(F, read, S),
+            ( repeat, read_term(S, T, []), ( T == end_of_file -> ! ; ( T = (H :- B) -> true ; H = T, B = true ),
+                                                                     assertz(prelude_clause(H, B)), fail ) ),
+            close(S)) ).
+:- initialization(load_prelude).
+prelude_pred(F/A) :- load_prelude, prelude_clause(H, _), functor(H, F, A), !.
+prelude_clauses(F, A, Cs) :-
+    functor(H, F, A),
+    findall(H-B, prelude_clause(H, B), HBs),
+    maplist([H1-B1, J]>>clause_dict(H1, B1, J), HBs, Cs).
+
+%% The states of the cells -------------------------------------------------
+
+%!  vm_states(+Model, +CT, -States) is det.
+%   [[Code, Term], ...] for every legal state (codes as decimal strings), or
+%   null when there are more than 65,536 (the interpreter then cannot read
+%   or write cells, and a run that does falls back to Prolog).
+vm_states(Model, CT, States) :-
+    model_module(Model, M),
     run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
-    findall(CS, ( member(S, Ss), \+ S \= P, encode(CT, S, Co), number_string(Co, CS) ), Cs0),
-    sort(Cs0, Cs).
-
-% a number at run time
-num_expr(X, _, _, _{k: "num", v: X}) :- number(X), !.
-num_expr(X, C, E, J) :- var(X), !,
-    bound(X, E, Val),
-    (   Val = reg(R) -> J = _{k: "reg", r: R}
-    ;   Val = const(V), number(V) -> J = _{k: "num", v: V}
-    ;   Val = from(R, P) -> derived_table(X, R, P, C, number, J) ).
-num_expr(T, C, E, J) :-
-    T =.. [Op, A, B], memberchk(Op, [+, -, *, /, //, mod, min, max]), !,
-    atom_string(Op, OS), num_expr(A, C, E, AJ), num_expr(B, C, E, BJ),
-    J = _{k: "op", op: OS, a: AJ, b: BJ}.
-num_expr(-A, C, E, _{k: "op", op: "-", a: _{k: "num", v: 0}, b: AJ}) :- !, num_expr(A, C, E, AJ).
-
-% a state code at run time: a constant, or a table from one read's code
-code_expr(S, c(_, _, CT), E, _{k: "code", v: CS}) :-
-    \+ ( term_variables(S, Vs), member(V, Vs), \+ ( bound(V, E, const(_)) ) ),
-    subst_consts(S, E, S1), ground(S1), !,
-    catch(encode(CT, S1, Co), _, fail), number_string(Co, CS).
-code_expr(S, C, E, J) :-
-    term_variables(S, Vs), Vs \== [],
-    findall(R0, ( member(V, Vs), bound(V, E, from(R0, _)) ), Rs0), sort(Rs0, [R]),   % every variable from one read
-    once(( member(V1, Vs), bound(V1, E, from(R, P)) )),   % (the pattern itself, sharing its variables)
-    forall(member(V, Vs), ( bound(V, E, from(R, _)) ; bound(V, E, const(_)) )),
-    subst_consts(S, E, S1),
-    derived_table(S1, R, P, C, code, J).
-
-subst_consts(T, E, T1) :- copy_term(T, T1, _), T1 = T, term_variables(T, Vs),
-    forall(( member(V, Vs), bound(V, E, const(K)) ), V = K).
-
-% a term T using variables of read pattern P: for each code the read admits,
-% T's value (a number, or a state code)
-derived_table(T, R, P, c(Model, M, CT), Kind, _{k: "tab", r: R, map: Map}) :-
-    run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
-    findall(CS-V, ( member(S, Ss), copy_term(P-T, P1-T1), S = P1, encode(CT, S, Co), number_string(Co, CS),
-                    (   Kind == number -> catch(V is T1, _, fail)
-                    ;   ground(T1), catch(encode(CT, T1, VC), _, fail), number_string(VC, V) ) ), Pairs),
-    Pairs \== [],
-    maplist([K-V, K1-V]>>atom_string(K1, K), Pairs, Pairs0), dict_pairs(Map, map, Pairs0).
+    length(Ss, N),
+    (   N =< 65536
+    ->  findall([CS, J], ( member(S, Ss), encode(CT, S, C), format(string(CS), '~w', [C]), term_vm([], S, J) ), States)
+    ;   States = null ).

@@ -9,12 +9,18 @@
 // swap carrying a cursor, remove/1 removing one), which the kernel records
 // and this layer collects after each slice. Scripts (begin/0, happen/3,
 // paint/3) are Prolog run by `play` (lib/rd_play.pl on the WebAssembly build
-// of SWI-Prolog, through viewer/compiler/rdc_core.js), or straight-line
-// programs run here (rd_fast.mjs). No DOM: the viewer feeds it key events
+// of SWI-Prolog, through viewer/compiler/rdc_core.js), or compiled for the
+// game's own interpreter (rd_vm.mjs). No DOM: the viewer feeds it key events
 // and draws it.
 import { detLog, detExp, detNormal } from './rd_detmath.mjs';
 import { prepareCases, matches } from './rd_tools.mjs';
-import { runFast, sameEffects } from './rd_fast.mjs';
+import { runScript, queryScript, statesTable, termText, sameEffects, Unsupported } from './rd_vm.mjs';
+// A script's budget, in the interpreter's steps (Prolog's inference limits
+// match, lib/rd_play.pl): begin/0 builds the level (the keys generator takes
+// up to 2.1 million), every other script runs while the game plays. At about
+// 2.5 million steps a second, a script that never ends stops the game for at
+// most 2 seconds (begin/0) or 0.2 seconds.
+const SCRIPT_STEPS = { begin: 5000000, other: 500000 };
 
 export const TICKS = 60;              // game ticks per second of real time
 
@@ -39,6 +45,7 @@ export class Game {
       ? meta.indicators.info.map((x, j) => ({ key: x.key, code: x.code, held: 1 << (j + 1), latch: 1 << (j + 16), ticks: Math.max(1, Math.round(x.latch_ms * TICKS / 1000)) }))
       : [];
     this.slots = meta.cursors ? meta.cursors.slots : 32;
+    this.vmStates = statesTable(g.vm_states);           // (the interpreter reads cells as terms)
     this.meterSpecs = g.meters.map(m => ({ ...m, cases: m.cases && prepareCases(m.cases) }));
     // happen/3 clauses with the same owner share one clock (the first
     // clause's shape, mean one over their total rate); owners in clause
@@ -67,6 +74,9 @@ export class Game {
     this.k = 0; this.t0 = sim.time(); this.over = null; this.log = []; this.script = null;
     this.messages = [];               // say/1 and pause/1, waiting to be acknowledged
     this.rng = splitmix(this.seed ?? 1);
+    // random_between/3 and random_member/2 in scripts draw from their own
+    // seeded generator, in Prolog and in the interpreter alike
+    this.scriptRng = splitmix(((this.seed ?? 1) ^ 0x5bd1e995) >>> 0);
     this.queue = [];
     this.terminals = []; this.byId = new Map(); this.nextId = 0;
     this.worldMem = new Map();        // store/2 in world scripts: key -> the value's text
@@ -77,24 +87,29 @@ export class Game {
     this.build(true);
   }
   // The board from begin/0: blank (with world_size/2), then each clause on
-  // the board the last one left; world timers from now. begin/0 runs in
-  // Prolog, its effects recorded (beginScript: one list per clause); without
-  // Prolog, a script recorded elsewhere is replayed, which builds the same
-  // board (agent training's rollout workers). begin/0 may read the world's
-  // memory (recall/2), which restart keeps.
+  // the board the last one left; world timers from now. begin/0 runs in the
+  // interpreter or in Prolog, its effects recorded (beginScript: {clauses:
+  // one list of effects per clause, rng: the script generator's state
+  // after}); a game with neither replays a script recorded elsewhere, which
+  // builds the same board (agent training's rollout workers). begin/0 may
+  // read the world's memory (recall/2), which restart keeps.
   build(first) {
     const sim = this.sim, grid = sim.grid();
     if (this.g.size) { grid.fill(BigInt(this.g.blank)); for (let i = 0; i < grid.length; i++) sim.touch(i); }
     this.updateMeters();
     this.building = true;
-    if (this.play) {
-      const script = [];
-      for (let i = 0; i < this.play.counts.begin; i++) {
+    const nb = this.g.begin_count ?? 0, runnable = this.play || (this.g.begin_vm && this.g.begin_vm.every(Boolean));
+    if (runnable && !(first && !this.play && this.beginScript)) {
+      const clauses = [];
+      for (let i = 0; i < nb; i++) {
         const es = this.run('begin', i, null);
-        script.push(es); this.applyEffects(es, null); this.updateMeters();
+        clauses.push(es); this.applyEffects(es, null); this.updateMeters();
       }
-      if (first) this.beginScript = script;
-    } else if (this.beginScript) for (const es of this.beginScript) { this.applyEffects(es, null); this.updateMeters(); }
+      if (first) this.beginScript = { clauses, rng: this.scriptRng.get() };
+    } else if (this.beginScript) {
+      for (const es of this.beginScript.clauses) { this.applyEffects(es, null); this.updateMeters(); }
+      this.scriptRng.set(this.beginScript.rng);
+    }
     this.building = false;
     for (const o of this.owners) if (o.kind === 'world') o.next = sim.time() + this.wait(o);
   }
@@ -148,17 +163,42 @@ export class Game {
     this.spawnAtStart(t);
     for (const o of this.owners) if (o.kind === 'terminal') t.timers.push({ o, next: this.sim.time() + this.wait(o) });
   }
-  // a terminal's character at the first of its spawn cells holding no
-  // cursor, the cursor placed and the state written as one act
+  // Spawning: respawn/4 at the first of the character's spawn cells (spawn/3)
+  // holding no cursor, with the character's state (one code path: the
+  // cursor placed and the state written as one act)
   spawnAtStart(t) {
     const ch = this.g.characters.find(c => c.name === t.character);
-    if (ch) for (const [x, y] of ch.spawns) {
-      const i = this.siteAt(x, y);
-      if (this.sim.cursorAtSite(i) >= 0) continue;
-      this.sim.placeCursor(t.id, i);
-      const g = this.sim.grid(); g[i] = BigInt(ch.state); this.sim.touch(i);
-      t.site = i; break;
+    if (ch) for (const [x, y] of this.spawnCells(ch)) {
+      if (this.sim.cursorAtSite(this.siteAt(x, y)) >= 0) continue;
+      this.applyEffects([['respawn', t.id, x, y, ch.state]], t.id);
+      break;
     }
+  }
+  // a character's spawn cells, in order of preference: fixed when compiled,
+  // or found now by its spawn/3 clauses (which read the game, as a world
+  // script: recall/2 reads the world's memory; in Prolog)
+  spawnCells(ch) {
+    if (!ch.dynamic) return ch.spawns;
+    try { return this.spawnQuery(ch); }
+    catch (e) { if (e && e.disagreement) throw e; this.noteScriptError(`spawn/3 for ${ch.name}`, e); return []; }
+  }
+  spawnQuery(ch) {
+    const g = this.sim.grid(), W = this.sim.w;
+    this.curSelf = null;
+    const viaProlog = () => { if (!this.play) return []; this.bindBoard(g, W); return this.play.spawns(ch.name, -1); };
+    if (!ch.spawn_vm) return viaProlog();
+    const r0 = this.scriptRng.get();
+    let cells;
+    try { cells = queryScript(ch.spawn_vm, { ...this.vmEnv(g, W, null), maxSteps: SCRIPT_STEPS.other }).map(([x, y]) => [x, y]).filter(([x, y]) => Number.isInteger(x) && Number.isInteger(y)); }
+    catch (e) { if (!(e instanceof Unsupported)) throw e; this.scriptRng.set(r0); return viaProlog(); }
+    cells = cells.filter((p, i) => cells.findIndex(q => q[0] === p[0] && q[1] === p[1]) === i);
+    if (this.checkFast && this.play) {
+      const r1 = this.scriptRng.get(); this.scriptRng.set(r0);
+      const slow = viaProlog();
+      if (JSON.stringify(slow) !== JSON.stringify(cells)) throw Object.assign(new Error(`spawn cells disagree: ${JSON.stringify(cells)} against ${JSON.stringify(slow)}`), { disagreement: true });
+      if (this.scriptRng.get() !== r1) throw Object.assign(new Error('spawn: different random numbers'), { disagreement: true });
+    }
+    return cells;
   }
   doLeave(id) {
     const t = this.byId.get(id); if (!t) return;
@@ -174,25 +214,67 @@ export class Game {
 
   // ---------------------------------------------------------------- scripts
   // A script's run, with the board, cursors and meters as they are now: its
-  // straight-line program (lib/rd_pattern.pl) if it has one, else Prolog;
-  // self is the terminal (null in begin/0 and world timers). checkFast: run
-  // both and insist they agree (tests).
+  // program for the game's interpreter (rd_pattern, runtime/rd_vm.mjs) when
+  // it has one, else Prolog; a run the interpreter cannot finish (Unsupported)
+  // goes to Prolog. self is the terminal (null in begin/0 and world
+  // timers). checkFast: run both and insist they agree, effects and the
+  // random numbers drawn (tests).
   run(kind, i, self) {
-    const prog = kind === 'happen' ? this.g.triggers[i].fast : null;
-    return this.runWith(prog, () => this.play.run(kind, i, self ?? -1), null, self);
+    const prog = kind === 'happen' ? this.g.triggers[i].fast : kind === 'begin' ? (this.g.begin_vm || [])[i] : null;
+    return this.runWith(prog, this.play ? () => this.play.run(kind, i, self ?? -1) : null, null, self,
+                        `${kind === 'begin' ? 'begin/0' : 'happen/3'} clause ${i + 1}`, kind === 'begin' ? SCRIPT_STEPS.begin : SCRIPT_STEPS.other);
   }
-  runWith(prog, prolog, regs, self = null) {
+  // No script can stop the game: a run that errors, runs past its budget
+  // (an inference limit in Prolog, a step limit in the interpreter) or cannot
+  // run at all fails, with no effects, and is recorded (scriptErrors, shown
+  // by the viewer). In check mode a disagreement between the two still
+  // throws (tests).
+  runWith(prog, prolog, regs, self = null, what = 'a script', maxSteps = SCRIPT_STEPS.other) {
+    try { return this.runChecked(prog, prolog, regs, self, maxSteps); }
+    catch (e) { if (e && e.disagreement) throw e; this.noteScriptError(what, e); return []; }
+  }
+  noteScriptError(what, e) {
+    const message = String(e && e.message || e).split('\n')[0].slice(0, 300);
+    this.scriptErrors = this.scriptErrors || [];
+    this.scriptErrors.push({ tick: this.k, what, message }); this.scriptErrorCount = (this.scriptErrorCount || 0) + 1;
+    if (this.scriptErrors.length > 20) this.scriptErrors.shift();
+  }
+  runChecked(prog, prolog, regs, self, maxSteps) {
     const g = this.sim.grid(), W = this.sim.w;
     this.curSelf = self;                // (whose memory recall/2 reads)
-    if (!prog) { this.bindBoard(g, W); return prolog(); }
-    const fast = runFast(prog, this.fastEnv(g, W, regs, self)) || [];
-    if (this.checkFast) {
-      this.bindBoard(g, W);
-      const slow = prolog();
-      if (!sameEffects(fast, slow)) throw new Error(`fast program disagrees with Prolog: ${JSON.stringify(fast)} against ${JSON.stringify(slow)}`);
+    const viaProlog = why => { if (!prolog) throw new Error(`the script needs Prolog${why ? ` (${why})` : ''}, and this game has none`); this.bindBoard(g, W); return prolog(); };
+    if (!prog) return viaProlog();
+    const r0 = this.scriptRng.get();
+    let fast;
+    try { fast = runScript(prog, { ...this.vmEnv(g, W, self), maxSteps }, regs || []); }
+    catch (e) { if (!(e instanceof Unsupported)) throw e; this.scriptRng.set(r0); this.vmFallbacks = (this.vmFallbacks || 0) + 1; return viaProlog(e.message); }
+    if (this.checkFast && prolog) {
+      const r1 = this.scriptRng.get();
+      this.scriptRng.set(r0);
+      const slow = viaProlog();
+      if (!sameEffects(fast, slow)) throw Object.assign(new Error(`the interpreter disagrees with Prolog: ${JSON.stringify(fast)} against ${JSON.stringify(slow)}`), { disagreement: true });
+      if (this.scriptRng.get() !== r1) throw Object.assign(new Error('the interpreter drew different random numbers from Prolog'), { disagreement: true });
       this.fastChecks = (this.fastChecks || 0) + 1;
     }
     return fast;
+  }
+  // what the interpreter reads the game through
+  vmEnv(g, W, self) {
+    const st = this.vmStates;
+    return {
+      self, W, H: this.sim.h,
+      cell: (x, y) => g[this.siteAt(x, y)],
+      codeTerm: c => st ? st.codeTerm(c) : null, termCode: t => st ? st.termCode(t) : null, states: st ? st.list : null,
+      locate: id => this.locate(id),
+      removed: id => { const t = this.byId.get(id); return !!(t && t.removed); },
+      cursorAt: (x, y) => this.sim.cursorAtSite(this.siteAt(x, y)),
+      meter: (id, m) => this.meterOf(id, m),
+      terminals: () => this.terminals.map(t => t.id),
+      recall: key => { const m = this.memOf(self); return m ? m.get(key) : undefined; },
+      random: (lo, hi) => this.randomBetween(lo, hi),
+      route: (x0, y0, x1, y1, free) => this.route(x0, y0, x1, y1, free),
+      count: set => this.countOf(set),
+    };
   }
   meterOf(id, m) {
     if (this.global.has(m)) return this.global.get(m);
@@ -206,17 +288,6 @@ export class Game {
     return s === undefined ? null : [s % W, Math.floor(s / W)];
   }
   countOf(set) { const g = this.sim.grid(); let n = 0; for (let i = 0; i < g.length; i++) if (set.has(g[i])) n++; return n; }
-  fastEnv(g, W, regs, self) {
-    return {
-      regs, self,
-      cell: (x, y) => g[this.siteAt(x, y)],
-      locate: () => this.locate(self),
-      removed: () => { const t = this.byId.get(self); return !!(t && t.removed); },
-      cursorAt: (x, y) => this.sim.cursorAtSite(this.siteAt(x, y)),
-      meter: m => this.meterOf(self, m),
-      count: set => this.countOf(set),
-    };
-  }
   bindBoard(g, W) {
     globalThis.rdCell = (x, y) => String(g[this.siteAt(x, y)]);
     globalThis.rdSites = c => { const v = BigInt(c), out = []; for (let i = 0; i < g.length; i++) if (g[i] === v) out.push([i % W, Math.floor(i / W)]); return out; };
@@ -224,9 +295,11 @@ export class Game {
     globalThis.rdLocate = id => this.locate(id) || [];
     globalThis.rdRemoved = id => { const t = this.byId.get(id); return !!(t && t.removed); };
     globalThis.rdCursorAt = (x, y) => this.sim.cursorAtSite(this.siteAt(x, y));
-    globalThis.rdMeasure = (id, m) => { const v = this.meterOf(id, m); return v === undefined ? 'none' : v; };
+    const num = v => JSON.stringify(Number.isInteger(v) ? { n: v } : { f: v });   // (numbers cross the bridge as JSON terms)
+    globalThis.rdMeasure = (id, m) => { const v = this.meterOf(id, m); return v === undefined ? 'none' : num(v); };
     globalThis.rdRecall = key => { const m = this.memOf(this.curSelf); return (m && m.get(key)) ?? ''; };
     globalThis.rdTerminals = () => this.terminals.map(t => t.id);
+    globalThis.rdRandom = (l, h) => num(this.randomBetween(Number(l), Number(h)));
     globalThis.rdRoute = (x0, y0, x1, y1, codes) => this.route(x0, y0, x1, y1, new Set(codes.map(String))) ?? 'none';
     globalThis.rdCheckNative = () => !!this.checkFast;
     globalThis.rdSize = () => [this.sim.w, this.sim.h];
@@ -263,7 +336,7 @@ export class Game {
         else if (!t.down.has(ik.code)) { t.down.add(ik.code); t.latched.set(ik.code, this.k + ik.ticks); }
         break;
       }
-      case 'store': { const m = this.memOf(self); if (m) m.set(e[1], e[2]); break; }
+      case 'store': { const m = this.memOf(self); if (m) m.set(e[1], JSON.stringify(e[2])); break; }
       case 'restart': if (!this.building) this.restartPending = true; break;
       case 'spray': {                   // the built-in tool for a state, along a line over a time
         const [, c, x1, y1, x2, y2, secs] = e;
@@ -391,6 +464,14 @@ export class Game {
     return s === null ? [] : this.toolsBy.get(s) || [];
   }
   toolAllowed(id, tool) { return id === null || !this.toolsBy || this.toolsOf(id).includes(tool); }
+  // random_between(L, H, X) in a script: from the script generator
+  randomBetween(l, h) { return l + Math.floor(this.scriptRng() * (h - l + 1)); }
+  // set a number in a memory (tests, tools): stored as a JSON term
+  memSet(m, key, n) { m.set(key, JSON.stringify(Number.isInteger(n) ? { n } : { f: n })); }
+  // a value in a memory as text (writeq's form), or undefined
+  memText(m, key) { const s = m.get(key); return s === undefined ? undefined : termText(JSON.parse(s)); }
+  // a number in a memory (a JSON term), or undefined
+  memNumber(m, key) { try { const v = JSON.parse(m.get(key)); return v.n ?? v.f; } catch { return undefined; } }
   // the memory of a script: its terminal's, or (null) the world's
   memOf(self) { if (self === null || self === undefined) return this.worldMem; const t = this.byId.get(self); return t ? t.mem : null; }
   // One slice: each cursor's mask goes to its cell (the cursor's presence,
@@ -470,7 +551,7 @@ export class Game {
         case 'leave': this.doLeave(ev[1]); break;
         case 'npc': {
           const ch = this.g.characters.find(c => c.name === ev[1]);
-          const free = ch && ch.spawns.map(([x, y]) => this.siteAt(x, y)).find(i => this.sim.cursorAtSite(i) < 0);
+          const free = ch && this.spawnCells(ch).map(([x, y]) => this.siteAt(x, y)).find(i => this.sim.cursorAtSite(i) < 0);
           if (free !== undefined) { this.sim.grid()[free] = BigInt(ch.state); this.sim.touch(free); }
           break;
         }
@@ -491,7 +572,7 @@ export class Game {
           const W = this.sim.w, x = ev[1] % W, y = Math.floor(ev[1] / W); this.updateMeters();
           const j = this.g.paint_tools.indexOf(ev[2]), prog = j >= 0 && this.g.paint_fast ? this.g.paint_fast[j] : null;
           const self = ev[3] ?? null;
-          this.applyEffects(this.runWith(prog, () => this.play.paint(ev[2], x, y, self ?? -1), [x, y], self), self);
+          this.applyEffects(this.runWith(prog, this.play ? () => this.play.paint(ev[2], x, y, self ?? -1) : null, [x, y], self, `paint/3 ${ev[2]}`), self);
           if (this.restartPending) { this.restartPending = false; this.restartWorld(); }
           break;
         }
@@ -622,7 +703,7 @@ export class Game {
     const g = this.sim.grid();
     for (const m of this.meterSpecs) {
       if (m.kind === 'count') { let n = 0; for (let i = 0; i < g.length; i++) if (matches(m.cases, g[i])) n++; this.global.set(m.name, n); }
-      else if (m.kind === 'memory') { const v = Number(this.worldMem.get(m.key)); this.global.set(m.name, Number.isFinite(v) ? v : 0); }
+      else if (m.kind === 'memory') { const v = this.memNumber(this.worldMem, m.key); this.global.set(m.name, Number.isFinite(v) ? v : 0); }
       else if (m.kind === 'supply') {
         const p = this.box && this.box.particles.find(q => q.code === BigInt(m.particle));
         this.global.set(m.name, p && p.supply ? Math.floor(p.supply.stock) : 0);
@@ -636,11 +717,13 @@ export class Game {
 // A seeded generator (SplitMix32), so that triggers' clocks replay.
 function splitmix(seed) {
   let x = seed >>> 0;
-  return () => {
+  const next = () => {
     x = (x + 0x9e3779b9) >>> 0; let z = x;
     z = Math.imul(z ^ (z >>> 16), 0x85ebca6b) >>> 0; z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35) >>> 0;
     return ((z ^ (z >>> 16)) >>> 0) / 4294967296;
   };
+  next.get = () => x; next.set = v => { x = v >>> 0; };
+  return next;
 }
 // Gamma(k, 1) (Marsaglia and Tsang; for k < 1, boosted by U^(1/k)), with
 // arithmetic that is the same on every engine (rd_detmath.mjs), so that a

@@ -53,6 +53,7 @@ async function setup(seed) {
   const game = new Game(sim, meta, null, rdc.play);
   const N = game.levelSize(); sim.configure(N, N); sim.seed(seed);
   game.seed = seed; game.start();
+  assert.deepEqual(game.scriptErrors || [], [], `seed ${seed}: no script failed`);
   return { sim, game, N };
 }
 const terms = sim => [...sim.grid()].map(c => decode(meta.cell_type, c));
@@ -60,7 +61,7 @@ const terms = sim => [...sim.grid()].map(c => decode(meta.cell_type, c));
 // solved timer would set it (the level, and a new room seed, here a function
 // of the game's seed and the level), then restart
 const goToLevel = (game, L) => {
-  game.worldMem.set('level', String(L)); game.worldMem.set('board', String(game.seed * 1000 + L));
+  game.memSet(game.worldMem, 'level', L); game.memSet(game.worldMem, 'board', game.seed * 1000 + L);
   game.restartWorld();
 };
 
@@ -190,7 +191,7 @@ for (let seed = 1; seed <= 10; seed++) {
     // each box starts at least two steps from every goal, so it needs two pushes
     assert.ok(np >= 2 * b.boxes.length, `${label}: ${np} pushes, for ${b.boxes.length} boxes`);
     boards.set(label, b.ts.join(' '));
-    made.push({ label, L, board: game.worldMem.get('board'), nb: b.boxes.length, np });
+    made.push({ label, L, board: game.memText(game.worldMem, 'board'), nb: b.boxes.length, np });
     if (seed <= 2) console.log(`${label}: ${b.boxes.length} boxes, ${b.floor.size} floor cells, solved in ${np} pushes`);
   }
 }
@@ -262,7 +263,7 @@ console.log(`slowest room: ${slowest.ms.toFixed(0)} ms (seed ${slowest.seed} lev
 for (const seed of [3, 41]) {
   const a = await setup(seed), b = await setup(seed);
   assert.deepEqual(terms(b.sim), terms(a.sim), `seed ${seed}: the same first board`);
-  assert.equal(b.game.worldMem.get('board'), a.game.worldMem.get('board'), 'the same room seed in the world\'s memory');
+  assert.equal(b.game.memText(b.game.worldMem, 'board'), a.game.memText(a.game.worldMem, 'board'), 'the same room seed in the world\'s memory');
   goToLevel(a.game, 2); goToLevel(b.game, 2);
   assert.deepEqual(terms(b.sim), terms(a.sim), `seed ${seed}: the same level 2 board`);
 }
@@ -282,11 +283,11 @@ for (const seed of [3, 41]) {
   assert.equal(me.site, 8 * N + 8, 'the keeper spawned at the spawn cell');
   assert.equal(terms(sim)[me.site], 'c(plain,p)');
   const settled = () => !terms(sim).some(t => /imp|wait/.test(t));
-  assert.equal(game.worldMem.get('level'), '1', 'begin/0 stored level 1 in the world\'s memory');
+  assert.equal(game.memText(game.worldMem, 'level'), '1', 'begin/0 stored level 1 in the world\'s memory');
   assert.equal(game.global.get('level'), 1, 'and the level meter shows it');
-  const before = terms(sim).join(' '), seed1 = game.worldMem.get('board');
+  const before = terms(sim).join(' '), seed1 = game.memText(game.worldMem, 'board');
   let moves = 0, pushed = 0;
-  for (let round = 0; round < 200 && game.worldMem.get('level') === '1'; round++) {
+  for (let round = 0; round < 200 && game.memText(game.worldMem, 'level') === '1'; round++) {
     const b = parse(sim, N, me.site);
     if (b.boxes.every(i => b.goals.includes(i))) { game.tick(); continue; }      // solved: the timer is due
     const path = solve(b, N);
@@ -299,10 +300,10 @@ for (const seed of [3, 41]) {
     assert.notEqual(me.site, from, `round ${round}: the keeper moved`);
     moves++; pushed = Math.max(pushed, me.meters.get('pushes'));
   }
-  for (let k = 0; k < 30 && game.worldMem.get('level') === '1'; k++) game.tick();
-  assert.equal(game.worldMem.get('level'), '2', 'every box on a goal: the world stored level 2');
+  for (let k = 0; k < 30 && game.memText(game.worldMem, 'level') === '1'; k++) game.tick();
+  assert.equal(game.memText(game.worldMem, 'level'), '2', 'every box on a goal: the world stored level 2');
   assert.equal(game.global.get('level'), 2, 'the level meter shows level 2');
-  assert.notEqual(game.worldMem.get('board'), seed1, 'and a new room seed');
+  assert.notEqual(game.memText(game.worldMem, 'board'), seed1, 'and a new room seed');
   const after = parse(sim, N, me.site);
   assert.notEqual(terms(sim).join(' '), before, 'the world restarted with a new board');
   assert.equal(me.site, 8 * N + 8, 'the keeper respawned at the spawn cell');
@@ -327,7 +328,7 @@ for (const seed of [3, 41]) {
   for (let k = 0; k < 120 && me.site !== 8 * N + 8; k++) game.tick();
   game.keyUp('r', id);
   for (let k = 0; k < 30; k++) game.tick();       // (a restart still due from the held key)
-  assert.equal(game.worldMem.get('level'), '2', 'giving up keeps the level');
+  assert.equal(game.memText(game.worldMem, 'level'), '2', 'giving up keeps the level');
   assert.equal(me.site, 8 * N + 8, 'the keeper is back at the start');
   assert.equal(terms(sim).join(' '), level2, 'on the same board');
 }
