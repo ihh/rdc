@@ -11,11 +11,15 @@ import { Env } from '../runtime/rd_env.mjs';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const [dir] = process.argv.slice(2);
 const agent = JSON.parse(fs.readFileSync(`${dir}/agent.json`)), meta = JSON.parse(fs.readFileSync(`${dir}/model.json`));
-const [p] = agent.policies;
+const [p, hunt] = agent.policies;
 
 // the table: shapes and parameters per layer
-assert.equal(agent.policies.length, 1);
+assert.deepEqual(agent.policies.map(q => q.policy), ['gem_seeker', 'hunt'], 'a policy for each role');
 assert.equal(p.policy, 'gem_seeker');
+// the starting policy: each key pressed so that its rate matches the idle
+// rates (arrows 0.5 / 10, drops 0.01 / 10, held to at least 0.001)
+assert.deepEqual(p.input.prior, [0.001, 0.001, 0.05, 0.05, 0.05, 0.001, 0.05, 0.001]);
+assert.ok(hunt.input.prior[2] > 0.1 && hunt.input.prior[2] < 0.2, `a hunter's arrows: crawl and turn (${hunt.input.prior[2]})`);
 assert.deepEqual(p.layers.map(l => [l.layer, l.shape, l.params]), [
   ['cells(patch(4))', [15, 15, 50], 0], ['embed(16)', [15, 15, 16], 816], ['conv(16,3,2)', [8, 8, 16], 2320],
   ['conv(32,3,2)', [4, 4, 32], 4640], ['flatten', [512], 0], ['join(side)', [514], 0], ['dense(64)', [64], 32960],
@@ -33,7 +37,7 @@ const rdc = await require(path.join(cdir, 'rdc_core.js')).create({
   locateFile: f => path.join(cdir, 'swipl', f) });
 rdc.play.load('models/games/gems_train.pl');
 const sim = await instantiate(fs.readFileSync(`${dir}/model.wasm`), meta);
-const env = new Env(sim, meta, rdc.play, { patch: p.input.patch, ticksPerDecision: p.learn.decision_ticks }).reset(1);
+const env = new Env(sim, meta, rdc.play, { patch: p.input.patch, ticksPerDecision: p.learn.decision_ticks, policy: p.policy }).reset(1);
 const [a] = env.agents(), o = env.observe(a);
 assert.equal(a.policy, p.policy);
 assert.equal(o.cells.length, p.input.cells.reduce((x, y) => x * y, 1));

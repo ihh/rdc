@@ -579,7 +579,7 @@ function site(ev) {
 }
 let painting = false, spraying = false, sprayAt = null;
 // In a game, paint goes through the game's log so that replays include it.
-const placeAt = i => box.current.prolog ? game && game.paintWith(i, box.current.prolog)
+const placeAt = i => box.current.prolog ? game && game.paintWith(i, box.current.prolog, me)
                    : game ? game.paint(i, box.current.code) : box.place(sim, i);
 const siteIndex = (x, y) => ((y % N + N) % N) * N + (x % N + N) % N;
 function paint(ev) {

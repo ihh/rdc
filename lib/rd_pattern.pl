@@ -26,7 +26,8 @@ take only that one.
 Steps (JSON):
   self  locate(x, y)  removed  cursor_at(x, y)  read(x, y, codes, reg)
   measure(meter, reg)  count(codes, reg)  stage(reg)  set(reg, expr)
-  test(op, expr, expr)  write(x, y, code)  place(x, y)  remove_cursor
+  test(op, expr, expr)  write(x, y, code)  spray(code, x1, y1, x2, y2, secs)
+  place(x, y)  remove_cursor
   gain(meter, expr)  all_gain(meter, expr)  say/pause/finish(text)
 Expressions: {k:num, v}, {k:reg, r}, {k:op, op, a, b}, {k:tab, r, map}.
 A code: {k:code, v} or {k:tab, r, map}.
@@ -114,6 +115,9 @@ step(G, C, E0, E0, [_{op: "test", test: OS, a: AJ, b: BJ}]) :-
     atom_string(Op, OS), num_expr(A, C, E0, AJ), num_expr(B, C, E0, BJ).
 step(write(X, Y, S), C, E0, E0, [_{op: "write", x: XJ, y: YJ, code: SJ}]) :- !,
     num_expr(X, C, E0, XJ), num_expr(Y, C, E0, YJ), code_expr(S, C, E0, SJ).
+step(spray(P, X1, Y1, X2, Y2, Sec), C, E0, E0, [_{op: "spray", code: PJ, x1: A, y1: B, x2: D, y2: F, secs: SJ}]) :- !,
+    code_expr(P, C, E0, PJ), num_expr(X1, C, E0, A), num_expr(Y1, C, E0, B),
+    num_expr(X2, C, E0, D), num_expr(Y2, C, E0, F), num_expr(Sec, C, E0, SJ).
 step(place(T, X, Y), C, E0, E0, [_{op: "place", x: XJ, y: YJ}]) :- !,
     bound(T, E0, self), num_expr(X, C, E0, XJ), num_expr(Y, C, E0, YJ).
 step(remove_cursor(T), _, E0, E0, [_{op: "remove_cursor"}]) :- !, bound(T, E0, self).

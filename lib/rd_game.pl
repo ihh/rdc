@@ -37,6 +37,7 @@ key_code(Key, Code).  key_latch(Key, Ms).   a key's browser name; how long a tap
 
 Effects, in a script (a terminal's own only):
 write(X, Y, State)  place(T, X, Y)  remove_cursor(T)  gain(T, Meter, N)  all_gain(Meter, N)
+spray(State, X1, Y1, X2, Y2, Seconds)  (the built-in tool for State along the line, over the time)
 say(Text)  pause(Text)  finish(Text)  (finish in a terminal timer ends that terminal's
                                       session; in a world timer, the world)
 Reads, in a script:
@@ -115,7 +116,7 @@ game_json(Model, CT, HCs, J) :-
     code(CT, Blank0, Blank),
     % characters
     answers(Model, HCs, character(_, _), Chs),
-    answers(Model, HCs, spawn(_, _, _), Sps),
+    answers_in_order(Model, HCs, spawn(_, _, _), Sps),        % (in order of preference)
     answers(Model, HCs, agents(_, _), Ags),
     findall(_{ name: NmS, state: SC, spawns: Pts, agents: NA },
             ( member(character(Nm, St), Chs), str(Nm, NmS), code(CT, St, SC),
@@ -226,6 +227,14 @@ answers_open(Model, HCs, Template, As) :-
                        findall(T, M:B1, As0), sort(As0, As1) ), Ass),
         game(F/Ar)),
     append(Ass, As).
+
+% the same, ground, in the order found (each answer once)
+answers_in_order(Model, HCs, Template, As) :-
+    model_module(Model, M), functor(Template, F, Ar),
+    findall(H-B, ( member(hc(H,B,_), HCs), functor(H, F, Ar) ), Cs),
+    run_bounded(Model, findall(T, ( member(H-B, Cs), copy_term(H-B, T-B1), T = Template, M:B1 ), As0), game(F/Ar)),
+    foldl([A, S0, S]>>( memberchk(A, S0) -> S = S0 ; append(S0, [A], S) ), As0, [], As),
+    forall(member(A, As), ( ground(A) -> true ; rd_error(game_clause_not_ground, A) )).
 
 % the first answer of a one-argument fact, or Default
 one(Model, HCs, F, Default, Value) :-

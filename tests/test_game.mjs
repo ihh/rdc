@@ -377,9 +377,11 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.rmSync(tmp, { recursive: true });
 }
 
-// --- a tool written in Prolog (paint/3) beside the built-in ones: it writes
-// a plus of five cells and refuses an occupied spot; the built-in tool for
-// block still places one cell
+// --- a tool written in Prolog (paint/3) beside the built-in ones, run as
+// the painting terminal's script: it writes a plus of five cells, spends
+// from that terminal's stock, and refuses an occupied spot; painting with no
+// terminal stamps nothing (self/1 fails); the built-in tool for block still
+// places one cell
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-stamp-'));
   const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/stamp.pl', `${tmp}/m`], { encoding: 'utf8' });
@@ -392,19 +394,57 @@ const R = 'ArrowRight', U = 'ArrowUp';
   const N = game.levelSize(); sim.configure(N, N); sim.seed(1); game.seed = 1; game.start();
   const term = i => decode(meta.cell_type, sim.grid()[i]), block = [...Array(4).keys()].map(BigInt).find(c => decode(meta.cell_type, c) === 'block');
   const blocks = () => [...sim.grid()].filter(c => c === block).length;
+  const me = joined(game, 'painter'), you = joined(game, 'painter');
+  assert.ok(me.site < 0, 'a terminal with no character: no cursor, but meters');
   game.paintWith(5 * N + 5, 'plus'); game.tick();
+  assert.equal(blocks(), 0, 'no terminal: no stamp');
+  game.paintWith(5 * N + 5, 'plus', me.id); game.tick();
   assert.equal(blocks(), 5, 'one stamp: five blocks');
   assert.equal(term(4 * N + 5), 'block'); assert.equal(term(5 * N + 6), 'block');
-  game.paintWith(6 * N + 5, 'plus'); game.tick();
+  assert.equal(me.meters.get('stamps'), 1, 'it spent one of the painter\'s');
+  assert.equal(you.meters.get('stamps'), 2, 'and none of anyone else\'s');
+  game.paintWith(6 * N + 5, 'plus', me.id); game.tick();
   assert.equal(blocks(), 5, 'an occupied spot: refused');
-  game.paintWith(10 * N + 10, 'plus'); game.tick();
-  assert.equal(blocks(), 10);
+  game.paintWith(10 * N + 10, 'plus', me.id); game.tick();
+  assert.equal(blocks(), 10); assert.equal(me.meters.get('stamps'), 0);
   for (let k = 0; k < 8; k++) game.tick();
   assert.ok(game.modal && game.modal.text === 'full', 'count_type/2 saw ten blocks among 256 sites');
   game.ack(); game.tick();
+  game.paintWith(2 * N + 12, 'plus', me.id); game.tick();
+  assert.equal(blocks(), 10, 'no stock: nothing stamped');
+  game.paintWith(2 * N + 12, 'plus', you.id); game.tick();
+  assert.equal(blocks(), 15, 'another painter, with stock of its own');
   game.box = new ToolBox(meta, { decode, randomState });
   game.paint(0, block); game.tick();
-  assert.equal(blocks(), 11, 'the built-in tool places one block');
+  assert.equal(blocks(), 16, 'the built-in tool places one block');
+  fs.rmSync(tmp, { recursive: true });
+}
+
+// --- spray/6: the built-in tool for a state along a line over a time, at
+// the tool's rate and radius, replayed exactly from the seed
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-spray-'));
+  fs.writeFileSync(`${tmp}/s.pl`, [
+    'cell(empty). cell(block).', 'r(block, block, block, block, 0.0).', 'world_size(16, 16).',
+    'palette(block).', 'tool_radius(block, 0, 2, 0).', 'tool_rate(block, 10, 1000, 200).',
+    'begin :- spray(block, 2, 8, 13, 8, 0.5).', ''].join('\n'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', `${tmp}/s.pl`, `${tmp}/m`], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`));
+  rdc.play.load("models/test/spray_inline.pl", fs.readFileSync(`${tmp}/s.pl`, "utf8"));
+  const run = async () => {
+    const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
+    const game = new Game(sim, meta, null, rdc.play); game.checkFast = true; games.push(game);
+    const N = game.levelSize(); sim.configure(N, N); sim.seed(3);
+    game.box = new ToolBox(meta, { decode, randomState }); game.seed = 3; game.start();
+    for (let k = 0; k < 40; k++) game.tick();
+    return [...sim.grid()].map((c, i) => decode(meta.cell_type, c) === 'block' ? i : -1).filter(i => i >= 0);
+  };
+  const a = await run(), b = await run();
+  assert.ok(a.length >= 8, `the spray placed blocks along the line (${a.length})`);
+  assert.ok(a.every(i => Math.abs(Math.floor(i / 16) - 8) <= 1 && i % 16 >= 1 && i % 16 <= 14), 'and only near it');
+  assert.ok(a.some(i => i % 16 <= 4) && a.some(i => i % 16 >= 11), 'from one end to the other');
+  assert.deepEqual(b, a, 'the same blocks from the same seed');
   fs.rmSync(tmp, { recursive: true });
 }
 

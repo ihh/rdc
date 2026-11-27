@@ -17,7 +17,7 @@ onmessage = ({ data }) => {
       if (m.type === 'init') {
         const { meta, wasm, policy, n } = m, envs = [];
         const atlas = typeof OffscreenCanvas !== 'undefined' ? canvasAtlas(meta, policy.input.patch, bitmaps) : colorAtlas(meta, policy.input.patch);
-        for (let i = 0; i < n; i++) envs.push(new Env(await instantiate(wasm, meta), meta, null, { atlas, patch: policy.input.patch, ticksPerDecision: policy.learn.decision_ticks }));
+        for (let i = 0; i < n; i++) envs.push(new Env(await instantiate(wasm, meta), meta, null, { atlas, patch: policy.input.patch, ticksPerDecision: policy.learn.decision_ticks, policy: policy.policy }));
         ro = new Rollout(policy, envs);
         port.postMessage({ type: 'ready' });
       } else if (m.type === 'job') {

@@ -474,7 +474,7 @@ option_default(Opt, Opts, Default) :-
 % removed); and in a rate, tally/2 (site reactions), key/2 and idle/1.
 %
 % In a terminal's script or a world timer (begin/0, happen/3, paint/3), which
-% run while the game is played: write/3, place(T, X, Y), remove_cursor(T),
+% run while the game is played: write/3, spray/6, place(T, X, Y), remove_cursor(T),
 % gain(T, M, N), all_gain/2, say/1, pause/1 and finish/1 are effects; read/3,
 % count_type/2, stage/1, self(T), locate(T, X, Y), removed(T),
 % cursor_at(X, Y, T) and measure(T, M, V) read the game as it is.
@@ -485,6 +485,7 @@ builtin_clause(remove(W), '$rd_remove'(W)).
 builtin_clause(write(X, Y, S), '$rd_effect'(write(X, Y, S))).
 builtin_clause(place(T, X, Y), '$rd_effect'(place(T, X, Y))).
 builtin_clause(remove_cursor(T), '$rd_effect'(remove_cursor(T))).
+builtin_clause(spray(P, X1, Y1, X2, Y2, S), '$rd_effect'(spray(P, X1, Y1, X2, Y2, S))).
 builtin_clause(gain(T, Me, N), '$rd_effect'(gain(T, Me, N))).
 builtin_clause(say(T), '$rd_effect'(say(T))).
 builtin_clause(pause(T), '$rd_effect'(pause(T))).
@@ -506,7 +507,7 @@ reaction_goal(gain/2). reaction_goal(all_gain/2). reaction_goal(swap/0). reactio
 reaction_goal(tally/2). reaction_goal(key/2). reaction_goal(idle/1).
 game_goal(F/A) :- builtin_goal(F/A), \+ reaction_goal(F/A).
 game_effect(write(_, _, _)). game_effect(place(_, _, _)). game_effect(remove_cursor(_)).
-game_effect(gain(_, _, _)). game_effect(say(_)). game_effect(pause(_)). game_effect(finish(_)).
+game_effect(gain(_, _, _)). game_effect(spray(_, _, _, _, _, _)). game_effect(say(_)). game_effect(pause(_)). game_effect(finish(_)).
 
 '$rd_effect'(E) :- ( board_hook(_) -> true ; rd_error(game_effect_outside_a_script, E) ), rd_effect(E).
 

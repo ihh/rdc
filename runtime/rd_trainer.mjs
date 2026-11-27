@@ -26,7 +26,7 @@ export class Trainer {
     const pol = policy ? agent.policies.find(p => p.policy === policy) : agent.policies[0];
     if (!pol) throw new Error(`no policy ${policy} in agent.json`);
     const L = pol.learn, mk = async () => new Env(await instantiate(wasm, meta), meta, play,
-      { atlas, patch: pol.input.patch, ticksPerDecision: L.decision_ticks });
+      { atlas, patch: pol.input.patch, ticksPerDecision: L.decision_ticks, policy: pol.policy });
     const envs = [], vEnvs = [];
     if (!workers) for (let i = 0; i < L.envs; i++) envs.push(await mk());
     for (let i = 0; i < Math.min(8, VALIDATION_SEEDS.length); i++) vEnvs.push(await mk());

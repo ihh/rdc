@@ -169,14 +169,19 @@ export class PPO {
   // Validation: episodes from the given seeds, played side by side in the
   // given environments, each key held exactly when its logit is positive,
   // nothing learned. Mean return and length.
+  // Validation samples presses as play does, from a generator seeded by the
+  // seeds, so it is repeatable: holding a key only where its logit is
+  // positive would freeze a policy whose prior makes presses rare (a player
+  // that steps now and then holds each key a twentieth of the time).
   async validate(envs, seeds, stage = 1) {
     let ret = 0, length = 0;
+    const rng = rng32(seeds.reduce((a, s) => (a * 31 + s) >>> 0, 7));
     for (let s0 = 0; s0 < seeds.length; s0 += envs.length) {
       const live = seeds.slice(s0, s0 + envs.length).map((seed, k) => (envs[k].reset(seed, stage), envs[k]));
       for (let n = 0; n < this.learn.episode_limit && live.length; n++) {
         const o = this.observeAll(live), f = await this.learner.forward(o.cells, o.side, live.length), nk = this.net.nk;
         for (let k = live.length - 1; k >= 0; k--) {
-          const r = live[k].step(new Map([[o.agents[k].terminal, Uint8Array.from(f.logits.subarray(k * nk, (k + 1) * nk), z => z > 0 ? 1 : 0)]]));
+          const r = live[k].step(new Map([[o.agents[k].terminal, Uint8Array.from(f.logits.subarray(k * nk, (k + 1) * nk), z => rng() < sigmoid(z) ? 1 : 0)]]));
           ret += r.rewards.get(o.agents[k].terminal) ?? 0; length++;
           if (r.done) live.splice(k, 1);
         }

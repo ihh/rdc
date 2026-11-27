@@ -1,7 +1,7 @@
 :- module(rd_play, [ play_load/2,     % +File, -Counts (begin and happen)
                      play_seed/1,     % +Seed
                      play_run/4,      % +begin|happen, +Index, +Self, -Json
-                     play_paint/4     % +Tool, +X, +Y, -Json
+                     play_paint/5     % +Tool, +X, +Y, +Self, -Json
                    ]).
 
 /** <module> Running a game's triggers while it is played.
@@ -60,13 +60,16 @@ play_run(Kind, I, Self, Json) :-
           Err, error_json(Err, J)),
     with_output_to(string(Json), json_write(current_output, J, [width(0)])).
 
-%!  play_paint(+Tool, +X, +Y, -Json)
-%   A painting tool written in Prolog, used at (X, Y): the model's
-%   paint(Tool, X, Y), Tool given as text. No proof: nothing happens.
-play_paint(ToolText, X, Y, Json) :-
+%!  play_paint(+Tool, +X, +Y, +Self, -Json)
+%   A painting tool written in Prolog, used at (X, Y) by terminal Self (an
+%   integer; -1: no terminal, as when editing): the model's paint(Tool, X, Y),
+%   Tool given as text, with self(T) the painting terminal. No proof:
+%   nothing happens.
+play_paint(ToolText, X, Y, Self, Json) :-
     nb_getval(rd_play, play(M, CT, _, _)),
+    ( integer(Self), Self >= 0 -> S = Self ; S = none ),
     catch(( term_to_atom(Tool, ToolText),
-            b_setval(rd_self, none), run_body(M, paint(Tool, X, Y), Es), maplist(effect_json(CT, none), Es, J0), exclude(==(none), J0, J) ),
+            b_setval(rd_self, S), run_body(M, paint(Tool, X, Y), Es), maplist(effect_json(CT, S), Es, J0), exclude(==(none), J0, J) ),
           Err, error_json(Err, J)),
     with_output_to(string(Json), json_write(current_output, J, [width(0)])).
 
@@ -89,6 +92,10 @@ effect_json(_, _, all_gain(Me, N), ["all_gain", MS, N]) :- !,
 effect_json(CT, _, write(X, Y, S), ["write", X, Y, CS]) :- !,
     ( integer(X), integer(Y) -> true ; rd_error(write_needs_a_site, write(X, Y, S)) ),
     ( ground(S), catch(encode(CT, S, C), _, fail) -> number_string(C, CS) ; rd_error(write_state_not_a_cell, S) ).
+effect_json(CT, _, spray(P, X1, Y1, X2, Y2, Sec), ["spray", CS, X1, Y1, X2, Y2, Sec]) :- !,
+    ( maplist(integer, [X1, Y1, X2, Y2]), number(Sec), Sec >= 0 -> true
+    ; rd_error(spray_needs_a_line_and_a_time, spray(P, X1, Y1, X2, Y2, Sec)) ),
+    ( ground(P), catch(encode(CT, P, C), _, fail) -> number_string(C, CS) ; rd_error(write_state_not_a_cell, P) ).
 effect_json(_, S, place(T, X, Y), ["place", T, X, Y]) :- !,
     own(S, T, place(T, X, Y)),
     ( integer(X), integer(Y) -> true ; rd_error(place_needs_a_site, place(T, X, Y)) ).

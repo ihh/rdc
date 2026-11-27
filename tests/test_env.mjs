@@ -16,7 +16,7 @@ const [gemsDir] = process.argv.slice(2);
 const meta = JSON.parse(fs.readFileSync(`${gemsDir}/model.json`));
 rdc.play.load('models/games/gems.pl');
 const sim = await instantiate(fs.readFileSync(`${gemsDir}/model.wasm`), meta);
-const env = new Env(sim, meta, rdc.play).reset(1);
+const env = new Env(sim, meta, rdc.play, { policy: 'gem_seeker' }).reset(1);
 const code = t => { for (let c = 0n; c < 128n; c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } };
 
 // agents and the layout: 15 x 15 cells of 3 * 16 + 2 channels; side: the
@@ -58,6 +58,15 @@ g[me.site] = code('remains'); sim.touch(me.site);
 assert.equal(done, true, 'a removed cursor ends the episode');
 
 // a reset is a fresh game from the seed
-const env2 = new Env(sim, meta, rdc.play).reset(1);
+const env2 = new Env(sim, meta, rdc.play, { policy: 'gem_seeker' }).reset(1);
 assert.equal(env2.game.terminal(0).site, env2.game.siteAt(2, 2));
+// the other role, with no terminal: a hunter at its first spawn cell, acting by its idle rates
+assert.equal(decode(meta.cell_type, sim.grid()[env2.game.siteAt(36, 36)]), 'h(2)');
+assert.deepEqual(env2.others, ['hunter']);
+// training the hunter: the explorer is on the board with no terminal
+const env3 = new Env(sim, meta, rdc.play, { policy: 'hunt' }).reset(1);
+assert.deepEqual(env3.agents(), [{ terminal: 0, policy: 'hunt' }]);
+assert.equal(env3.game.terminal(0).site, env3.game.siteAt(36, 36));
+assert.equal(decode(meta.cell_type, sim.grid()[env3.game.siteAt(2, 2)]), 'player(3,3)');
+assert.equal(env3.game.cursors.length, 1, 'one cursor: the hunter\'s');
 console.log('environment: all checks passed');

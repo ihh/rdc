@@ -1,4 +1,5 @@
-% Gems: collect every gem in a generated cave while hunters roam it. You see
+% Gems: collect every gem in a generated cave while hunters roam it (or
+% play a hunter). You see
 % only the cells around you (view/2), drawn as icons. Hunters crawl along
 % their heading and turn at random; one that faces you knocks you down for a
 % couple of seconds, and the third time it catches you. WASD drops a stone
@@ -11,11 +12,15 @@ cell(stunned(S, L)) :- between(0, 3, S), between(1, 2, L).
 cell(h(D)) :- direction(D).                                   % a hunter heading D
 
 % hunters crawl ahead, turn, and catch the player they face (rates on the
-% bond toward the heading)
-r(h(D), floor, floor, h(D), 2.0, D).
-r(h(D), X, h(E), X, 1.2, D) :- cell(X), direction(E), E \== D.
-r(h(D), player(S, L), h(D), stunned(S, L1), 16.0, D) :- L > 1, L1 is L - 1.
-r(h(D), player(_, 1), h(D), remains, 16.0, D) :- remove(target).
+% bond toward the heading). A hunter is a character too: under a cursor, an
+% arrow toward its heading crawls and one elsewhere turns that way, at 8 a
+% second; with no one playing it crawls at 2 and turns at 1.2. A catch
+% scores for the hunter's terminal.
+r(h(D), floor, floor, h(D), R, D) :- key_dir(K, D), swap, ( idle(G), R = 2.0 * G ; key(K, G), R = 8 * G ).
+r(h(D), X, h(E), X, R, D) :- cell(X), direction(E), E \== D, key_dir(K, E),
+    ( idle(G), R = 1.2 * G ; key(K, G), R = 8 * G ).
+r(h(D), player(S, L), h(D), stunned(S, L1), 16.0, D) :- L > 1, L1 is L - 1, gain(catches, 1).
+r(h(D), player(_, 1), h(D), remains, 16.0, D) :- remove(target), gain(catches, 1).
 % a stunned player is back up in two seconds or so (0.125 on each of four bonds)
 r(stunned(S, L), X, player(S, L), X, 0.125) :- cell(X).
 % stones crumble: 0.025 on each of a stone's four bonds, so 0.1 in all, and
@@ -53,14 +58,20 @@ icon(h(D), 'lorc/ghost', [color('#e07ae6'), face(D)]).
 character(explorer, player(3, 3)).
 spawn(explorer, X, Y) :- member(X-Y, [2-2, 3-2, 2-3, 3-3]).
 agents(explorer, 3).
+character(hunter, h(2)).
+spawn(hunter, X, Y) :- member(X-Y, [36-36, 35-36, 36-35, 35-35]).
+agents(hunter, 2).
+view(h(_), 7).
 view(player(_, _), 7). view(stunned(_, _), 7).
 remove_cursor_if_unresponsive.
 may_be_unresponsive(stunned(_, _)).
 
 meter(gems, stock(0, 0, 999)).                                % a score
 meter(left, count(gem)).
+meter(catches, stock(0, 0, 999)).
 show(gems, number(3), 'GEMS', top_left).
 show(left, number(3), 'LEFT', top_right).
+show(catches, number(2), 'CATCHES', bottom_left).
 
 happen(inf, world(won), 20) :- count_type(gem, 0), finish('Every gem collected').
 happen(inf, terminal(caught), 20) :- self(T), removed(T), finish('The hunters caught you').
@@ -72,6 +83,7 @@ begin :- forall(( between(0, 39, X), between(0, 39, Y) ), ( cave(X, Y, S), write
 cave(X, Y, S) :-
     (   ( X =:= 0 ; Y =:= 0 ; X =:= 39 ; Y =:= 39 ) -> S = rock
     ;   X =< 5, Y =< 5 -> S = floor
+    ;   X >= 33, Y >= 33 -> S = floor                  % the hunters' corner
     ;   hash(X, Y, H), scatter(H, X, Y, S) ).
 hash(X, Y, H) :- H is ((X * 7919 + Y * 104729 + X * Y * 31) xor (X * Y * Y)) mod 100.
 scatter(H, _, _, rock) :- H < 22.
@@ -82,3 +94,5 @@ scatter(H, _, _, floor) :- H > 24.
 % --- learned agents (agent_training_plan.md) ----------------------------
 drive(gem_seeker, player(_, _), []).    % gem_seeker plays the player, told nothing more
 reward(gem_seeker, gems).               % and is rewarded for each gem collected
+drive(hunt, h(_), []).                  % hunt plays a hunter
+reward(hunt, catches).                  % and is rewarded for each catch

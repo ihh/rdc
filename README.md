@@ -1016,7 +1016,10 @@ whose body runs with `self(T)` its terminal. A script may read the game with
 matches), `self(T)`, `locate(T, X, Y)`, `removed(T)`, `cursor_at(X, Y, T)`,
 `measure(T, Meter, Value)`, `count_type(Pattern, N)` and `stage(S)`, and act
 with `write(X, Y, State)`, `place(T, X, Y)`, `remove_cursor(T)`,
-`gain(T, Meter, N)`, `all_gain(Meter, N)`, `say(Text)` (a message to
+`gain(T, Meter, N)`, `all_gain(Meter, N)`,
+`spray(State, X1, Y1, X2, Y2, Seconds)` (the painting tool for State moved
+along the line over the time, at the tool's rate and radius, replayed from
+the seed), `say(Text)` (a message to
 acknowledge while the world runs on), `pause(Text)` (likewise, with the world
 stopped) and `finish(Text)` (in a terminal timer, that terminal's session
 ends; in a world timer, the world). A script acts only on its own terminal.
@@ -1073,7 +1076,17 @@ patch of what the display draws with visible and remembered flags, and a
 side vector of the meters terminal scripts read with `measure/3`, the count
 meters and a waiting message; it acts by holding the keys rates read for a
 decision interval (six ticks), and its reward is its reward meter's change
-(`tests/test_env.mjs`, on gems, with `gem_seeker`). A trainer file includes
+(`tests/test_env.mjs`, on gems, with `gem_seeker`). An agent starts out
+doing what its state does when no one plays it: `agent.json` holds each
+key's starting press probability, the idle rate of the outcomes the key
+gates over the key's coefficient (gems' arrows 0.5/10 = 0.05, its drop keys
+0.01/10, held to at least 0.001), and the key head's biases start at its
+logit; validation samples presses as play does. While one policy trains,
+the characters other policies play are on the board with no terminal,
+acting by their idle rates. Gems has two roles: the explorer (`gem_seeker`,
+rewarded for gems) and the hunter (`hunt`, rewarded for catches; arrows
+crawl and turn it), and `node tools/train.mjs models/games/gems_train.pl
+out/gems_train DECISIONS gpu POLICY` trains either under node. A trainer file includes
 a game and declares, per policy, its network, `policy_value(Policy,
 Layers)`, and how it learns, `learn(Policy, ppo(Options))`; compiling it
 (`models/games/gems_train.pl`) also writes `agent.json` (`lib/rd_agent.pl`):

@@ -1524,7 +1524,7 @@
   "game": {
     "begin":true,
     "blank":"0",
-    "characters": [ {"agents":0, "name":"delver", "spawns": [ [3, 3 ],  [3, 4 ],  [4, 3 ],  [4, 4 ] ], "state":"676"} ],
+    "characters": [ {"agents":0, "name":"delver", "spawns": [ [3, 3 ],  [4, 3 ],  [3, 4 ],  [4, 4 ] ], "state":"676"} ],
     "drive": [],
     "keys": [
       {"code":"ArrowDown", "key":"down", "latch_ms":250},

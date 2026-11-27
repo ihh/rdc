@@ -21,7 +21,7 @@ import { Game, TICKS } from './rd_game.mjs';
 import { appearance } from './rd_appearance.mjs';
 
 export class Env {
-  constructor(sim, meta, play, { atlas = null, patch = 4, ticksPerDecision = Math.round(0.1 * TICKS), characters = null } = {}) {
+  constructor(sim, meta, play, { atlas = null, patch = 4, ticksPerDecision = Math.round(0.1 * TICKS), characters = null, policy = null } = {}) {
     this.sim = sim; this.meta = meta; this.play = play;
     this.r = patch; this.atlas = atlas || colorAtlas(meta, patch);
     this.ticksPerDecision = ticksPerDecision;
@@ -34,8 +34,12 @@ export class Env {
     this.featureLen = new Map((g.drive || []).map(p => [p.policy, p.features]));
     this.rewardOf = new Map((g.rewards || []).map(r => [r.policy, r.meter]));
     // the characters the agents play: by default each character whose state
-    // a policy plays, once
-    this.characters = characters || g.characters.filter(c => this.policyOf.has(BigInt(c.state))).map(c => c.name);
+    // a policy plays (with `policy`, that policy: the other roles are left to
+    // their idle rates), once
+    const plays = c => { const pf = this.policyOf.get(BigInt(c.state)); return pf && (!policy || pf[0] === policy); };
+    this.characters = characters || g.characters.filter(plays).map(c => c.name);
+    // and the other characters a policy plays, on the board with no terminal
+    this.others = characters ? [] : g.characters.filter(c => this.policyOf.has(BigInt(c.state)) && !plays(c)).map(c => c.name);
   }
 
   // A new episode: the world started from `seed` (begin/0, the trainer's
@@ -49,6 +53,7 @@ export class Env {
     const N = game.levelSize(); if (N) sim.configure(N, N);
     sim.seed(seed); game.seed = seed; game.start();
     this.ids = this.characters.map(c => game.join(c, 'agent'));
+    for (const c of this.others) game.spawnUncontrolled(c);
     game.tick();                        // (they spawn)
     this.held = new Map();              // terminal -> the key bits it holds
     this.policyOfTerminal = new Map();  // terminal -> the policy of the last state it played

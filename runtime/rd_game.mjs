@@ -68,6 +68,7 @@ export class Game {
     this.queue = [];
     this.stage = this.stage ?? 1;     // stage/1: the trainer's curriculum stage
     this.terminals = []; this.byId = new Map(); this.nextId = 0;
+    this.sprays = [];                 // spray/6 in progress
     this.global = new Map();          // count and supply meters, the same for every terminal
     if (this.g.size) { grid.fill(BigInt(this.g.blank)); for (let i = 0; i < grid.length; i++) sim.touch(i); }
     this.updateMeters();
@@ -96,6 +97,10 @@ export class Game {
     this.queue.push(['join', id, character, kind]);
     return id;
   }
+  // A character with no terminal: its state written at the first of its
+  // spawn cells holding no cursor, at the next tick, where it acts by its
+  // idle rates (an agent's opponent while another role trains).
+  spawnUncontrolled(character) { this.queue.push(['npc', character]); }
   // Disconnect a terminal: its cursor leaves the board (the cell stays).
   leave(id) { this.queue.push(['leave', id]); }
   // The terminals on the board, as {id, site}.
@@ -201,6 +206,11 @@ export class Game {
         this.sim.placeCursor(t.id, i); t.site = i; break;
       }
       case 'remove_cursor': { const t = this.byId.get(e[1]); if (t) this.kill(t); break; }
+      case 'spray': {                   // the built-in tool for a state, along a line over a time
+        const [, c, x1, y1, x2, y2, secs] = e;
+        this.sprays.push({ code: BigInt(c), x1, y1, x2, y2, k0: this.k, ticks: Math.max(1, Math.round(secs * TICKS)) });
+        break;
+      }
       case 'gain': this.add(this.byId.get(e[1]), e[2], e[3]); break;
       case 'all_gain': for (const t of this.terminals) this.add(t, e[1], e[2]); break;
       case 'say': this.messages.push({ text: e[1], pause: false, to: self }); break;
@@ -213,6 +223,27 @@ export class Game {
     }
     return true;
   }
+  // spray/6: each spray in progress, at its point on the line this tick,
+  // places Poisson(rate / TICKS) of its state uniformly in the disc of
+  // radius R + 1/2 (the tool's rate and radius, its overwrites/2 and
+  // supply/3), drawing from the game's generator, so that it replays. A state
+  // with no painting tool (no box, or not in the palette) sprays nothing.
+  spraying(k) {
+    this.sprays = this.sprays.filter(sp => {
+      const p = this.box && this.box.particles.find(q => q.code === sp.code);
+      if (p) {
+        const f = Math.min(1, (k - sp.k0 + 0.5) / sp.ticks), x = sp.x1 + (sp.x2 - sp.x1) * f, y = sp.y1 + (sp.y2 - sp.y1) * f;
+        const R = (p.radius ? p.radius.value : 3) + 0.5, lam = (p.rate ? p.rate.value : 100) / TICKS;
+        for (let t = -detLog(1 - this.rng()) / lam; t < 1; t += -detLog(1 - this.rng()) / lam) {
+          let dx, dy;
+          do { dx = (2 * this.rng() - 1) * R; dy = (2 * this.rng() - 1) * R; } while (dx * dx + dy * dy > R * R);
+          this.box.place(this.sim, this.siteAt(Math.round(x + dx), Math.round(y + dy)), p);
+        }
+      }
+      return k - sp.k0 + 1 < sp.ticks;
+    });
+  }
+
   // The message a terminal must acknowledge (say/1, pause/1), if any
   // (without an id: the first message for anyone).
   modalFor(id) { return this.messages.find(m => m.to === null || m.to === undefined || m.to === id) || null; }
@@ -307,8 +338,10 @@ export class Game {
   keyUp(code, id = 0) { this.queue.push(['up', id, code]); }
   // A painting-tool placement, applied at the next tick so that it replays.
   paint(i, code) { this.queue.push(['paint', i, String(code)]); }
-  // A painting tool written in Prolog (paint/3), used at site i.
-  paintWith(i, tool) { this.queue.push(['tool', i, tool]); }
+  // A painting tool written in Prolog (paint/3), used at site i by terminal
+  // id (its script: self(T) is the painter, whose meters it may spend), or
+  // by no terminal (null).
+  paintWith(i, tool, id = null) { this.queue.push(['tool', i, tool, id]); }
 
   // Replay: a seed and the log of events by tick (joins, keys, paint)
   // reproduce the game, given the same module and the same initial board.
@@ -330,6 +363,12 @@ export class Game {
       switch (ev[0]) {
         case 'join': this.doJoin(ev[1], ev[2], ev[3]); break;
         case 'leave': this.doLeave(ev[1]); break;
+        case 'npc': {
+          const ch = this.g.characters.find(c => c.name === ev[1]);
+          const free = ch && ch.spawns.map(([x, y]) => this.siteAt(x, y)).find(i => this.sim.cursorAtSite(i) < 0);
+          if (free !== undefined) { this.sim.grid()[free] = BigInt(ch.state); this.sim.touch(free); }
+          break;
+        }
         case 'ok': { const j = this.messages.indexOf(ev[1] === null ? this.modal : this.modalFor(ev[1])); if (j >= 0) this.messages.splice(j, 1); break; }
         case 'down': {
           const t = this.byId.get(ev[1]); if (!t || (this.modalFor(t.id))) break;
@@ -345,12 +384,14 @@ export class Game {
         case 'tool': {                  // a tool written in Prolog (paint/3)
           const W = this.sim.w, x = ev[1] % W, y = Math.floor(ev[1] / W); this.updateMeters();
           const j = this.g.paint_tools.indexOf(ev[2]), prog = j >= 0 && this.g.paint_fast ? this.g.paint_fast[j] : null;
-          this.applyEffects(this.runWith(prog, () => this.play.paint(ev[2], x, y), [x, y]), null);
+          const self = ev[3] ?? null;
+          this.applyEffects(this.runWith(prog, () => this.play.paint(ev[2], x, y, self ?? -1), [x, y], self), self);
           break;
         }
       }
     }
     this.queue = [];
+    this.spraying(k);
     // 2. simulate a tick's span (the timers ring on the way; a pause/1
     // message stops the world)
     const before = this.sim.time();

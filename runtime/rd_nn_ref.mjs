@@ -58,18 +58,24 @@ export class Net {
       this.layers.push(l);
     }
     this.nParams = off;
+    this.prior = policy.input.prior || null;   // each key's starting press probability (agent.json)
     if (policy.parameters !== undefined && off !== policy.parameters) throw new Error(`${off} parameters, agent.json says ${policy.parameters}`);
   }
 
   // Weights uniform in +-sqrt(6 / fan_in) (ReLU layers), the key head's
-  // scaled by 0.01 (presses start near even odds), biases 0.
+  // scaled by 0.01, biases 0 except the key head's: logit(p) for the prior p
+  // of agent.json (the starting policy does what the idle rates do), or 0
+  // (even odds) without one.
   init(rng) {
     const p = new Float64Array(this.nParams);
     const fill = (w, n, fanIn, scale) => { const a = scale * Math.sqrt(6 / fanIn); for (let i = 0; i < n; i++) p[w + i] = (2 * rng() - 1) * a; };
     for (const l of this.layers) {
       if (l.op === 'embed' || l.op === 'conv') fill(l.w, l.K * l.K * l.in[2] * l.Co, l.K * l.K * l.in[2], 1);
       else if (l.op === 'dense') fill(l.w, l.in[0] * l.U, l.in[0], 1);
-      else if (l.op === 'heads') for (const h of l.heads) fill(h.w, l.in[0] * h.n, l.in[0], h.name === 'keys' ? 0.01 : 1);
+      else if (l.op === 'heads') for (const h of l.heads) {
+        fill(h.w, l.in[0] * h.n, l.in[0], h.name === 'keys' ? 0.01 : 1);
+        if (h.name === 'keys' && this.prior) this.prior.forEach((q, k) => { p[h.b + k] = Math.log(q / (1 - q)); });
+      }
     }
     return p;
   }

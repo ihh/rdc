@@ -61,6 +61,7 @@ export function runFast(prog, env) {
           break;
         }
         case 'write': out.push(['write', ev(s.x), ev(s.y), code(s.code)]); break;
+        case 'spray': out.push(['spray', code(s.code), ev(s.x1), ev(s.y1), ev(s.x2), ev(s.y2), ev(s.secs)]); break;
         case 'place': out.push(['place', env.self, ev(s.x), ev(s.y)]); break;
         case 'remove_cursor': out.push(['remove_cursor', env.self]); break;
         case 'gain': out.push(['gain', env.self, s.meter, ev(s.n)]); break;
