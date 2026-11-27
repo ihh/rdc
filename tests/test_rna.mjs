@@ -71,14 +71,28 @@ function strands(cells, s) {
         assert.equal(back.length, 1, `sweep ${s}: the out bond of a base at ${i} has ${back.length} partners`);
         assert.ok(meet(b.kind, back[0].kind), `sweep ${s}: a ${b.kind} bond meets a ${back[0].kind} one`);
       }
+      if (b.in !== null) {
+        const j = nbr(i, b.in), back = parse(cells[j]).filter(q => q.out === opp(b.in));
+        assert.equal(back.length, 1, `sweep ${s}: the in bond of a base at ${i} has ${back.length} partners`);
+      }
       if (b.in === null) heads.push([i, b]);
     }
   }
-  return heads.map(([i, b]) => {
-    let read = b.base, n = 0;
-    while (b.out !== null && n++ < N * N) { const j = nbr(i, b.out); b = parse(cells[j]).find(q => q.in === opp(b.out)); i = j; read += b.base; }
+  // (visited bases by cell and place: cells in one state share parse's objects)
+  const seen = new Set(), key = (i, b) => `${i}:${parse(cells[i]).indexOf(b)}`;
+  const out = heads.map(([i, b]) => {
+    let read = b.base, n = 0; seen.add(key(i, b));
+    while (b.out !== null && n++ < N * N) { const j = nbr(i, b.out); b = parse(cells[j]).find(q => q.in === opp(b.out)); i = j; read += b.base; seen.add(key(i, b)); }
     return read;
   });
+  // (the bases no head reaches are rings: a ligation can close a strand on
+  // itself; each is listed with a leading 'o')
+  for (let i0 = 0; i0 < N * N; i0++) for (const b0 of parse(cells[i0])) if (!seen.has(key(i0, b0))) {
+    let read = 'o', i = i0, b = b0, n = 0;
+    while (!seen.has(key(i, b)) && n++ < N * N) { seen.add(key(i, b)); read += b.base; const j = nbr(i, b.out); b = parse(cells[j]).find(q => q.in === opp(b.out)); i = j; }
+    out.push(read);
+  }
+  return out;
 }
 
 let sweepsWithPairs = 0, maxPairs = 0, formed = 0, broken = 0, prevPairs = 0;
@@ -125,12 +139,14 @@ console.log(`rna: compiled in ${compileS.toFixed(1)} s (${meta.states.toLocaleSt
   let rng = 12345; const rand = () => (rng = (rng * 1103515245 + 12345) % 2147483648) / 2147483648;
   let nMono = 0;
   for (let i = 0; i < N * N; i++) if (g2[i] === empty && rand() < 0.12) { g2[i] = free[bases[Math.floor(rand() * 4)]]; nMono++; }
-  let longest = '', copies = 0, longestAny = '';
+  let longest = '', copies = 0, longestAny = '', rings = 0;
   for (let s = 0; s < 4000; s++) {
     sim.run(N * N);
     if (s % 20) continue;
-    const sts = strands([...sim.grid()], s), long = sts.filter(t => t.length >= 2);
-    assert.equal(sts.reduce((a, t) => a + t.length, 0), tpl.length + nMono, `replication, sweep ${s}: every base is still there`);
+    const all = strands([...sim.grid()], s), sts = all.filter(t => t[0] !== 'o'), rs = all.filter(t => t[0] === 'o').map(t => t.slice(1));
+    rings = Math.max(rings, rs.length);
+    const long = sts.filter(t => t.length >= 2);
+    assert.equal([...sts, ...rs].reduce((a, t) => a + t.length, 0), tpl.length + nMono, `replication, sweep ${s}: every base is still there`);
     const faithful = long.filter(t => t !== tpl && segs.some(g => g.length === t.length && pairsWith(g, rev(t))));
     copies = Math.max(copies, faithful.length);
     for (const t of faithful) if (t.length > longest.length) longest = t;
@@ -138,5 +154,5 @@ console.log(`rna: compiled in ${compileS.toFixed(1)} s (${meta.states.toLocaleSt
   }
   assert.ok(longest.length >= 2, 'replication: a faithful copy formed');
   console.log(`rna (replication): compiled in ${compileS.toFixed(1)} s; a template ${tpl} among ${nMono} free monomers over 4,000 sweeps: `
-    + `faithful copies formed (the longest ${longest}, ${longest.length} bases; at most ${copies} at once); the longest strand ${longestAny}`);
+    + `faithful copies formed (the longest ${longest}, ${longest.length} bases; at most ${copies} at once); the longest strand ${longestAny}; at most ${rings} rings at once (a ligation can close a strand)`);
 }

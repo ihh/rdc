@@ -240,7 +240,15 @@ copy*: its value goes through a small table for the reaction's direction,
 stretched bond makes the outcome impossible when it fires. The outputs'
 legality under `cell/1` (rules on ports) and the partner fix-up's
 directions are then settled at runtime, against a bitmap of the legal
-states. The tables are keyed by the fields the reactions actually read. What
+states. A fix-up lists the partner sites it writes, and the event-driven
+kernels refresh them after the event as they do the pair, so bond models
+switch kernels like any other. The direct kernel's pair totals count only
+the outcomes whose computed copies are valid for the pair, so it never
+draws a move that would stretch a bond; the checks that read the partner's
+cell still reject at runtime (thinning, which is exact). On a chain of 8 on
+a 24 by 24 board the four kernels agree on the event rate (9.65 to 9.70 per
+unit time) and the event-driven ones simulate 30 to 50 times as much time
+per second as uniformization, which spends its attempts on empty cells. The tables are keyed by the fields the reactions actually read. What
 tabulation no longer checks is settled at compile time another way, by
 enumeration: for each clause with computed copies, every combination of the
 input fields its outcomes copy (each over the values it takes in legal
@@ -1449,6 +1457,71 @@ except to label its button. `runtime/rd_game.mjs` runs the tick loop
 (joins and keys, the simulation to the tick's end with the timers ringing on
 the way, cursors, latches and gains read back after each slice, meters) at
 60 ticks a second and has no DOM code.
+
+### Sandbox
+
+`viewer/sandbox.html` (on the site,
+<https://ianholmes.org/games/cavern/prolog-first-compiler/viewer/sandbox.html>)
+puts you straight into a world of your own. It is the viewer in a mode with
+no catalogue (`viewer/sandbox.mjs` drives `viewer.mjs` through its `sandbox`
+export): the page composes a model from rule modules in `models/sandbox/`,
+compiles it in the compiler worker with the usual progress display, and runs
+it as a game whose one character is your player, steered by the arrow keys
+or the on-screen compass. The modules' painting states make up the brush
+palette.
+
+| Module | What it adds |
+|---|---|
+| `core` | `world(moore)`, `empty`, `wall`, the player (always included) |
+| `polymers` | monomers `poly(Kind, In, Out)` that drift carrying their bonds, bond and unbond (`assemble.pl`) |
+| `diamond` | a seed that builds a closed loop of four monomers (`diamond.pl`); needs polymers |
+| `tendril` | a tip that grows a polymer by a Markov chain over phases (`spurt.pl`); needs polymers |
+| `birthdeath` | internal insertion and deletion on the polymers (`indel.pl`); needs polymers |
+| `photons` | `ph(Kind, D)`: travel, stall, scan, bounce off anything not empty (`photons.pl`) |
+| `hunters` | crawl along a heading, turn, catch the player they face (after `gems.pl`) |
+| `boxes` | crates the player pushes, by impulse and wait (after `pusher.pl`) |
+| `liquid` | evaporation and condensation by `tally/2` (`liquid.pl`) |
+| `membrane` | closed rings with orthogonal ports that hold particles inside (`membrane.pl`) |
+
+The default set is core, polymers, diamond, tendril, photons, hunters and
+boxes. Modules compose by convention. Each names its states under its own
+functor and its helpers with its own prefix (`poly_`, `ph_`, `box_`, ...),
+so nothing collides; the only shared states are core's. A module declares
+itself in header comments (`% sandbox:`, `% title:`, `% needs:`, `% bonds:`,
+palette labels), which `viewer/sandbox_modules.mjs` reads to order the
+includes and tick dependencies. Hooks with clauses in several files let
+modules extend one another: `poly_kind/1` (each builder adds the kinds of
+monomer it lays, which then drift and bond like any other) and
+`core_thing/1` (each module lists the skeletons of its states, so photons
+and boxes can match "anything but empty" by skeleton without reading every
+state's fields, which kept the photons' tables from growing to 560,000
+rows). Each module's `begin/0` clause scatters a few of its things on empty
+cells of a new world. Site reactions cannot yet be combined with bonds, so
+when a bond module is chosen the page swaps `liquid.pl` for
+`liquid_pair.pl`, which writes the same rates as pair reactions (a liquid
+cell with k neighbours that are not liquid evaporates at kE/8 either way),
+and says so under the module list. The snake is not a module: it needs
+clocks, which bond models do not have.
+
+Keeping the number of distinct state skeletons at 16 or fewer matters: past
+that the dispatch tests only A's tag and table merging took 60 s for every
+module together, against 10 s now. In headless Chrome the default set
+compiles in 7.2 s and every module in 11.4 s. Compiled builds are cached in
+IndexedDB under a hash of every source the compiler reads, so a returning
+visitor's world is back in under 0.1 s. Save and Load keep named worlds in
+localStorage: module set, size, the grid's codes as base64, and the term each
+code stands for, so a world still loads when a newer compiler encodes the
+states differently. Loading compiles (or fetches) the world's own module set
+first. The world you leave is saved too and restored on your next visit.
+Recompiling with more modules keeps the world on the board; New world
+rebuilds it. The URL hash names the module set (`#modules=polymers+photons`),
+so a link opens the same rules.
+
+`tests/test_sandbox.mjs` compiles each module with core and its needs, the
+default set and every module together, then plays each world for 20 to 30
+seconds, checking after every half second that every bond is mutual and that
+photons, boxes, hunters, walls and liquid keep their numbers, and that the
+player pushes a box.
 
 ## Pure Prolog simulator
 

@@ -36,13 +36,13 @@ function states(meta) {
   return { byName, ports };
 }
 
-async function run(world, mobile, N = 24, L = 8, slices = 400) {
+async function run(world, mobile, kernel = null, N = 24, L = 8, slices = 400) {
   const { sim, meta } = await build(world);
   const offs = meta.world.neighbours.map(o => Array.isArray(o) ? o : [o.dx ?? o[0], o.dy ?? o[1]]);
   const K = offs.length, dirOf = (dx, dy) => offs.findIndex(([x, y]) => x === dx && y === dy);
   const east = dirOf(1, 0), west = dirOf(-1, 0), opp = d => dirOf(-offs[d][0], -offs[d][1]);
   const { byName, ports } = states(meta);
-  sim.configure(N, N); sim.seed(7);
+  sim.configure(N, N); sim.seed(7); if (kernel) sim.setKernel(kernel);
   const g = sim.grid(); g.fill(byName.get('empty'));
   const y0 = 10, x0 = 8;
   for (let i = 0; i < L; i++)
@@ -77,11 +77,29 @@ async function run(world, mobile, N = 24, L = 8, slices = 400) {
     const cells = [...sim.grid()], mono = cells.map((c, i) => ports.get(c) ? i : -1).filter(i => i >= 0);
     return mono.map(i => `${i % N},${Math.floor(i / N)}`).join(' ');
   })();
-  console.log(`bonds (${world}): a chain of ${L} stayed one doubly linked list over ${slices} sweeps; it ends at ${span}`);
+  const rate = sim.events / sim.time();
+  console.log(`bonds (${world}${kernel ? `, ${kernel} kernel` : ''}): a chain of ${L} stayed one doubly linked list over ${slices} slices; it ends at ${span}`
+    + (kernel ? `; ${sim.events.toLocaleString()} events in ${sim.time().toFixed(0)} time units (${rate.toFixed(2)} per unit)` : ''));
+  return { rate, events: sim.events };
 }
 
 await run('vn', false);
 await run('moore', true);
+
+// Every kernel keeps the chain whole: a partner fix-up lists the sites it
+// writes and the event-driven kernels (clocked, sum tree, direct) refresh
+// them after the event; the direct kernel's pair totals count only the
+// moves that keep every bond. The kernels agree on the event rate (an
+// event changes the grid; a move that would stretch a bond is not one).
+{
+  const rates = {};
+  for (const k of ['uniformized', 'clocked', 'sum', 'direct']) rates[k] = await run('moore', true, k, 24, 8, k === 'uniformized' ? 4000 : 400);
+  const ref = rates.clocked;
+  for (const k of ['uniformized', 'sum', 'direct']) {
+    const sd = ref.rate * Math.sqrt(1 / ref.events + 1 / rates[k].events);
+    assert.ok(Math.abs(rates[k].rate - ref.rate) < 5 * sd + 0.02 * ref.rate, `the ${k} kernel's event rate ${rates[k].rate.toFixed(3)} against the clocked kernel's ${ref.rate.toFixed(3)}`);
+  }
+}
 
 // A clause that can never happen is rejected, named (lib/rd_bond.pl
 // live_report): on the von Neumann world every step stretches a bond, and

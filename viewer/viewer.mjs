@@ -15,6 +15,13 @@ let colorCache = new Map(), box = null, lastSimTime = 0;
 let game = null, gameWall = 0;          // the game layer (meta.game), and the wall time of its tick 0
 let me = null;                          // this page's terminal (null: watching)
 let pendingReplay = null;               // a record to play back after the next reset
+// Sandbox mode (viewer/sandbox.html, driven by viewer/sandbox.mjs): no
+// catalogue; the page compiles its own worlds and installs them through
+// `sandbox` below. pendingWorld: cell codes to put on the board at the next
+// reset, after begin/0 and before this page's terminal spawns.
+const SANDBOX = document.body.dataset.mode === 'sandbox';
+let pendingWorld = null;
+const hooks = {};                       // sandbox: ready(), result(data) from the compiler worker
 // Tile drawing (icons, or a window around a cursor): T pixels per cell, a
 // window of V x V cells whose top-left cell is (vx, vy).
 let tiles = false, T = 32, V = 0, vx = 0, vy = 0, hexTiles = false;
@@ -90,7 +97,7 @@ function useBuild() {
   $('profile').disabled = !prof; $('profile').checked = false;
   sim = fast; meta = fast.meta;
   prepareColors(meta);
-  colorCache = new Map(); iconOf.clear(); look = appearance(meta); resetAnimation();
+  colorCache = new Map(); iconOf.clear(); look = appearance(meta); resetAnimation(); padFor = null;
   box = new ToolBox(meta, { decode, randomState });
   // tools written in Prolog (paint/3): palette entries beside the built-in ones
   for (const name of (meta.game && meta.game.paint_tools) || [])
@@ -166,6 +173,10 @@ function reset() {
   if (game) {                           // the level replaces the initial state; cursors, meters, keys
     if (sim !== fast) swapTo(fast);
     game.box = box; game.seed = seed; game.start(); gameWall = performance.now();
+    if (pendingWorld) {                 // a saved world replaces the one begin/0 built
+      sim.grid().set(pendingWorld); pendingWorld = null;
+      sim.clocksReady = false; sim.tree = null;   // (kernels with trees rebuild them from the grid)
+    }
     // this page's terminal: it joins as the chosen character (a replay
     // brings its own joins; the first is this page's)
     const sel = $('character'), chars = meta.game.characters.map(c => c.name);
@@ -251,7 +262,7 @@ function frame(now) {
     $('s-rate').textContent = (lastRate / 1e6).toFixed(1);
     $('s-sweeps').textContent = (lastRate / (N * N)).toFixed(0);
     $('s-acc').textContent = windowAttempts ? (100 * windowEvents / windowAttempts).toFixed(1) + '%' : '-';
-    if (sim === prof) { showProfile(readProfile(prof)); resetProfile(prof); }
+    if (prof && sim === prof) { showProfile(readProfile(prof)); resetProfile(prof); }
     windowStart = now; windowAttempts = 0; windowEvents = 0;
   }
   $('s-time').textContent = !sim ? '0' : Number.isFinite(sim.time()) ? sim.time().toFixed(2) : '∞ (idle)';
@@ -528,6 +539,11 @@ function renderSwatches() {
     b.className = 'swatch' + (p === box.current ? ' on' : '');
     if (p.prolog) { b.textContent = p.term; b.style.width = 'auto'; b.style.padding = '0 6px'; }
     else b.style.background = css(rgbOf(p.code));
+    const label = hooks.label && hooks.label(p);          // (the sandbox names its swatches)
+    if (label) {
+      b.textContent = label; b.classList.add('named');
+      if (!p.prolog) { const c = rgbOf(p.code), lum = 0.3 * (c >> 16) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255); b.style.color = lum > 110 ? '#06111c' : '#e6f0fa'; }
+    }
     b.title = p.term; b.setAttribute('aria-label', (p.prolog ? 'Tool: ' : 'Brush: ') + p.term);
     b.onclick = () => { box.current = p; renderSwatches(); };
     $('swatches').appendChild(b);
@@ -632,7 +648,8 @@ $('run').onclick = () => {
 
 // ---------------------------------------------------------------- game layer
 // Keys go to the game when it binds them (and not while typing in the editor).
-const gameKey = ev => game && ev.target.tagName !== 'TEXTAREA' && ev.target.tagName !== 'INPUT'
+const typing = t => t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(t.type));
+const gameKey = ev => game && !typing(ev.target)
                       && me !== null && game.g.keys.some(k => k.code === ev.key);
 $('hud-msg-ok').onclick = () => { if (game && game.modalFor(me)) game.ack(me); };
 window.addEventListener('keydown', ev => {
@@ -818,9 +835,9 @@ function startWorker() {
   workerReady = false;
   worker = new Worker('compiler/rdc-worker.js');
   worker.onmessage = ({ data }) => {
-    if (data.type === 'ready') { workerReady = true; $('ed-compile').disabled = false; edStatus('compiler ready'); }
+    if (data.type === 'ready') { workerReady = true; $('ed-compile').disabled = false; edStatus('compiler ready'); if (hooks.ready) hooks.ready(); }
     else if (data.type === 'fatal') edStatus('compiler failed to start: ' + data.detail, 'err');
-    else if (data.type === 'result' && job === data.id) finishCompile(data);
+    else if (data.type === 'result' && job === data.id) { if (hooks.result) { endJob(); hooks.result(data); } else finishCompile(data); }
     else if (data.type === 'progress' && job === data.id) compileProgress(data);
     else if (data.type === 'answer') replPrint(data.text.startsWith('error:') ? 'e' : 'a', data.text);
   };
@@ -971,6 +988,36 @@ $('repl-in').addEventListener('keydown', ev => {
   worker.postMessage({ id: 'q' + id, query: q });
 });
 
-loadCatalog().then(() => requestAnimationFrame(frame)).catch(e => {
+// ---------------------------------------------------------------- sandbox mode
+// What viewer/sandbox.mjs uses: the running build and board, installing a
+// compiled module (with a saved world, or a new one from begin/0), and the
+// compiler worker with its progress display.
+export const sandbox = {
+  get meta() { return meta; }, get sim() { return sim; }, get game() { return game; }, get N() { return N; },
+  get me() { return me; }, get box() { return box; },
+  // a compiled module (instantiate's result) becomes the running build; the
+  // board is `world` (N x N codes, N the size control's) or a new world.
+  // Scripts run in the game's interpreter, without Prolog.
+  install(built, world = null) {
+    fast = built; prof = null; useBuild();
+    pendingWorld = world; reset();
+  },
+  newWorld() { pendingWorld = null; reset(); },
+  startCompiler(onReady, onResult) { hooks.ready = onReady; hooks.result = onResult; if (!worker) startWorker(); else if (workerReady) onReady(); },
+  compile(path, text) {
+    if (!workerReady || job !== null) return false;
+    job = ++nextJob; $('ed-stop').disabled = false; startDots();
+    worker.postMessage({ id: job, path, text, world: '' });
+    return true;
+  },
+  stopCompile() { if (worker) { worker.terminate(); endJob(); edStatus('stopped; restarting compiler...'); startWorker(); } },
+  get compiling() { return job !== null; },
+  set label(f) { hooks.label = f; },
+  status: edStatus, esc, css, rgbOf,
+  rerenderSwatches() { renderSwatches(); },
+};
+
+if (SANDBOX) requestAnimationFrame(frame);
+else loadCatalog().then(() => requestAnimationFrame(frame)).catch(e => {
   $('inspect').innerHTML = `<span class="err">Could not load models: ${esc(e.message)}. Serve this directory over HTTP (e.g. python3 -m http.server).</span>`;
 });

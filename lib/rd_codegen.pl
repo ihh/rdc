@@ -196,11 +196,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  BondFx = true,
         BondA is (End1r + 7) // 8 * 8, length(BAlt, N1), BondD is (BondA + N1 + 7) // 8 * 8,
         length(BDesc, N2), BondC is BondD + N2, length(BCompat, N3), BondL is BondC + N3,
-        length(BLegal, NLegal), End1b is BondL + NLegal,
+        length(BLegal, NLegal), BondDirty is (BondL + NLegal + 7) // 8 * 8, End1b is BondDirty + 4 + 4 * 16,
+        nb_setval(rd_dirty_off, BondDirty),
         BondData = [data(BondA, BAlt), data(BondD, BDesc), data(BondC, BCompat), data(BondL, BLegal)],
         length(BKinds, BNK), BKindOff is BondD + (BNDesc + 1) * (BondK + 2) * 8,
         nb_setval(rd_bond_layout, bl(BondK, BTagW, BMaxP, BondA, BondD, BKindOff, BondC, BNK, BKinds, BondL, NLegal))
-    ;   BondFx = false, End1b = End1r, BondData = [] ),
+    ;   BondFx = false, End1b = End1r, BondData = [], nb_setval(rd_dirty_off, none) ),
     nb_setval(rd_bond_fx, BondFx),
     % site reactions: an i32 per state code (its increment of a row index:
     % rd_site), then rows of Omax (f64 rate, i64 new state) per (code, counts)
@@ -244,7 +245,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   ClockPlaced == none
     ->  run_body(GridOff, Bound, Profile, ProfOff, DirMode, RunBody, StepPlain), Clocked = false
     ;   event_run_body(GridOff, Profile, ProfOff, DirMode, ClockPlaced, RunBody, StepPlain), Clocked = true ),
-    RunLocals = [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64],
+    RunLocals = [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,i32],
     (   Switch == true
     ->  run_body(GridOff, Bound, Profile, ProfOff, DirMode, UniBody, UniStep),
         class_load_body(GridOff, ClockPlaced, LoadBody),
@@ -714,6 +715,14 @@ switch(Selector, Bodies, [block(Out)]) :-
 group_code(Mode, PUs, Code) :-
     maplist(unit_code(Mode), PUs, Cs), append(Cs, Code).
 
+% an outcome's computed copies are all valid for (a, b): local 7
+prog_valid(Copies, Is) :-
+    findall(I, ( member(mp(Src, SO, W, _, _, _, Packed), Copies), src_local(Src, L), Mask is (1 << W) - 1, signed64(Packed, PS),
+                 ( SO =:= 0 -> S1 = [] ; S1 = [i64_const(SO), i64_shr_u] ),
+                 append([ [i64_const(PS), local_get(L)], S1, [ i64_const(Mask), i64_and, i64_const(2), i64_shl, i64_shr_u,
+                          i64_const(15), i64_and, i64_const(15), i64_ne, local_get(7), i32_and, local_set(7) ] ], I) ), Iss),
+    append([[i32_const(1), local_set(7)] | Iss], Is).
+
 %% ---------------------------------------------------------------------------
 %% Code for one unit
 %
@@ -722,6 +731,30 @@ group_code(Mode, PUs, Code) :-
 
 % total (pair_total, constant rates only): add the unit's row total for
 % (a, b) to local 6. locals 0 a, 1 b, 2 -, 3 key, 4 5 -, 6 sum
+% A unit whose outcomes carry ports through computed copies walks its row and
+% adds the rate of each outcome whose copies are valid for (a, b) (a move that
+% would stretch a bond adds nothing), so the direct kernel draws only moves
+% that can happen. locals 4 the entry, 5 the row's end, 7 the outcome's
+% validity, 8 its program
+unit_code(total, pu(U, RB, _, _, Stride, _), [block(Body)]) :-
+    U = u(t(MA,VA,MB,VB),Comps,Size,_,Progs,_),
+    member(P0, Progs), memberchk(mp(_,_,_,_,_,_,_), P0), !,
+    test_instrs(0, MA, VA, TA), test_instrs(1, MB, VB, TBi),
+    key_instrs(Comps, KI0),
+    foldl([k(_,_,W,_,_,M),P1,P2]>>( M = map(_,N,_,_) -> P2 is P1*N ; P2 is P1 << W ), Comps, 1, Span),
+    (   Span =< Size -> KI = KI0
+    ;   append(KI0, [local_tee(3), i32_const(Size), i32_ge_u, br_if(0), local_get(3)], KI) ),
+    RB4 is RB + 4,
+    Row = [ local_set(3), local_get(3), i32_const(2), i32_shl, local_tee(4), i32_load(RB4), local_set(5),
+            local_get(4), i32_load(RB), local_set(4) ],
+    maplist(prog_valid, Progs, Valids),
+    (   Valids = [V1] -> Valid = V1
+    ;   length(Valids, NP), NP1 is NP - 1, numlist(0, NP1, Ls),
+        switch([local_get(4), i32_load(24), br_table(Ls, NP1)], Valids, Valid) ),
+    append([ [ local_get(4), local_get(5), i32_ge_u, br_if(1) ], Valid,
+             [ local_get(7), if([ local_get(6), local_get(4), f64_load(0), f64_add, local_set(6) ]),
+               local_get(4), i32_const(Stride), i32_add, local_set(4), br(0) ] ], Loop),
+    append([TA, TBi, KI, Row, [loop(Loop)]], Body).
 unit_code(total, pu(U, _, TB, _, _, _), [block(Body)]) :- !,
     U = u(t(MA,VA,MB,VB),Comps,Size,_,_,_),
     test_instrs(0, MA, VA, TA), test_instrs(1, MB, VB, TBi),
@@ -827,7 +860,11 @@ fire_attempt(Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
     gain_instrs(Copies, GI), all_gain_instrs(Copies, AI), unlatch_instrs(Copies, UI), remove_instrs(Copies, RI), swap_instrs(Copies, SI),
     bondfix_instrs(Copies, check, BC0), bondfix_instrs(Copies, write, BI),
-    ( memberchk(mp(_,_,_,_,_,_,_), Copies) -> legal_outputs_check(LC), append(LC, BC0, BC) ; BC = BC0 ),
+    ( memberchk(mp(_,_,_,_,_,_,_), Copies) -> legal_outputs_check(LC), append(LC, BC0, BC1) ; BC1 = BC0 ),
+    % (the partners a program's fix-ups write: listed afresh for the kernel)
+    (   bond_prog(Copies), nb_getval(rd_dirty_off, DO), DO \== none
+    ->  BC = [i32_const(DO), i32_const(0), i32_store(0) | BC1]
+    ;   BC = BC1 ),
     append([ [i32_const(0), local_get(4), i64_load(8)], CC,
              [i64_store(0), i32_const(0), local_get(4), i64_load(16)], CD,
              [i64_store(8)], BC, GI, AI, UI, RI, SI, BI, [i32_const(1), return] ], Body).
@@ -918,7 +955,12 @@ bond_partner(Pass, From, End, Kind, Is) :-
                    local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
                    local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
                    i32_eqz, if([i32_const(0), return]) ] ], Act)
-    ;   append(NewCode, [ local_get(11), i32_const(3), i32_shl, local_get(19), i64_store(GridOff) ], Act) ),
+    ;   nb_getval(rd_dirty_off, YOff), YOff4 is YOff + 4,
+        append(NewCode, [ local_get(11), i32_const(3), i32_shl, local_get(19), i64_store(GridOff),
+                          % the partner's site, for the kernels that keep per-cell rates (at most 16)
+                          i32_const(YOff), i32_load(0), local_tee(16), i32_const(16), i32_lt_u,
+                          if([ local_get(16), i32_const(2), i32_shl, local_get(11), i32_store(YOff4),
+                               i32_const(YOff), local_get(16), i32_const(1), i32_add, i32_store(0) ]) ], Act) ),
     append([ [ global_get(G), local_tee(9), global_get(1), i32_rem_u, local_set(13),
                local_get(9), global_get(1), i32_div_u, local_set(14) ],
              Nb,
@@ -1119,7 +1161,7 @@ swap_instrs(Copies, Is) :-
     ;   Is = [] ).
 
 fire_enumerate(Copies, Body) :-
-    copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
+    copy_instrs(Copies, c, enumerate, CC), copy_instrs(Copies, d, enumerate, CD),
     append([ [local_get(7), local_get(4), i64_load(8)], CC,
              [i64_store(8), local_get(7), local_get(4), i64_load(16)], CD,
              [i64_store(16)] ], Body).
@@ -1144,7 +1186,11 @@ key_comp_instrs(k(Src, Off, W, _, St, M), Is) :-
 src_local(a, 0).
 src_local(b, 1).
 
-copy_instrs(Copies, Dst, Is) :-
+copy_instrs(Copies, Dst, Is) :- copy_instrs(Copies, Dst, attempt, Is).
+% (enumerate: an outcome that cannot happen is listed with rate 0, local 7
+% its entry, instead of ending the attempt)
+copy_instrs(Copies, Dst, Mode, Is) :-
+    ( Mode == enumerate -> Cannot = [local_get(7), f64_const(0.0), f64_store(0)] ; Cannot = [i32_const(0), return] ),
     findall(I, ( member(cp(Src, SO, W, Dst1, DO), Copies), Dst1 == Dst,
                  src_local(Src, L), Mask is (1 << W) - 1,
                  ( SO =:= 0 -> S1 = [] ; S1 = [i64_const(SO), i64_shr_u] ),
@@ -1159,7 +1205,7 @@ copy_instrs(Copies, Dst, Is) :-
                  ( DO =:= 0 -> S2 = [] ; S2 = [i64_const(DO), i64_shl] ),
                  append([ [local_get(L)], S1, [i64_const(Mask), i64_and, i64_const(2), i64_shl, local_set(19),
                           i64_const(PS), local_get(19), i64_shr_u, i64_const(15), i64_and, local_tee(19),
-                          i64_const(15), i64_eq, if([i32_const(0), return]), local_get(19)], S2, [i64_add] ], I) ), Jss),
+                          i64_const(15), i64_eq, if(Cannot), local_get(19)], S2, [i64_add] ], I) ), Jss),
     append(Iss, Is0), append(Jss, Js0), append(Is0, Js0, Is).
 
 signed64(U, S) :- U0 is U /\ 0xFFFFFFFFFFFFFFFF, ( U0 >= 1 << 63 -> S is U0 - (1 << 64) ; S = U0 ).
@@ -2590,6 +2636,7 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
         ClsFlag is ClsBase + 20,
         Main = [ local_get(6), call(12), i32_const(5), i32_shl, i32_load(ClsFlag), if(Snap, Plain) ]
     ;   Main = Plain ),
+    resample(31, GridOff, RP), append(RP, [local_get(31), call(15)], RPT), dirty_loop(RPT, Partners),
     append([ [ call(14), local_tee(2),
                i32_const(3), i32_shl, global_get(6), i32_add, f64_load(0), local_tee(15),
                % the next event is past the stop time (global 35, +inf unless
@@ -2605,7 +2652,7 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
              GA, [local_set(6), call(0), local_set(9), i32_const(0), local_set(14)],
              [ block(Main) ],
              RI, [ local_get(2), call(15) ],
-             [ local_get(14), if(RJT) ],
+             [ local_get(14), if(RJT) ], Partners,
              [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
     append([RJ, [local_get(4), call(15)]], RJT),
     Exit = [ local_get(1), local_get(0), i32_ge_u, br_if(1) ],
@@ -2862,6 +2909,19 @@ sum_leaf(L, GridOff, ClsBase, Is) :-
     append([TA, G, [call(12), i32_const(5), i32_shl, f64_load(ClsBase), f64_store(0)]], Is).
 
 % the same, and the path recomputed, only if the bound changed (local 17)
+% dirty_loop(+Body, -Is): after an event, Body runs for each partner site a
+% bond fix-up wrote (local 31 the site), and the list is emptied; nothing
+% for a model without bond fix-ups. local 13 counts down
+dirty_loop(Body, Is) :-
+    (   nb_current(rd_dirty_off, DO), DO \== none
+    ->  DO4 is DO + 4,
+        append([ [ local_get(13), i32_eqz, br_if(1),
+                   local_get(13), i32_const(1), i32_sub, local_tee(13), i32_const(2), i32_shl, i32_load(DO4), local_set(31) ],
+                 Body, [br(0)] ], Loop),
+        Is = [ i32_const(DO), i32_load(0), local_set(13), block([loop(Loop)]),
+               i32_const(DO), i32_const(0), i32_store(0) ]
+    ;   Is = [] ).
+
 sum_leaf_changed(L, GridOff, ClsBase, Is) :-
     taddr(L, TA), grid_load(L, GridOff, G),
     append([G, [call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_tee(17)], TA,
@@ -2910,6 +2970,7 @@ sum_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, Ste
                     local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
                     local_get(8), i32_const(1), i32_add, local_set(8),
                     i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ]) ] ], Main),
+    sum_leaf_changed(31, GridOff, ClsBase, LeafPU), dirty_loop(LeafPU, Partners),
     append([ [ global_get(8), f64_load(0), local_tee(16), f64_const(0.0), f64_le,   % every cell idle
                if([ global_get(35), global_set(9), br(2) ]),
                % the next event is past the stop time (global 35): time is the
@@ -2925,7 +2986,7 @@ sum_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, Ste
              GA, [local_set(6), call(0), local_set(9), i32_const(0), local_set(14)],
              [ block(Main) ],
              GA, [ local_get(6), i64_ne, if(LeafIU) ],
-             [ local_get(14), if(LeafJU) ],
+             [ local_get(14), if(LeafJU) ], Partners,
              [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
     _ = LeafI-LeafJ,
     sum_leaf_changed(2, GridOff, ClsBase, LeafIU), sum_leaf_changed(4, GridOff, ClsBase, LeafJU),
@@ -3158,6 +3219,7 @@ direct_run_body0(GridOff, Body, StepPlain) :-
                local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], Bonds),
     append([ [ local_get(2), local_get(3), call(38), local_set(4) ], GB,
              [ local_set(7), local_get(6), local_get(7) ], DB3, [ local_get(15), call(1), if(Fire), br(2) ] ], Chosen),
+    dirty_loop([local_get(31), call(40)], Partners),
     append([ [ global_get(8), f64_load(0), local_tee(16), f64_const(0.0), f64_le,   % nothing can happen
                if([ global_get(35), global_set(9), br(2) ]),
                global_get(9), call(27), local_get(16), f64_div, f64_add,
@@ -3171,8 +3233,8 @@ direct_run_body0(GridOff, Body, StepPlain) :-
                    i32_const(0), local_set(14), i32_const(0), local_set(3),
                    block([loop(Bonds)]) ],
              GA, [ local_get(6), i64_ne, if([local_get(2), call(40)]),
-                   local_get(14), if([local_get(4), call(40)]),
-                   local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
+                   local_get(14), if([local_get(4), call(40)]) ], Partners,
+                 [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
     Exit = [ local_get(1), local_get(0), i32_ge_u, br_if(1) ],
     append([ Exit, StepPlain, [br(0)] ], Step),
     Body = [ block([loop(Step)]), local_get(8) ].

@@ -3,7 +3,9 @@
 Status: implemented through RNA folding: ports, `carry/2` (decided at
 compile time when the body reads a port, else a computed copy through a
 direction table with stretch and legality checked at runtime), the partner
-fix-up with its kind and legality checks, the uniformized kernel. Tests:
+fix-up with its kind and legality checks, every kernel (a fix-up lists
+the partner sites it writes for the event-driven kernels to refresh; the
+direct kernel's totals leave out moves that stretch a bond). Tests:
 chains, a membrane, and RNA folding (`models/test/chain.pl`,
 `membrane.pl`, `rna.pl`, `replicate.pl`; `tests/test_bonds.mjs`,
 `tests/test_rna.mjs`), template-directed replication, and the systems
@@ -220,9 +222,11 @@ for each direction. A `carry` contributes to the outcome in two ways.
 M against the neighbour set is one lookup. Rejecting an outcome after
 selecting it amounts to thinning with acceptance 0 or 1, which is exact
 under the uniformized and clocked kernels: the event becomes a null event,
-as if its rate were zero in that configuration. The direct kernel promises
-that every draw fires, so models with ports would not use it (or it would
-have to put port fields back into its rates). Putting the stretch test in
+as if its rate were zero in that configuration. The direct kernel's pair
+totals evaluate the copy tables for each pair, so a stretching move adds
+no rate and is never drawn (implemented: `unit_code(total, ...)` in
+`rd_codegen`); the partner checks, which read a third cell, reject at
+runtime as thinning. Putting the stretch test in
 the table instead would bring the port fields into the key, which is
 exactly the cost the copy lookup avoids.
 
@@ -259,7 +263,7 @@ natural second step if the first one works.
 | `rd_analyze` | `carry` in outcomes: bind output ports via the direction-copy lookup, record fix-ups in the effect list; require `r/6` (a move direction) | medium |
 | `rd_units` | fix-ups ride in programs; merging treats them like gains | small |
 | `rd_codegen` | emit the copy lookup, the stretch test, and the partner fix-up (read, find back port, write, mark changed) | medium: the bulk of the work |
-| kernels | uniformized and clocked: the extra changed sites; direct kernel off for models with ports | small |
+| kernels | every kernel: the partner sites a fix-up writes are refreshed after the event; the direct kernel's totals check the copy tables | small |
 | certificate | each carried port adds a bounded cost to its outcome's worst case | small |
 | mean field and pair approximation | not offered for models with ports (they track single sites and pairs) | small (rejection) |
 | `rdsim.pl` (reference) | the conceptual definitions, run literally with board reads and writes | medium |
