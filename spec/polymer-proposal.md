@@ -22,9 +22,10 @@ in a form that runs fast.
 ## The idea in one paragraph
 
 A bond is a pair of pointers. Each end lives in a *port*, a field of a
-cell's state that holds a direction or `null`, and two neighbouring cells
-are bonded when an outgoing port of one points at the other and an
-incoming port of the other points back. A reaction AB -> CD already
+cell's state that holds a direction or `null`. Ports come in named pairs,
+one incoming and one outgoing (a monomer's `prev` and `next`), and two
+neighbouring cells are bonded when an outgoing port of one points at the
+other and an incoming port of the same type in the other points back. A reaction AB -> CD already
 rewrites both cells of its pair, so it can make, break and redirect any
 bond *between* home and neighbour by writing port fields, as models do
 today. What it cannot do is move a cell that is bonded to a third cell: the
@@ -41,41 +42,49 @@ lookup tables and no reaction tables.
 ### Declaring ports
 
 ```prolog
-bond_type(backbone).
-
-% port(State, Port, BondType, End, Dir): State has a port named Port, an
-% End (out or in) of a BondType bond, whose direction (or null) is Dir.
-port(mono(_, _, Out), next, backbone, out, Out).
-port(mono(_, In, _),  prev, backbone, in,  In).
+% bond_dir(Pair, State, Dir, End): State has the port pair Pair, whose End
+% (in or out) points in direction Dir, or is null
+bond_dir(a, mono(_, In, _),  In,  in).
+bond_dir(a, mono(_, _, Out), Out, out).
+% bond_type(Pair, Type): what an out port must meet at the other end
+bond_type(a, backbone).
 ```
 
-This is the proposed form of the `bond_dir(BondName, U, Dir, outgoing)`
-accessor, with one change: ends are named. A state can hold more than one
-end of the same bond type. A paired site in the two-tolerant walk holds two
-bases, so it has two backbone `out` ends and two backbone `in` ends:
+This is the `bond_dir(BondName, U, Dir, outgoing)` accessor of the brief,
+where a bond name is a pair of ports, one in and one out. The proposal
+separates the pair's *name* from its *type*: a bond joins an out port and
+an in port of the same type, whatever their pairs are called. The
+separation matters at a paired site in the two-tolerant walk, which holds
+two bases from the same strand and so two backbone pairs:
 
 ```prolog
-port(pair(_, _, Ia, _, _, _), prev_a, backbone, in,  Ia).
-port(pair(_, _, _, Oa, _, _), next_a, backbone, out, Oa).
-port(pair(_, _, _, _, Ib, _), prev_b, backbone, in,  Ib).
-port(pair(_, _, _, _, _, Ob), next_b, backbone, out, Ob).
+bond_dir(a, pair(_, _, Ia, _, _, _), Ia, in).
+bond_dir(a, pair(_, _, _, Oa, _, _), Oa, out).
+bond_dir(b, pair(_, _, _, _, Ib, _), Ib, in).
+bond_dir(b, pair(_, _, _, _, _, Ob), Ob, out).
+bond_type(b, backbone).
 ```
 
-A reaction that splits a pair needs to say which base's bonds go where, so
-the named port is the unit the primitives act on. The `port/5` clauses must
-be projections: Dir must be an argument of the state, and that argument
-must be a free direction-or-null field, legal with every value. The
-compiler checks this, so that rewriting the field from outside the pair can
-never produce an illegal state.
+A base in pair `a` of one cell is bonded to whichever pair of the next cell
+holds the next base; if the type were the name, a single base (pair `a`)
+could never bond to the second base of a pair site. A reaction that splits
+a pair names the pair whose bonds go where. A pair of ports is also one
+base, which the two-tolerant rules below use.
+
+The `bond_dir/4` clauses must be projections: Dir must be an argument of
+the state, and that argument must be a free direction-or-null field. The
+compiler checks this, so that rewriting the field from outside the pair
+changes nothing else. Whether the rewritten state is legal under `cell/1`
+is checked when it happens (see "How it compiles").
 
 ### The bond relation (conceptual)
 
 ```prolog
 % the bond: U's out port points at V, and V's in port of the same type points back
 bonded(Xu, Yu, Pu, Xv, Yv, Pv) :-
-    read(Xu, Yu, U), port(U, Pu, T, out, D), D \== null,
+    read(Xu, Yu, U), bond_dir(Pu, U, D, out), D \== null, bond_type(Pu, T),
     neighbour(Xu, Yu, D, Xv, Yv), opposite(D, E),
-    read(Xv, Yv, V), port(V, Pv, T, in, E).
+    read(Xv, Yv, V), bond_dir(Pv, V, E, in), bond_type(Pv, T).
 ```
 
 This is the `has_directed_bond` of the brief, with ports. Bonds exist only
@@ -93,11 +102,12 @@ needs a reserved word.
 ### Moving a bond: one primitive, `carry/2`
 
 ```prolog
-carry(home:Port0, neighbour:Port1)    % or home:Port1, neighbour:Port0, ...
+carry(home:Pair0, neighbour:Pair1)          % both ends of the pair
+carry(home:Pair0/out, neighbour:Pair1/out)  % one end
 ```
 
-Read it as: "the bond at Port0 of the home cell before the reaction is at
-Port1 of the neighbour cell after it". The partner keeps its port, and its
+Read it as: "the bonds at Pair0 of the home cell before the reaction are
+at Pair1 of the neighbour cell after it". The partner keeps its port, and its
 pointer is redirected to the cell that now holds the bond. When From and To
 are the same cell and the same port, the bond stays and nothing needs
 doing. `carry(home:p, home:q)` renames the port within a cell. The brief's
@@ -111,23 +121,33 @@ predicates are sugar over this one:
 | `keeps_*_home_bonds` | nothing (the ports pass through unchanged), or `carry(home:P, home:P)` to ask for the repair check below |
 | `*_target_bonds` | the same with `neighbour:` as the source |
 | a named subset | `carry` on just those ports |
-| `equal_up_to_bond_dir_rotation/3` | not needed: write the output with the port fields as variables and let `carry` bind them |
+| `equal_up_to_bond_dir_rotation/3` | not written by models (they leave the port fields of an output as variables and `carry` binds them); in the reference semantics it is the step under `carry` (below) |
 
 Conceptual definition, with reads and writes (r/6, move direction M from
-home at H to neighbour at N):
+home at H to neighbour at N), for one end:
 
 ```prolog
-carry(From:P0, To:P1) :-
-    cell_at(From, Xf, Yf, S0), port(S0, P0, T, End, D0),
-    (   D0 == null -> set_port(To, P1, null)
+carry(From:P0/End, To:P1/End) :-
+    cell_at(From, Xf, Yf, S0), bond_dir(P0, S0, D0, End),
+    (   D0 == null -> set_port(To, P1, End, null)
     ;   neighbour(Xf, Yf, D0, Xp, Yp),            % the partner
-        read(Xp, Yp, Sp), back_port(Sp, T, End, D0, Pp)
+        read(Xp, Yp, Sp), back_port(Sp, P0, End, D0, Pp)
     ->  cell_at(To, Xt, Yt, _),
         (   direction_between(Xt, Yt, Xp, Yp, D1)  % still a neighbour: redirect both ends
-        ->  set_port(To, P1, D1), opposite(D1, E1), write_port(Xp, Yp, Pp, E1)
+        ->  set_port(To, P1, End, D1), opposite(D1, E1),
+            with_port(Sp, Pp, E1, Sp1), cell(Sp1), write(Xp, Yp, Sp1)
         ;   fail )                                 % stretched: the reaction cannot fire
-    ;   set_port(To, P1, null) ).                  % dangling: repaired to null
+    ;   set_port(To, P1, End, null) ).             % dangling: repaired to null
+
+% with_port(S0, Pair/End, Dir, S): S is S0 with that port's direction
+% replaced (equal_up_to_bond_dir_rotation, as a function); derived from the
+% bond_dir/4 projections, never written by a model
 ```
+
+`with_port/4` is the brief's `equal_up_to_bond_dir_rotation` in the form
+the reference semantics needs: the pure Prolog definition of `carry` has to
+build "this state, with one port redirected", and the compiler derives that
+from the projections. The `cell(Sp1)` test is the partner legality check.
 
 Two choices are built in. First, a carry that would stretch the bond, with
 the partner no longer adjacent, makes the reaction impossible: its rate is
@@ -151,7 +171,7 @@ become a spurious bond if a cell later arrives that happens to point back.
 
 ### Reserved words, in all
 
-`bond_type/1` and `port/5` (declarations), `carry/2` and `release/1`
+`bond_dir/4` and `bond_type/2` (declarations), `carry/2` and `release/1`
 (reaction goals, like `swap` and `gain/2`), and optionally sugar such as
 `moves_bonds(Type)`, which carries every port of that type from home to
 neighbour under the same names. Everything else is fields and unification.
@@ -180,7 +200,10 @@ for each direction. A `carry` contributes to the outcome in two ways.
      the matching port of the opposite end and same type whose direction
      points back (a small table per bond type and alternative: port offsets
      and widths);
-   - write E1 = opposite(D1) into that field;
+   - write E1 = opposite(D1) into that field, unless the partner's new
+     state is illegal under `cell/1` (one lookup in a bitmap of legal
+     codes, 4,096 bits for a 12-bit state), in which case the reaction does
+     not fire, like a stretched bond;
    - if no port points back, write null into P1 instead (the repair);
    - mark the partner site as changed, so that the event-driven kernels
      update it, as they do for the pair.
@@ -211,7 +234,7 @@ attempts.
 
 What the extension does not give: rates that depend on the partners'
 states. In carnaval the energy of a move depends on stacking with
-neighbouring pairs. Within this proposal a move's rate can depend on A and
+neighbouring pairs, and stacking is out of scope here. Within this proposal a move's rate can depend on A and
 B (including whether A is a paired site), and site reactions can tally
 neighbour states (`tally/2`), but a pair reaction cannot read a bonded
 partner's base. A Metropolis rule that needs the partner's state would need
@@ -223,8 +246,8 @@ natural second step if the first one works.
 
 | part | change | size |
 | --- | --- | --- |
-| `rd_load` | `bond_type/1`, `port/5`; `carry/2`, `release/1` as reaction goals and effect markers (like `swap`) | small |
-| `rd_type` | check that port fields are free direction-or-null fields; port offset tables per alternative | small |
+| `rd_load` | `bond_dir/4`, `bond_type/2`; `carry/2`, `release/1` as reaction goals and effect markers (like `swap`) | small |
+| `rd_type` | check that port fields are free direction-or-null fields; port offset tables per alternative; the legal-state bitmap | small |
 | `rd_analyze` | `carry` in outcomes: bind output ports via the direction-copy lookup, record fix-ups in the effect list; require `r/6` (a move direction) | medium |
 | `rd_units` | fix-ups ride in programs; merging treats them like gains | small |
 | `rd_codegen` | emit the copy lookup, the stretch test, and the partner fix-up (read, find back port, write, mark changed) | medium: the bulk of the work |
@@ -260,18 +283,40 @@ they would be roughly 3,850^2 x 4 entries, and could not be built. The
 copy lookup is therefore not optional: it is what makes the feature
 affordable.
 
-The two-tolerant rules beyond connectivity, such as no pairing with the
-next or next-but-one base, or no parallel stacking (carnaval
-`cell.h:131-144`), look along the chain. Some can be written as rules on A
-and B with their port directions. "Not next-but-one" needs the partner's
-partner, which is beyond the pair, so it falls under the rates-that-read-
-third-cells step above. A first model would leave such rules out and
-measure what that changes.
+The two-tolerant rules beyond connectivity (carnaval `cell.h:128-144`,
+which forbids pairing with the next, next-but-one and next-but-two base,
+and parallel stacking) become rules on single cell states, which `cell/1`
+can state and the partner legality check enforces:
+
+| carnaval rule | here |
+| --- | --- |
+| no pairing with the next base | impossible: a bond joins two different cells |
+| no pairing with next-but-one | no base (port pair) has its in and out pointing the same way |
+| no pairing with next-but-two | impossible on the square grid, which has no triangles; not caught on hex or diagonal worlds |
+| no parallel stacking | no two in ports of one type in a cell point the same way, and no two out ports |
+
+The next-but-one rule has to look at a single base. A cell-level version
+("no cell has an in and an out bond of the same type to the same
+neighbour") also catches next-but-one pairing, at the cell holding i and
+i+2. But it forbids a stacked pair in a hairpin stem, where i pairs with j
+and i+1 with j-1 in the next cell: that cell is again joined to the first
+by an out and an in of the same type. Within one RNA molecule both strands
+of a stem have the same type. Between the two cells the difference is
+whether one base or two carry the bonds, and only the per-base rule sees
+it. (Two strands of different types, as in a DNA duplex given two bond
+types, never meet either rule across strands.)
+
+A pairing that would break a rule can be made by the reaction itself, in
+its own two output states, which `cell/1` checks at compile time, or by a
+partner fix-up: a base joining a pair site can make its old neighbour's
+base point in and out the same way. The runtime legality check rejects
+that event, so the rules hold everywhere.
 
 ## Assessment
 
 **Clean?** Mostly. The core is one primitive, `carry/2`, plus `release/1`
-and declarations; everything else is fields and unification. Its
+and declarations, with ports in named in/out pairs; everything else is
+fields and unification. Its
 conceptual definition is a short Prolog clause with reads and writes. The
 one compromise is the runtime stretch test, which keeps tables small at
 the price of turning off the direct kernel for these models.
