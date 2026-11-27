@@ -131,6 +131,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     alt_bounds(Dispatch, Groups, Bound, NAlts, AltBounds),
     ClockOff is (DirEnd + 7) // 8 * 8,
     nb_setval(rd_dir_tagw, CTTagW),
+    ( memberchk(world(world(_, KDeg, _, _)), Opts) -> true ; KDeg = 4 ),
+    nb_setval(rd_clock_degree, KDeg),
     refine_clocks(ClockSpec, Dispatch, Groups, CTTagW, NAlts, AltBounds, ClockSpec1),
     % kernel(auto): both kernels in one module (see "Kernel switching")
     ( memberchk(kernel(auto), Opts), ClockSpec1 \== none -> Switch = true ; Switch = false ),
@@ -180,7 +182,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % global after the cursor globals, set while it runs)
     % (a class saturates when mean * deg * its bound > 1, known here)
     (   ClockSpec1 = clocks(_, SatCls, _), ( memberchk(world(world(_, SatK, _, _)), Opts) -> true ; SatK = 4 ),
-        member(cl(_, SatM, SatB), SatCls), SatM \== default, SatM * SatK * SatB > 1.0 + 1e-12
+        member(SatCl, SatCls), SatCl = cl(_, SatM, SatB0), SatM \== default, class_bound(SatB0, SatB),
+        ( class_dirb(SatCl, SatDB), SatDB \== none -> sum_list(SatDB, SatSum) ; SatSum is SatK * SatB ),
+        SatM * SatSum > 1.0 + 1e-12
     ->  RSlot is (End1 + 7) // 8 * 8, End1r is RSlot + 8,
         ( CursorFx == false, Ind == false -> GX = 37 ; GX = 39 ), nb_setval(rd_exact_global, GX)
     ;   RSlot = 0, End1r = End1, nb_setval(rd_exact_global, none) ),
@@ -2390,9 +2394,24 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
                       local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
                       local_get(8), i32_const(1), i32_add, local_set(8),
                       i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ]) ],
-    append([ Dir, Nb, GB, [local_set(7)],
-             [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15),
-               local_get(6), local_get(7) ], DB3, [
+    % r/6: the bond is chosen in proportion to its direction's bound B_d, and
+    % u scaled to B_d / (mean * sum B), from the class's direction table
+    % (address at its record + 24; per direction an f64 cumulative weight and
+    % an f64 scale, filled by the runtime), so each outcome still fires with
+    % probability mean * rate, exactly while mean * sum B <= 1
+    ClsTab is ClsBase + 24,
+    (   nb_current(rd_dir_bits, true)
+    ->  DirW = [ local_get(6), call(12), i32_const(5), i32_shl, i32_load(ClsTab), local_set(13),
+                 local_get(9), i64_const(0xFFFFFFFF), i64_and, f64_convert_i64_u, f64_const(2.3283064365386963e-10), f64_mul, local_set(16),
+                 i32_const(0), local_set(3),
+                 block([loop([ local_get(3), global_get(3), i32_const(1), i32_sub, i32_ge_u, br_if(1),
+                               local_get(16), local_get(13), local_get(3), i32_const(4), i32_shl, i32_add, f64_load(0), f64_lt, br_if(1),
+                               local_get(3), i32_const(1), i32_add, local_set(3), br(0) ])]),
+                 local_get(13), local_get(3), i32_const(4), i32_shl, i32_add, f64_load(8), local_set(15) ],
+        LamLoad = []
+    ;   DirW = Dir, LamLoad = [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15) ] ),
+    append([ DirW, Nb, GB, [local_set(7)], LamLoad,
+             [ local_get(6), local_get(7) ], DB3, [
                local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
                f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
                call(1) ], FireTail ], Plain),
@@ -2504,13 +2523,15 @@ clock_cost_parts(Fns, Fixed, PerLevel) :-
 
 clock_meta(none, null) :- !.
 clock_meta(cp(_, _, Classes, _, _), _{ classes: Cs, valid: V, ring_slot: RS }) :-
-    findall(_{shape: S, mean: MJ, alt_bound: B},
-            ( member(cl(S, M, B), Classes), ( M == default -> MJ = null ; MJ = M ) ), Cs),
+    findall(_{shape: S, mean: MJ, alt_bound: B, dir_bounds: DBJ},
+            ( member(Cl, Classes), Cl = cl(S, M, B0), class_bound(B0, B), ( M == default -> MJ = null ; MJ = M ),
+              ( class_dirb(Cl, DB), DB \== none -> DBJ = DB ; DBJ = null ) ), Cs),
     nb_getval(rd_world_degree, Deg),
     % (a class whose mean is too long saturates: its rings enumerate, sat_ring)
     nb_getval(rd_ring_slot, RS),
     (   RS > 0 -> V = true
-    ;   forall(( member(cl(_, M, B), Classes), M \== default ), M * Deg * B =< 1.0 + 1e-12 )
+    ;   forall(( member(Cl, Classes), Cl = cl(_, M, B0), M \== default ),
+               ( class_dirb(Cl, DB), DB \== none -> sum_list(DB, T), M * T =< 1.0 + 1e-12 ; class_bound(B0, B), M * Deg * B =< 1.0 + 1e-12 ) )
     ->  V = true ; V = false ).
 
 %% ---------------------------------------------------------------------------
@@ -3084,14 +3105,64 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
     (   Size =< 65536, Comps0 \== []
     ->  Comps = Comps0, S1 is Size - 1,
         findall(UMs, ( member(G, GIs), nth0(G, Groups, Us), maplist(unit_amax_on(Comps), Us, UMs) ), GroupUMs),
-        findall(cl(Sh, Mn, Bnd),
+        dir_group_ums(Comps, GIs, Groups, DirUMs),
+        findall(cl(Sh, Mn, BndD),
                 ( between(0, S1, Key), rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
                   old_class(OC, OIds, A, Classes, Sh, Mn),
                   findall(Sum, ( member(UMs, GroupUMs),
                                  foldl({A}/[UM, X0, X1]>>(um_contrib(UM, A, C), X1 is X0 + C), UMs, 0.0, Sum) ), Sums),
-                  max_list([0.0|Sums], Bnd0), Bnd is float(Bnd0) ), Vals)
+                  max_list([0.0|Sums], Bnd0), Bnd is float(Bnd0),
+                  % (r/6: the bound of each direction's bonds)
+                  (   DirUMs == none -> BndD = Bnd
+                  ;   findall(BD, ( member(GUMs, DirUMs),
+                                    findall(Sum, ( member(UMs, GUMs),
+                                                   foldl({A}/[UM, X0, X1]>>(um_contrib(UM, A, C), X1 is X0 + C), UMs, 0.0, Sum) ), SumsD),
+                                    max_list([0.0|SumsD], BD0), BD is float(BD0) ), DB),
+                      BndD = Bnd-DB ) ), Vals)
     ;   Comps = OC, nth0(AI, AltBounds, B),
-        findall(cl(Sh, Mn, B), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals) ).
+        (   nb_current(rd_dir_bits, true)
+        ->  nb_getval(rd_clock_degree, K), K1 is K - 1,
+            findall(BD, ( between(0, K1, D),
+                          findall(S, ( member(G, GIs), nth0(G, Groups, Us), units_for_dir(D, Us, UsD),
+                                       group_bound_cg(UsD, S) ), Ss),
+                          max_list([0.0|Ss], BD0), BD is float(min(BD0, B)) ), DB),
+            BD1 = B-DB
+        ;   BD1 = B ),
+        findall(cl(Sh, Mn, BD1), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals) ).
+
+% r/6: for each direction, the units of each of the alternative's groups that
+% the direction's bonds pass (their direction-bit test), as um's
+dir_group_ums(Comps, GIs, Groups, DirUMs) :-
+    (   nb_current(rd_dir_bits, true)
+    ->  nb_getval(rd_clock_degree, K), K1 is K - 1,
+        findall(GUMs, ( between(0, K1, D),
+                        findall(UMs, ( member(G, GIs), nth0(G, Groups, Us), units_for_dir(D, Us, UsD),
+                                       maplist(unit_amax_on(Comps), UsD, UMs) ), GUMs) ), DirUMs)
+    ;   DirUMs = none ).
+
+% the units that direction D's bonds can use, each keeping only the rows
+% for D where it keys on the direction bits
+units_for_dir(D, Us, UsD) :-
+    include(unit_passes_dir(D), Us, Us1), maplist(unit_rows_dir(D), Us1, UsD).
+unit_rows_dir(D, u(T, Comps, Size, Rows, Progs, Os), u(T, Comps, Size, Rows1, Progs, Os)) :-
+    rd_analyze:dir_shift(Sh),
+    (   member(k(b, Sh, _, R, St, M), Comps)
+    ->  rd_units:eff_radix(R, M, E), ( M = map(Cls, _) -> nth0(D, Cls, I) ; I = D ),
+        include({St, E, I}/[Key-_]>>( (Key // St) mod E =:= I ), Rows, Rows1)
+    ;   Rows1 = Rows ).
+
+% a unit applies to direction D's bonds unless its test on b's direction bits
+% excludes D
+unit_passes_dir(D, u(t(_, _, MB, VB), _, _, _, _, _)) :-
+    rd_analyze:dir_shift(Sh), DM is 7 << Sh,
+    ((D << Sh) xor VB) /\ MB /\ DM =:= 0.
+
+% A refined class's bound: a number, or Bound-DirBounds for r/6 (each
+% direction's bound, so that classes whose directions differ stay apart).
+class_bound(B-_, B) :- !.
+class_bound(B, B).
+class_dirb(cl(_, _, _-DB), DB) :- !.
+class_dirb(_, none).
 
 % Add rule ranges (narrowest first) while the enumeration stays within budget.
 choose_ranges([], Acc, Acc).

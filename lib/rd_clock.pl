@@ -25,7 +25,10 @@ Mean defaults to 1/(deg * M_alt), where M_alt bounds the total hazard of any
 cell in X's top-level alternative (so attempts are as frequent as the rates
 allow). An explicit Mean must satisfy  Mean <= 1/(deg * M_alt)  so that the
 firing probabilities are at most 1; the compiler records, per topology,
-whether every class satisfies this. A class whose explicit Mean is longer
+whether every class satisfies this. With r/6, where bonds differ by
+direction, the attempt picks direction d in proportion to its own bound B_d
+(not uniformly) and the condition is Mean * sum_d B_d <= 1. A class whose
+explicit Mean is longer
 saturates: each of its rings enumerates every bond's outcomes with their
 actual rates (indicators and time evaluated), total Q, and fires outcome o
 with probability Mean * r_o / max(1, Mean * Q), so a held key at rate 1/Mean

@@ -141,7 +141,9 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/clocked_keys.pl out/test_clocked_keys --check --vectors=all > /dev/null
 	node tests/test_wasm.mjs out/test_clocked_keys
 	$(SWIPL) rdc.pl -- models/test/clocked_keys.pl out/test_clocked_keys-prof --profile > /dev/null
-	node tests/test_clock_sat.mjs out/test_clocked_keys out/test_clocked_keys-prof
+	$(SWIPL) rdc.pl -- models/test/clocked_heading.pl out/test_clocked_heading --check --vectors=all > /dev/null
+	node tests/test_wasm.mjs out/test_clocked_heading
+	node tests/test_clock_sat.mjs out/test_clocked_keys out/test_clocked_keys-prof out/test_clocked_heading
 	node tests/test_wasm.mjs out/cavern_tiny
 	node tests/test_wasm.mjs out/cavern_large
 	for m in cavern_tiny cavern_large; do node tests/harvest.mjs $$m && \

@@ -986,7 +986,12 @@ effects. In `models/test/clocked_keys.pl` the clock rings ten times a
 second (`clock(me, 30, 0.1)`) and a held arrow at rate 10 steps on every
 ring: 30 steps in 3 s with a coefficient of variation of 0.17, the clock's
 own; idle at 0.5 a bond, a fifth of the rings step; two arrows held split
-the rings between them (`tests/test_clock_sat.mjs`).
+the rings between them (`tests/test_clock_sat.mjs`). Whether a class can
+saturate is decided at compile time from the sum of its bonds' bounds: with
+`r/6` each direction has its own bound, and the ordinary ring picks a bond
+in proportion to it, so a walker that moves only along its heading at rate
+10 under `clock(w(_), 30, 0.1)` never saturates and steps on every ring
+without enumerating (`models/test/clocked_heading.pl`).
 
 Reactions affect terminals through four side effects, recorded in the proof
 like any other part of an outcome's identity. When the outcome fires on

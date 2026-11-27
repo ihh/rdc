@@ -6,12 +6,16 @@
 // step; two keys held split the rings; a tap is one step.
 // With a profiling build, the worst event under saturation everywhere
 // (every arrow held on a board of players) stays within the certificate.
-// tests/test_clock_sat.mjs OUT_CLOCKED_KEYS [OUT_CLOCKED_KEYS_PROFILE]
+// A clocked walker that moves only along its heading
+// (models/test/clocked_heading.pl) cannot saturate (mean x the sum over its
+// bonds = 1) and keeps the single-bond ring, which picks the heading's bond
+// in proportion to its bound: a step on every ring there too.
+// tests/test_clock_sat.mjs OUT_CLOCKED_KEYS [OUT_CLOCKED_KEYS_PROFILE [OUT_CLOCKED_HEADING]]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { instantiate, decode, readProfile, resetProfile } from '../runtime/rd_runtime.mjs';
 
-const [dir, profDir] = process.argv.slice(2);
+const [dir, profDir, headDir] = process.argv.slice(2);
 const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`)), wasm = fs.readFileSync(`${dir}/model.wasm`);
 assert.equal(meta.kernel.kind, 'clocked');
 const code = t => { for (let c = 0n; c < 4n; c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } };
@@ -77,5 +81,18 @@ if (profDir) {
   const p = readProfile(sim), cert = pm.certificate.total_worst_case_per_attempt;
   assert.ok(p.max <= cert, `worst event ${p.max} within the certificate ${cert}`);
   prof = `; worst event ${p.max} <= certificate ${cert}`;
+}
+if (headDir) {
+  const hm = JSON.parse(fs.readFileSync(`${headDir}/model.json`));
+  assert.equal(hm.clocks.ring_slot, 0, 'no saturating path: the walker cannot saturate');
+  const hc = t => { for (let c = 0n; c < 8n; c++) { try { if (decode(hm.cell_type, c) === t) return c; } catch {} } };
+  const sim = await instantiate(fs.readFileSync(`${headDir}/model.wasm`), hm); sim.configure(N, N); sim.seed(4);
+  const g = sim.grid(), W0 = hc('w(0)'); g.fill(hc('empty')); g[start] = W0; for (let i = 0; i < g.length; i++) sim.touch(i);
+  const ts = []; let at = start;
+  for (let t = 0.002; t < 3; t += 0.002) { sim.runUntil(t); const w = [...sim.grid()].indexOf(W0); if (w !== at) { assert.equal(w, at + 1, 'only along its heading'); ts.push(t); at = w; } }
+  const d = ts.slice(1).map((t, i) => t - ts[i]), m = d.reduce((a, b) => a + b, 0) / d.length;
+  const cv = Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / d.length) / m;
+  assert.ok(ts.length >= 27 && ts.length <= 33 && cv < 0.3, `the heading walker steps on every ring (${ts.length} in 3 s, cv ${cv.toFixed(2)})`);
+  prof += `; heading walker ${ts.length} steps in 3 s (cv ${cv.toFixed(2)}) on the single-bond ring`;
 }
 console.log(`saturating clocks: held right ${held.n} steps in 3 s (cv ${held.cv.toFixed(2)}), two keys ${two.r} right and ${two.dn} down, idle ${idle.toFixed(2)} steps a second, a tap one step${prof}`);

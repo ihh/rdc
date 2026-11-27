@@ -57,6 +57,8 @@ export class Simulation {
     // saturating clocks: a ring buffer of 4096 outcomes (24 bytes each), then
     // a total per direction, its address in the module's slot
     if (this.meta.clocks && this.meta.clocks.ring_slot) { this.ringPtr = Math.ceil(need / 8) * 8; need = this.ringPtr + 24 * 4096 + 8 * 64; }
+    // r/6 clocks: a direction table per class (16 bytes per direction)
+    if (this.meta.clocks && this.meta.clocks.classes.some(c => c.dir_bounds)) { this.dirTabPtr = Math.ceil(need / 8) * 8; need = this.dirTabPtr + 16 * this.meta.world.degree * this.meta.clocks.classes.length; }
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
     if (this.ringPtr) new Uint32Array(this.x.memory.buffer, this.meta.clocks.ring_slot, 1)[0] = this.ringPtr;
@@ -83,10 +85,27 @@ export class Simulation {
         const mean = c.mean ?? (c.alt_bound > 0 ? 1 / (this.deg * c.alt_bound) : Infinity);
         f[(base + 32 * k) / 8] = mean === Infinity ? 0 : 1 / (this.deg * mean);
         f[(base + 32 * k) / 8 + 1] = mean;
-        // a mean too long for the class's bound saturates: its rings
-        // enumerate every bond and fire with probability min(1, mean * total)
+        // r/6: each direction's bound; the sum over the cell's bonds is what
+        // a ring can fire at most (else k times the largest bond's bound)
+        const dirB = c.dir_bounds, total = dirB ? dirB.reduce((x, y) => x + y, 0) : this.deg * c.alt_bound;
+        // a mean too long for the total saturates: its rings enumerate every
+        // bond and fire with probability min(1, mean * actual total)
         new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 20) / 4] =
-          this.meta.clocks.ring_slot && mean !== Infinity && mean * this.deg * c.alt_bound > 1 + 1e-12 ? 1 : 0;
+          this.meta.clocks.ring_slot && mean !== Infinity && mean * total > 1 + 1e-12 ? 1 : 0;
+        // the direction table (r/6): bond d with probability B_d / total, u
+        // on [0, B_d / (mean * total)); the last direction with weight takes
+        // the rounding
+        if (this.dirTabPtr) {
+          const t = this.dirTabPtr + 16 * this.deg * k, tf = new Float64Array(this.x.memory.buffer, t, 2 * this.deg);
+          let cum = 0; const last = dirB ? dirB.reduce((j, b, d) => b > 0 ? d : j, 0) : this.deg - 1;
+          for (let d = 0; d < this.deg; d++) {
+            const b = dirB ? dirB[d] : c.alt_bound;
+            cum += total > 0 ? b / total : 1 / this.deg;
+            tf[2 * d] = d >= last ? 2 : cum;
+            tf[2 * d + 1] = mean === Infinity || total === 0 ? 0 : b / (mean * total);
+          }
+          new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 24) / 4] = t;
+        }
       });
       this.clocksReady = false;
     }
