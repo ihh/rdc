@@ -64,6 +64,22 @@ const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir, memoryDir, rou
     ['hunter', [['down', '0,1', true, '1'], ['left', '-1,0', true, '1'], ['right', '1,0', true, '1'], ['up', '0,-1', true, '1']]]],
     'each character\'s keys');
 }
+// keys relative to where the character faces (the viewer's keypad): the
+// tank's icon faces its heading, left and right turn it, r turns it about,
+// up drives forward and down backs up; headed.pl's bug has no icons, and its
+// one key that moves it in a direction depending on its state (t) is forward
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-tank-'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/tank.pl', `${tmp}/m`], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const roles = c => c.keys.map(k => [k.name, k.step, k.relative]);
+  assert.deepEqual(roles(JSON.parse(fs.readFileSync(`${tmp}/m/model.json`)).game.characters[0]),
+    [['down', null, 'backward'], ['left', null, 'left'], ['r', null, 'reverse'], ['right', null, 'right'], ['up', null, 'forward']],
+    'the tank\'s keys, relative to its heading');
+  assert.deepEqual(roles(JSON.parse(fs.readFileSync(`${headedDir}/model.json`)).game.characters[0]), [['t', null, 'forward']],
+    'the bug\'s one key drives it forward');
+  fs.rmSync(tmp, { recursive: true });
+}
 const R = 'ArrowRight', U = 'ArrowUp';
 
 // --- a terminal joins, keys move its player, its cursor follows (swap)

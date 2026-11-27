@@ -4296,10 +4296,10 @@
 	"agents":0,
 	"dynamic":false,
 	"keys": [
-	  {"moves":true, "name":"down", "rules": [1 ], "step": [0, 1 ]},
-	  {"moves":true, "name":"left", "rules": [1 ], "step": [-1, 0 ]},
-	  {"moves":true, "name":"right", "rules": [1 ], "step": [1, 0 ]},
-	  {"moves":true, "name":"up", "rules": [1 ], "step": [0, -1 ]}
+	  {"moves":true, "name":"down", "relative":null, "rules": [1 ], "step": [0, 1 ]},
+	  {"moves":true, "name":"left", "relative":null, "rules": [1 ], "step": [-1, 0 ]},
+	  {"moves":true, "name":"right", "relative":null, "rules": [1 ], "step": [1, 0 ]},
+	  {"moves":true, "name":"up", "relative":null, "rules": [1 ], "step": [0, -1 ]}
 	],
 	"name":"delver",
 	"spawn_vm":null,

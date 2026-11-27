@@ -134,7 +134,7 @@ game_json(Model, CT, HCs, J) :-
     % memory, the board), found at each spawning (dynamic)
     findall(_{ name: NmS, state: SC, spawns: Pts, dynamic: Dyn, spawn_vm: SV, agents: NA, keys: CKs },
             ( member(character(Nm, St), Chs), str(Nm, NmS), code(CT, St, SC),
-              character_keys(Model, M, SCs, St, CKs),
+              character_keys(Model, M, HCs, SCs, St, CKs),
               spawn_cells(Model, M, HCs, Nm, Pts, Dyn),
               ( Dyn == true, compile_script(Model, CT, [SX, SY], spawn(Nm, SX, SY), SV0) -> SV = SV0 ; SV = null ),
               ( Pts == [], Dyn == false -> rd_error(character_without_spawn, Nm) ; true ),
@@ -189,19 +189,32 @@ first_answer(Model, M, Cls, S, Val) :-
 % reads in a reaction clause whose source can be a state of the character's
 % kind, one with the functor of its starting state (player(none) and
 % player(key(red)) are one kind), run on each legal state of that kind,
-% sorted by name. Each is _{name, step}: step is the offset [DX, DY] of the
-% key's direction, or null. A key's direction is the one in which it moves
-% the character (an r/6 clause for that direction reads it in a rate and
-% swaps the cursor to the neighbour), or, if it
-% moves it in none, the one direction in which any reaction reads it (gems'
-% w, a, s and d drop a stone to one side). A key read by an r/5 or site
-% reaction, or in several directions, has none. moves: whether it moves the
-% character; rules: the reaction clauses that read it (r/6 clauses by
-% their number among the r/6 clauses, others negated), those that move the
-% character if any. The viewer lays four keys out as a compass when their
-% steps are the four directions of a square grid and the same clauses read
-% them (the arrows, say, all read by one clause that walks).
-character_keys(Model, M, SCs, St, Keys) :-
+% sorted by name. Each is _{name, step, relative, moves, rules}.
+%
+% step: the offset [DX, DY] of the key's direction, or null. A key's
+% direction is the one in which it moves the character (an r/6 clause for
+% that direction reads it in a rate and swaps the cursor to the neighbour),
+% or, if it moves it in none, the one direction in which any reaction reads
+% it (gems' w, a, s and d drop a stone to one side). A key read by an r/5 or
+% site reaction, or in several directions, has none.
+%
+% relative: for a key with no direction, what it does relative to where the
+% character faces: forward or backward (every move it makes swaps the cursor
+% toward the way the state faces, or away), left, right or reverse (it moves
+% nothing, and every change it makes to the character's state turns it to
+% face 90 degrees anticlockwise, clockwise, or about), else null. Where a
+% state faces is its icon's face(Dir) (icon/3); a kind with no such icons
+% faces the way its one key that moves it in a direction depending on the
+% state takes it, if it has exactly one.
+%
+% moves: whether it moves the character; rules: the reaction clauses that
+% read it (r/6 clauses by their number among the r/6 clauses, others
+% negated), those that move the character if any. The viewer lays out four
+% keys whose steps are the four directions of a square grid, read by the
+% same clauses, as a compass (the arrows, say, all read by one clause that
+% walks), and left and right, with forward and backward if there are such
+% keys, as a keypad.
+character_keys(Model, M, HCs, SCs, St, Keys) :-
     functor(St, F, Ar),
     findall(S, ( member(_-S, SCs), functor(S, F, Ar) ), Kind),
     model_rclauses(Model, R0), length(R0, N5),
@@ -213,23 +226,64 @@ character_keys(Model, M, SCs, St, Keys) :-
     findall(Dir-Id-(H-B), ( member(rc(I, H, B, _, _), R0), Dir = any, Id is -I
                           ; nth0(D, Rs, RD), member(rc(I, H, B, _, _), RD), I > N5, Dir = D, Id is I - N5
                           ; nth1(J, Sites, sc(H, B, _)), Dir = any, Id is -1000 - J ), Cls),
-    findall(KN-(Dir-Moves-Id),
+    % what each key does: f(State, Dir, Swaps, NewState, Clause), NewState
+    % the state the source becomes
+    findall(KN-f(T, Dir, Moves, New, Id),
                     ( member(Dir-Id-(H-B), Cls), member(T, Kind), copy_term(H-B, H1-B1), arg(1, H1, A), \+ A \= T, A = T,
-                      functor(H1, _, HA), ( HA =:= 3 -> RI = 3 ; RI = 5 ),
-                      catch(run_bounded(Model, findall(Rt-Es, ( with_effects(M:B1, Es), arg(RI, H1, Rt) ), REs), character_keys), _, fail),
-                      member(Rt1-Es1, REs), sub_term(K, Rt1), compound(K), K = '$key'(KN),
-                      ( HA =:= 5, memberchk(swap, Es1) -> Moves = true ; Moves = false ) ), KDs0),
-    sort(KDs0, KDs), pairs_keys(KDs, KNs0), sort(KNs0, KNs),
-    findall(_{ name: KS, step: Step, moves: Mv, rules: Ids },
+                      functor(H1, _, HA), ( HA =:= 3 -> RI = 3, NI = 2 ; RI = 5, NI = 3 ),
+                      catch(run_bounded(Model, findall(Rt-Es-N1, ( with_effects(M:B1, Es), arg(RI, H1, Rt), arg(NI, H1, N1) ), REs),
+                                        character_keys), _, fail),
+                      member(Rt1-Es1-New, REs), sub_term(K, Rt1), compound(K), K = '$key'(KN),
+                      ( HA =:= 5, memberchk(swap, Es1) -> Moves = true ; Moves = false ) ), KFs0),
+    sort(KFs0, KFs), pairs_keys(KFs, KNs0), sort(KNs0, KNs),
+    facing(Model, M, HCs, Kind, KNs, KFs, Facing),
+    findall(_{ name: KS, step: Step, relative: Rel, moves: Mv, rules: Ids },
             ( member(KN, KNs), atom_string(KN, KS),
-              findall(Dir, member(KN-(Dir-true-_), KDs), MDs0), sort(MDs0, MDs),
-              findall(Dir, member(KN-(Dir-_-_), KDs), ADs0), sort(ADs0, ADs),
+              findall(Dir, member(KN-f(_, Dir, true, _, _), KFs), MDs0), sort(MDs0, MDs),
+              findall(Dir, member(KN-f(_, Dir, _, _, _), KFs), ADs0), sort(ADs0, ADs),
               (   ( MDs = [D] ; MDs == [], ADs = [D] ), integer(D), nth0(D, Offs, d(DX, DY)) -> Step = [DX, DY]
               ;   Step = null ),
-              ( MDs == [] -> Mv = false, findall(Id, member(KN-(_-_-Id), KDs), Ids0)
-              ; Mv = true, findall(Id, member(KN-(_-true-Id), KDs), Ids0) ),
+              ( Step == null, relative_role(KN, KFs, Facing, Offs, Role) -> atom_string(Role, Rel) ; Rel = null ),
+              ( MDs == [] -> Mv = false, findall(Id, member(KN-f(_, _, _, _, Id), KFs), Ids0)
+              ; Mv = true, findall(Id, member(KN-f(_, _, true, _, Id), KFs), Ids0) ),
               sort(Ids0, Ids) ),
             Keys).
+
+% Facing: State-Dir for the states of the kind that face a direction: by
+% their icons (face(Dir)), else by the one key that moves them in a
+% direction depending on the state (one direction for each state, more
+% than one in all)
+facing(Model, M, HCs, Kind, KNs, KFs, Facing) :-
+    findall(T-D, ( member(T, Kind), once(( member(hc(icon(P, _, Os), B, _), HCs), copy_term(P-Os-B, P1-Os1-B1),
+                                           \+ P1 \= T, P1 = T,
+                                           catch(run_bounded(Model, once(M:B1), facing), _, fail),
+                                           memberchk(face(D), Os1), integer(D) )) ), Icons),
+    (   Icons \== [] -> Facing = Icons
+    ;   findall(Fs, ( member(KN, KNs),
+                      findall(T-D, member(KN-f(T, D, true, _, _), KFs), Fs0), sort(Fs0, Fs),
+                      Fs = [_, _|_], pairs_keys(Fs, Ts), sort(Ts, STs), length(STs, N), length(Fs, N),
+                      pairs_values(Fs, Ds), sort(Ds, [_, _|_]) ), Movers),
+        ( Movers = [Facing] -> true ; Facing = [] ) ).
+
+% relative_role(+Key, +KFs, +Facing, +Offs, -Role)
+relative_role(KN, KFs, Facing, Offs, Role) :-
+    Facing \== [],
+    findall(T-D, member(KN-f(T, D, true, _, _), KFs), Moves),
+    findall(T-N, ( member(KN-f(T, _, false, N, _), KFs), N \== T ), Turns),
+    (   Moves \== []
+    ->  findall(R, ( member(T-D, Moves), move_role(T, D, Facing, Offs, R) ), Rs), length(Moves, NM), length(Rs, NM)
+    ;   Turns \== [],
+        findall(R, ( member(T-N, Turns), turn_role(T, N, Facing, Offs, R) ), Rs), length(Turns, NT), length(Rs, NT) ),
+    sort(Rs, [Role]).
+move_role(T, D, Facing, Offs, R) :-
+    memberchk(T-FD, Facing), nth0(FD, Offs, d(FX, FY)), nth0(D, Offs, d(X, Y)),
+    (   X == FX, Y == FY -> R = forward
+    ;   X =:= -FX, Y =:= -FY -> R = backward ).
+turn_role(T, N, Facing, Offs, R) :-
+    memberchk(T-FD, Facing), memberchk(N-ND, Facing), nth0(FD, Offs, d(X, Y)), nth0(ND, Offs, d(NX, NY)),
+    (   NX =:= Y, NY =:= -X -> R = left            % (screen coordinates: y grows down)
+    ;   NX =:= -Y, NY =:= X -> R = right
+    ;   NX =:= -X, NY =:= -Y -> R = reverse ).
 
 % The states (codes) some reaction of which has a rate reading a key: a
 % reaction clause (pair, per direction, or site) whose source unifies with

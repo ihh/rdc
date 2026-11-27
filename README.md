@@ -1283,10 +1283,17 @@ clause for that direction reads it and swaps the cursor to the neighbour),
 or else the one direction any reaction reads it in
 (gems' w, a, s and d drop a stone to one side). Four keys whose directions
 are up, left, right and down and which the same clauses read form a
-compass: the arrows that walk, the four drop keys. The compass that moves
-the character sits in the bottom left corner; other compasses and every
-other key (a round button with its name) sit in the bottom right. The
-viewer never looks at a key's name except to label its button. `runtime/rd_game.mjs` runs the tick loop
+compass: the arrows that walk, the four drop keys. A key with no direction
+may act relative to where the character faces (its icon's `face(Dir)`, or
+else the way its one state-dependent moving key takes it): forward or
+backward (it swaps the cursor toward the facing direction or away), left,
+right or reverse (it turns the state a quarter anticlockwise, clockwise, or
+about). Left and right keys form a keypad, with forward above, backward
+below and reverse between when the character has them
+(`models/test/tank.pl`). The pad that moves the character sits in the
+bottom left corner; other pads and every other key (a round button with
+its name) sit in the bottom right. The viewer never looks at a key's name
+except to label its button. `runtime/rd_game.mjs` runs the tick loop
 (joins and keys, the simulation to the tick's end with the timers ringing on
 the way, cursors, latches and gains read back after each slice, meters) at
 60 ticks a second and has no DOM code.

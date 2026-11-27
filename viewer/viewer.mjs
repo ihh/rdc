@@ -77,7 +77,8 @@ async function selectModel(i) {
   fast = await loadBuild(entry.name, '');
   prof = entry.profile ? await loadBuild(entry.name, '-prof') : null;
   useBuild();
-  if (meta.game) await loadPlay(entrySource(entry));
+  // (a local build, tools/demo.sh, brings its source: it is not among the bundled ones)
+  if (meta.game) await loadPlay(entrySource(entry), entry.sourceUrl ? await (await fetch(entry.sourceUrl)).text() : undefined);
   $('initmode').value = meta.init.length ? 'init' : 'uniform';
   $('pace').value = entry.pace || (meta.sweep ? 'time' : 'sweeps'); speedLabel();   // (spike bases run by time)
   if (entry.size) $('size').value = entry.size;
@@ -640,13 +641,15 @@ window.addEventListener('keydown', ev => {
 window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (!ev.repeat) game.keyDown(ev.key, me); } });
 window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); game.keyUp(ev.key, me); } });
 // On-screen keys for the character this page plays (its keys, from the
-// compiler: name, step, moves, rules). Four keys whose steps are up, left,
-// right and down and which the same rules read form a compass; the one that
-// moves the character (else the first) sits in the bottom left corner, any
-// other compass and every other key (a round button) in the bottom right.
-// Nothing here looks at a key's name, except to label it: a one-letter key
-// shows its letter, a longer one the arrow of its direction. Holding a
-// button holds the key.
+// compiler: name, step, relative, moves, rules). Four keys whose steps are
+// up, left, right and down and which the same rules read form a compass.
+// Keys that turn the character left and right form a keypad, with forward
+// above them, backward below and reverse between when it has such keys. A
+// pad that moves the character (else the first) sits in the bottom left
+// corner, any other pad and every other key (a round button) in the bottom
+// right. Nothing here looks at a key's name, except to label it: a
+// one-letter key shows its letter, a longer one the arrow of what it does.
+// Holding a button holds the key.
 const COMPASS = [['0,-1', '▲', 2, 1], ['-1,0', '◀', 1, 2], ['1,0', '▶', 3, 2], ['0,1', '▼', 2, 3]];
 function compasses(keys) {
   const byRules = new Map();
@@ -658,7 +661,13 @@ function compasses(keys) {
   const out = [];
   for (const m of byRules.values())
     if (COMPASS.every(([slot]) => m.get(slot))) out.push(COMPASS.map(([slot, glyph, col, row]) => ({ k: m.get(slot), glyph, col, row })));
-  return out.sort((a, b) => b[0].k.moves - a[0].k.moves);
+  return out;
+}
+const KEYPAD = { forward: ['▲', 2, 1], left: ['↺', 1, 2], reverse: ['⤾', 2, 2], right: ['↻', 3, 2], backward: ['▼', 2, 3] };
+function keypad(keys) {
+  const role = r => keys.find(k => k.relative === r);
+  if (!role('left') || !role('right')) return [];
+  return [Object.entries(KEYPAD).filter(([r]) => role(r)).map(([r, [glyph, col, row]]) => ({ k: role(r), glyph, col, row }))];
 }
 let padFor = null;
 function buildPads() {
@@ -681,7 +690,8 @@ function buildPads() {
     return b;
   };
   const placed = new Set();
-  compasses(keys).forEach((cs, i) => {
+  const pads = [...compasses(keys), ...keypad(keys)].sort((a, b) => b.some(p => p.k.moves) - a.some(p => p.k.moves));
+  pads.forEach((cs, i) => {
     const box_ = document.createElement('div'); box_.className = 'compass';
     for (const { k, glyph, col, row } of cs) {
       const b = button(k, [...k.name].length === 1 ? k.name : glyph);
