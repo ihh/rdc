@@ -14,20 +14,24 @@ import assert from 'node:assert/strict';
 import { instantiate, decode } from '../runtime/rd_runtime.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-rna-'));
-const t0 = performance.now();
-const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/rna.pl', out], { cwd: root, encoding: 'utf8' });
-assert.equal(r.status, 0, r.stderr || r.stdout);
-const compileS = (performance.now() - t0) / 1000;
-const meta = JSON.parse(fs.readFileSync(`${out}/model.json`));
-const sim = await instantiate(fs.readFileSync(`${out}/model.wasm`), meta);
-fs.rmSync(out, { recursive: true });
+async function build(model) {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-rna-'));
+  const t0 = performance.now();
+  const r = spawnSync('swipl', ['rdc.pl', '--', model, out], { cwd: root, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  const compileS = (performance.now() - t0) / 1000;
+  const meta = JSON.parse(fs.readFileSync(`${out}/model.json`));
+  const sim = await instantiate(fs.readFileSync(`${out}/model.wasm`), meta);
+  fs.rmSync(out, { recursive: true });
+  return { meta, sim, compileS };
+}
+let { meta, sim, compileS } = await build('models/test/rna.pl');
 
 const N = 32, offs = meta.world.neighbours, K = offs.length;
 const dirOf = (dx, dy) => offs.findIndex(([x, y]) => x === dx && y === dy);
 const opp = d => dirOf(-offs[d][0], -offs[d][1]);
 const nbr = (i, d) => ((Math.floor(i / N) + offs[d][1] + N) % N) * N + ((i % N) + offs[d][0] + N) % N;
-const cache = new Map();
+let cache = new Map();
 const parse = c => {                     // a cell: [] (empty) or its bases [{base, in, out, kind}]
   if (cache.has(c)) return cache.get(c);
   const t = decode(meta.cell_type, c), v = x => x === 'null' ? null : +x;
@@ -40,7 +44,7 @@ const parse = c => {                     // a cell: [] (empty) or its bases [{ba
   cache.set(c, res); return res;
 };
 const meet = (a, b) => a === b || a === 'single' || b === 'single';
-const code = t => { for (let c = 0n; c < 1n << BigInt(meta.state_bits); c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } throw new Error(t); };
+let code = t => { for (let c = 0n; c < 1n << BigInt(meta.state_bits); c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } throw new Error(t); };
 
 const seq = 'ggggaaaacccc', L = seq.length;
 sim.configure(N, N); sim.seed(3);
@@ -48,17 +52,14 @@ const g = sim.grid(); g.fill(code('empty'));
 const east = dirOf(1, 0), west = dirOf(-1, 0), y0 = 16, x0 = 10;
 for (let i = 0; i < L; i++) g[y0 * N + x0 + i] = code(`s(${seq[i]},${i ? west : 'null'},${i < L - 1 ? east : 'null'})`);
 
-let sweepsWithPairs = 0, maxPairs = 0, formed = 0, broken = 0, prevPairs = 0;
-const SWEEPS = 3000;
-for (let s = 0; s < SWEEPS; s++) {
-  sim.run(N * N);
-  const cells = [...sim.grid()];
-  let nBases = 0, pairs = 0, head = null;
+// the bases of the board, checked: one entry per strand, its sequence from
+// the 5' end (a free monomer is a strand of one); every cell obeys the rules
+// and every bond has one partner of a kind that meets it
+function strands(cells, s) {
+  const heads = [];
   for (let i = 0; i < N * N; i++) {
     const bs = parse(cells[i]);
-    nBases += bs.length;
     if (bs.length === 2) {
-      pairs++;
       const [p, a] = bs;
       assert.ok(p.out === null || p.out !== a.out, `sweep ${s}: parallel stacking at ${i}`);
       assert.ok(p.in === null || p.in !== a.in, `sweep ${s}: parallel stacking at ${i}`);
@@ -70,18 +71,23 @@ for (let s = 0; s < SWEEPS; s++) {
         assert.equal(back.length, 1, `sweep ${s}: the out bond of a base at ${i} has ${back.length} partners`);
         assert.ok(meet(b.kind, back[0].kind), `sweep ${s}: a ${b.kind} bond meets a ${back[0].kind} one`);
       }
-      if (b.in === null) { assert.equal(head, null, `sweep ${s}: two 5' ends`); head = [i, b]; }
+      if (b.in === null) heads.push([i, b]);
     }
   }
-  assert.equal(nBases, L, `sweep ${s}: ${nBases} bases`);
-  // read the sequence from the 5' end
-  let [i, b] = head, read = b.base;
-  for (let n = 1; n < L; n++) {
-    const j = nbr(i, b.out), nb = parse(cells[j]).find(q => q.in === opp(b.out));
-    i = j; b = nb; read += b.base;
-  }
-  assert.equal(b.out, null, `sweep ${s}: the strand ends at its 3' end`);
-  assert.equal(read, seq, `sweep ${s}: the strand reads ${read}`);
+  return heads.map(([i, b]) => {
+    let read = b.base, n = 0;
+    while (b.out !== null && n++ < N * N) { const j = nbr(i, b.out); b = parse(cells[j]).find(q => q.in === opp(b.out)); i = j; read += b.base; }
+    return read;
+  });
+}
+
+let sweepsWithPairs = 0, maxPairs = 0, formed = 0, broken = 0, prevPairs = 0;
+const SWEEPS = 3000;
+for (let s = 0; s < SWEEPS; s++) {
+  sim.run(N * N);
+  const cells = [...sim.grid()];
+  const pairs = cells.filter(c => parse(c).length === 2).length;
+  assert.deepEqual(strands(cells, s), [seq], `sweep ${s}: one strand reading ${seq} from its 5' end`);
   if (pairs) sweepsWithPairs++;
   maxPairs = Math.max(maxPairs, pairs);
   if (pairs > prevPairs) formed += pairs - prevPairs; else broken += prevPairs - pairs;
@@ -92,3 +98,45 @@ console.log(`rna: compiled in ${compileS.toFixed(1)} s (${meta.states.toLocaleSt
   + `stayed one backbone reading its sequence, obeying the two-tolerant rules, over ${SWEEPS} sweeps; `
   + `pairs on ${(100 * sweepsWithPairs / SWEEPS).toFixed(0)}% of sweeps, at most ${maxPairs} at once, `
   + `${formed} formed and ${broken} broken (counted between sweeps)`);
+
+// --- template-directed replication (models/test/replicate.pl): free
+// monomers pair with a template's bases, and neighbouring pairs ligate
+// their new bases antiparallel to the template, so copies grow. Every
+// ligation is templated (the rule needs the bond opposite), but strands
+// template one another in turn, so a copy can extend the template past its
+// end (a staggered duplex): the test counts faithful copies (strands whose
+// reverse pairs base by base with a segment of the template) and reports
+// the longest strand.
+{
+  ({ meta, sim, compileS } = await build('models/test/replicate.pl'));
+  cache = new Map();
+  const tpl = 'gacuggca', pr = new Set(['au', 'ua', 'gc', 'cg', 'gu', 'ug']);
+  const pairsWith = (x, y) => [...x].every((c, i) => pr.has(c + y[i]));
+  const bases = 'acgu', comp = [...bases].flatMap(x => [...bases].filter(y => pr.has(x + y)).map(y => [x, y]));
+  const viaCopy = (x, y) => [...x].every((c, i) => comp.some(([p, q]) => p === c && pr.has(q + y[i])));
+  const segs = []; for (let i = 0; i < tpl.length; i++) for (let j = i + 2; j <= tpl.length; j++) segs.push(tpl.slice(i, j));
+  const rev = t => [...t].reverse().join('');
+  const explained = st => segs.some(g => g.length === st.length && (g === st || pairsWith(g, rev(st)) || viaCopy(g, rev(st)) || viaCopy(g, st)));
+  code = t => { for (let c = 0n; c < 1n << BigInt(meta.state_bits); c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } throw new Error(t); };
+  const empty = code('empty'), free = Object.fromEntries([...bases].map(b => [b, code(`s(${b},null,null)`)]));
+  sim.configure(N, N); sim.seed(5);
+  const g2 = sim.grid(); g2.fill(empty);
+  for (let i = 0; i < tpl.length; i++) g2[10 * N + 12 + i] = code(`s(${tpl[i]},${i ? west : 'null'},${i < tpl.length - 1 ? east : 'null'})`);
+  let rng = 12345; const rand = () => (rng = (rng * 1103515245 + 12345) % 2147483648) / 2147483648;
+  let nMono = 0;
+  for (let i = 0; i < N * N; i++) if (g2[i] === empty && rand() < 0.12) { g2[i] = free[bases[Math.floor(rand() * 4)]]; nMono++; }
+  let longest = '', copies = 0, longestAny = '';
+  for (let s = 0; s < 4000; s++) {
+    sim.run(N * N);
+    if (s % 20) continue;
+    const sts = strands([...sim.grid()], s), long = sts.filter(t => t.length >= 2);
+    assert.equal(sts.reduce((a, t) => a + t.length, 0), tpl.length + nMono, `replication, sweep ${s}: every base is still there`);
+    const faithful = long.filter(t => t !== tpl && segs.some(g => g.length === t.length && pairsWith(g, rev(t))));
+    copies = Math.max(copies, faithful.length);
+    for (const t of faithful) if (t.length > longest.length) longest = t;
+    for (const t of long) if (t.length > longestAny.length) longestAny = t;
+  }
+  assert.ok(longest.length >= 2, 'replication: a faithful copy formed');
+  console.log(`rna (replication): compiled in ${compileS.toFixed(1)} s; a template ${tpl} among ${nMono} free monomers over 4,000 sweeps: `
+    + `faithful copies formed (the longest ${longest}, ${longest.length} bases; at most ${copies} at once); the longest strand ${longestAny}`);
+}

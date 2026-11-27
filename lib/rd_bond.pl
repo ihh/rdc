@@ -24,8 +24,7 @@ field. This module builds what that needs.
 
 A port's field is found by encoding the state with the port set to each
 value in turn: the bits that change are the field. It must be an independent
-bit range that holds null, which the compiler checks; it may hold only some
-directions (orthogonal ones on the Moore world, say), and carry/2 never
+bit range, which the compiler checks; it may hold only some directions (orthogonal ones on the Moore world, say), and carry/2 never
 moves a bond to a direction its new port cannot hold.
 */
 
@@ -95,10 +94,11 @@ port_desc(HCs, CT, K, S, C, P, End, desc(Mask, Encs, Kind)) :-
         P1 == P, End1 == End, var(X1), \+ Pat1 \= S, term_path(Pat1, X1, Path)
     ->  K1 is K - 1, numlist(0, K1, Dirs), append(Dirs, [null], Vals),
         maplist([V, CV]>>( set_path(S, Path, V, SV), ( catch(encode(CT, SV, CV0), _, fail) -> CV = CV0 ; CV = none ) ), Vals, CVs),
-        last(CVs, NullCV),
-        (   NullCV == none
-        ->  rd_error(bond_port_not_free, port(P, End, S)-'a port field must hold null')
-        ;   exclude(==(none), CVs, Good),
+        last(CVs, NullCV0),
+        % (a port that never holds null, such as a closed loop's: its null
+        % entry is never written, since a fix-up writes only directions)
+        ( NullCV0 == none -> NullCV = C ; NullCV = NullCV0 ),
+        (   exclude(==(none), CVs, Good),
             foldl([CV, A0, A1]>>(A1 is A0 \/ (CV xor C)), Good, 0, Mask),
             Rest is C /\ \Mask,
             (   forall(member(CV, Good), CV /\ \Mask =:= Rest) -> true

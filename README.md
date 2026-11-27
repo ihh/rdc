@@ -227,8 +227,28 @@ its ports in the key its tables ran out of memory after 7 minutes.
 wander for 3,000 sweeps and checks after each that it is one backbone
 spelling its sequence from its 5' end, that every cell obeys the rules and
 every bond joins kinds that may meet; pairs form and break along the way
-(stacking energies are out of scope). Models with bonds run on the
-uniformized kernel, with pair reactions and no clocks, for now.
+(stacking energies are out of scope). `models/test/replicate.pl` adds
+template-directed replication in the manner of carnaval: free monomers
+pair with a strand's bases, and two neighbouring pairs whose template bases
+are bonded join their other two bases with a bond antiparallel to the
+template (all within the reaction's two cells). Among 128 free monomers an
+8-base template yields faithful copies (up to 4 bases, several at once)
+that come away as their bases unpair; since strands template one another
+in turn, a copy can also extend the template past its end.
+
+Four more systems use nothing but ports, writes within a reaction's two
+cells and `carry/2` on one end (`tests/test_polymers.mjs` checks every
+bond mutual after every sweep): free monomers that bond and unbond at low
+rates and assemble into chains and rings (`models/test/assemble.pl`); a
+chain that grows and shrinks at both ends (`ends.pl`); internal insertions
+and deletions, U-W to U-V-W and back, a birth-death process close to
+TKF91 with nothing inserted at the ends (`indel.pl`: an insertion carries
+the out end of U's bond to the new V, so W's in port follows); and a
+builder that parks a seed, walks north-west, north-east and south-east
+laying monomers, and closes a diamond of four diagonal bonds around one
+empty cell on its way back to the seed (`diamond.pl`). Models with bonds
+run on the uniformized kernel, with pair reactions and no clocks, for
+now.
 
 ### Modules
 

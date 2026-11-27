@@ -5,8 +5,10 @@ compile time when the body reads a port, else a computed copy through a
 direction table with stretch and legality checked at runtime), the partner
 fix-up with its kind and legality checks, the uniformized kernel. Tests:
 chains, a membrane, and RNA folding (`models/test/chain.pl`,
-`membrane.pl`, `rna.pl`; `tests/test_bonds.mjs`, `tests/test_rna.mjs`).
-Template-directed replication and the systems listed at the end are next. This is a language, compiler and
+`membrane.pl`, `rna.pl`, `replicate.pl`; `tests/test_bonds.mjs`,
+`tests/test_rna.mjs`), template-directed replication, and the systems
+listed at the end (`assemble.pl`, `ends.pl`, `indel.pl`, `diamond.pl`;
+`tests/test_polymers.mjs`). This is a language, compiler and
 simulation extension, scoped here for a decision.
 
 ## Goal
