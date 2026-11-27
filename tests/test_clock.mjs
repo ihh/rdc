@@ -1,5 +1,6 @@
 // Per-cell clocks: ln accuracy, gamma sampler moments, per-state clock classes
-// against the reference, Markov equivalence for shape 1, renewal statistics.
+// against the reference, the snapshot rule (rd_clock) against closed forms,
+// renewal statistics.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { instantiate } from '../runtime/rd_runtime.mjs';
@@ -43,21 +44,27 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   });
 }
 
-// 4. shape-1 clocks are the Markov model: decay fraction exp(-0.3 deg t)
+// 4. snapshot decay: a cell shows the first transition of the Markov chain
+// at each ring of its clock (exponential here, mean 1/Lambda with Lambda its
+// bound = R its rate, clock/2), so it is still a at t if no completed
+// interval held a transition: exp(-R S) with S its last ring, which
+// averages to exp(-R t) (1 + R t)
 {
   for (const topo of ['vn', 'hex', 'moore']) {
     const sim = await load(`out/decay_clock-${topo}`);
     const A = BigInt(sim.meta.cell_type.alts.findIndex(x => x.skeleton === 'a'));
     const N = 128; sim.configure(N, N); sim.seed(99); sim.grid().fill(A);
     while (sim.time() < 0.25) sim.run(64);      // small batches: idle cells never act, so events/time varies
-    const frac = sim.grid().filter(x => x === A).length / (N * N), want = Math.exp(-0.3 * sim.deg * sim.time());
+    const R = 0.3 * sim.deg, t = sim.time();
+    const frac = sim.grid().filter(x => x === A).length / (N * N), want = Math.exp(-R * t) * (1 + R * t);
     const sd = Math.sqrt(want * (1 - want) / (N * N));
     console.log(`clocked decay ${topo}: fraction ${frac.toFixed(4)} at t=${sim.time().toFixed(3)} vs ${want.toFixed(4)} (sd ${sd.toFixed(4)})`);
     assert.ok(Math.abs(frac - want) < 5 * sd, topo);
   }
 }
 
-// 5. renewal counts with Gamma(10, 0.025) gaps over time T: mean ~ T/mu + (cv^2-1)/2, var ~ T sigma^2/mu^3
+// 5. renewal counts with Gamma(10, 0.025) gaps over time T (rate high enough
+// that every ring shows a transition): mean ~ T/mu + (cv^2-1)/2, var ~ T sigma^2/mu^3
 {
   const sim = await load('out/ticker');
   const N = 64; sim.configure(N, N); sim.seed(7); sim.grid().fill(0n);
@@ -73,4 +80,18 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   console.log(`renewal: mean count ${m.toFixed(2)} (theory ${em.toFixed(2)}), variance ${v.toFixed(2)} (theory ${ev.toFixed(2)}; exponential clocks would give ${(t / mu).toFixed(0)})`);
   assert.ok(Math.abs(m - em) < 0.5, 'renewal mean');
   assert.ok(Math.abs(v / ev - 1) < 0.15, 'renewal variance');
+}
+
+// 6. the snapshot rule over gamma intervals: at rate 1 a bond (R = 4) a ring
+// shows a transition with probability 1 - (1 + R mu / k)^-k, so the counts
+// grow at that fraction of the rings (ticker_snap.pl)
+{
+  const sim = await load('out/ticker_snap');
+  const N = 64; sim.configure(N, N); sim.seed(8); sim.grid().fill(0n);
+  const T = 50; while (sim.time() < T) sim.run(1024);
+  const counts = [...sim.grid()].map(c => Number(c)), t = sim.time();
+  const mu = 0.25, k = 10, R = 4, p = 1 - (1 + R * mu / k) ** -k;
+  const m = counts.reduce((a, b) => a + b) / counts.length, em = (t / mu + (0.1 - 1) / 2) * p;
+  console.log(`snapshot rings: mean count ${m.toFixed(2)} over ${t.toFixed(1)} time units (theory ${em.toFixed(2)}: ${(100 * p).toFixed(1)}% of the rings)`);
+  assert.ok(Math.abs(m / em - 1) < 0.01, 'snapshot firing fraction');
 }

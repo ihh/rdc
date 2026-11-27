@@ -56,7 +56,7 @@ export(File, Out, Opts) :-
     ( NS > 400 -> format(user_error, "warning: ~D states; the export is quadratic~n", [NS]) ; true ),
     findall(Name, ( member(C, Cells), term_string(C, Name) ), Names),
     ( model_directional(M) -> Dir = true ; Dir = false ), _ = Topo,
-    findall(Sh, ( member(C, Cells), ref_clock(M, C, clock(Sh, _)) ), Shapes),
+    findall(Sh, ( member(C, Cells), ref_clock(M, C, clock(Sh, Mn)), Mn \== default ), Shapes),   % (declared clocks only)
     setup_call_cleanup(nb_setval(rd_time, '$t'),
         findall(T, ( nth0(IA, Cells, A), nth0(IB, Cells, B),
                      mean_channels(M, K, A, B, Chs), member((C-D)-R0, Chs),

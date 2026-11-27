@@ -169,7 +169,7 @@ print_agents(Agents) :-
 % time-dependent outcomes, clock shapes, dir/3.
 mf_class_ir(Dir, ClockSpec, IR, MF) :-
     mf_timed(IR, Timed),
-    ( ClockSpec = clocks(_, Classes, _) -> findall(Sh, member(cl(Sh, _, _), Classes), Shapes) ; Shapes = [] ),
+    ( ClockSpec = clocks(_, Classes, _) -> findall(Sh, ( member(cl(Sh, Mn, _), Classes), Mn \== default ), Shapes) ; Shapes = [] ),
     mf_class(Dir, Shapes, Timed, MF).
 
 mf_timed(ir(_, _, Cases, _, _), Timed) :-
@@ -250,7 +250,7 @@ write_vector_file(M, IR, CT, Pairs, Out, Name) :-
     exact_or_none(M, CT, Exact),
     findall(A, member(A-_, Pairs), As0), sort(As0, As1),
     findall(_{a:Cs, shape:Sh, mean:MJ}, ( member(A, As1), ref_clock(M, A, clock(Sh, Mn)),
-                                          ( Mn == default -> MJ = null ; MJ = Mn ),
+                                          ( ( Mn == default ; Mn == auto ) -> MJ = null ; MJ = Mn ),
                                           encode(CT, A, Ac), format(string(Cs), '~w', [Ac]) ), ClkVs),
     directory_file_path(Out, Name, F),
     setup_call_cleanup(open(F, write, S), json_write_dict(S, _{bound:Bound, exact_bound:Exact, pairs:Vs, clocks:ClkVs, at:AtTimes}, [width(0)]), close(S)),

@@ -106,35 +106,46 @@
     "total_worst_case_per_attempt":322,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":477, "per_tree_level":163, "saturating_ring":0, "tree_levels_assumed":8},
+  "clock_cost": {"fixed":477, "per_tree_level":163, "snapshot_ring":0, "tree_levels_assumed":8},
   "clocks": {
     "classes": [
-      {"alt_bound":0.0, "dir_bounds": [0.0, 0.0, 0.0, 0.0 ], "mean":null, "shape":1.0},
+      {
+	"alt_bound":0.0,
+	"dir_bounds": [0.0, 0.0, 0.0, 0.0 ],
+	"mean":null,
+	"shape":1.0,
+	"snapshot":false
+      },
       {
 	"alt_bound":3.6563636363636363,
 	"dir_bounds": [3.6563636363636363, 0.1412121212121212, 0.1412121212121212, 0.1412121212121212 ],
 	"mean":null,
-	"shape":1.0
+	"shape":1.0,
+	"snapshot":false
       },
       {
 	"alt_bound":3.6563636363636363,
 	"dir_bounds": [0.1412121212121212, 3.6563636363636363, 0.1412121212121212, 0.1412121212121212 ],
 	"mean":null,
-	"shape":1.0
+	"shape":1.0,
+	"snapshot":false
       },
       {
 	"alt_bound":3.6563636363636363,
 	"dir_bounds": [0.1412121212121212, 0.1412121212121212, 3.6563636363636363, 0.1412121212121212 ],
 	"mean":null,
-	"shape":1.0
+	"shape":1.0,
+	"snapshot":false
       },
       {
 	"alt_bound":3.6563636363636363,
 	"dir_bounds": [0.1412121212121212, 0.1412121212121212, 0.1412121212121212, 3.6563636363636363 ],
 	"mean":null,
-	"shape":1.0
+	"shape":1.0,
+	"snapshot":false
       }
     ],
+    "last_slot":0,
     "ring_slot":0,
     "valid":true
   },

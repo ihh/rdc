@@ -11,10 +11,12 @@ bond. Three properties of the source decide what they give:
   * Time. Rates that do not depend on t give autonomous equations, so fixed
     points and their stability are defined. Rates that use time(T) or a
     declared basis function give time-dependent equations: trajectories only.
-  * Clocks. clock/2,3 with shape 1 is the Markov model. Other shapes make
-    waiting times non-exponential; each reaction keeps its long-run frequency,
-    but the closures ignore the memory of a cell's clock, so both are
-    approximations.
+  * Clocks. A state with clock/2,3 declared is observed in snapshots (rd_clock):
+    a ring shows the first transition of the Markov chain since the last, so
+    a cell's transitions are thinned by 1 - (1 + R Mean / Shape)^-Shape per
+    ring, R its total rate, and its waiting times carry the clock's memory.
+    The closures model neither, so with declared clocks both are
+    approximations. States with no clock declared are the Markov chain.
   * Directions. With r/6 a pair's rates depend on the bond's direction; a
     site has one bond per direction, so mean field (which sees no bonds)
     takes each pair's rates averaged over the directions (rdmf.pl). The pair
@@ -30,19 +32,19 @@ notes (strings) and summary (one line, printed by rdc.pl and rdmf.pl).
 
 mf_class(Dir, Shapes, Timed, _{mean_field: MF, exact_rates: XR, pair: PA, notes: Notes, summary: Sum}) :-
     ( Timed == true -> MF = "time-dependent" ; MF = "autonomous" ),
-    exclude([S]>>(S =:= 1), Shapes, Odd0), sort(Odd0, Odd),
+    sort(Shapes, Odd),                          % (the shapes of declared clocks)
     ( Odd == [] -> XR = true ; XR = false ),
     ( Dir == true -> PA = "approximate" ; PA = "isotropic" ),
     findall(N, note(Timed, Odd, Dir, N), Notes),
     ( Timed == true -> What = "trajectories only" ; What = "fixed points and trajectories" ),
     ( PA == "isotropic" -> PS = "isotropic closure" ; PS = "approximate (r/6: bonds differ by direction)" ),
     ( XR == true -> Ex = ""
-    ; format(string(Ex), "; both approximate (clock shapes ~w are not exponential)", [Odd]) ),
+    ; format(string(Ex), "; both approximate (declared clocks, shapes ~w, are snapshots)", [Odd]) ),
     format(string(Sum), "mean field: ~w (~w); pair approximation: ~w~w", [MF, What, PS, Ex]).
 
 note(true, _, _, "rates depend on time: no fixed points, trajectories only").
 note(_, Odd, _, N) :- Odd \== [],
-    format(string(N), "clock shapes ~w: waiting times are not exponential, both closures ignore clock memory", [Odd]).
+    format(string(N), "declared clocks (shapes ~w) are snapshots of the Markov chain: the closures ignore their thinning and memory", [Odd]).
 note(_, _, true, "r/6: mean field takes each pair's rates averaged over the directions; the pair approximation uses one pair law for all directions").
 
 %% texpr_py(+Expr, -Src): a rate expression over '$t' (rd_texpr) as Python

@@ -1,45 +1,47 @@
 :- module(rd_clock, [ compile_clocks/3,     % +Model, +CT, -Spec
                       compile_clocks/4,     % +Model, +CT, +Opts, -Spec (force: default clocks)
                       g_grid_e/2,
-                      ref_clock/3,          % +Model, +Cell, -clock(Shape, Mean|default)
+                      ref_clock/3,          % +Model, +Cell, -clock(Shape, Mean|auto|default)
                       gamma_g_table/3       % +Shape, +N, -Table
                     ]).
 
 /** <module> Per-cell clocks: clock(X, Shape) and clock(X, Shape, Mean).
 
 Without clock/2,3 a model is a continuous-time Markov chain simulated by
-uniformization (rd_codegen). With them, every cell carries its own clock. A
-cell in state X waits a Gamma(Shape, Mean/Shape) time, then makes one attempt:
-it picks a direction (dir/3), and an outcome of rate r on that bond fires with
-probability  r * deg * Mean;  otherwise nothing happens. The cell's clock is
-resampled after each of its attempts and whenever it is written by a
-reaction (as A or as B).
+uniformization (rd_codegen). A cell in a state that has a clock declared is
+instead observed in snapshots. The cell's snapshots come at the rings of its
+own clock, Gamma(Shape, Mean/Shape) apart. Between two of them it runs the
+Markov chain from its state at the last snapshot, its neighbours held at
+theirs, and the next snapshot shows the outcome of that chain's first
+transition, if there was one, else nothing changes. Over an interval tau an
+outcome of rate r_o fires with probability
 
-The long-run frequency of each reaction is therefore  r * deg * p_dir  per
-unit time, as in the Markov model, and Shape = 1 gives exactly the Markov
-model for any valid Mean. Larger shapes make a cell's attempts more regular
-(coefficient of variation 1/sqrt(Shape)); neighbours written by the same
-reaction restart together, which gives local synchrony.
+    (r_o / R) (1 - exp(-R tau)),    R the cell's total rate over its bonds,
 
-Mean defaults to 1/(deg * M_alt), where M_alt bounds the total hazard of any
-cell in X's top-level alternative (so attempts are as frequent as the rates
-allow). An explicit Mean must satisfy  Mean <= 1/(deg * M_alt)  so that the
-firing probabilities are at most 1; the compiler records, per topology,
-whether every class satisfies this. With r/6, where bonds differ by
-direction, the attempt picks direction d in proportion to its own bound B_d
-(not uniformly) and the condition is Mean * sum_d B_d <= 1. A class whose
-explicit Mean is longer
-saturates: each of its rings enumerates every bond's outcomes with their
-actual rates (indicators and time evaluated), total Q, and fires outcome o
-with probability Mean * r_o / max(1, Mean * Q), so a held key at rate 1/Mean
-steps on every ring (rd_codegen, sat_ring).
+so the firing probability saturates smoothly and never needs clipping;
+averaged over the gamma interval a cell fires with probability
+1 - (1 + R Mean / Shape)^-Shape per ring. The kernel samples exactly this:
+at a ring, attempts at the cell's bound, with exponential gaps, until one
+fires or the interval is spent (rd_codegen, the snapshot ring). The clock
+is resampled at every ring, and whenever the cell is written by a reaction
+(as A or as B), which restarts its interval. For small R Mean this is the
+Markov chain to first order; Shape = 1 is not exactly it (that limit is
+Mean -> 0). Larger shapes make snapshots more regular (coefficient of
+variation 1/sqrt(Shape)); neighbours written by the same reaction restart
+together, which gives local synchrony.
+
+Mean defaults to 1/(deg * M_alt) with clock/2 (auto), where M_alt bounds the
+total hazard of any cell in X's top-level alternative. A state with no clock
+declared keeps the default class (mean default), which the kernel runs as
+the Markov chain itself (one thinned attempt per ring at its bound); kernel
+switching uses those for constant-rate models.
 
 Like dir/3, the first answer in clause order wins and the absence of an
-answer means clock(X, 1, default). The compiled form is
+answer means the default class (the Markov chain). The compiled form is
 
     clocks(Alts, Classes, Tables)
       Alts    = [alt(Comps, ClassIds)] per top-level alternative
-      Classes = [cl(Shape, Mean | default, AltIndex)]
+      Classes = [cl(Shape, Mean | auto | default, AltIndex)]
       Tables  = [Shape-GTable] for each shape other than 1
 
 where GTable samples a unit-mean gamma as g(q), q ~ Exp(1) (see below).
@@ -83,10 +85,10 @@ compile_clocks(Model, CT, Opts, Spec) :-
         Spec = clocks(AltsOut, Classes, Tables) ).
 
 % One clause case: key fields read by the body, shape and mean; rows give
-% Shape-Mean pairs (Mean = default when the clause has arity 2).
+% Shape-Mean pairs (Mean = auto when the clause has arity 2).
 clock_case(Model, CT, I, hc(H, Body, Line), cc(I, MA, VA, KCs, Assoc)) :-
     copy_term(H-Body, H1-B1),
-    ( H1 = clock(P, Sh) -> Mn = default ; H1 = clock(P, Sh, Mn) ),
+    ( H1 = clock(P, Sh) -> Mn = auto ; H1 = clock(P, Sh, Mn) ),
     match(P, CT, 0, a, Tests, Recs),
     foldl([t(_,Mi,Vi), M0-V0, M1-V1]>>(M1 is M0 \/ Mi, V1 is V0 \/ Vi), Tests, 0-0, MA-VA),
     classify(Recs, B1, Sh-Mn, none, none, KeyRecs, _),
@@ -103,7 +105,7 @@ clock_case(Model, CT, I, hc(H, Body, Line), cc(I, MA, VA, KCs, Assoc)) :-
 clock_value(Sh, Mn, I, Line, S-M) :-
     num(Sh, I, Line, S0), S is float(S0),
     ( S > 0, S =< 10000 -> true ; rd_error(clock_shape_out_of_range, clause(I, Line, S)) ),
-    (   Mn == default -> M = default
+    (   Mn == auto -> M = auto
     ;   num(Mn, I, Line, M0), M is float(M0),
         ( M > 0, M < inf -> true ; rd_error(clock_mean_not_positive, clause(I, Line, M)) ) ).
 
@@ -134,9 +136,9 @@ ref_clock(Model, Cell, clock(S, M)) :-
     model_module(Model, Mod),
     clock_clauses(Model, CCs),
     (   member(hc(H, B, _), CCs), copy_term(H-B, H1-B1),
-        ( H1 = clock(C, Sh) -> Mn = default ; H1 = clock(C, Sh, Mn) ),
+        ( H1 = clock(C, Sh) -> Mn = auto ; H1 = clock(C, Sh, Mn) ),
         C = Cell, once(Mod:B1)
-    ->  S is float(Sh), ( Mn == default -> M = default ; M is float(Mn) )
+    ->  S is float(Sh), ( Mn == auto -> M = auto ; M is float(Mn) )
     ;   S = 1.0, M = default ).
 
 %% ---------------------------------------------------------------------------

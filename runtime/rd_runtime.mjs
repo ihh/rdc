@@ -39,8 +39,6 @@ export class Simulation {
       throw RangeError(`this module was compiled for the ${this.meta.world.name} world`);
     const N = this.meta.world.shear;
     if (N && h % N) throw RangeError(`the ${this.meta.world.name} world needs a height divisible by ${N} (sheared vertical wrap)`);
-    if (this.clocked && !this.meta.clocks.valid)
-      throw RangeError('clock means in this model are too long for its world (firing probabilities would exceed 1)');
     // clocks: times padded to 4^k, a 64-byte level table, internal levels (< 4^k/3 nodes)
     let p4 = 1; while (p4 < w * h) p4 *= 4;
     // the direct kernel's bond totals follow the leaves: 8 deg bytes per cell
@@ -54,14 +52,23 @@ export class Simulation {
     // held, bit k + 16 key k tapped and latched; meta.indicators.keys)
     if (this.meta.indicators) { this.kappaPtr = Math.ceil(need / 8) * 8; need = this.kappaPtr + 4 * w * h; }
     if (this.meta.cursors) { this.curPtr = Math.ceil(need / 8) * 8; need = this.curPtr + 4 * w * h; }
-    // saturating clocks: a ring buffer of 4096 outcomes (24 bytes each), then
-    // a total per direction, its address in the module's slot
-    if (this.meta.clocks && this.meta.clocks.ring_slot) { this.ringPtr = Math.ceil(need / 8) * 8; need = this.ringPtr + 24 * 4096 + 8 * 64; }
+    // snapshot clocks: each cell's last resample time (the start of its
+    // interval), and a ring buffer of 4096 outcomes (24 bytes each) and a
+    // total per direction, each address in the module's slot
+    this.lastPtr = 0; this.ringPtr = 0;
+    if (this.meta.clocks && this.meta.clocks.last_slot) {
+      this.lastPtr = Math.ceil(need / 8) * 8; need = this.lastPtr + 8 * w * h;
+      this.ringPtr = Math.ceil(need / 8) * 8; need = this.ringPtr + 24 * 4096 + 8 * 64;
+    }
     // r/6 clocks: a direction table per class (16 bytes per direction)
     if (this.meta.clocks && this.meta.clocks.classes.some(c => c.dir_bounds)) { this.dirTabPtr = Math.ceil(need / 8) * 8; need = this.dirTabPtr + 16 * this.meta.world.degree * this.meta.clocks.classes.length; }
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
-    if (this.ringPtr) new Uint32Array(this.x.memory.buffer, this.meta.clocks.ring_slot, 1)[0] = this.ringPtr;
+    if (this.lastPtr) {
+      new Uint32Array(this.x.memory.buffer, this.meta.clocks.ring_slot, 1)[0] = this.ringPtr;
+      new Uint32Array(this.x.memory.buffer, this.meta.clocks.last_slot, 1)[0] = this.lastPtr;
+      new Float64Array(this.x.memory.buffer, this.lastPtr, w * h).fill(0);
+    }
     if (this.meta.indicators) {
       new Uint32Array(this.x.memory.buffer, this.meta.indicators.slot, 1)[0] = this.kappaPtr;
       new Uint32Array(this.x.memory.buffer, this.kappaPtr, w * h).fill(0);
@@ -77,24 +84,24 @@ export class Simulation {
     this.w = w; this.h = h; this.deg = this.meta.world.degree;
     this.attempts = 0; this.events = 0;
     if (this.clocked) {
-      // Per-class clock parameters depend on the degree: mean (explicit or
-      // 1/(deg*M_alt)) and lam = 1/(deg*mean), the scale of u in attempt().
+      // Per-class clock parameters depend on the degree: the mean (explicit,
+      // or 1/(deg*M_alt)); for a default class (no clock declared, the
+      // Markov chain) lam = 1/(deg*mean), the scale of u in its one attempt;
+      // a snapshot class (rd_clock) is flagged, and its ring enumerates its
+      // bonds' actual rates instead
       const base = this.x.clock_params_ptr(), f = new Float64Array(this.x.memory.buffer);
       this.meta.clocks.classes.forEach((c, k) => {
         // a class with no outgoing hazard (bound 0) never acts: infinite mean
         const mean = c.mean ?? (c.alt_bound > 0 ? 1 / (this.deg * c.alt_bound) : Infinity);
-        f[(base + 32 * k) / 8] = mean === Infinity ? 0 : 1 / (this.deg * mean);
-        f[(base + 32 * k) / 8 + 1] = mean;
-        // r/6: each direction's bound; the sum over the cell's bonds is what
-        // a ring can fire at most (else k times the largest bond's bound)
+        // r/6: each direction's bound; the sum over the cell's bonds is its
+        // total bound (else deg times the alternative's bond bound)
         const dirB = c.dir_bounds, total = dirB ? dirB.reduce((x, y) => x + y, 0) : this.deg * c.alt_bound;
-        // a mean too long for the total saturates: its rings enumerate every
-        // bond and fire with probability min(1, mean * actual total)
-        new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 20) / 4] =
-          this.meta.clocks.ring_slot && mean !== Infinity && mean * total > 1 + 1e-12 ? 1 : 0;
+        f[(base + 32 * k) / 8] = c.snapshot ? total : mean === Infinity ? 0 : 1 / (this.deg * mean);
+        f[(base + 32 * k) / 8 + 1] = mean;
+        new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 20) / 4] = c.snapshot ? 1 : 0;
         // the direction table (r/6): bond d with probability B_d / total, u
-        // on [0, B_d / (mean * total)); the last direction with weight takes
-        // the rounding
+        // on [0, B_d / (mean * total)) for a default class and [0, B_d) for a
+        // snapshot class; the last direction with weight takes the rounding
         if (this.dirTabPtr) {
           const t = this.dirTabPtr + 16 * this.deg * k, tf = new Float64Array(this.x.memory.buffer, t, 2 * this.deg);
           let cum = 0; const last = dirB ? dirB.reduce((j, b, d) => b > 0 ? d : j, 0) : this.deg - 1;
@@ -102,7 +109,7 @@ export class Simulation {
             const b = dirB ? dirB[d] : c.alt_bound;
             cum += total > 0 ? b / total : 1 / this.deg;
             tf[2 * d] = d >= last ? 2 : cum;
-            tf[2 * d + 1] = mean === Infinity || total === 0 ? 0 : b / (mean * total);
+            tf[2 * d + 1] = c.snapshot ? b : mean === Infinity || total === 0 ? 0 : b / (mean * total);
           }
           new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 24) / 4] = t;
         }

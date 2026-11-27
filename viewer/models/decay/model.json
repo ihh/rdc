@@ -33,12 +33,13 @@
     "total_worst_case_per_attempt":258,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":462, "per_tree_level":163, "saturating_ring":0, "tree_levels_assumed":8},
+  "clock_cost": {"fixed":462, "per_tree_level":163, "snapshot_ring":0, "tree_levels_assumed":8},
   "clocks": {
     "classes": [
-      {"alt_bound":0.3, "dir_bounds":null, "mean":null, "shape":1.0},
-      {"alt_bound":0.0, "dir_bounds":null, "mean":null, "shape":1.0}
+      {"alt_bound":0.3, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
+      {"alt_bound":0.0, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false}
     ],
+    "last_slot":0,
     "ring_slot":0,
     "valid":true
   },

@@ -25,10 +25,12 @@
 % so the shortest snake is two cells.
 %
 % Head and tail run on clocks of the same mean, one beat of 1/pace seconds,
-% with gamma shape 1000 (a coefficient of variation of about 3%). Each beat
-% of the head's clock is one step, and each beat of the tail's clock is one
-% contraction or one digested meal, so head and tail keep nearly the same
-% pace without either seeing the other. Starting from four cells, the
+% with gamma shape 1000 (a coefficient of variation of about 3%). A ring
+% shows the first transition since the last (rd_clock), and the rates are
+% ten times the pace, so each beat of the head's clock is a step and each
+% beat of the tail's a contraction or a digested meal, but for about one
+% beat in twenty thousand, missed alike by both; head and tail keep nearly
+% the same pace without either seeing the other. Starting from four cells, the
 % length stays between 2 and 6 over a minute of play (tests/test_snake.mjs).
 % Over two minutes, shape 30 let it range from 2 to 18 cells, and an
 % exponential tail clock up to 52. The two clocks start together, when the
@@ -63,6 +65,11 @@ cell(tail(D, N)) :- direction(D), between(0, 2, N).
 meal(plain). meal(fed).
 
 pace(8).                                    % steps a second
+% the rate of a step or a contraction: the clocks ring once a beat and show
+% the first transition since the last ring (rd_clock), so a beat lands with
+% probability 1 - exp(-rate / pace), here 1 - exp(-10): head and tail miss
+% about one beat in twenty thousand, alike
+beat_rate(R) :- pace(P), R is 10 * P.
 
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 side(H, D) :- is_next_dir(H, D).            % the two directions at right angles to H
@@ -79,21 +86,21 @@ blocks(X) :- cell(X), X \== empty, X \== apple.
 
 % forward along the heading, unless a side arrow is active
 r(head(H), X, C, Y, R, H) :-
-    step(X, H, C, Y), pace(P),
+    step(X, H, C, Y), beat_rate(P),
     side(H, L), side(H, Rt), L < Rt,
     key_dir(KL, L), key(KL, GL), key_dir(KR, Rt), key(KR, GR),
     R = P * (1 - GL) * (1 - GR).
 % a side arrow: turn and step that way
 r(head(H), X, C, Y, R, D) :-
-    side(H, D), key_dir(K, D), step(X, D, C, Y), pace(P), key(K, G), R = P * G.
+    side(H, D), key_dir(K, D), step(X, D, C, Y), beat_rate(P), key(K, G), R = P * G.
 
 % --- the tail ------------------------------------------------------------
 
 % contract into the body cell the tail points to, taking over its pointer
 % and any meal it holds
-r(tail(D, 0), body(E, Meal), empty, tail(E, N), P, D) :- pace(P), meals(Meal, N).
+r(tail(D, 0), body(E, Meal), empty, tail(E, N), P, D) :- beat_rate(P), meals(Meal, N).
 % or digest a meal, standing still for one beat
-r(tail(D, N), X, tail(D, N1), X, P, D) :- N > 0, N1 is N - 1, segment(X), pace(P).
+r(tail(D, N), X, tail(D, N1), X, P, D) :- N > 0, N1 is N - 1, segment(X), beat_rate(P).
 meals(plain, 0).
 meals(fed, 1).
 segment(X) :- cell(X), ( X = body(_, _) ; X = head(_) ).
@@ -111,7 +118,7 @@ r(egg, empty, tail(D, 2), head(D), R, D) :- key_dir(K, D), swap, key(K, G), R = 
 r(empty, X, apple, X, 0.00015) :- cell(X).
 r(apple, X, empty, X, 0.0125) :- cell(X).
 
-% head and tail beat in time: one attempt per 1/pace seconds, each firing
+% head and tail beat in time: a ring every 1/pace seconds
 clock(head(_), 1000, M) :- pace(P), M is 1 / P.
 clock(tail(_, _), 1000, M) :- pace(P), M is 1 / P.
 

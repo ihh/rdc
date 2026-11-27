@@ -390,25 +390,36 @@ evaluate `clock/2,3` and `color/2` clauses in order explicitly.
 ### Per-cell clocks
 
 Without `clock/2,3` a model is a continuous-time Markov chain, simulated by
-uniformization. With them, every cell carries its own clock. A cell in state
-X waits a Gamma(Shape, Mean/Shape) time, then makes one attempt: it picks a
-direction, and an outcome of rate r on that bond fires with probability
-`r * deg * Mean`. The clock is resampled after each of the cell's attempts and
-whenever its state is changed by a reaction (as A or as B). The first answer
-in clause order wins, and no answer means `clock(X, 1)`.
+uniformization. A cell whose state has a clock declared is observed in
+snapshots. Its clock rings after Gamma(Shape, Mean/Shape) waits, and each
+ring shows the outcome of the first transition of the Markov chain run from
+the cell's state over the interval since its clock last renewed, its
+neighbours held, or no change if there was none. Over an interval τ an
+outcome of rate r fires with probability (r / R)(1 − e^(−Rτ)), with R the
+cell's actual total rate over its bonds at the ring. The clock renews at
+each ring, and whenever the cell is changed by a reaction (as A or as B).
+The first answer in clause order wins; a state with no clock declared is
+the Markov chain itself.
 
-* Each reaction's long-run frequency is `r * deg * p_dir` per unit time, as in
-  the Markov model, and Shape = 1 is exactly the Markov model.
-* Larger shapes make a cell's attempts more regular (coefficient of variation
-  1/sqrt(Shape)). Neighbours changed by the same reaction restart together,
-  which gives local synchrony (`models/excitable.pl`).
-* Mean defaults to `1/(deg * M_s)`, where M_s bounds the total hazard of the
-  state X against any neighbour, computed per state (or per top-level
-  alternative of the type when enumerating its states would exceed the
-  compile budget). An explicit Mean must be at most `1/(deg * M_alt)`, the
-  alternative's bound, so firing probabilities stay at most 1. The compiler records, per
-  topology, whether every class satisfies this, and the runtime refuses the
-  others.
+* Averaged over a gamma interval a ring fires with probability
+  1 − (1 + R × Mean / Shape)^(−Shape): Mean × R to first order, so snapshots
+  recover the Markov chain as Mean → 0, and the probability saturates
+  smoothly as R grows. With exponential snapshots (Shape 1) at rate Λ a
+  cell decays as (Λe^(−Rt) − Re^(−Λt)) / (Λ − R): the shown state lags the
+  chain by up to one interval.
+* Larger shapes make a cell's snapshots more regular (coefficient of
+  variation 1/sqrt(Shape)). Neighbours changed by the same reaction restart
+  together, which gives local synchrony (`models/excitable.pl`).
+* `clock(X, Shape)` takes Mean = `1/(deg * M_s)`, where M_s bounds the total
+  hazard of the state X against any neighbour, computed per state (or per
+  top-level alternative when enumerating its states would exceed the
+  compile budget). Any positive Mean is allowed.
+* A ring enumerates the cell's outcomes over every bond with their actual
+  rates (indicators and time evaluated) and fires one, so only the outcome
+  that fires has its side effects, and a ring is one pass over the bonds:
+  its cost has a fixed worst case. States with no clock declared attempt
+  once per ring at their bound (thinning), which is the Markov chain
+  exactly; kernel switching uses them.
 
 The kernel for clocked models is event-driven. Next attempt times sit in a
 fixed-size 4-ary tree of minima, stored as one implicit array: node 0 is the
@@ -1102,21 +1113,15 @@ from its mask, and a spike coefficient gated by a key acts only where the key
 is active. Build such a rate with `=` (`R = 5 * G`), not `is`, as with
 `basis/2`.
 
-A clocked player steps as regularly as its clock. When a clock's declared
-mean is longer than the rates allow, its class saturates: each ring
-enumerates the cell's outcomes over every bond with their actual rates
-(indicators and time evaluated), total Q, and fires one with probability
-mean × rate / max(1, mean × Q), so only the outcome that fires has its side
-effects. In `models/test/clocked_keys.pl` the clock rings ten times a
-second (`clock(me, 30, 0.1)`) and a held arrow at rate 10 steps on every
-ring: 30 steps in 3 s with a coefficient of variation of 0.17, the clock's
-own; idle at 0.5 a bond, a fifth of the rings step; two arrows held split
-the rings between them (`tests/test_clock_sat.mjs`). Whether a class can
-saturate is decided at compile time from the sum of its bonds' bounds: with
-`r/6` each direction has its own bound, and the ordinary ring picks a bond
-in proportion to it, so a walker that moves only along its heading at rate
-10 under `clock(w(_), 30, 0.1)` never saturates and steps on every ring
-without enumerating (`models/test/clocked_heading.pl`).
+A clocked player steps as regularly as its clock. In
+`models/test/clocked_keys.pl` the clock rings ten times a second
+(`clock(me, 30, 0.1)`) and a held arrow at rate 50 makes a ring step with
+probability 1 − (1 + 50 × 0.1 / 30)^(−30) = 0.99: 30 steps in 3 s with a
+coefficient of variation of 0.17, the clock's own; idle at 0.5 a bond
+(R = 2), 18% of the rings step; two arrows held split the rings between
+them (`tests/test_clock_sat.mjs`, which also checks a walker moving only
+along its heading, `models/test/clocked_heading.pl`, and that the worst
+event stays within the certificate).
 
 Reactions affect terminals through four side effects, recorded in the proof
 like any other part of an outcome's identity. When the outcome fires on
