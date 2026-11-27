@@ -54,8 +54,12 @@ export class Simulation {
     // held, bit k + 16 key k tapped and latched; meta.indicators.keys)
     if (this.meta.indicators) { this.kappaPtr = Math.ceil(need / 8) * 8; need = this.kappaPtr + 4 * w * h; }
     if (this.meta.cursors) { this.curPtr = Math.ceil(need / 8) * 8; need = this.curPtr + 4 * w * h; }
+    // saturating clocks: a ring buffer of 4096 outcomes (24 bytes each), then
+    // a total per direction, its address in the module's slot
+    if (this.meta.clocks && this.meta.clocks.ring_slot) { this.ringPtr = Math.ceil(need / 8) * 8; need = this.ringPtr + 24 * 4096 + 8 * 64; }
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
+    if (this.ringPtr) new Uint32Array(this.x.memory.buffer, this.meta.clocks.ring_slot, 1)[0] = this.ringPtr;
     if (this.meta.indicators) {
       new Uint32Array(this.x.memory.buffer, this.meta.indicators.slot, 1)[0] = this.kappaPtr;
       new Uint32Array(this.x.memory.buffer, this.kappaPtr, w * h).fill(0);
@@ -79,6 +83,10 @@ export class Simulation {
         const mean = c.mean ?? (c.alt_bound > 0 ? 1 / (this.deg * c.alt_bound) : Infinity);
         f[(base + 32 * k) / 8] = mean === Infinity ? 0 : 1 / (this.deg * mean);
         f[(base + 32 * k) / 8 + 1] = mean;
+        // a mean too long for the class's bound saturates: its rings
+        // enumerate every bond and fire with probability min(1, mean * total)
+        new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 20) / 4] =
+          this.meta.clocks.ring_slot && mean !== Infinity && mean * this.deg * c.alt_bound > 1 + 1e-12 ? 1 : 0;
       });
       this.clocksReady = false;
     }

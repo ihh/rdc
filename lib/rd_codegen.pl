@@ -172,13 +172,23 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   Ind == true -> KSlot is (End1a + 7) // 8 * 8, End1 is KSlot + 8
     ;   KSlot = 0, End1 = End1a ),
     nb_setval(rd_kappa_slot, KSlot),
+    % saturating clocks: a class with an explicit mean may have rings whose
+    % outcomes' total rate exceeds 1/mean; such a ring enumerates every bond's
+    % outcomes with their actual rates (an i32 slot holding the address of
+    % the runtime's ring buffer) and fires through attempt in exact mode (the
+    % global after the cursor globals, set while it runs)
+    (   ClockSpec1 = clocks(_, SatCls, _), member(cl(_, SatM, _), SatCls), SatM \== default
+    ->  RSlot is (End1 + 7) // 8 * 8, End1r is RSlot + 8,
+        ( CursorFx == false, Ind == false -> GX = 37 ; GX = 39 ), nb_setval(rd_exact_global, GX)
+    ;   RSlot = 0, End1r = End1, nb_setval(rd_exact_global, none) ),
+    nb_setval(rd_ring_slot, RSlot),
     % site reactions: an i32 per state code (its increment of a row index:
     % rd_site), then rows of Omax (f64 rate, i64 new state) per (code, counts)
     % and, for coefficients on a spike basis, rows of them likewise (sweep/2)
     (   nb_getval(rd_site, site(SPats, SK1, SIncs, SRows, SOmax, _, SSpike, SInds)-_)
     ->  CT = ct(SW, _, _), NCodes is 1 << SW, length(SPats, SNP), SK2 is (SK1 + 1) ** SNP,
         length(SInds, SNI), SNC is 1 << SNI, nb_setval(rd_site_inds, SInds),
-        SiteBits is (End1 + 7) // 8 * 8, SiteRows is (SiteBits + 4 * NCodes + 7) // 8 * 8,
+        SiteBits is (End1r + 7) // 8 * 8, SiteRows is (SiteBits + 4 * NCodes + 7) // 8 * 8,
         findall(B, ( between(0, NCodes, C0), C0 < NCodes, ( memberchk(C0-Inc, SIncs) -> true ; Inc = 0 ),
                      u32_le(Inc, Bs4), member(B, Bs4) ), SBitBytes),
         site_rows_bytes(NCodes, SK1, SNP, SNC, SRows, SOmax, SRowBytes), length(SRowBytes, NR1),
@@ -190,7 +200,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         ( SRows == [] -> nb_setval(rd_site_layout, none) ; nb_setval(rd_site_layout, sl(SiteBits, SiteRows, SK2, SOmax)) ),
         ( SSpike = spike(_, _, POmax1) -> nb_setval(rd_sweep_layout, sl(SiteBits, SpikeRows, SK2, POmax1)) ; nb_setval(rd_sweep_layout, none) ),
         SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes), data(SpikeRows, PRowBytes)]
-    ;   End = End1, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []) ),
+    ;   End = End1r, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []) ),
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -264,7 +274,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               func([i64,i64],[f64]), func([i32,i32],[i32]) ],
     next_instrs(NextBody),
     Funcs = [ fn(0, [i64], NextBody),
-              fn(1, [i32,i32,i32,f64,i32], AttemptBody),
+              fn(1, [i32,i32,i32,f64,i32,f64], AttemptBody),
               fn(2, [i32,i32,i32,i32,i32,i32,i32,f64], EnumBody),
               fn(3, RunLocals, RunBody),
               % configure(w, h, topology); also lays out the clock event tree
@@ -363,9 +373,11 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 % 35: stop time of the event-driven kernels (set_stop)
                 global(f64, true, f64_const(inf)),
                 % 36: base of the direct kernel's bond totals
-                global(i32, true, i32_const(0)) | MoveGlobals ],
+                global(i32, true, i32_const(0)) | MoveGlobals1 ],
     % 37, 38: the sites of the attempt being fired (only with move/1)
     ( CursorFx == false, Ind == false -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
+    % 37 or 39: exact mode of attempt (saturating clocks)
+    ( nb_getval(rd_exact_global, none) -> MoveGlobals1 = MoveGlobals ; append(MoveGlobals, [global(i32, true, i32_const(0))], MoveGlobals1) ),
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -701,11 +713,13 @@ unit_pieces(Mode, pu(U, RB, TB, OB, Stride, MR), Pieces) :-
 % selection, fire with probability r(now)/U (thinning), else nothing happens.
 % enumerate: report r(now). (attempt local 7 / enumerate local 8: expression)
 timed_pieces(attempt, pieces(P, LP, Fire, Post), pieces(P, LP, Fire1, Post)) :-
-    Thin = [ local_get(4), i32_load(28), local_tee(7),
+    Thin0 = [ local_get(4), i32_load(28), local_tee(7),
              if([ local_get(7), global_get(9), call(23),
                   call(0), i64_const(11), i64_shr_u, f64_convert_i64_u,
                   f64_const(1.1102230246251565e-16), f64_mul, local_get(4), f64_load(0), f64_mul,
                   f64_le, if([ i32_const(0), return ]) ]) ],
+    % (in exact mode the walk used the actual rates: no thinning)
+    ( nb_getval(rd_exact_global, GX), GX \== none -> Thin = [global_get(GX), i32_eqz, if(Thin0)] ; Thin = Thin0 ),
     append(Thin, Fire, Fire1).
 timed_pieces(enumerate, pieces(P, LP, Fire, Post), pieces(P, LP1, Fire, Post)) :-
     Old = [ local_get(7), local_get(4), f64_load(0), f64_store(0) ],
@@ -745,9 +759,18 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
         append(RIss, RIs),
         append([local_get(4), f64_load(0)], RIs, Rate)
     ;   Total = [ local_get(3), i32_const(3), i32_shl, f64_load(TB) ],
-        Rate = [ local_get(4), f64_load(0) ] ),
-    append([ [local_get(2)], Total, [ local_tee(6),
-             f64_ge, if([ local_get(2), local_get(6), f64_sub, local_set(2), br(1) ]) ] ], Skip),
+        (   Mode == attempt, unit_timed(U), \+ vector_unit(U), nb_getval(rd_exact_global, GX), GX \== none
+        ->  % exact mode (a saturating clock's ring): the actual rate r(now)
+            % of a thinned outcome (local 8), and no skip by the row's bound
+            Rate = [ local_get(4), f64_load(0), local_set(8),
+                     global_get(GX), if([ local_get(4), i32_load(28), local_tee(7),
+                                          if([ local_get(7), global_get(9), call(23), local_set(8) ]) ]),
+                     local_get(8) ],
+            NoSkip = [global_get(GX), i32_eqz, i32_and]
+        ;   Rate = [ local_get(4), f64_load(0) ], NoSkip = [] ) ),
+    ( var(NoSkip) -> NoSkip = [] ; true ),
+    append([ [local_get(2)], Total, [ local_tee(6), f64_ge ], NoSkip,
+             [ if([ local_get(2), local_get(6), f64_sub, local_set(2), br(1) ]) ] ], Skip),
     ( Mode == attempt -> Pre = Skip ; Pre = [] ),
     append([TA, TBi, KI, [local_set(3)], Pre, Row], Prefix),
     Advance = [ local_get(4), i32_const(Stride), i32_add, local_set(4), br(0) ],
@@ -2320,16 +2343,21 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
     ;   Dir = [ local_get(9), i64_const(0xFFFFFFFF), i64_and, global_get(3), i64_extend_i32_u, i64_mul,
                 i64_const(32), i64_shr_u, i32_wrap_i64, local_set(3) ] ),
     dirb(3, DB3),
+    FireTail = [ if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
+                      local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
+                      local_get(8), i32_const(1), i32_add, local_set(8),
+                      i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ]) ],
     append([ Dir, Nb, GB, [local_set(7)],
              [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15),
                local_get(6), local_get(7) ], DB3, [
                local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
                f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
-               call(1),
-               if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
-                    local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
-                    local_get(8), i32_const(1), i32_add, local_set(8),
-                    i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ]) ] ], Main),
+               call(1) ], FireTail ], Plain),
+    (   nb_getval(rd_exact_global, GX), GX \== none
+    ->  sat_ring(GridOff, ClsBase, GX, Nb, GB, DB3, FireTail, Sat),
+        ClsFlag is ClsBase + 20,
+        Main = [ local_get(6), call(12), i32_const(5), i32_shl, i32_load(ClsFlag), if(Sat, Plain) ]
+    ;   Main = Plain ),
     append([ [ call(14), local_tee(2),
                i32_const(3), i32_shl, global_get(6), i32_add, f64_load(0), local_tee(15),
                % the next event is past the stop time (global 35, +inf unless
@@ -2354,6 +2382,47 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
         append([ [i32_const(0), global_set(5)], Exit, StepI, Record, [br(0)] ], Step)
     ;   append([ Exit, StepPlain, [br(0)] ], Step) ),
     Body = [ block([loop(Step)]), local_get(8) ].
+
+% A saturating clock's ring (its class's flag, set by the runtime when
+% mean * deg * bound > 1): every bond's outcomes are enumerated with their
+% actual rates into the ring buffer, giving each bond's total T_d (kept after
+% the buffer's 4096 outcomes) and their sum S; with u uniform on
+% [0, max(S, 1/mean)), the ring fires when u < S, on the bond where u falls,
+% through attempt in exact mode (actual rates, no thinning), so outcome o
+% fires with probability mean * r_o / max(1, mean * S), and only the outcome
+% that fires has its effects. Locals: 3 the direction, 4 the neighbour,
+% 7 its state, 13 the outcome count, 14 a counter (reset), 16 S, 17 T_d,
+% 18 u.
+sat_ring(GridOff, ClsBase, GX, Nb, GB, DB3, FireTail, Sat) :-
+    nb_getval(rd_ring_slot, RS), MeanOff is ClsBase + 8,
+    Buf = [i32_const(RS), i32_load(0)],
+    TotAddr = [ i32_const(RS), i32_load(0), i32_const(98304), i32_add, local_get(3), i32_const(3), i32_shl, i32_add ],
+    ( nb_getval(rd_cursor_fx, true) -> Src = [local_get(2), global_set(37)]
+    ; nb_getval(rd_indicators, true) -> Src = [local_get(2), global_set(37)] ; Src = [] ),
+    append([ [ local_get(14), local_get(13), i32_ge_u, br_if(1), local_get(17) ], Buf,
+             [ local_get(14), i32_const(24), i32_mul, i32_add, f64_load(0), f64_add, local_set(17),
+               local_get(14), i32_const(1), i32_add, local_set(14), br(0) ] ], SumLoop),
+    append([ Nb, GB, [local_set(7)], Src, [local_get(6), local_get(7)], DB3, Buf, [ call(2), local_set(13),
+             f64_const(0.0), local_set(17), i32_const(0), local_set(14),
+             block([loop(SumLoop)]) ],
+             TotAddr, [ local_get(17), f64_store(0),
+             local_get(16), local_get(17), f64_add, local_set(16),
+             local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], BondBody),
+    append([ [ f64_const(0.0), local_set(16), i32_const(0), local_set(3),
+               block([loop([ local_get(3), global_get(3), i32_ge_u, br_if(1) | BondBody ])]),
+               i32_const(0), local_set(14),
+               % u on [0, max(S, 1/mean))
+               local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul,
+               local_get(16), f64_const(1.0), local_get(6), call(12), i32_const(5), i32_shl, f64_load(MeanOff), f64_div,
+               f64_max, f64_mul, local_tee(18), local_get(16), f64_lt,
+               if([ i32_const(0), local_set(3),
+                    block([loop([ local_get(3), global_get(3), i32_ge_u, br_if(1) | Walk ])]) ]) ] ], Sat),
+    append([ TotAddr, [ f64_load(0), local_tee(17), local_get(18), f64_gt,
+             if(Chosen),
+             local_get(18), local_get(17), f64_sub, local_set(18),
+             local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], Walk),
+    append([ Nb, GB, [local_set(7), i32_const(1), global_set(GX), local_get(6), local_get(7)], DB3,
+             [ local_get(18), call(1), i32_const(0), global_set(GX) ], FireTail, [ br(2) ] ], Chosen).
 
 profile_record(ProfOff, Record) :-
     prof_bins(NB), Max is NB - 1, SumOff is ProfOff + 4*NB, MaxOff is SumOff + 8,
@@ -2386,11 +2455,14 @@ clock_cost_parts(Fns, Fixed, PerLevel) :-
     PerLevel is CNL + 2*CUL.
 
 clock_meta(none, null) :- !.
-clock_meta(cp(_, _, Classes, _, _), _{ classes: Cs, valid: V }) :-
+clock_meta(cp(_, _, Classes, _, _), _{ classes: Cs, valid: V, ring_slot: RS }) :-
     findall(_{shape: S, mean: MJ, alt_bound: B},
             ( member(cl(S, M, B), Classes), ( M == default -> MJ = null ; MJ = M ) ), Cs),
     nb_getval(rd_world_degree, Deg),
-    (   forall(( member(cl(_, M, B), Classes), M \== default ), M * Deg * B =< 1.0 + 1e-12 )
+    % (a class whose mean is too long saturates: its rings enumerate, sat_ring)
+    nb_getval(rd_ring_slot, RS),
+    (   RS > 0 -> V = true
+    ;   forall(( member(cl(_, M, B), Classes), M \== default ), M * Deg * B =< 1.0 + 1e-12 )
     ->  V = true ; V = false ).
 
 %% ---------------------------------------------------------------------------

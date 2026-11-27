@@ -977,6 +977,17 @@ from its mask, and a spike coefficient gated by a key acts only where the key
 is active. Build such a rate with `=` (`R = 5 * G`), not `is`, as with
 `basis/2`.
 
+A clocked player steps as regularly as its clock. When a clock's declared
+mean is longer than the rates allow, its class saturates: each ring
+enumerates the cell's outcomes over every bond with their actual rates
+(indicators and time evaluated), total Q, and fires one with probability
+mean × rate / max(1, mean × Q), so only the outcome that fires has its side
+effects. In `models/test/clocked_keys.pl` the clock rings ten times a
+second (`clock(me, 30, 0.1)`) and a held arrow at rate 10 steps on every
+ring: 30 steps in 3 s with a coefficient of variation of 0.17, the clock's
+own; idle at 0.5 a bond, a fifth of the rings step; two arrows held split
+the rings between them (`tests/test_clock_sat.mjs`).
+
 Reactions affect terminals through four side effects, recorded in the proof
 like any other part of an outcome's identity. When the outcome fires on
 sites (i, j): `gain(Meter, N)` adds N to the meter of the terminal whose

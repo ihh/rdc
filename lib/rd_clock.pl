@@ -25,7 +25,11 @@ Mean defaults to 1/(deg * M_alt), where M_alt bounds the total hazard of any
 cell in X's top-level alternative (so attempts are as frequent as the rates
 allow). An explicit Mean must satisfy  Mean <= 1/(deg * M_alt)  so that the
 firing probabilities are at most 1; the compiler records, per topology,
-whether every class satisfies this, and the runtime refuses the others.
+whether every class satisfies this. A class whose explicit Mean is longer
+saturates: each of its rings enumerates every bond's outcomes with their
+actual rates (indicators and time evaluated), total Q, and fires outcome o
+with probability Mean * r_o / max(1, Mean * Q), so a held key at rate 1/Mean
+steps on every ring (rd_codegen, sat_ring).
 
 Like dir/3, the first answer in clause order wins and the absence of an
 answer means clock(X, 1, default). The compiled form is
