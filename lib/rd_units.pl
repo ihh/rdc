@@ -388,16 +388,21 @@ link_candidate(ct(_, TagW, Alts), Comps, Key, Prog, C, D, l(I, Dst, DO), OutV, R
     nth0(I, Comps, k(_, _, W, R, St, id)),
     V is (Key // St) mod R,
     member(Dst-Bits, [c-C, d-D]),
-    \+ ( member(cp(_,_,_,Dst,O0), Prog), O0 < TagW ),       % tag itself copied
+    \+ ( written(Prog, Dst, O0, _), O0 < TagW ),            % tag itself copied
     TM is (1 << TagW) - 1, AI is Bits /\ TM, nth0(AI, Alts, alt(_, Fs, _)),
     member(fld(_, FOff, sub(SubCT)), Fs), ct_w(SubCT, W),
     DO is TagW + FOff,
-    \+ ( member(cp(_,_,W2,Dst,O2), Prog), O2 < DO + W, DO < O2 + W2 ),
+    \+ ( written(Prog, Dst, O2, W2), O2 < DO + W, DO < O2 + W2 ),
     Mask is (1 << W) - 1,
     OutV is (Bits >> DO) /\ Mask,
     RelV is OutV - V.
 
 ct_w(ct(W,_,_), W).
+
+% the bits of an output a program writes from an input: copies, and computed
+% copies (carried ports)
+written(Prog, Dst, O, W) :- member(cp(_,_,W,Dst,O), Prog).
+written(Prog, Dst, O, W) :- member(mp(_,_,_,Dst,O,W,_), Prog).
 
 % NP: the number of programs before relinking; New-K: the new programs
 % (newest first) and how many

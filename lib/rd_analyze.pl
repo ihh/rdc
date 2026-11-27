@@ -70,6 +70,7 @@ analyze_clauses(Model, Opts, RCs, ir(CT, W, Cases, Bound, stats(NCases, TotalEnt
     opt(Opts, max_width, 64, MaxW),
     ( W =< MaxW -> true ; rd_error(state_encoding_too_wide, bits(W, MaxW)) ),
     model_time_bases(Model, TBs), nb_setval(rd_time_bases, TBs),
+    ( model_world(Model, world(_, _, WOffs, _)) -> nb_setval(rd_world_offs, WOffs) ; nb_setval(rd_world_offs, []) ),
     length(RCs, NRC),
     findall(Case, ( nth1(IRC, RCs, RC), rd_progress(clauses, IRC, NRC), traced_clause(Model, Opts, CT, RC, Case) ), Cases0),
     number_cases(Cases0, 0, Cases),
@@ -187,13 +188,25 @@ head_description(PA, PB, PC, PD, PR, Names, Desc) :-
     format(atom(Desc), '~W', [H2, [quoted(true), numbervars(true)]]).
 
 %% classify(+Recs, +Body, +Rate, +C, +D, -KeyRecs, -PassRecs)
+% carry/2 ('$rd_carry'/7) reads the ports of its input states only to move
+% them to an output: a field it carries and the body does not otherwise use
+% is passed through (a computed copy, '$cmap'), not a key, so that port
+% fields do not multiply the tables.
 classify(Recs, Body, PR, PC, PD, KeyRecs, PassRecs) :-
-    term_variables(Body-PR, BodyVars),
-    term_variables(PC-PD, OutVars),
+    carry_free(Body, Body1, CarryIns),
+    term_variables(Body1-PR, BodyVars),
+    term_variables(PC-PD-CarryIns, OutVars),
     foldl(rec_vars_acc, Recs, [], AllInVarsRev),
     classify_recs(Recs, AllInVarsRev, BodyVars, OutVars, KeyRecs, PassRecs).
 
 rec_vars_acc(R, Acc, Acc2) :- rec_vars(R, Vs), append(Vs, Acc, Acc2).
+
+carry_free(G, G, []) :- var(G), !.
+carry_free((X, Y), (X1, Y1), Is) :- !, carry_free(X, X1, I1), carry_free(Y, Y1, I2), append(I1, I2, Is).
+carry_free((X ; Y), (X1 ; Y1), Is) :- !, carry_free(X, X1, I1), carry_free(Y, Y1, I2), append(I1, I2, Is).
+carry_free((X -> Y), (X1 -> Y1), Is) :- !, carry_free(X, X1, I1), carry_free(Y, Y1, I2), append(I1, I2, Is).
+carry_free(G, true, [A-B]) :- compound(G), G = '$rd_carry'(_, _, A, B, _, _, _), !.
+carry_free(G, G, []).
 
 classify_recs([], _, _, _, [], []).
 classify_recs([R|Rs], AllIn, BodyVars, OutVars, Keys, Pass) :-
@@ -295,7 +308,8 @@ process_rows([Key-Outs|T], CT, PassRecs, Where, [Key-Os|Rows], CopySets, Demote)
 zero_rate(o(_,_,R,_)) :- rate_ub(R, U), U =:= 0.
 rate_first(o(C,D,R,G), o(R,C,D,G)).
 
-process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs0), Os-(CS-Dm), [o(Cb,Db,Rate,Gs)|Os]-(CS2-Dm2)) :-
+process_outcome(CT, PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs00), Os-(CS-Dm), [o(Cb,Db,Rate,Gs)|Os]-(CS2-Dm2)) :-
+    maplist(bondsym_located(PVs, PassRecs), Gs00, Gs0),
     (   maplist(=('$t'), TVs) -> true
     ;   rd_error(time_variable_bound_in_body, clause(I, Line, Desc)) ),
     (   ( sub_term(X, PC-PD), X == '$t' ) -> rd_error(time_in_output, clause(I, Line, Desc)) ; true ),
@@ -313,6 +327,14 @@ process_outcome(CT, _PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs0),
         term_variables(PC-PD, OVs2),
         findall(K, (nth0(K, PVs, V), member_eq(V, OVs2)), Ks),
         Cb = 0, Db = 0, CS2 = CS, append(Ks, Dm, Dm2) ).
+
+% a carried bond whose direction is a pass-through field: the field's place
+% (bondsym(From, Src, Off, FieldCT, End, To, M, Kind))
+% (PVs: the outcome's pass-through variables, copied with it by findall)
+bondsym_located(PVs, PassRecs, bondsym(From, V, End, To, M, Kind), bondsym(From, Src, Off, FCT, End, To, M, Kind)) :- !,
+    (   nth0(K, PVs, V1), V1 == V, nth0(K, PassRecs, whole(_, Src, Off, FCT)) -> true
+    ;   rd_error(carried_port_not_a_field, bondsym(From, End, To)) ).
+bondsym_located(_, _, G, G).
 
 % sinusoidal/3 is expanded to a cosine first
 rate_value(PR0, Where, PA, PB, Rate) :-
@@ -350,6 +372,10 @@ rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
 %  cp(VarIndex, Dst, DstOff, DstCT).
 encode_out(CT, T, PVs, Off, Dst, 0, [cp(K, Dst, Off, CT)]) :- var(T), !,
     nth0(K, PVs, V), V == T, !.
+% a carried port: the input field V through the direction map of carry/2
+encode_out(CT, T, PVs, Off, Dst, 0, [mp(K, Dst, Off, CT, map(From, To, M))]) :-
+    compound(T), T = '$cmap'(V, From, To, M), !,
+    nth0(K, PVs, V1), V1 == V, !.
 encode_out(ct(_, TagW, Alts), T, PVs, Off, Dst, Bits, Copies) :-
     nth0(I, Alts, Alt),
     copy_term(Alt, alt(S, Fs, _)),
@@ -369,17 +395,24 @@ encode_field(PVs, Off, TagW, Dst, fld(Hs, FOff, FT), B0-C0, B-C) :-
 % each copy must preserve type (identical value set, identical encoding).
 consistent_copies([], _, [], []) :- !.
 consistent_copies([First|Rest], PassRecs, Copies, Bad) :-
-    maplist([cp(K,D,O,_),cp(K,D,O)]>>true, First, FirstKey),
+    maplist(copy_key, First, FirstKey),
     findall(K, ( member(Other, Rest),
-                 maplist([cp(K1,D1,O1,_),cp(K1,D1,O1)]>>true, Other, OtherKey),
+                 maplist(copy_key, Other, OtherKey),
                  OtherKey \== FirstKey,
-                 ( member(cp(K,_,_), FirstKey) ; member(cp(K,_,_), OtherKey) ) ), Bad1),
+                 ( member(C, FirstKey) ; member(C, OtherKey) ), arg(1, C, K) ), Bad1),
     findall(K, ( member(cp(K,_,_,DstCT), First), nth0(K, PassRecs, whole(_,_,_,SrcCT)),
                  \+ SrcCT =@= DstCT ), Bad2),
     append(Bad1, Bad2, Bad0), sort(Bad0, Bad),
-    findall(cp(Src, SOff, W, Dst, DOff),
-            ( member(cp(K, Dst, DOff, _), First), nth0(K, PassRecs, whole(_, Src, SOff, SCT)),
-              ct_width(SCT, W) ), Copies).
+    findall(Cp, ( member(C0, First), located_copy(C0, PassRecs, Cp) ), Copies).
+copy_key(cp(K, D, O, _), cp(K, D, O)).
+copy_key(mp(K, D, O, _, Map), mp(K, D, O, Map)).
+located_copy(cp(K, Dst, DOff, _), PassRecs, cp(Src, SOff, W, Dst, DOff)) :-
+    nth0(K, PassRecs, whole(_, Src, SOff, SCT)), ct_width(SCT, W).
+% a computed copy: the source field's code through a table of 16 four-bit
+% entries packed in an i64 (15: the outcome cannot happen)
+located_copy(mp(K, Dst, DOff, DCT, Map), PassRecs, mp(Src, SOff, W, Dst, DOff, DW, Packed)) :-
+    nth0(K, PassRecs, whole(_, Src, SOff, SCT)), ct_width(SCT, W), ct_width(DCT, DW),
+    port_map_table(SCT, DCT, Map, Packed).
 
 %% ---------------------------------------------------------------------------
 %% Uniformization bound M >= max over (A,B) of the total outgoing hazard
@@ -558,3 +591,35 @@ print_ir_summary(ir(CT, W, Cases, Bound, stats(NC, Entries, Outs))) :-
              format('      key ~w  table ~D (~D nonempty)  max outcomes/row ~w  copies ~w~n',
                     [KN, Size, NR, MaxL, NCp]),
              ( DN == [] -> true ; format('      demoted to key: ~w~n', [DN]) ) )).
+
+%% Carried ports: the direction maps of carry/2 ---------------------------
+%
+% A carried bond's partner sits at the source cell plus the old direction
+% D0; seen from the cell that receives the bond it is at D0 + pos(From) -
+% pos(To), which must be a direction D1 the receiving port can hold, and
+% must not be either cell of the pair. port_map_table(SrcCT, DstCT, Map, P):
+% for each code of the source field, the code of the destination field (4
+% bits each, 15 where the outcome cannot happen), packed in P. null stays
+% null.
+port_map_table(SCT, DCT, map(From, To, M), Packed) :-
+    nb_getval(rd_world_offs, Offs),
+    ct_width(SCT, SW), ct_width(DCT, DW),
+    ( SW =< 4, DW =< 4 -> true ; rd_error(port_field_too_wide, widths(SW, DW)-'a carried port field may use at most 4 bits') ),
+    NS is 1 << SW, NS1 is NS - 1,
+    findall(E, ( between(0, NS1, C),
+                 (   catch(decode(SCT, C, V), _, fail)
+                 ->  ( carried_value(V, From, To, M, Offs, V1), catch(encode(DCT, V1, E0), _, fail) -> E = E0 ; E = 15 )
+                 ;   E = 15 ) ), Es),
+    foldl([E, I-P0, I1-P1]>>(P1 is P0 \/ (E << (4 * I)), I1 is I + 1), Es, 0-0, _-P1),
+    length(Es, N), N1 is 16 - N, Fill is ((1 << (4 * N1)) - 1) << (4 * N),
+    Packed is P1 \/ Fill.
+
+carried_value(null, _, _, _, _, null) :- !.
+carried_value(D0, From, To, M, Offs, D1) :-
+    integer(D0), nth0(D0, Offs, d(OX, OY)), nth0(M, Offs, d(MX, MY)),
+    side_xy(From, MX, MY, FX, FY), side_xy(To, MX, MY, TX, TY),
+    PX is FX + OX, PY is FY + OY,
+    \+ ( PX =:= 0, PY =:= 0 ), \+ ( PX =:= MX, PY =:= MY ),
+    VX is PX - TX, VY is PY - TY, nth0(D1, Offs, d(VX, VY)), !.
+side_xy(home, _, _, 0, 0).
+side_xy(neighbour, MX, MY, MX, MY).

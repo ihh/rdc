@@ -192,15 +192,19 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % bonds: the back-port table and the port descriptors (lib/rd_bond.pl),
     % read by the partner fix-up of an outcome that carries a bond
     ( memberchk(bonds(BondSpec), Opts) -> true ; BondSpec = none ),
-    (   BondSpec = bonds(_, BondTBytes, BondDBytes, _),
-        \+ \+ ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)), member(P, Progs), member(bondfix(_,_,_,_,_), P) )
+    ( memberchk(world(world(_, BondK, BondOffs, _)), Opts) -> true ; BondK = 4, BondOffs = [d(1,0),d(0,1),d(-1,0),d(0,-1)] ),
+    nb_setval(rd_bond_offs, BondOffs),
+    (   BondSpec = bonds(layout(BTagW, BMaxP, BAlt, BDesc, BNDesc, BCompat, BLegal), BKinds),
+        \+ \+ ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)), member(P, Progs), bond_prog(P) )
     ->  BondFx = true,
-        BondT is (End1r + 7) // 8 * 8, length(BondTBytes, NBT), BondD is (BondT + NBT + 7) // 8 * 8,
-        length(BondDBytes, NBD), End1b is BondD + NBD,
-        BondData = [data(BondT, BondTBytes), data(BondD, BondDBytes)]
-    ;   BondFx = false, BondT = 0, BondD = 0, End1b = End1r, BondData = [] ),
-    ( memberchk(world(world(_, BondK, _, _)), Opts) -> true ; BondK = 4 ),
-    nb_setval(rd_bond_fx, BondFx), nb_setval(rd_bond_layout, bl(BondT, BondD, BondK)),
+        BondA is (End1r + 7) // 8 * 8, length(BAlt, N1), BondD is (BondA + N1 + 7) // 8 * 8,
+        length(BDesc, N2), BondC is BondD + N2, length(BCompat, N3), BondL is BondC + N3,
+        length(BLegal, NLegal), End1b is BondL + NLegal,
+        BondData = [data(BondA, BAlt), data(BondD, BDesc), data(BondC, BCompat), data(BondL, BLegal)],
+        length(BKinds, BNK), BKindOff is BondD + (BNDesc + 1) * (BondK + 2) * 8,
+        nb_setval(rd_bond_layout, bl(BondK, BTagW, BMaxP, BondA, BondD, BKindOff, BondC, BNK, BKinds, BondL, NLegal))
+    ;   BondFx = false, End1b = End1r, BondData = [] ),
+    nb_setval(rd_bond_fx, BondFx),
     % site reactions: an i32 per state code (its increment of a row index:
     % rd_site), then rows of Omax (f64 rate, i64 new state) per (code, counts)
     % and, for coefficients on a spike basis, rows of them likewise (sweep/2)
@@ -294,12 +298,18 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     next_instrs(NextBody),
     % (the partner fix-up's locals follow the attempt's own: 9 site, 10
     % direction, 11 partner, 12 shear, 13 x, 14 y, 15 dbase, 16 scratch, 17
-    % the partner's state)
-    (   BondFx == true -> AttemptLocals = [i32,i32,i32,f64,i32,f64, i32,i32,i32,i32,i32,i32,i32,i32, i64]
+    % the partner's state, 18 its port's descriptor, 19 its new state (and
+    % a computed copy's value), 20 the direction the partner points back,
+    % 21 the one it will point)
+    (   BondFx == true -> AttemptLocals = [i32,i32,i32,f64,i32,f64, i32,i32,i32,i32,i32,i32,i32,i32, i64, i32, i64, i32, i32]
     ;   AttemptLocals = [i32,i32,i32,f64,i32,f64] ),
+    % (enumerate: a computed copy uses local 19 there too, and an outcome
+    % that cannot happen ends the enumeration)
+    (   BondFx == true -> EnumLocals = [i32,i32,i32,i32,i32,i32,i32,f64, i32,i32,i32,i32,i32,i32,i32,i32, i64]
+    ;   EnumLocals = [i32,i32,i32,i32,i32,i32,i32,f64] ),
     Funcs = [ fn(0, [i64], NextBody),
               fn(1, AttemptLocals, AttemptBody),
-              fn(2, [i32,i32,i32,i32,i32,i32,i32,f64], EnumBody),
+              fn(2, EnumLocals, EnumBody),
               fn(3, RunLocals, RunBody),
               % configure(w, h, topology); also lays out the clock event tree
               % after the grid (see tree_layout_instrs)
@@ -819,37 +829,118 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
 fire_attempt(Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
     gain_instrs(Copies, GI), all_gain_instrs(Copies, AI), unlatch_instrs(Copies, UI), remove_instrs(Copies, RI), swap_instrs(Copies, SI),
-    bondfix_instrs(Copies, BI),
+    bondfix_instrs(Copies, check, BC0), bondfix_instrs(Copies, write, BI),
+    ( memberchk(mp(_,_,_,_,_,_,_), Copies) -> legal_outputs_check(LC), append(LC, BC0, BC) ; BC = BC0 ),
     append([ [i32_const(0), local_get(4), i64_load(8)], CC,
              [i64_store(0), i32_const(0), local_get(4), i64_load(16)], CD,
-             [i64_store(8)], GI, AI, UI, RI, SI, BI, [i32_const(1), return] ], Body).
+             [i64_store(8)], BC, GI, AI, UI, RI, SI, BI, [i32_const(1), return] ], Body).
 
-% bondfix(From, D0, End, Back, New): a carried bond's partner, the
+% bondfix(From, D0, End, Back, New, Kind): a carried bond's partner, the
 % neighbour of From's site (home: global 37, neighbour: 38) in direction D0,
 % has its port of end End that points Back (toward From) rewritten to point
-% New (toward the cell that now holds the bond): its state is read, the
-% back-port table gives that port's descriptor (0: the partner does not
-% point back, and is left alone), and the field is replaced.
-bondfix_instrs(Copies, Is) :-
-    findall(I, ( member(bondfix(From, D0, End, Back, New), Copies), bondfix_one(From, D0, End, Back, New, I) ), Iss),
-    append(Iss, Is).
-bondfix_one(From, D0, End, Back, New, Is) :-
-    nb_getval(rd_bond_layout, bl(TOff, DOff, K)), nb_getval(rd_grid_off, GridOff),
+% New (toward the cell that now holds the bond). Its state is read and its
+% alternative's ports (from the tag) are tried in turn for one of end End
+% whose field holds Back; none: the partner does not point back, and is
+% left alone. First every fix-up is checked, before any effect: the port's
+% kind must meet Kind, and the partner's new state must be legal, else the
+% outcome does not happen (the attempt returns 0 and writes nothing). Then,
+% after the other effects, each is written.
+% bondsym(From, Src, Off, FieldCT, End, To, M, Kind): the same, with D0 the
+% value of an input field (a port passed through, rd_analyze): read when the
+% outcome fires (null: nothing to do), and Back and New found from it.
+bondfix_instrs(Copies, _, []) :- \+ bond_prog(Copies), !.
+bondfix_instrs(Copies, Pass, Is) :-
+    nb_getval(rd_bond_layout, bl(K, _, _, _, _, _, _, _, _, _, _)),
+    findall(I, ( member(bondfix(From, D0, End, Back, New, Kind), Copies),
+                 ( New == null -> NI = K ; NI = New ),          % (index K of the encodings is null)
+                 Dirs = [i32_const(D0), local_set(10), i32_const(Back), local_set(20), i32_const(NI), local_set(21)],
+                 bond_partner(Pass, From, End, Kind, P), append(Dirs, P, I) ), Iss),
+    findall([block(B)], ( member(bondsym(From, Src, Off, FCT, End, To, M, Kind), Copies),
+                          bondsym_dirs(From, Src, Off, FCT, To, M, Dirs),
+                          bond_partner(Pass, From, End, Kind, P), append(Dirs, P, B) ), Jss),
+    append(Iss, Is0), append(Jss, Js0), append(Is0, Js0, Is).
+
+% the directions of a carried port whose direction is an input field: D0
+% (local 10) decoded from the field's code, Back its opposite (20), New the
+% opposite of the carried direction (21); a null field leaves the block
+bondsym_dirs(From, Src, Off, FCT, To, M, Dirs) :-
+    nb_getval(rd_bond_layout, bl(K, _, _, _, _, _, _, _, _, _, _)),
+    nb_getval(rd_bond_offs, Offs),
+    ct_width(FCT, W), Mask is (1 << W) - 1, src_local(Src, L),
+    NC is 1 << W, NC1 is NC - 1,
+    findall(E, ( between(0, NC1, C), ( catch(decode(FCT, C, V), _, fail), integer(V) -> E = V ; E = 15 ) ), Dec),
+    K1 is K - 1,
+    findall(E, ( between(0, K1, D), opposite_dir(Offs, D, E) ), Opp),
+    findall(E, ( between(0, K1, D), ( carried_dir(Offs, From, To, M, D, D1), opposite_dir(Offs, D1, E0) -> E = E0 ; E = 15 ) ), New),
+    nibbles(Dec, PDec), nibbles(Opp, POpp), nibbles(New, PNew),
+    ( Off =:= 0 -> Sh = [] ; Sh = [i64_const(Off), i64_shr_u] ),
+    append([ [local_get(L)], Sh,
+             [ i64_const(Mask), i64_and, i32_wrap_i64, i32_const(2), i32_shl, local_set(16),
+               i64_const(PDec), local_get(16), i64_extend_i32_u, i64_shr_u, i32_wrap_i64, i32_const(15), i32_and, local_tee(10),
+               i32_const(15), i32_eq, br_if(0),
+               i64_const(POpp), local_get(10), i32_const(2), i32_shl, i64_extend_i32_u, i64_shr_u, i32_wrap_i64, i32_const(15), i32_and, local_set(20),
+               i64_const(PNew), local_get(10), i32_const(2), i32_shl, i64_extend_i32_u, i64_shr_u, i32_wrap_i64, i32_const(15), i32_and, local_tee(21),
+               i32_const(15), i32_eq, br_if(0) ] ], Dirs).
+opposite_dir(Offs, D, E) :- nth0(D, Offs, d(X, Y)), X1 is -X, Y1 is -Y, nth0(E, Offs, d(X1, Y1)), !.
+carried_dir(Offs, From, To, M, D0, D1) :-
+    nth0(D0, Offs, d(OX, OY)), nth0(M, Offs, d(MX, MY)),
+    ( From == home -> FX = 0, FY = 0 ; FX = MX, FY = MY ), ( To == home -> TX = 0, TY = 0 ; TX = MX, TY = MY ),
+    PX is FX + OX, PY is FY + OY, \+ ( PX =:= 0, PY =:= 0 ), \+ ( PX =:= MX, PY =:= MY ),
+    VX is PX - TX, VY is PY - TY, nth0(D1, Offs, d(VX, VY)), !.
+nibbles(Es, P) :- foldl([E, I-P0, I1-P1]>>(P1 is P0 \/ (E << (4 * I)), I1 is I + 1), Es, 0-0, _-P0), signed64(P0, P).
+
+% one partner fix-up, its directions already in locals 10 (D0), 20 (Back)
+% and 21 (New; K for null)
+bond_partner(Pass, From, End, Kind, Is) :-
+    nb_getval(rd_bond_layout, bl(K, TagW, MaxP, AOff, DOff, KindOff, COff, NK, Kinds, LOff, NLegal)), nb_getval(rd_grid_off, GridOff),
     ( From == home -> G = 37 ; G = 38 ),
     ( End == in -> E = 0 ; E = 1 ),
-    TwoK is 2 * K, Sel is Back * 2 + E, Stride is (K + 2) * 8,
-    ( New == null -> NI = K ; NI = New ), EncOff is DOff + 8 + 8 * NI,
+    TagMask is (1 << TagW) - 1, Slot2 is 2 * MaxP, Stride is (K + 2) * 8, Enc0 is DOff + 8,
+    ( nth0(KI, Kinds, Kind) -> true ; KI = -1 ),
     neighbour_code(Nb0), map_locals(Nb0, [3-10, 4-11, 5-12, 10-13, 11-14, 12-15, 13-16], Nb),
+    MaxP1 is MaxP - 1,
+    findall(SlotIs, ( between(0, MaxP1, J), A1 is AOff + 2 * J, A2 is A1 + 1,
+                      SlotIs = [ local_get(16), i32_load8_u(A1), local_tee(18),
+                                 if([ local_get(16), i32_load8_u(A2), i32_const(E), i32_eq,
+                                      if([ local_get(17), local_get(18), i32_const(Stride), i32_mul, i64_load(DOff), i64_and,
+                                           local_get(18), i32_const(Stride), i32_mul, local_get(20), i32_const(3), i32_shl, i32_add,
+                                           i64_load(Enc0), i64_eq,
+                                           br_if(2) ]) ]) ] ), SlotIss),
+    append(SlotIss, Slots),
+    % (the new state: the field replaced)
+    NewCode = [ local_get(17), local_get(18), i32_const(Stride), i32_mul, i64_load(DOff), i64_const(-1), i64_xor, i64_and,
+                local_get(18), i32_const(Stride), i32_mul, local_get(21), i32_const(3), i32_shl, i32_add, i64_load(Enc0),
+                i64_or, local_set(19) ],
+    (   Pass == check
+    ->  ( KI < 0 -> KindCheck = [i32_const(0), return]
+        ;   KindCheck = [ local_get(18), i32_load8_u(KindOff), i32_const(NK), i32_mul, i32_const(KI), i32_add,
+                          i32_load8_u(COff), i32_eqz, if([i32_const(0), return]) ] ),
+        LegalBits is NLegal * 8,
+        append([ KindCheck, NewCode,
+                 [ local_get(19), i64_const(LegalBits), i64_ge_u, if([i32_const(0), return]),
+                   local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
+                   local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
+                   i32_eqz, if([i32_const(0), return]) ] ], Act)
+    ;   append(NewCode, [ local_get(11), i32_const(3), i32_shl, local_get(19), i64_store(GridOff) ], Act) ),
     append([ [ global_get(G), local_tee(9), global_get(1), i32_rem_u, local_set(13),
-               local_get(9), global_get(1), i32_div_u, local_set(14),
-               i32_const(D0), local_set(10) ],
+               local_get(9), global_get(1), i32_div_u, local_set(14) ],
              Nb,
              [ local_get(11), i32_const(3), i32_shl, i64_load(GridOff), local_tee(17),
-               i32_wrap_i64, i32_const(TwoK), i32_mul, i32_const(Sel), i32_add, i32_load8_u(TOff), local_tee(16),
-               if([ local_get(11), i32_const(3), i32_shl,
-                    local_get(17), local_get(16), i32_const(Stride), i32_mul, i64_load(DOff), i64_const(-1), i64_xor, i64_and,
-                    local_get(16), i32_const(Stride), i32_mul, i64_load(EncOff), i64_or,
-                    i64_store(GridOff) ]) ] ], Is).
+               i32_wrap_i64, i32_const(TagMask), i32_and, i32_const(Slot2), i32_mul, local_set(16),
+               block(Slots1) ],
+             [ local_get(18), if(Act) ] ], Is),
+    append(Slots, [i32_const(0), local_set(18)], Slots1).
+
+% the outputs (scratch 0 and 8) of an outcome with computed copies must be
+% legal states (cell/1 rules on ports, which tabulation could not check)
+legal_outputs_check(Is) :-
+    nb_getval(rd_bond_layout, bl(_, _, _, _, _, _, _, _, _, LOff, NLegal)), LegalBits is NLegal * 8,
+    findall(I, ( member(A, [0, 8]),
+                 I = [ i32_const(0), i64_load(A), local_tee(19), i64_const(LegalBits), i64_ge_u, if([i32_const(0), return]),
+                       local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
+                       local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
+                       i32_eqz, if([i32_const(0), return]) ] ), Iss),
+    append(Iss, Is).
 
 % renumber the locals of an instruction list
 map_locals([], _, []).
@@ -865,8 +956,11 @@ map_local(loop(B), Map, loop(B1)) :- !, map_locals(B, Map, B1).
 map_local(I, _, I).
 
 bond_effects(Placed, Opts) :-
-    memberchk(bonds(bonds(_, _, _, _)), Opts),
-    \+ \+ ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)), member(P, Progs), member(bondfix(_,_,_,_,_), P) ).   % (gains to A's terminal before the cursors move)
+    memberchk(bonds(bonds(_, _)), Opts),
+    \+ \+ ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)), member(P, Progs), bond_prog(P) ).
+
+% a program that carries bonds: fix-ups, or computed copies of ports
+bond_prog(P) :- ( member(bondfix(_,_,_,_,_,_), P) ; member(bondsym(_,_,_,_,_,_,_,_), P) ; member(mp(_,_,_,_,_,_,_), P) ), !.   % (gains to A's terminal before the cursors move)
 
 % unlatch: an outcome whose rate read a key fired at the source site, which
 % has processed its keys: its latched taps (mask bits 16 and up) are released
@@ -1059,7 +1153,19 @@ copy_instrs(Copies, Dst, Is) :-
                  ( SO =:= 0 -> S1 = [] ; S1 = [i64_const(SO), i64_shr_u] ),
                  ( DO =:= 0 -> S2 = [] ; S2 = [i64_const(DO), i64_shl] ),
                  append([[local_get(L)], S1, [i64_const(Mask), i64_and], S2, [i64_add]], I) ), Iss),
-    append(Iss, Is).
+    % computed copies (a carried port): the source field's code indexes a
+    % table of 4-bit codes packed in an i64; 15 means the outcome cannot
+    % happen (a stretched bond), and the attempt returns 0
+    findall(I, ( member(mp(Src, SO, W, Dst1, DO, _, Packed), Copies), Dst1 == Dst,
+                 src_local(Src, L), Mask is (1 << W) - 1, signed64(Packed, PS),
+                 ( SO =:= 0 -> S1 = [] ; S1 = [i64_const(SO), i64_shr_u] ),
+                 ( DO =:= 0 -> S2 = [] ; S2 = [i64_const(DO), i64_shl] ),
+                 append([ [local_get(L)], S1, [i64_const(Mask), i64_and, i64_const(2), i64_shl, local_set(19),
+                          i64_const(PS), local_get(19), i64_shr_u, i64_const(15), i64_and, local_tee(19),
+                          i64_const(15), i64_eq, if([i32_const(0), return]), local_get(19)], S2, [i64_add] ], I) ), Jss),
+    append(Iss, Is0), append(Jss, Js0), append(Is0, Js0, Is).
+
+signed64(U, S) :- U0 is U /\ 0xFFFFFFFFFFFFFFFF, ( U0 >= 1 << 63 -> S is U0 - (1 << 64) ; S = U0 ).
 
 %% ---------------------------------------------------------------------------
 %% Profiling: count executed instructions of the original code exactly.

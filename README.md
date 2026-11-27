@@ -207,10 +207,28 @@ cannot hold. With ports that hold only orthogonal directions on the Moore
 world a closed ring is a flexible wall (`models/test/membrane.pl`): its
 monomers step diagonally, jumping across corners, so it stays 4-connected
 as it moves, and a particle inside that steps only orthogonally can never
-pass it. Models with bonds run on the
-uniformized kernel, with pair reactions and no clocks, for now; the next
-steps (pairing for nucleic acid folding, a lookup that keeps port fields
-out of the tables) are in the proposal.
+pass it.
+
+Port fields stay out of the tables. A field that a reaction only carries
+(the body does not otherwise use it) is passed through as a *computed
+copy*: its value goes through a small table for the reaction's direction,
+16 entries packed in one 64-bit constant, and an entry that marks a
+stretched bond makes the outcome impossible when it fires. The outputs'
+legality under `cell/1` (rules on ports) and the partner fix-up's
+directions are then settled at runtime, against a bitmap of the legal
+states. The tables are keyed by the fields the reactions actually read.
+This is what makes nucleic acids affordable: `models/test/rna.pl` is RNA
+folding as a two-tolerant walk (two bases share a cell only if they pair;
+each pair designates a parallel and an antiparallel base; the rules on
+single cells forbid pairing with the next-but-one base and parallel
+stacking), with 39,691 states in 21 bits, and compiles in 7 seconds; with
+its ports in the key its tables ran out of memory after 7 minutes.
+`tests/test_rna.mjs` lets a 12-base strand that can fold into a hairpin
+wander for 3,000 sweeps and checks after each that it is one backbone
+spelling its sequence from its 5' end, that every cell obeys the rules and
+every bond joins kinds that may meet; pairs form and break along the way
+(stacking energies are out of scope). Models with bonds run on the
+uniformized kernel, with pair reactions and no clocks, for now.
 
 ### Modules
 

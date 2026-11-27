@@ -247,7 +247,9 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     partition([t(H,_,_,_)]>>functor(H,r,3), Other1, SiteTerms, Other0),
     ( RTerms0 == [], R6Terms == [], SiteTerms == [] -> rd_error(no_reactions, File) ; true ),
     % (a model of site reactions only gets one pair clause that never fires)
-    ( RTerms0 == [] -> RTerms = [t(r(X0, X0, X0, X0, 0.0), cell(X0), 0, [])] ; RTerms = RTerms0 ),
+    % (no r/5 clause: a placeholder that never fires, on one state only, so
+    % that a large state space, such as polymer ports, is not enumerated for it)
+    ( RTerms0 == [] -> RTerms = [t(r(X0, Y0, X0, Y0, 0.0), false, 0, [])] ; RTerms = RTerms0 ),
     findall(sc(r(A3, C3, R3), B3, L3), ( member(t(r(A3, C3, R3), B30, L3, _), SiteTerms), wrap_negation(B30, B3) ), SiteClauses),
     % gain(Meter, N) and move(Cursor) record side effects of the proof
     % they are called in: the effects of each proof travel with its outcome
@@ -596,7 +598,7 @@ with_effects(Goal, Effects) :-
     findall(M-N, member(gain(M, N), E1), G0), msort(G0, G1), sum_gains(G1, Gains),
     findall(M-N, member(all_gain(M, N), E1), A0), msort(A0, A1), sum_gains(A1, AllGains),
     findall(gain(M, N), member(M-N, Gains), GEs), findall(all_gain(M, N), member(M-N, AllGains), AEs),
-    include([E]>>( E == swap ; E = remove(_) ; E = bondfix(_, _, _, _, _) ; game_effect(E) ), E1, Os),
+    include([E]>>( E == swap ; E = remove(_) ; E = bondfix(_, _, _, _, _, _) ; E = bondsym(_, _, _, _, _, _) ; game_effect(E) ), E1, Os),
     append([GEs, AEs, Os], E2), sort(E2, Effects).
 sum_gains([], []).
 sum_gains([M-N|T], Out) :-
@@ -691,7 +693,9 @@ rd_progress(Stage, Done, Total) :-
 % neighbour): the bonds at Pair of the From cell before the reaction are at
 % Pair1 of the To cell after it (Pair/End for one end). The output's port is
 % bound to the bond's new direction, the partner's end is redirected to it
-% when the outcome fires (an effect, bondfix/5), and a bond that would
+% when the outcome fires (an effect, bondfix/6, which also checks that the
+% partner's pair may meet Pair1's kind and that its new state is legal,
+% else the outcome does not happen), and a bond that would
 % stretch makes the outcome impossible: its partner is no longer a
 % neighbour of To, or To's port cannot hold the new direction (no legal
 % state has it there, as when cell/1 allows a port only orthogonal
@@ -737,7 +741,18 @@ side_pos(neighbour, MX, MY, MX, MY).
 % one end: a port the From state does not have is no bond to carry
 carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
     (   M:bond_dir(P0, S0, D0, End)
-    ->  (   D0 == null
+    ->  (   var(D0)
+        ->  % the port is a pass-through field (rd_analyze classify): the
+            % output's port is that field through carry's direction map,
+            % and the fix-up reads the direction when the outcome fires
+            % (stretched bonds and illegal states are refused then)
+            M:offset(Dir, d(MX, MY)),
+            M:bond_dir(P1, S1, X, End), X = '$cmap'(D0, FromS, ToS, Dir),
+            ( TX =:= 0, TY =:= 0 -> ToS = home ; ToS = neighbour ),
+            ( End == out -> PEnd = in ; PEnd = out ),
+            ( current_predicate(M:bond_type/2), M:bond_type(P1, Kind0) -> Kind = Kind0 ; Kind = P1 ),
+            rd_effect(bondsym(FromS, D0, PEnd, ToS, Dir, Kind))
+        ;   D0 == null
         ->  M:bond_dir(P1, S1, null, End)
         ;   M:offset(D0, d(OX, OY)),
             PX is FX + OX, PY is FY + OY,                       % the partner, from home
@@ -749,5 +764,6 @@ carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
             BX is -OX, BY is -OY, M:offset(Back, d(BX, BY)),    % the partner's end points back
             WX is -VX, WY is -VY, M:offset(New, d(WX, WY)),     % and will point at To
             ( End == out -> PEnd = in ; PEnd = out ),
-            rd_effect(bondfix(FromS, D0, PEnd, Back, New)) )
+            ( current_predicate(M:bond_type/2), M:bond_type(P1, Kind0) -> Kind = Kind0 ; Kind = P1 ),
+            rd_effect(bondfix(FromS, D0, PEnd, Back, New, Kind)) )
     ;   true ).
