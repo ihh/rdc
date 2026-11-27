@@ -622,6 +622,7 @@ export class Game {
     const g = this.sim.grid();
     for (const m of this.meterSpecs) {
       if (m.kind === 'count') { let n = 0; for (let i = 0; i < g.length; i++) if (matches(m.cases, g[i])) n++; this.global.set(m.name, n); }
+      else if (m.kind === 'memory') { const v = Number(this.worldMem.get(m.key)); this.global.set(m.name, Number.isFinite(v) ? v : 0); }
       else if (m.kind === 'supply') {
         const p = this.box && this.box.particles.find(q => q.code === BigInt(m.particle));
         this.global.set(m.name, p && p.supply ? Math.floor(p.supply.stock) : 0);

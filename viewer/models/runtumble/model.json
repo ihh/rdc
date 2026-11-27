@@ -106,12 +106,36 @@
     "total_worst_case_per_attempt":322,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":477, "per_tree_level":163, "tree_levels_assumed":8},
+  "clock_cost": {"fixed":477, "per_tree_level":163, "saturating_ring":0, "tree_levels_assumed":8},
   "clocks": {
     "classes": [
-      {"alt_bound":0.0, "mean":null, "shape":1.0},
-      {"alt_bound":3.6563636363636363, "mean":null, "shape":1.0}
+      {"alt_bound":0.0, "dir_bounds": [0.0, 0.0, 0.0, 0.0 ], "mean":null, "shape":1.0},
+      {
+	"alt_bound":3.6563636363636363,
+	"dir_bounds": [3.6563636363636363, 0.1412121212121212, 0.1412121212121212, 0.1412121212121212 ],
+	"mean":null,
+	"shape":1.0
+      },
+      {
+	"alt_bound":3.6563636363636363,
+	"dir_bounds": [0.1412121212121212, 3.6563636363636363, 0.1412121212121212, 0.1412121212121212 ],
+	"mean":null,
+	"shape":1.0
+      },
+      {
+	"alt_bound":3.6563636363636363,
+	"dir_bounds": [0.1412121212121212, 0.1412121212121212, 3.6563636363636363, 0.1412121212121212 ],
+	"mean":null,
+	"shape":1.0
+      },
+      {
+	"alt_bound":3.6563636363636363,
+	"dir_bounds": [0.1412121212121212, 0.1412121212121212, 0.1412121212121212, 3.6563636363636363 ],
+	"mean":null,
+	"shape":1.0
+      }
     ],
+    "ring_slot":0,
     "valid":true
   },
   "colors": [
@@ -130,11 +154,11 @@
   "directions":"isotropic (no dir/3)",
   "epoch_batch":0,
   "epochs":"mean",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":4560},
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":4656},
   "format":"rd-wasm-v3",
-  "gains": {"meters": [], "offset":10712},
+  "gains": {"meters": [], "offset":10808},
   "game":null,
-  "grid_offset":10712,
+  "grid_offset":10808,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {
@@ -156,7 +180,7 @@
   ],
   "initial_pages":1,
   "kernel": {
-    "clocked_worst_case":2164,
+    "clocked_worst_case":2192,
     "direct_worst_case":10609,
     "hysteresis":1.5,
     "kind":"switching",
@@ -172,7 +196,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":17837,
+  "module_bytes":17997,
   "plan": {
     "analyser_bound":14.565454545454546,
     "cases":5,
@@ -191,7 +215,7 @@
   "state_bits":3,
   "states":5,
   "sweep":null,
-  "table_bytes":10456,
+  "table_bytes":10552,
   "time_mode":null,
   "time_rates": [],
   "tools":null,

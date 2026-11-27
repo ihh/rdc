@@ -1051,7 +1051,12 @@ a world script may read any terminal. A curriculum is a state machine in
 these terms: a terminal's scripts may respawn its character somewhere
 easier, a world script may store the next level and restart once every
 terminal is ready (`models/test/memory.pl`). The trainer's own knobs are
-for learning only; difficulty belongs to the game. Gems' hunter has such a
+for learning only; difficulty belongs to the game. `meter(level,
+memory(level))` shows a number from the world's memory. A predicate that
+only scripts reach (a level generator), or that draws random numbers, is not
+tabled, so each call draws afresh and no table outlives a run; scripts may
+use the pure list predicates of `library(lists)` (`append/3`, `reverse/2`,
+`msort/2`, `select/3`, `subtract/3`, `numlist/3` and the like). Gems' hunter has such a
 curriculum: a hunter whose terminal has gone fifteen seconds without a catch
 is moved near the explorer.
 
@@ -1200,6 +1205,25 @@ also seeds the timers' clocks and Prolog's random numbers) and its log of
 joins, keys, acknowledgements and painting; Save replay writes that log as
 JSON. `models/lib/rows.pl` draws a board from rows of characters with the
 model's `legend(Char, State)`, in Prolog that any model can include.
+
+Two games generate their levels in Prolog, in `begin/0`, from the game's
+seed, and step up a level through the world's memory and `restart` when a
+level is won (the levels are a curriculum for agents as well as people):
+
+- `models/games/sokoban.pl` generates by reverse play: boxes start on their
+  goals, and the keeper pulls them away along random reachable moves, so
+  every level is solvable by construction. Boxes and pulls grow with the
+  level. `tests/test_sokoban.mjs` solves every generated level with its own
+  search, checks determinism, and plays level 1 with the arrow keys.
+- `models/games/keys.pl` expands a context-free graph grammar into a mission
+  graph with lock-and-key patterns (a key is always reachable without
+  passing its door), lays it out by a force-directed simulation (springs on
+  corridors, repulsion between rooms, square roots only), and etches rooms
+  and corridors (the integer line-drawing algorithm) into solid rock,
+  rejecting a layout in which any corridor touches a room or corridor it
+  should not. You carry one key at a time. `tests/test_keys.mjs` checks 180
+  dungeons: solvable under the one-key rule, etched as the graph says, and no
+  door bypassable at any stage.
 
 `models/games/dungeon.pl` runs at a fifth of its natural speed because its
 rates go through `slow(R0, R) :- R is R0 / 5.`, which is ordinary Prolog

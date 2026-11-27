@@ -107,13 +107,14 @@
     "total_worst_case_per_attempt":2165,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":519, "per_tree_level":163, "tree_levels_assumed":8},
+  "clock_cost": {"fixed":519, "per_tree_level":163, "saturating_ring":0, "tree_levels_assumed":8},
   "clocks": {
     "classes": [
-      {"alt_bound":0.0004, "mean":0.125, "shape":12.0},
-      {"alt_bound":1.25, "mean":0.125, "shape":12.0},
-      {"alt_bound":0.5, "mean":0.125, "shape":12.0}
+      {"alt_bound":0.0004, "dir_bounds":null, "mean":0.125, "shape":12.0},
+      {"alt_bound":1.25, "dir_bounds":null, "mean":0.125, "shape":12.0},
+      {"alt_bound":0.5, "dir_bounds":null, "mean":0.125, "shape":12.0}
     ],
+    "ring_slot":0,
     "valid":true
   },
   "colors": [
@@ -156,7 +157,7 @@
     "pair":"isotropic",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure; both approximate (clock shapes [12.0] are not exponential)"
   },
-  "module_bytes":62225,
+  "module_bytes":62227,
   "plan": {
     "analyser_bound":1.25,
     "cases":5,

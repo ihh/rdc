@@ -190,6 +190,10 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_rollout.mjs out/test_duo out/test_corridor
 	node tests/test_train_page.mjs
 	$(SWIPL) rdc.pl -- models/test/memory.pl out/test_memory > /dev/null
+	$(SWIPL) rdc.pl -- models/games/sokoban.pl out/sokoban > /dev/null
+	node tests/test_sokoban.mjs out/sokoban
+	$(SWIPL) rdc.pl -- models/games/keys.pl out/keys > /dev/null
+	node tests/test_keys.mjs out/keys
 	$(SWIPL) rdc.pl -- models/test/route.pl out/test_route > /dev/null
 	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_hexsight out/test_memory out/test_route
 	$(SWIPL) rdc.pl -- models/test/inert.pl out/test_inert > /dev/null
@@ -228,9 +232,11 @@ viewer: all out/runtumble-hex/model.wasm
 	@mkdir -p viewer/models/pusher; $(SWIPL) rdc.pl -- models/games/pusher.pl viewer/models/pusher > /dev/null
 	@mkdir -p viewer/models/gems; $(SWIPL) rdc.pl -- models/games/gems.pl viewer/models/gems > /dev/null
 	@mkdir -p viewer/models/dungeon; $(SWIPL) rdc.pl -- models/games/dungeon.pl viewer/models/dungeon > /dev/null
+	@mkdir -p viewer/models/sokoban; $(SWIPL) rdc.pl -- models/games/sokoban.pl viewer/models/sokoban > /dev/null
+	@mkdir -p viewer/models/keys; $(SWIPL) rdc.pl -- models/games/keys.pl viewer/models/keys > /dev/null
 	@mkdir -p viewer/models/hexsight; $(SWIPL) rdc.pl -- models/test/hexsight.pl viewer/models/hexsight > /dev/null
 	@mkdir -p viewer/models/fire; $(SWIPL) rdc.pl -- models/bench/fire.pl viewer/models/fire > /dev/null
-	@printf '[\n {"name":"hexsight","title":"Hex world: line of sight (test)","source":"models/test/hexsight.pl","world":"hex"},\n {"name":"dungeon","title":"Game: Dungeon (arrows, space fires)","source":"models/games/dungeon.pl"},\n {"name":"gems","title":"Game: Gems (arrows move, WASD drop stones)","source":"models/games/gems.pl"},\n {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},\n {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},\n {"name":"sand","title":"Falling sand (side-view world)","profile":true},\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true,"source":"models/runtumble.pl","world":"hex"},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
+	@printf '[\n {"name":"hexsight","title":"Hex world: line of sight (test)","source":"models/test/hexsight.pl","world":"hex"},\n {"name":"dungeon","title":"Game: Dungeon (arrows, space fires)","source":"models/games/dungeon.pl"},\n {"name":"gems","title":"Game: Gems (arrows move, WASD drop stones)","source":"models/games/gems.pl"},\n {"name":"sokoban","title":"Game: Sokoban (generated levels; arrows push, R gives up)","source":"models/games/sokoban.pl"},\n {"name":"keys","title":"Game: Keys (a generated dungeon; one key at a time)","source":"models/games/keys.pl"},\n {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},\n {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},\n {"name":"sand","title":"Falling sand (side-view world)","profile":true},\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true,"source":"models/runtumble.pl","world":"hex"},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
 	@rm -f viewer/models/index.json.tmp
 	@node tools/web_bundle.mjs
 	@du -sh viewer/models

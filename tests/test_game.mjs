@@ -465,6 +465,9 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(me.mem.get('trips'), '1', 'its memory kept');
   while (game.worldMem.get('level') === '2' && k++ < 1200) game.tick();
   assert.equal(game.worldMem.get('level'), '3'); assert.equal(me.mem.get('trips'), '2');
+  assert.equal(game.metersOf(me.id).get('level'), 3, 'meter(level, memory(level)) shows it');
+  const [d1, d2] = game.worldMem.get('draws').split('-');
+  assert.notEqual(d1, d2, 'a helper drawing random numbers draws afresh (not tabled)');
   assert.equal(flagAt(), 2 * N + 8, 'level 3');
   // death and respawn by the terminal's own timer
   game.kill(me); assert.ok(me.removed);

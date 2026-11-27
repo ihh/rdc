@@ -49,7 +49,8 @@ recall(Key, Value)  (the script's memory: its terminal's, or the world's)
 
 Display:
 meter(Name, Spec).                    stock(Initial, Min, Max) (a terminal's), count(Pattern),
-                                      supply(Particle)
+                                      supply(Particle), memory(Key) (a number in the world's
+                                      memory, such as the level)
 show(Meter, Style, Label, Corner).    number(Digits), bar(Max, Color), pips(Max, Color)
 view(State, Radius).                  the (2R+1)^2 window around a cursor on State
 tool_for(State, Tool).                the painting tools (paint/3) a terminal on State may use
@@ -299,6 +300,8 @@ meter_json(Ctx, meter(N, Spec), J) :-
     ->  cases(Ctx, P, Cs), J = _{ name: NS, kind: "count", cases: Cs }
     ;   Spec = supply(P), Ctx = ctx(_, CT, _)
     ->  code(CT, P, C), J = _{ name: NS, kind: "supply", particle: C }
+    ;   Spec = memory(K), atom(K)
+    ->  str(K, KS), J = _{ name: NS, kind: "memory", key: KS }
     ;   rd_error(bad_meter, meter(N, Spec)) ).
 
 show_json(show(Me, Style, Label, Corner), _{ meter: MS, style: SJ, label: LS, corner: CS }) :-

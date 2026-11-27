@@ -169,6 +169,13 @@ allowed_builtin(time(_)).      % reaction bodies only (checked in load_model)
 allowed_builtin(forall(_,_)). allowed_builtin(once(_)).
 allowed_builtin(findall(_,_,_)). allowed_builtin(aggregate_all(_,_,_)). allowed_builtin(length(_,_)).
 allowed_builtin(random_between(_,_,_)). allowed_builtin(random_member(_,_)).
+% pure list predicates (library(lists))
+allowed_builtin(append(_,_,_)). allowed_builtin(append(_,_)). allowed_builtin(reverse(_,_)).
+allowed_builtin(msort(_,_)). allowed_builtin(sort(_,_)). allowed_builtin(sort(_,_,_,_)).
+allowed_builtin(select(_,_,_)). allowed_builtin(selectchk(_,_,_)). allowed_builtin(subtract(_,_,_)).
+allowed_builtin(delete(_,_,_)). allowed_builtin(last(_,_)). allowed_builtin(numlist(_,_,_)).
+allowed_builtin(list_to_set(_,_)). allowed_builtin(max_member(_,_)). allowed_builtin(min_member(_,_)).
+allowed_builtin(keysort(_,_)). allowed_builtin(pairs_keys_values(_,_,_)). allowed_builtin(sumlist(_,_)).
 allowed_builtin(atom_chars(_,_)). allowed_builtin(atom_length(_,_)). allowed_builtin(sub_atom(_,_,_,_,_)).
 allowed_builtin(atomic_list_concat(_,_)). allowed_builtin(atomic_list_concat(_,_,_)).
 
@@ -255,7 +262,12 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     atom_concat(rdm_, Short, M),
     % a predicate that (perhaps through others) has side effects is not tabled:
     % a tabled predicate's answers are reused without running its body again
-    gain_callers(Other, Defined, Untabled),
+    gain_callers(Other, Defined, Untabled0),
+    % nor is a predicate only scripts reach (begin/0, happen/3, paint/3), as
+    % a level generator is: its answers are drawn afresh at each run, and no
+    % table outlives the run
+    script_only(Terms, Defined, ScriptOnly),
+    append(Untabled0, ScriptOnly, Untabled1), sort(Untabled1, Untabled),
     install_module(M, Other, Defined, Untabled),
     % the predicates that (perhaps through others) read or change the game
     findall(P-Q, ( member(t(H8,B8,_,_), Other), functor(H8, F8, A8), P = F8/A8,
@@ -593,9 +605,27 @@ rd_effect(E) :-
 % the built-ins and the predicates that reach them through the call graph
 gain_callers(Terms, Defined, Callers) :-
     findall(P-Q, ( member(t(H,B,_,_), Terms), functor(H, F, A), P = F/A,
-                   body_call(B, _, Q, _), memberchk(Q, Defined) ), Es0),
+                   body_call(B, _, Q, _), ( memberchk(Q, Defined) ; random_goal(Q) ) ), Es0),
     sort(Es0, Es),
-    findall(P, builtin_goal(P), Bs), gain_reach(Bs, Es, Callers).
+    findall(P, ( builtin_goal(P) ; random_goal(P) ), Bs), gain_reach(Bs, Es, Callers).
+% (a predicate drawing random numbers gives a fresh answer at each call)
+random_goal(random_between/3). random_goal(random_member/2).
+
+% The predicates reached from scripts (begin/0, happen/3, paint/3) and from
+% nothing else: not from reactions, cell/1, display or any other declaration.
+script_only(Terms, Defined, Only) :-
+    findall(P-Q, ( member(t(H,B,_,_), Terms), functor(H, F, A), P = F/A,
+                   body_call(B, _, Q, _), memberchk(Q, Defined) ), Es0), sort(Es0, Es),
+    Scripts = [begin/0, happen/3, paint/3],
+    findall(P, ( member(t(H,_,_,_), Terms), functor(H, F, A), P = F/A, \+ memberchk(P, Scripts),
+                 \+ helper_head(P, Terms) ), Others0), sort(Others0, Others),
+    reach(Scripts, Es, FromScripts), reach(Others, Es, FromOthers),
+    findall(P, ( member(P, FromScripts), \+ memberchk(P, FromOthers), \+ memberchk(P, Scripts) ), Only).
+% a helper: a predicate some clause body calls (so not an entry point)
+helper_head(P, Terms) :- member(t(_,B,_,_), Terms), body_call(B, _, P, _), !.
+reach(Set, Es, Out) :-
+    findall(Q, ( member(P-Q, Es), memberchk(P, Set), \+ memberchk(Q, Set) ), New0), sort(New0, New),
+    ( New == [] -> Out = Set ; append(Set, New, Set1), reach(Set1, Es, Out) ).
 gain_reach(Set, Es, Out) :-
     findall(P, ( member(P-Q, Es), memberchk(Q, Set), \+ memberchk(P, Set) ), New0), sort(New0, New),
     ( New == [] -> Out = Set ; append(Set, New, Set1), gain_reach(Set1, Es, Out) ).

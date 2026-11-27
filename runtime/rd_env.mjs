@@ -105,6 +105,9 @@ export class Env {
   // its policy) over it. Done: the world is over, or every agent's terminal.
   step(presses) {
     const game = this.game;
+    // an agent cannot read: a message to it (say/1, pause/1) is acknowledged
+    // at once, so that its keys are not held up
+    for (const id of this.ids) if (game.modalFor(id)) game.ack(id);
     for (const [id, bits] of presses) {
       const was = this.held.get(id) || [];
       this.keys.forEach((key, j) => {

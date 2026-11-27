@@ -1,0 +1,983 @@
+{
+  "alt_bounds": [0.0, 0.0, 100.0 ],
+  "bound":100.0,
+  "case_info": [
+    {
+      "clause":"1.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p),void,c(G,giveup),void,R)",
+      "id":0,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":40,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"1.2.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p),wall,c(G,giveup),wall,R)",
+      "id":1,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":40,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"1.3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,p),c(_,_),c(G,giveup),c(_,_),R)",
+      "id":2,
+      "key_components":3,
+      "key_fields": ["G", "b@2", "b@3" ],
+      "line":40,
+      "max_row":1,
+      "nonempty_rows":48,
+      "table_size":120
+    },
+    {
+      "clause":"2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),c(H,none),c(G,none),c(H,box),50.0)",
+      "id":3,
+      "key_components":2,
+      "key_fields": ["G", "H" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),void,c(G,box),void,50.0)",
+      "id":4,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"3.2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),wall,c(G,box),wall,50.0)",
+      "id":5,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"3.3",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(0)),c(_,_),c(G,box),c(_,_),50.0)",
+      "id":6,
+      "key_components":3,
+      "key_fields": ["G", "b@2", "b@3" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":44,
+      "table_size":120
+    },
+    {
+      "clause":"4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(0)),c(H,none),c(G,none),c(H,p),50.0)",
+      "id":7,
+      "key_components":2,
+      "key_fields": ["G", "H" ],
+      "line":25,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(0)),void,c(G,p),void,50.0)",
+      "id":8,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"5.2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(0)),wall,c(G,p),wall,50.0)",
+      "id":9,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"5.3",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(0)),c(_,box),c(G,p),c(_,box),50.0)",
+      "id":10,
+      "key_components":2,
+      "key_fields": ["G", "b@2" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.1.1.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(_,p),c(_,none),c(_,none),c(_,p),R)",
+      "id":11,
+      "key_components":2,
+      "key_fields": ["a@2", "b@2" ],
+      "line":39,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.2.1.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(_,p),c(_,box),c(_,wait(0)),c(_,imp(0)),R)",
+      "id":12,
+      "key_components":2,
+      "key_fields": ["a@2", "b@2" ],
+      "line":39,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),c(H,none),c(G,none),c(H,box),50.0)",
+      "id":13,
+      "key_components":2,
+      "key_fields": ["G", "H" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),void,c(G,box),void,50.0)",
+      "id":14,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"3.2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),wall,c(G,box),wall,50.0)",
+      "id":15,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"3.3",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(1)),c(_,_),c(G,box),c(_,_),50.0)",
+      "id":16,
+      "key_components":3,
+      "key_fields": ["G", "b@2", "b@3" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":44,
+      "table_size":120
+    },
+    {
+      "clause":"4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(1)),c(H,none),c(G,none),c(H,p),50.0)",
+      "id":17,
+      "key_components":2,
+      "key_fields": ["G", "H" ],
+      "line":25,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(1)),void,c(G,p),void,50.0)",
+      "id":18,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"5.2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(1)),wall,c(G,p),wall,50.0)",
+      "id":19,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"5.3",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(1)),c(_,box),c(G,p),c(_,box),50.0)",
+      "id":20,
+      "key_components":2,
+      "key_fields": ["G", "b@2" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.1.2.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(_,p),c(_,none),c(_,none),c(_,p),R)",
+      "id":21,
+      "key_components":2,
+      "key_fields": ["a@2", "b@2" ],
+      "line":39,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.2.2.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(_,p),c(_,box),c(_,wait(1)),c(_,imp(1)),R)",
+      "id":22,
+      "key_components":2,
+      "key_fields": ["a@2", "b@2" ],
+      "line":39,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),c(H,none),c(G,none),c(H,box),50.0)",
+      "id":23,
+      "key_components":2,
+      "key_fields": ["G", "H" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),void,c(G,box),void,50.0)",
+      "id":24,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"3.2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),wall,c(G,box),wall,50.0)",
+      "id":25,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"3.3",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(2)),c(_,_),c(G,box),c(_,_),50.0)",
+      "id":26,
+      "key_components":3,
+      "key_fields": ["G", "b@2", "b@3" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":44,
+      "table_size":120
+    },
+    {
+      "clause":"4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(2)),c(H,none),c(G,none),c(H,p),50.0)",
+      "id":27,
+      "key_components":2,
+      "key_fields": ["G", "H" ],
+      "line":25,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(2)),void,c(G,p),void,50.0)",
+      "id":28,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"5.2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(2)),wall,c(G,p),wall,50.0)",
+      "id":29,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"5.3",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(2)),c(_,box),c(G,p),c(_,box),50.0)",
+      "id":30,
+      "key_components":2,
+      "key_fields": ["G", "b@2" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.1.3.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(_,p),c(_,none),c(_,none),c(_,p),R)",
+      "id":31,
+      "key_components":2,
+      "key_fields": ["a@2", "b@2" ],
+      "line":39,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.2.3.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(_,p),c(_,box),c(_,wait(2)),c(_,imp(2)),R)",
+      "id":32,
+      "key_components":2,
+      "key_fields": ["a@2", "b@2" ],
+      "line":39,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),c(H,none),c(G,none),c(H,box),50.0)",
+      "id":33,
+      "key_components":2,
+      "key_fields": ["G", "H" ],
+      "line":22,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),void,c(G,box),void,50.0)",
+      "id":34,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"3.2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),wall,c(G,box),wall,50.0)",
+      "id":35,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"3.3",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,imp(3)),c(_,_),c(G,box),c(_,_),50.0)",
+      "id":36,
+      "key_components":3,
+      "key_fields": ["G", "b@2", "b@3" ],
+      "line":23,
+      "max_row":1,
+      "nonempty_rows":44,
+      "table_size":120
+    },
+    {
+      "clause":"4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(3)),c(H,none),c(G,none),c(H,p),50.0)",
+      "id":37,
+      "key_components":2,
+      "key_fields": ["G", "H" ],
+      "line":25,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"5.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(3)),void,c(G,p),void,50.0)",
+      "id":38,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"5.2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(3)),wall,c(G,p),wall,50.0)",
+      "id":39,
+      "key_components":1,
+      "key_fields": ["G" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"5.3",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(G,wait(3)),c(_,box),c(G,p),c(_,box),50.0)",
+      "id":40,
+      "key_components":2,
+      "key_fields": ["G", "b@2" ],
+      "line":26,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.1.4.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(_,p),c(_,none),c(_,none),c(_,p),R)",
+      "id":41,
+      "key_components":2,
+      "key_fields": ["a@2", "b@2" ],
+      "line":39,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"6.2.4.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(_,p),c(_,box),c(_,wait(3)),c(_,imp(3)),R)",
+      "id":42,
+      "key_components":2,
+      "key_fields": ["a@2", "b@2" ],
+      "line":39,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    }
+  ],
+  "cases":43,
+  "cell_type": {
+    "alts": [
+      {"fields": [], "skeleton":"void"},
+      {"fields": [], "skeleton":"wall"},
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [ {"fields": [], "skeleton":"goal"},  {"fields": [], "skeleton":"plain"} ],
+	      "tag_width":1,
+	      "width":1
+	    }
+	  },
+	  {
+	    "holes": ["§1§" ],
+	    "offset":1,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"box"},
+		{"fields": [], "skeleton":"giveup"},
+		{
+		  "fields": [
+		    {
+		      "holes": ["§0§" ],
+		      "offset":0,
+		      "sub": {
+			"alts": [
+			  {"fields": [], "skeleton":"0"},
+			  {"fields": [], "skeleton":"1"},
+			  {"fields": [], "skeleton":"2"},
+			  {"fields": [], "skeleton":"3"}
+			],
+			"tag_width":2,
+			"width":2
+		      }
+		    }
+		  ],
+		  "skeleton":"imp(§0§)"
+		},
+		{"fields": [], "skeleton":"none"},
+		{"fields": [], "skeleton":"p"},
+		{
+		  "fields": [
+		    {
+		      "holes": ["§0§" ],
+		      "offset":0,
+		      "sub": {
+			"alts": [
+			  {"fields": [], "skeleton":"0"},
+			  {"fields": [], "skeleton":"1"},
+			  {"fields": [], "skeleton":"2"},
+			  {"fields": [], "skeleton":"3"}
+			],
+			"tag_width":2,
+			"width":2
+		      }
+		    }
+		  ],
+		  "skeleton":"wait(§0§)"
+		}
+	      ],
+	      "tag_width":3,
+	      "width":5
+	    }
+	  }
+	],
+	"skeleton":"c(§0§,§1§)"
+      }
+    ],
+    "tag_width":2,
+    "width":8
+  },
+  "certificate": {
+    "attempt_worst_case":1464,
+    "epoch_gap_extra":972,
+    "heap_allocation_per_attempt":0,
+    "max_outcomes_per_row":1,
+    "per_attempt_overhead":1178,
+    "runtime_recursion":0,
+    "scratch_bytes":16,
+    "total_worst_case_per_attempt":2642,
+    "unit":"wasm instructions executed (static count)"
+  },
+  "clock_cost":null,
+  "clocks":null,
+  "colors": [
+    {"clause":1, "keys": [], "line":42, "ma":"3", "rows": [ [0, 724499 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":43, "ma":"3", "rows": [ [0, 5857387 ] ], "va":"1"},
+    {"clause":3, "keys": [], "line":44, "ma":"63", "rows": [ [0, 1383204 ] ], "va":"30"},
+    {"clause":4, "keys": [], "line":45, "ma":"63", "rows": [ [0, 2902586 ] ], "va":"26"},
+    {"clause":5, "keys": [], "line":46, "ma":"63", "rows": [ [0, 15909198 ] ], "va":"2"},
+    {"clause":6, "keys": [], "line":47, "ma":"63", "rows": [ [0, 15909198 ] ], "va":"18"},
+    {"clause":7, "keys": [], "line":48, "ma":"63", "rows": [ [0, 10514490 ] ], "va":"6"},
+    {"clause":8, "keys": [], "line":49, "ma":"63", "rows": [ [0, 10514490 ] ], "va":"22"},
+    {"clause":9, "keys": [], "line":50, "ma":"59", "rows": [ [0, 6280168 ] ], "va":"34"},
+    {"clause":10, "keys": [], "line":51, "ma":"59", "rows": [ [0, 6280168 ] ], "va":"42"},
+    {"clause":11, "keys": [], "line":52, "ma":"59", "rows": [ [0, 4030348 ] ], "va":"10"}
+  ],
+  "cursors": {"cur_slot":13040, "pos":12912, "slots":32, "term_gains":12400},
+  "directional":true,
+  "directions":"isotropic (no dir/3)",
+  "epoch_batch":64,
+  "epochs":"batch",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":6232},
+  "format":"rd-wasm-v3",
+  "gains": {"meters": ["moves", "pushes" ], "offset":12384},
+  "game": {
+    "begin":true,
+    "blank":"0",
+    "characters": [ {"agents":0, "name":"keeper", "spawns": [ [8, 8 ] ], "state":"38"} ],
+    "drive": [],
+    "keys": [
+      {"code":"ArrowDown", "key":"down", "latch_ms":250},
+      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
+      {"code":"r", "key":"r", "latch_ms":250},
+      {"code":"ArrowRight", "key":"right", "latch_ms":250},
+      {"code":"ArrowUp", "key":"up", "latch_ms":250}
+    ],
+    "may_be_unresponsive": [],
+    "meters": [
+      {
+	"cases": [ {"keys": [], "ma":"63", "rows": [0 ], "va":"6"} ],
+	"kind":"count",
+	"name":"boxes"
+      },
+      {"initial":0, "kind":"stock", "max":99999, "min":0, "name":"moves"},
+      {"initial":0, "kind":"stock", "max":99999, "min":0, "name":"pushes"},
+      {"key":"level", "kind":"memory", "name":"level"}
+    ],
+    "observed_meters": [],
+    "paint_fast": [],
+    "paint_tools": [],
+    "remember": [],
+    "remove_unresponsive":false,
+    "responsive": [],
+    "rewards": [],
+    "show": [
+      {
+	"corner":"top_left",
+	"label":"BOXES LEFT",
+	"meter":"boxes",
+	"style": {"digits":2, "kind":"number"}
+      },
+      {
+	"corner":"top_right",
+	"label":"MOVES",
+	"meter":"moves",
+	"style": {"digits":4, "kind":"number"}
+      },
+      {
+	"corner":"bottom_left",
+	"label":"LEVEL",
+	"meter":"level",
+	"style": {"digits":2, "kind":"number"}
+      },
+      {
+	"corner":"bottom_right",
+	"label":"PUSHES",
+	"meter":"pushes",
+	"style": {"digits":4, "kind":"number"}
+      }
+    ],
+    "sights": [],
+    "size": [16, 16 ],
+    "spectators":"whole_board",
+    "tools_by_state":null,
+    "transparent":null,
+    "triggers": [
+      {"fast":null, "kind":"world", "owner":"solved", "rate":10, "shape":"inf"},
+      {"fast":null, "kind":"world", "owner":"gave_up", "rate":10, "shape":"inf"}
+    ],
+    "views": []
+  },
+  "grid_offset":13056,
+  "groups": [
+    {"comps": [], "origins": [], "unit_sizes": [], "units":0},
+    {
+      "comps": [ ["a@2:1 2->1", "a@3:5 32->10", "b@61:3 8->5" ] ],
+      "origins": [ [0, 4, 8, 14, 18, 24, 28, 34, 38 ] ],
+      "unit_sizes": [50 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@2:1 2->1", "a@3:5 32->10", "b@61:3 8->5" ] ],
+      "origins": [ [1, 5, 9, 15, 19, 25, 29, 35, 39 ] ],
+      "unit_sizes": [50 ],
+      "units":1
+    },
+    {
+      "comps": [
+	["a@2:1 2->1", "b@2:1 2->1", "b@3:5 30->2" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "b@2:1 2->1", "b@3:5 30->2" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "a@3:3 8->2", "b@2:1 2->1", "b@3:3 8->3", "b@61:3 8->5" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "b@2:1 2->1", "b@3:5 30->2" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "b@2:1 2->1", "b@3:5 30->2" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "b@2:1 2->1", "b@3:5 30->2" ],
+	["a@2:1 2->1", "b@2:1 2->1" ],
+	["a@2:1 2->1", "b@2:1 2->1" ]
+      ],
+      "origins": [
+	[2 ],
+	[3 ],
+	[6 ],
+	[7 ],
+	[10 ],
+	[11, 12, 21, 22, 31, 32, 41, 42 ],
+	[13 ],
+	[16 ],
+	[17 ],
+	[20 ],
+	[23 ],
+	[26 ],
+	[27 ],
+	[30 ],
+	[33 ],
+	[36 ],
+	[37 ],
+	[40 ]
+      ],
+      "unit_sizes": [2, 1, 2, 1, 1, 30, 1, 2, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1 ],
+      "units":18
+    }
+  ],
+  "icons": {
+    "images": [
+      "game-icons:delapouite/brick-wall",
+      "game-icons:delapouite/wooden-crate",
+      "game-icons:delapouite/person",
+      "game-icons:lorc/targeting"
+    ],
+    "states": [
+      [
+	"1",
+	[ {"color":"#8a919c", "dx":0, "dy":0, "face":null, "image":0, "scale":1, "turn":0} ]
+      ],
+      [
+	"2",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"10",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":90} ]
+      ],
+      [
+	"26",
+	[ {"color":"#4f8a6a", "dx":0, "dy":0, "face":null, "image":3, "scale":1, "turn":0} ]
+      ],
+      [
+	"34",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"18",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"82",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"146",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"210",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"42",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"106",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"170",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"234",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"6",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"14",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":90} ]
+      ],
+      [
+	"38",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"22",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"86",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"150",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"214",
+	[ {"color":"#3b2a14", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"46",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"110",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"174",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"238",
+	[ {"color":"#0d2a30", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ]
+    ]
+  },
+  "indicators": {
+    "info": [
+      {"code":"ArrowDown", "key":"down", "latch_ms":250},
+      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
+      {"code":"r", "key":"r", "latch_ms":250},
+      {"code":"ArrowRight", "key":"right", "latch_ms":250},
+      {"code":"ArrowUp", "key":"up", "latch_ms":250}
+    ],
+    "keys": ["down", "left", "r", "right", "up" ],
+    "slot":13048
+  },
+  "init": [],
+  "initial_pages":1,
+  "kernel": {"kind":"uniformized"},
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"time-dependent",
+    "notes": [
+      "rates depend on time: no fixed points, trajectories only",
+      "r/6: mean field takes each pair's rates averaged over the directions; the pair approximation uses one pair law for all directions"
+    ],
+    "pair":"approximate",
+    "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
+  },
+  "module_bytes":28460,
+  "plan": {
+    "analyser_bound":100.0,
+    "cases":43,
+    "dispatch":"ab",
+    "group_bound":814.0,
+    "groups":4,
+    "max_units_per_group":18,
+    "table_entries":152,
+    "units":20
+  },
+  "profile":false,
+  "profile_bins":4096,
+  "profile_offset":0,
+  "site_reactions":false,
+  "source":"sokoban.pl",
+  "state_bits":8,
+  "states":26,
+  "sweep":null,
+  "table_bytes":12800,
+  "time_mode": {"kind":"thinning"},
+  "time_rates": ["5* $key(r)", "9* $key(right)", "9* $key(down)", "9* $key(left)", "9* $key(up)" ],
+  "tools":null,
+  "unfolding": [
+    "clause 1.3 (line 40): unfolded key/2 into 1 branch(es), est. table 152 -> 152",
+    "clause 1.2 (line 40): unfolded key/2 into 1 branch(es), est. table 34 -> 34",
+    "clause 1.1 (line 40): unfolded key/2 into 1 branch(es), est. table 34 -> 34",
+    "clause 1 (line 40): unfolded cell/1 into 3 branch(es), est. table 510 -> 220",
+    "clause 3 (line 23): unfolded blocks/1 into 3 branch(es), est. table 510 -> 220",
+    "clause 4 (line 25): unfolded swap/0 into 1 branch(es), est. table 36 -> 36",
+    "clause 5 (line 26): unfolded settled/1 into 3 branch(es), est. table 510 -> 104",
+    "clause 6.2 (line 39): unfolded key_dir/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.2.1.1 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.2.1 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.1 (line 39): unfolded key_dir/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.1.1.1 (line 39): unfolded swap/0 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.1.1 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6 (line 39): unfolded go/5 into 2 branch(es), est. table 57,153 -> 72",
+    "clause 6.2.2.1 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.2.2 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.1.2.1 (line 39): unfolded swap/0 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.1.2 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.2.3.1 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.2.3 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.1.3.1 (line 39): unfolded swap/0 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.1.3 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.2.4.1 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.2.4 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.1.4.1 (line 39): unfolded swap/0 into 1 branch(es), est. table 36 -> 36",
+    "clause 6.1.4 (line 39): unfolded gain/2 into 1 branch(es), est. table 36 -> 36"
+  ],
+  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
+}

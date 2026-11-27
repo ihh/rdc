@@ -134,12 +134,90 @@
     "total_worst_case_per_attempt":347,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":477, "per_tree_level":163, "tree_levels_assumed":8},
+  "clock_cost": {"fixed":477, "per_tree_level":163, "saturating_ring":0, "tree_levels_assumed":8},
   "clocks": {
     "classes": [
-      {"alt_bound":0.0, "mean":null, "shape":1.0},
-      {"alt_bound":5.162857142857143, "mean":null, "shape":1.0}
+      {"alt_bound":0.0, "dir_bounds": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ], "mean":null, "shape":1.0},
+      {
+	"alt_bound":5.162857142857143,
+	"dir_bounds": [
+	  5.162857142857143,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142
+	],
+	"mean":null,
+	"shape":1.0
+      },
+      {
+	"alt_bound":5.162857142857143,
+	"dir_bounds": [
+	  0.19142857142857142,
+	  5.162857142857143,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142
+	],
+	"mean":null,
+	"shape":1.0
+      },
+      {
+	"alt_bound":5.162857142857143,
+	"dir_bounds": [
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  5.162857142857143,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142
+	],
+	"mean":null,
+	"shape":1.0
+      },
+      {
+	"alt_bound":5.162857142857143,
+	"dir_bounds": [
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  5.162857142857143,
+	  0.19142857142857142,
+	  0.19142857142857142
+	],
+	"mean":null,
+	"shape":1.0
+      },
+      {
+	"alt_bound":5.162857142857143,
+	"dir_bounds": [
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  5.162857142857143,
+	  0.19142857142857142
+	],
+	"mean":null,
+	"shape":1.0
+      },
+      {
+	"alt_bound":5.162857142857143,
+	"dir_bounds": [
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  0.19142857142857142,
+	  5.162857142857143
+	],
+	"mean":null,
+	"shape":1.0
+      }
     ],
+    "ring_slot":0,
     "valid":true
   },
   "colors": [
@@ -158,11 +236,11 @@
   "directions":"isotropic (no dir/3)",
   "epoch_batch":0,
   "epochs":"mean",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":6992},
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":7152},
   "format":"rd-wasm-v3",
-  "gains": {"meters": [], "offset":13144},
+  "gains": {"meters": [], "offset":13304},
   "game":null,
-  "grid_offset":13144,
+  "grid_offset":13304,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {
@@ -186,7 +264,7 @@
   ],
   "initial_pages":1,
   "kernel": {
-    "clocked_worst_case":2189,
+    "clocked_worst_case":2217,
     "direct_worst_case":20666,
     "hysteresis":1.5,
     "kind":"switching",
@@ -202,7 +280,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":20689,
+  "module_bytes":20913,
   "plan": {
     "analyser_bound":30.877142857142857,
     "cases":7,
@@ -221,7 +299,7 @@
   "state_bits":4,
   "states":7,
   "sweep":null,
-  "table_bytes":12888,
+  "table_bytes":13048,
   "time_mode":null,
   "time_rates": [],
   "tools":null,

@@ -1709,6 +1709,7 @@
     ],
     "size": [36, 36 ],
     "spectators":"whole_board",
+    "tools_by_state":null,
     "transparent": [
       {"keys": [], "ma":"7", "rows": [0 ], "va":"1"},
       {"keys": [], "ma":"7", "rows": [0 ], "va":"2"},
@@ -2316,7 +2317,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":42846,
+  "module_bytes":42848,
   "plan": {
     "analyser_bound":64.0025,
     "cases":107,

@@ -9,8 +9,13 @@ key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 r(me, empty, empty, me, R, Dir) :- key_dir(K, Dir), swap, key(K, G), R = 10 * G.
 character(runner, me). spawn(runner, 2, 2).
 meter(arrived, stock(0, 0, 1)).
+meter(level, memory(level)).                 % (the world's memory, shown as a meter)
 world_size(16, 16).
 level(L) :- ( recall(level, L0) -> L = L0 ; L = 1 ).
+% two draws in one run of begin/0 differ (a helper drawing random numbers is
+% not tabled), written to the world's memory for the test
+draw(X) :- random_between(1, 1000000000, X).
+begin :- draw(A), draw(B), store(draws, A-B).
 begin :- level(L), X is 2 + 2 * L, write(X, 2, flag).
 happen(inf, terminal(drive), 20) :-
     self(T), \+ removed(T), locate(T, X, Y), X1 is X + 1,

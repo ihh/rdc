@@ -668,7 +668,7 @@
       {"cases": [ {"keys": [], "ma":"7", "rows": [0 ], "va":"2"} ], "kind":"count", "name":"left"},
       {"initial":0, "kind":"stock", "max":999, "min":0, "name":"catches"}
     ],
-    "observed_meters": [],
+    "observed_meters": ["catches" ],
     "paint_fast": [],
     "paint_tools": [],
     "remember": [],
@@ -698,6 +698,7 @@
     "sights": [],
     "size": [40, 40 ],
     "spectators":"whole_board",
+    "tools_by_state":null,
     "transparent":null,
     "triggers": [
       {
@@ -711,13 +712,15 @@
 	"rate":20,
 	"shape":"inf"
       },
+      {"fast":null, "kind":"world", "owner":"lost", "rate":20, "shape":"inf"},
       {
 	"fast": [ {"op":"self"},  {"op":"removed"},  {"op":"finish", "text":"The hunters caught you"} ],
 	"kind":"terminal",
 	"owner":"caught",
 	"rate":20,
 	"shape":"inf"
-      }
+      },
+      {"fast":null, "kind":"terminal", "owner":"nearer", "rate":1, "shape":"inf"}
     ],
     "views": [
       ["7", 7 ],
@@ -1043,7 +1046,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":107757,
+  "module_bytes":107759,
   "plan": {
     "analyser_bound":82.055625,
     "cases":38,
