@@ -804,6 +804,7 @@
       {
 	"agents":3,
 	"dynamic":false,
+	"keys": ["a", "d", "down", "left", "right", "s", "up", "w" ],
 	"name":"explorer",
 	"spawn_vm":null,
 	"spawns": [ [2, 2 ],  [3, 2 ],  [2, 3 ],  [3, 3 ] ],
@@ -812,6 +813,7 @@
       {
 	"agents":2,
 	"dynamic":false,
+	"keys": ["down", "left", "right", "up" ],
 	"name":"hunter",
 	"spawn_vm":null,
 	"spawns": [ [36, 36 ],  [35, 36 ],  [36, 35 ],  [35, 35 ] ],

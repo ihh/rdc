@@ -1623,6 +1623,7 @@
       {
 	"agents":0,
 	"dynamic":false,
+	"keys": ["a", "d", "down", "left", "right", "s", "up", "w" ],
 	"name":"pusher",
 	"spawn_vm":null,
 	"spawns": [ [4, 3 ],  [13, 7 ] ],

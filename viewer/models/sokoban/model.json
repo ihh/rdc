@@ -2722,6 +2722,7 @@
       {
 	"agents":0,
 	"dynamic":false,
+	"keys": ["down", "left", "r", "right", "up" ],
 	"name":"keeper",
 	"spawn_vm":null,
 	"spawns": [ [8, 8 ] ],

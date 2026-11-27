@@ -1273,7 +1273,15 @@ With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On
 hex worlds the viewer draws hexagonal tiles, and sight and icon facing
 follow the hex geometry. The viewer's terminal joins as the character chosen
-in its Play menu, or watches. `runtime/rd_game.mjs` runs the tick loop
+from the cards below the board (each shows its starting state's icon, or
+its colour), or watches. While it plays, the character's keys are buttons on
+the board, held as long as they are pressed, for touch screens: up, down,
+left and right as a compass in the bottom left corner, and in the bottom
+right w, a, s and d as a second compass (when it has all four) and any
+other key as a round button with its name. A character's keys are those
+read by the rates of reactions whose source is a state of its kind (the
+functor of its starting state); the compiler lists them (`keys` in each
+character of `model.json`). `runtime/rd_game.mjs` runs the tick loop
 (joins and keys, the simulation to the tick's end with the timers ringing on
 the way, cursors, latches and gains read back after each slice, meters) at
 60 ticks a second and has no DOM code.

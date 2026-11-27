@@ -132,8 +132,9 @@ game_json(Model, CT, HCs, J) :-
     % spawn(Name, X, Y), in order of preference: its answers now when its
     % clauses are pure (spawns), or, when they read the game (the world's
     % memory, the board), found at each spawning (dynamic)
-    findall(_{ name: NmS, state: SC, spawns: Pts, dynamic: Dyn, spawn_vm: SV, agents: NA },
+    findall(_{ name: NmS, state: SC, spawns: Pts, dynamic: Dyn, spawn_vm: SV, agents: NA, keys: CKs },
             ( member(character(Nm, St), Chs), str(Nm, NmS), code(CT, St, SC),
+              character_keys(Model, M, SCs, St, CKs),
               spawn_cells(Model, M, HCs, Nm, Pts, Dyn),
               ( Dyn == true, compile_script(Model, CT, [SX, SY], spawn(Nm, SX, SY), SV0) -> SV = SV0 ; SV = null ),
               ( Pts == [], Dyn == false -> rd_error(character_without_spawn, Nm) ; true ),
@@ -183,6 +184,24 @@ first_answer(Model, M, Cls, S, Val) :-
     member(H-B, Cls), copy_term(H-B, H1-B1), arg(1, H1, P), \+ S \= P, P = S,
     run_bounded(Model, findall(H1, M:B1, [H2|_]), display), !,
     ( arg(2, H2, Val) -> true ; Val = true ).
+
+% The keys a character plays with (the viewer's buttons): those a rate
+% reads in a reaction clause whose source can be a state of the character's
+% kind, one with the functor of its starting state (player(none) and
+% player(key(red)) are one kind), run on each legal state of that kind, as
+% names, sorted.
+character_keys(Model, M, SCs, St, Keys) :-
+    functor(St, F, Ar),
+    findall(S, ( member(_-S, SCs), functor(S, F, Ar) ), Kind),
+    model_rclauses(Model, R0),
+    ( model_dir_rclauses(Model, Rs) -> append(Rs, R1) ; R1 = [] ),
+    model_site_clauses(Model, Sites),
+    findall(H-B, ( member(rc(_, H, B, _, _), R0) ; member(rc(_, H, B, _, _), R1) ; member(sc(H, B, _), Sites) ), Cls),
+    findall(KS, ( member(H-B, Cls), member(T, Kind), copy_term(H-B, H1-B1), arg(1, H1, A), \+ A \= T, A = T,
+                  functor(H1, _, HA), ( HA =:= 3 -> RI = 3 ; RI = 5 ),
+                  catch(run_bounded(Model, findall(Rt, ( M:B1, arg(RI, H1, Rt) ), Rts), character_keys), _, fail),
+                  member(Rt1, Rts), sub_term(K, Rt1), compound(K), K = '$key'(KN), atom_string(KN, KS) ), Ks0),
+    sort(Ks0, Keys).
 
 % The states (codes) some reaction of which has a rate reading a key: a
 % reaction clause (pair, per direction, or site) whose source unifies with

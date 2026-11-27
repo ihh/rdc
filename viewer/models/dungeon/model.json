@@ -1889,6 +1889,7 @@
       {
 	"agents":0,
 	"dynamic":false,
+	"keys": ["down", "left", "right", "space", "up" ],
 	"name":"delver",
 	"spawn_vm":null,
 	"spawns": [ [3, 3 ],  [4, 3 ],  [3, 4 ],  [4, 4 ] ],

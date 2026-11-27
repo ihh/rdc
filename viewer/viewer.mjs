@@ -171,11 +171,14 @@ function reset() {
     if (sel.dataset.model !== meta.source) {
       sel.innerHTML = chars.map(c => `<option>${esc(c)}</option>`).join('') + '<option value="">(watch)</option>';
       sel.dataset.model = meta.source;
+      buildCharacters();
     }
     if (pendingReplay) { game.replay(pendingReplay); me = pendingReplay.events.some(e => e[1] === 'join') ? 0 : null; pendingReplay = null; }
     else me = sel.value ? game.join(sel.value) : null;
   }
   $('replay-row').hidden = !game;
+  $('chars').hidden = !game;
+  buildPads(); markCharacter();
   // credit the game-icons.net authors whose icons this model uses (CC BY 3.0)
   const authors = [...new Set((tiles && meta.icons ? meta.icons.images : []).filter(src => src.startsWith('game-icons:'))
                     .map(src => src.slice(11).split('/')[0]))].map(a => a[0].toUpperCase() + a.slice(1));
@@ -636,6 +639,80 @@ window.addEventListener('keydown', ev => {
 });
 window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (!ev.repeat) game.keyDown(ev.key, me); } });
 window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); game.keyUp(ev.key, me); } });
+// On-screen keys for the character this page plays (its keys: those its
+// kind's rules read, from the compiler): up, down, left and right as a
+// compass in the bottom left corner; in the bottom right, w, a, s and d as a
+// second compass when it has all four, and any other key as a round button
+// labelled with its name. Holding a button holds the key.
+const ARROWS = { up: ['▲', 2, 1], left: ['◀', 1, 2], right: ['▶', 3, 2], down: ['▼', 2, 3] };
+const WASD = { w: ['w', 2, 1], a: ['a', 1, 2], d: ['d', 3, 2], s: ['s', 2, 3] };
+let padFor = null;
+function buildPads() {
+  const ch = game && me !== null ? game.g.characters.find(c => c.name === $('character').value) : null;
+  const id = ch ? meta.source + '|' + ch.name : null;
+  if (id === padFor) return;
+  padFor = id;
+  const dir = $('pad-dir'), act = $('pad-act');
+  dir.innerHTML = ''; act.innerHTML = '';
+  if (!ch) { dir.hidden = act.hidden = true; return; }
+  const names = ch.keys || [], letters = ['w', 'a', 's', 'd'].every(n => names.includes(n));
+  const arrows = document.createElement('div'), wasd = document.createElement('div');
+  arrows.className = 'compass'; wasd.className = 'compass letters';
+  for (const name of names) {
+    const k = game.g.keys.find(k => k.key === name); if (!k) continue;
+    const b = document.createElement('button'), at = ARROWS[name] || (letters && WASD[name]);
+    b.type = 'button'; b.setAttribute('aria-label', name);
+    if (at) { b.textContent = at[0]; b.style.gridColumn = at[1]; b.style.gridRow = at[2]; (ARROWS[name] ? arrows : wasd).append(b); }
+    else { b.textContent = name; act.append(b); }
+    const press = ev => { ev.preventDefault(); b.setPointerCapture(ev.pointerId); b.classList.add('down'); if (game && me !== null) game.keyDown(k.code, me); };
+    const lift = () => { if (!b.classList.contains('down')) return; b.classList.remove('down'); if (game && me !== null) game.keyUp(k.code, me); };
+    b.addEventListener('pointerdown', press);
+    for (const e of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(e, lift);
+    b.addEventListener('contextmenu', ev => ev.preventDefault());
+  }
+  if (arrows.childElementCount) dir.append(arrows);
+  if (wasd.childElementCount) act.append(wasd);
+  dir.hidden = !dir.childElementCount; act.hidden = !act.childElementCount;
+}
+// The characters as a row of cards, each with its starting state's icon (or
+// colour), and one to watch; a card picks the character and resets.
+function buildCharacters() {
+  const box_ = $('chars'), sel = $('character');
+  box_.innerHTML = '';
+  for (const opt of sel.options) {
+    const b = document.createElement('button'), ch = meta.game.characters.find(c => c.name === opt.value);
+    b.type = 'button'; b.dataset.value = opt.value;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 72;
+    b.append(cv, document.createTextNode(opt.value || 'watch'));
+    b.onclick = () => { sel.value = opt.value; reset(); };
+    box_.append(b);
+    paintCard(cv, ch ? BigInt(ch.state) : null, 0);
+  }
+  markCharacter();
+}
+function paintCard(cv, code, tries) {
+  const c = cv.getContext('2d'), W = cv.width;
+  c.clearRect(0, 0, W, W);
+  if (code === null) {                    // watch: an eye, drawn
+    c.strokeStyle = '#9ab3c6'; c.lineWidth = 4; c.beginPath(); c.ellipse(W / 2, W / 2, W * 0.34, W * 0.2, 0, 0, 2 * Math.PI); c.stroke();
+    c.fillStyle = '#9ab3c6'; c.beginPath(); c.arc(W / 2, W / 2, W * 0.1, 0, 2 * Math.PI); c.fill(); return;
+  }
+  c.fillStyle = css(rgbOf(code)); c.fillRect(0, 0, W, W);
+  const ic = iconFor(code);
+  if (!ic) return;
+  let pending = false;
+  for (const d of ic.draws) {
+    if (!d.entry.img) { pending = true; continue; }
+    const z = W * 0.86 * d.scale;
+    c.save(); c.translate(W / 2 + d.dx * W, W / 2 + d.dy * W); if (d.angle) c.rotate(d.angle);
+    c.drawImage(d.entry.img, -z / 2, -z / 2, z, z); c.restore();
+  }
+  if (pending && tries < 20) setTimeout(() => paintCard(cv, code, tries + 1), 250);   // (icons still loading)
+}
+function markCharacter() {
+  const v = $('character').value;
+  for (const b of $('chars').children) b.setAttribute('aria-pressed', String(b.dataset.value === v));
+}
 // Meters in their corners, the cursors as outlines, and the ending.
 function renderHud() {
   const hud = $('hud');
@@ -651,6 +728,13 @@ function renderHud() {
     corners[sh.corner].push(`<div>${esc(sh.label)} ${body}</div>`);
   }
   for (const [c, items] of Object.entries(corners)) $('hud-' + c).innerHTML = items.join('');
+  // the keys' buttons take the bottom corners while playing: meters there sit above them
+  const o0 = game.over || (me !== null && game.terminal(me) && game.terminal(me).over), playing = me !== null && !o0;
+  for (const [pad, corner] of [['pad-dir', 'bottom_left'], ['pad-act', 'bottom_right']]) {
+    const el = $(pad), show = playing && el.childElementCount > 0;
+    if (el.hidden === show) el.hidden = !show;
+    $('hud-' + corner).style.bottom = show ? (el.offsetHeight + 10) + 'px' : '';
+  }
   const r = canvas.getBoundingClientRect(), b = $('hud').getBoundingClientRect(), W = tiles ? V : N, cw = r.width / W, chh = r.height / W;
   $('hud-cursors').innerHTML = S !== 1 || tiles ? '' : game.cursors.filter(c => !tiles || V === N || (
       ((c.site % N - vx) % N + N) % N < V && ((Math.floor(c.site / N) - vy) % N + N) % N < V)).map(c => {

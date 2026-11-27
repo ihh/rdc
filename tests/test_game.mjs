@@ -49,6 +49,13 @@ const holdUntil = (game, id, key, cond) => {
   return cond();
 };
 const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir, memoryDir, routeDir] = process.argv.slice(2);
+// each character's keys (the viewer's buttons): those its kind's rules read;
+// gems' explorer also drops stones with w, a, s and d, the hunter only moves
+{
+  const chars = JSON.parse(fs.readFileSync(`${gemsDir}/model.json`)).game.characters;
+  assert.deepEqual(chars.map(c => [c.name, c.keys]), [['explorer', ['a', 'd', 'down', 'left', 'right', 's', 'up', 'w']],
+                                                      ['hunter', ['down', 'left', 'right', 'up']]], 'each character\'s keys');
+}
 const R = 'ArrowRight', U = 'ArrowUp';
 
 // --- a terminal joins, keys move its player, its cursor follows (swap)
