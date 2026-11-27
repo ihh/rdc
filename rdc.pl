@@ -15,6 +15,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_color).
 :- use_module(lib/rd_tools).
 :- use_module(lib/rd_game).
+:- use_module(lib/rd_bond).
 :- use_module(lib/rd_agent).
 :- use_module(lib/rd_repl).
 :- use_module(lib/rd_play).
@@ -39,11 +40,11 @@ compile(Model, Out, Opts) :-
     ( memberchk(trace(true), Opts) -> setenv('RDC_TRACE', 1) ; true ),
     nb_setval(rd_inferences, 0),
     findall(O, ( memberchk(world(Wn), Opts), O = world(Wn) ; memberchk(topology(Tn), Opts), O = world(Tn) ), WOpts),
-    load_model(Model, WOpts, M),
+    rd_progress(load), load_model(Model, WOpts, M),
     nb_setval(rd_last_model, M),           % for queries (rd_repl), even if compiling fails later
     model_world(M, World), World = world(WName, _, _, _),
-    infer_cell_type(M, CT),
-    model_ir(M, CT, Opts, IR, Log),
+    rd_progress(types), infer_cell_type(M, CT),
+    rd_progress(reactions), model_ir(M, CT, Opts, IR, Log),
     findall(O, ( memberchk(profile(true), Opts), O = profile(true)
                ; memberchk(merge(false), Opts), O = merge(false)
                ; memberchk(max_merge(MM), Opts), O = max_merge(MM)
@@ -60,7 +61,7 @@ compile(Model, Out, Opts) :-
     % between them (rd_codegen, "Kernel switching").
     kernel_option(Opts, Kernel),
     mf_timed(IR, Timed),
-    compile_clocks(M, CT, [], OwnClocks),
+    rd_progress(clocks), compile_clocks(M, CT, [], OwnClocks),
     % site reactions (lib/rd_site.pl) run on the uniformized kernel, for now
     % with constant rates and no clocks
     site_tables(M, CT, Site),
@@ -81,7 +82,16 @@ compile(Model, Out, Opts) :-
     ;   true ),
     % (a switching module: the runtime keeps site models to the uniformized
     % and direct kernels)
-    (   Async == true, ( Kernel == uniformized ; uniformized_only(Opts) ; Thinned == true ) -> ForceClk = false, KOpts = []
+    % bonds (lib/rd_bond.pl): the partner fix-up runs on the uniformized
+    % kernel only, for now (the event-driven kernels would have to learn of
+    % the partner's change)
+    World = world(_, KDeg, _, _), bond_tables(M, CT, KDeg, BondSpec),
+    (   BondSpec == none -> true
+    ;   OwnClocks \== none -> rd_error(bonds_with_clocks, 'bonds run on the uniformized kernel (for now)')
+    ;   Async == true -> rd_error(bonds_with_site_reactions, 'bonds run with pair reactions only (for now)')
+    ;   true ),
+    (   BondSpec \== none -> ForceClk = false, KOpts = []
+    ;   Async == true, ( Kernel == uniformized ; uniformized_only(Opts) ; Thinned == true ) -> ForceClk = false, KOpts = []
     ;   Async == true -> ForceClk = true, KOpts = [kernel(auto)]
     ;   Kernel == clocked -> ForceClk = true, KOpts = []
     ;   Kernel == auto, Timed == false, OwnClocks == none, \+ uniformized_only(Opts)
@@ -89,9 +99,9 @@ compile(Model, Out, Opts) :-
     ;   ForceClk = false, KOpts = [] ),
     compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, [force(ForceClk)], ClockSpec),
     ( model_dir_rclauses(M, _) -> DirBits = [dir_bits(true)] ; DirBits = [] ),
-    append([[dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site)], DirBits, COpts0], COpts),
+    append([[dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site), bonds(BondSpec)], DirBits, COpts0], COpts),
     append(COpts, KOpts, COpts2),
-    ir_wasm(IR, COpts2, Bytes, Meta0),
+    rd_progress(tables), ir_wasm(IR, COpts2, Bytes, Meta0),
     make_directory_path(Out),
     directory_file_path(Out, 'model.wasm', WF),
     setup_call_cleanup(open(WF, write, S, [type(binary)]), maplist(put_byte(S), Bytes), close(S)),
@@ -100,7 +110,7 @@ compile(Model, Out, Opts) :-
                         [I,Line,G,NB,S0,S1]) ), LogS),
     file_base_name(Model, MB),
     compile_colors(M, CT, Colors), compile_init(M, CT, Init),
-    compile_tools(M, CT, Tools), compile_game(M, CT, Game), compile_icons(M, CT, Icons),
+    rd_progress(game), compile_tools(M, CT, Tools), compile_game(M, CT, Game), compile_icons(M, CT, Icons),
     ( model_directional(M) -> Dirl = true ; Dirl = false ), _ = WName,
     mf_class_ir(Dirl, ClockSpec, IR, MF0),
     % (the mean-field closures read the pair generator; site reactions are not in them yet)
@@ -123,7 +133,7 @@ compile(Model, Out, Opts) :-
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
-    compile_agents(M, CT, Game1, Agents),
+    rd_progress(agents), compile_agents(M, CT, Game1, Agents),
     (   Agents == null -> true
     ;   directory_file_path(Out, 'agent.json', AF),
         setup_call_cleanup(open(AF, write, AS), json_write_dict(AS, Agents, [width(100)]), close(AS)) ),

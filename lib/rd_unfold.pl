@@ -35,7 +35,7 @@ non-recursive helpers are unfolded, to a bounded depth.
 model_ir(M, CT, Opts, IR, Log) :-
     (   model_dir_rclauses(M, Rs)
     ->  length(Rs, K), K1 is K - 1,
-        findall(IRd-Logd, ( between(0, K1, D), model_direction(M, D, Md), clauses_ir(Md, CT, Opts, IRd, Logd) ), Ps),
+        findall(IRd-Logd, ( between(0, K1, D), rd_progress(reactions, D, K), model_direction(M, D, Md), clauses_ir(Md, CT, Opts, IRd, Logd) ), Ps),
         pairs_keys_values(Ps, IRs, Logs), append(Logs, Log0), list_to_set(Log0, Log),
         merge_direction_irs(IRs, IR)
     ;   clauses_ir(M, CT, Opts, IR, Log) ).

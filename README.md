@@ -171,6 +171,41 @@ modules with a spike basis), and the runtime calls it at each spike;
 event-driven kernels then rebuild their trees. The mean field leaves spikes
 out.
 
+### Bonds and polymers
+
+A *directed bond* joins two neighbouring cells: an outgoing port of one
+points at the other, and an incoming port of the other points back
+(`spec/polymer-proposal.md`). A port is a field of a state holding a
+direction or `null`, declared with `bond_dir(Pair, State, Dir, End)`, End
+`in` or `out`; ports come in named pairs, one of each end. A reaction makes
+or breaks a bond between its two cells by writing their port fields.
+`carry(home:Pair, neighbour:Pair)` in an `r/6` reaction moves the bonds at
+a port pair of one cell of the pair to the other: the compiler works out
+the bond's new direction (the output's port), a move that would leave a
+partner out of reach cannot fire, and when the outcome fires the partner's
+port is redirected to the bond's new cell. The tables stay pairwise; the
+only work outside the pair is that one field rewrite in each partner
+(`lib/rd_bond.pl`). Polymers are doubly linked lists of monomers
+(`models/test/chain.pl`):
+
+```prolog
+cell(empty).
+cell(m(I, O)) :- port(I), port(O).
+port(null). port(D) :- direction(D).
+bond_dir(b, m(I, _), I, in).
+bond_dir(b, m(_, O), O, out).
+r(m(_, _), empty, empty, m(_, _), 1.0, _) :- carry(home:b, neighbour:b).
+```
+
+On the Moore world a chain of eight wanders and stays one list
+(`tests/test_bonds.mjs` checks after every sweep that every pointer has its
+partner and the list runs from head to tail); on the von Neumann world it
+cannot move at all, since a single step changes a monomer's parity and
+would leave a partner two cells away. Models with bonds run on the
+uniformized kernel, with pair reactions and no clocks, for now; the next
+steps (pairing for nucleic acid folding, a lookup that keeps port fields
+out of the tables) are in the proposal.
+
 ### Modules
 
 A model may be split across files with `include('file.pl').` facts (paths

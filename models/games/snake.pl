@@ -38,10 +38,10 @@
 % becomes the tail, with two meals to digest, and the head appears beside it
 % in the arrow's direction. The snake then grows to four cells and keeps
 % about that length until it eats. The egg is the character's starting
-% state, so the viewer finds the character's keys in the egg's reaction,
-% where each arrow moves it one way, and draws them as a compass. (The
-% head reads the side arrows in its forward step too, so from the head
-% alone the compiler could not give each arrow one direction.)
+% state, and the viewer draws the arrows as a compass: each moves the egg
+% (and the head, when it turns) one way. (The head's forward step reads the
+% side arrows too, but only as 1 - G, slowing while they are held, which
+% the compiler does not count as the arrows acting there.)
 %
 % Apples grow on empty cells now and then and rot after twenty seconds or
 % so. The head eats one by stepping into it: the cell it leaves becomes

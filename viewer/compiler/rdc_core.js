@@ -16,9 +16,15 @@
                 with_output_to(string(S), print_message_lines(current_output, '', L)) ),
               _, format(string(S), "~q", [E])).`;
 
-  async function create({ SWIPL, locateFile, sources }) {
+  // onProgress({stage, done, total}): called as the compiler reports its
+  // stages (lib/rd_load.pl rd_progress), while it runs.
+  async function create({ SWIPL, locateFile, sources, onProgress }) {
     let log = [];
-    const swipl = await SWIPL({ arguments: ['-q'], locateFile, print: x => log.push(x), printErr: x => log.push(x) });
+    const out = x => {
+      const m = onProgress && /^%%rdc-progress (\S+) (\d+) (\d+)/.exec(x);
+      if (m) onProgress({ stage: m[1], done: +m[2], total: +m[3] }); else log.push(x);
+    };
+    const swipl = await SWIPL({ arguments: ['-q'], locateFile, print: out, printErr: out });
     const FS = swipl.FS, write = (path, text) => {
       FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
       FS.writeFile(path, text);
@@ -28,6 +34,7 @@
     swipl.prolog.query("asserta(user:file_search_path(library, '/rdc/viewer/compiler/extra'))").once();
     const loaded = swipl.prolog.query("working_directory(_, '/rdc'), consult('/rdc/rdc.pl'), consult('/rdc/web_helper.pl')").once();
     if (!loaded.success) throw new Error('could not load rdc: ' + log.slice(-5).join('\n'));
+    if (onProgress) swipl.prolog.query('nb_setval(rd_progress, true)').once();
 
     // Compile `text` as the file at `path` (relative to the project, so its
     // include/1 paths resolve). world: a world name, or '' for the model's own.

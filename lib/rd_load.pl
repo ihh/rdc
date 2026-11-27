@@ -1,5 +1,7 @@
 :- module(rd_load, [ load_model/3,          % +File, +Options, -Model
                      model_module/2,        % +Model, -Module
+                     rd_progress/1,         % +Stage (progress reports, when switched on)
+                     rd_progress/3,         % +Stage, +Done, +Total
                      model_rclauses/2,      % +Model, -RClauses
                      model_cclauses/2,      % +Model, -CellClauses
                      model_hclauses/2,      % +Model, -HelperClauses
@@ -17,6 +19,7 @@
                      rd_error/2,            % +Kind, +Detail (throws)
                      with_effects/2,        % :Goal, -Effects (the proof's side effects)
                      '$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1,   % reaction effects
+                     '$rd_carry'/7, '$rd_carry_unbound'/2,                          % bonds (carry/2)
                      '$rd_effect'/1,        % a script's effects
                      '$rd_read'/3, '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1,
                      '$rd_cursor_at'/3, '$rd_measure'/3, '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1,   % a script's reads
@@ -316,8 +319,8 @@ numbered([rc(H,B,L,Names)|T], I, [rc(I,H,B,L,Names)|T2]) :- I2 is I+1, numbered(
 % r/6 clauses, so it has the same number in every direction)
 dir_rclauses(R6Terms, D, Ctx, N5, RClauses, RD) :-
     findall(RC, ( nth1(J, R6Terms, T6),
-                  copy_term(T6, t(r(A, B, C, E, R, Dir), Body, L, Names)),
-                  Dir = D,
+                  copy_term(T6, t(r(A, B, C, E, R, Dir), Body0, L, Names)),
+                  Dir = D, bond_goals(Body0, c(A, B, C, E, D), Body),
                   desugar_rates([t(r(A, B, C, E, R), Body, L, Names)], Ctx, [rc(H, B2, L2, N2)]),
                   I is N5 + J, RC = rc(I, H, B2, L2, N2) ), R6s),
     append(RClauses, R6s, RD).
@@ -406,6 +409,7 @@ install_module(M, Terms, Defined, Untabled) :-
     ; tmp_file_stream(text, Tmp, S),
       format(S, ':- module(~q, []).~n', [M]),
       forall(member(I, ['$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1, '$rd_effect'/1, '$rd_read'/3,
+                        '$rd_carry'/7, '$rd_carry_unbound'/2,
                         '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1, '$rd_cursor_at'/3, '$rd_measure'/3,
                         '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1, '$rd_route'/6, '$rd_tally'/2,
                         '$rd_random_between'/3, '$rd_random_member'/2]),
@@ -501,6 +505,7 @@ option_default(Opt, Opts, Default) :-
 builtin_clause(gain(Me, N), '$rd_gain'(Me, N)).
 builtin_clause(all_gain(Me, N), '$rd_all_gain'(Me, N)).
 builtin_clause(swap, '$rd_swap').
+builtin_clause(carry(F, T), '$rd_carry_unbound'(F, T)).   % (in an r/6 reaction it is '$rd_carry'/7: dir_rclauses)
 builtin_clause(remove(W), '$rd_remove'(W)).
 builtin_clause(write(X, Y, S), '$rd_effect'(write(X, Y, S))).
 builtin_clause(place(T, X, Y), '$rd_effect'(place(T, X, Y))).
@@ -536,7 +541,7 @@ builtin_clause(idle(G), G = '$idle').              % (in a rate: 1 where no curs
 builtin_goal(F/A) :- builtin_clause(G, _), functor(G, F, A).
 % the goals of reactions; every other built-in reads or changes the game
 reaction_goal(gain/2). reaction_goal(all_gain/2). reaction_goal(swap/0). reaction_goal(remove/1).
-reaction_goal(tally/2). reaction_goal(key/2). reaction_goal(idle/1).
+reaction_goal(tally/2). reaction_goal(key/2). reaction_goal(idle/1). reaction_goal(carry/2).
 game_goal(F/A) :- builtin_goal(F/A), \+ reaction_goal(F/A).
 game_effect(write(_, _, _)). game_effect(place(_, _, _)). game_effect(remove_cursor(_)).
 game_effect(gain(_, _, _)). game_effect(spray(_, _, _, _, _, _)). game_effect(say(_)).
@@ -591,7 +596,7 @@ with_effects(Goal, Effects) :-
     findall(M-N, member(gain(M, N), E1), G0), msort(G0, G1), sum_gains(G1, Gains),
     findall(M-N, member(all_gain(M, N), E1), A0), msort(A0, A1), sum_gains(A1, AllGains),
     findall(gain(M, N), member(M-N, Gains), GEs), findall(all_gain(M, N), member(M-N, AllGains), AEs),
-    include([E]>>( E == swap ; E = remove(_) ; game_effect(E) ), E1, Os),
+    include([E]>>( E == swap ; E = remove(_) ; E = bondfix(_, _, _, _, _) ; game_effect(E) ), E1, Os),
     append([GEs, AEs, Os], E2), sort(E2, Effects).
 sum_gains([], []).
 sum_gains([M-N|T], Out) :-
@@ -653,3 +658,93 @@ input_goal(G, N) :- control(G), G =.. [_|As], member(A, As), input_goal(A, N).
 conj_goals(B, [B]) :- var(B), !.
 conj_goals((A, B), Gs) :- !, conj_goals(A, G1), conj_goals(B, G2), append(G1, G2, Gs).
 conj_goals(G, [G]).
+
+%% Progress ---------------------------------------------------------------
+%
+% rd_progress(Stage) marks the start of a stage of the compile and
+% rd_progress(Stage, Done, Total) a count within it. Nothing is printed
+% unless the flag rd_progress is true (the browser's compiler sets it, and
+% its worker passes the lines on to the page as they are written). A count
+% is printed when it moves by a twentieth of its total, or reaches it.
+rd_progress(Stage) :-
+    (   nb_current(rd_progress, true)
+    ->  format(user_error, "%%rdc-progress ~w 0 0~n", [Stage]), flush_output(user_error), nb_setval(rd_progress_step, -1)
+    ;   true ).
+rd_progress(Stage, Done, Total) :-
+    (   nb_current(rd_progress, true), Total > 0
+    ->  Step is Done * 20 // Total,
+        (   ( Done =:= Total ; \+ nb_current(rd_progress_step, Step) )
+        ->  nb_setval(rd_progress_step, Step),
+            format(user_error, "%%rdc-progress ~w ~w ~w~n", [Stage, Done, Total]), flush_output(user_error)
+        ;   true )
+    ;   true ).
+
+%% Bonds --------------------------------------------------------------------
+%
+% A directed bond joins an out port of one cell to an in port of a
+% neighbour (spec/polymer-proposal.md). A port is a field of a state holding
+% a direction or null, declared by bond_dir(Pair, State, Dir, End), End in or
+% out; ports come in named pairs (a monomer's prev and next), and
+% bond_type(Pair, Type) says which pairs may meet (the same type).
+%
+% carry(From:Pair, To:Pair1), in an r/6 reaction (From and To each home or
+% neighbour): the bonds at Pair of the From cell before the reaction are at
+% Pair1 of the To cell after it (Pair/End for one end). The output's port is
+% bound to the bond's new direction, the partner's end is redirected to it
+% when the outcome fires (an effect, bondfix/5), and a bond that would
+% stretch (its partner no longer a neighbour of To) makes the outcome
+% impossible. A bond to the other cell of the pair is not carried (the
+% outcome is impossible); a null port stays null.
+
+% carry/2 goals in an r/6 body, given the clause's states and direction
+bond_goals(G, _, G) :- var(G), !.
+bond_goals((X, Y), C, (X1, Y1)) :- !, bond_goals(X, C, X1), bond_goals(Y, C, Y1).
+bond_goals((X ; Y), C, (X1 ; Y1)) :- !, bond_goals(X, C, X1), bond_goals(Y, C, Y1).
+bond_goals((X -> Y), C, (X1 -> Y1)) :- !, bond_goals(X, C, X1), bond_goals(Y, C, Y1).
+bond_goals(carry(F, T), c(A, B, C, E, D), '$rd_carry'(F, T, A, B, C, E, D)) :- !.
+bond_goals(G, _, G).
+
+'$rd_carry_unbound'(F, T) :- rd_error(carry_outside_r6, carry(F, T)-'carry/2 needs a direction: use it in an r/6 reaction').
+
+:- module_transparent('$rd_carry'/7).
+'$rd_carry'(From0, To0, A, B, C, E, D) :-
+    context_module(M),
+    rd_load:carry_side(From0, FromS, P0, Ends0), rd_load:carry_side(To0, ToS, P1, Ends1),
+    ( Ends0 == all -> Ends = [in, out] ; Ends = Ends0 ),
+    ( Ends1 == all -> true ; Ends1 == Ends -> true ; rd_error(carry_ends_differ, carry(From0, To0)) ),
+    rd_load:side_state(FromS, A, B, S0), rd_load:side_state(ToS, C, E, S1),
+    M:offset(D, d(MX, MY)),
+    rd_load:side_pos(FromS, MX, MY, FX, FY), rd_load:side_pos(ToS, MX, MY, TX, TY),
+    rd_load:carry_ends(Ends, M, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY).
+carry_ends([], _, _, _, _, _, _, _, _, _, _, _, _).
+carry_ends([End|Es], M, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
+    carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY),
+    carry_ends(Es, M, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY).
+
+carry_side(S:P/End, S, P, [End]) :- !, carry_where(S).
+carry_side(S:P, S, P, all) :- !, carry_where(S).
+carry_side(X, _, _, _) :- rd_error(bad_carry, X-'home:Pair or neighbour:Pair (or Pair/in, Pair/out)').
+carry_where(home) :- !.
+carry_where(neighbour) :- !.
+carry_where(X) :- rd_error(bad_carry, X-'home or neighbour').
+side_state(home, A, _, A).
+side_state(neighbour, _, B, B).
+side_pos(home, _, _, 0, 0).
+side_pos(neighbour, MX, MY, MX, MY).
+
+% one end: a port the From state does not have is no bond to carry
+carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
+    (   M:bond_dir(P0, S0, D0, End)
+    ->  (   D0 == null
+        ->  M:bond_dir(P1, S1, null, End)
+        ;   M:offset(D0, d(OX, OY)),
+            PX is FX + OX, PY is FY + OY,                       % the partner, from home
+            \+ ( PX =:= 0, PY =:= 0 ), \+ ( PX =:= MX, PY =:= MY ),
+            VX is PX - TX, VY is PY - TY,                       % from To
+            M:offset(D1, d(VX, VY)),                            % (fails: stretched)
+            M:bond_dir(P1, S1, D1, End),
+            BX is -OX, BY is -OY, M:offset(Back, d(BX, BY)),    % the partner's end points back
+            WX is -VX, WY is -VY, M:offset(New, d(WX, WY)),     % and will point at To
+            ( End == out -> PEnd = in ; PEnd = out ),
+            rd_effect(bondfix(FromS, D0, PEnd, Back, New)) )
+    ;   true ).

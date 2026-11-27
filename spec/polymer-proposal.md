@@ -1,6 +1,9 @@
 # Proposal: directed bonds and polymers
 
-Status: proposal, not implemented. This is a language, compiler and
+Status: stage 1 implemented (ports, `carry/2` with the stretch rule decided
+at compile time, the partner fix-up, the uniformized kernel; a doubly
+linked chain, `models/test/chain.pl`, `tests/test_bonds.mjs`). The rest is
+a proposal. This is a language, compiler and
 simulation extension, scoped here for a decision.
 
 ## Goal

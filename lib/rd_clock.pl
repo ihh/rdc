@@ -159,16 +159,37 @@ g_grid_e(-40, 5).
 % ln Gamma. Each entry solves F(y) = q for y = k g, where F(y) = -ln Q(k, y),
 % on the scale u = ln y with a relative tolerance, so that entries at q = 2^-40
 % are as accurate as entries at q = 1.
+% A table depends only on the shape, and the compiler asks for each one more
+% than once (the module's own clocks, then the kernel's), so each is kept
+% once built (also across compiles in one session, as in the browser).
+:- dynamic g_table_memo/2.
 gamma_g_table(K0, _N, Table) :-
     K is float(K0),
+    (   g_table_memo(K, Table) -> true
+    ;   g_table_solve(K, Table), assertz(g_table_memo(K, Table)) ).
+g_table_solve(K, Table) :-
     g_grid_e(E0, E1),
     findall(Q, ( between(E0, E1, E), between(0, 127, J), pow2(E, P2), Q is P2 * (1 + J / 128.0) ), Qs0),
     E2 is E1 + 1, pow2(E2, QEnd), append(Qs0, [QEnd], Qs),
     ln_gamma(K, LG),
     Qs = [Q1|_], ln_d(Q1, LQ1), ln_d(K, LK),
     U0 is (LQ1 + LG + LK) / K,                  % F(y) ~ y^k / Gamma(k+1) near 0
-    foldl({K, LG}/[Q, U-Acc, U1-[X|Acc]]>>solve_g(K, LG, Q, U, U1, X), Qs, U0-[], _-Rev),
-    reverse(Rev, Table).
+    length(Qs, NQ), nb_setval(rd_g_total, NQ), nb_setval(rd_g_done, 0),
+    g_entries(Qs, K, LG, start(U0), Table).
+
+% Each entry starts Newton from the line through the last two solutions in
+% ln q (the solution u = ln y is smooth in ln q); the first from the
+% small-q approximation, the second from the first solution.
+g_entries([], _, _, _, []).
+g_entries([Q|Qs], K, LG, Hist, [X|Xs]) :-
+    ln_d(Q, LQ),
+    (   Hist = start(G) -> Guess = G
+    ;   Hist = [_-U1] -> Guess = U1
+    ;   Hist = [LQ1-U1, LQ0-U0|_], Guess is U1 + (U1 - U0) * (LQ - LQ1) / (LQ1 - LQ0) ),
+    solve_g(K, LG, Q, Guess, U, X),
+    nb_getval(rd_g_done, D0), Done is D0 + 1, nb_setval(rd_g_done, Done), nb_getval(rd_g_total, NQ), rd_progress(clocks, Done, NQ),
+    ( Hist = start(_) -> Hist1 = [LQ-U] ; Hist = [H1|_], Hist1 = [LQ-U, H1] ),
+    g_entries(Qs, K, LG, Hist1, Xs).
 
 % Newton on f(u) = ln F(e^u) - ln q, safeguarded by bisection (f increases).
 solve_g(K, LG, Q, Guess, U, X) :-
@@ -178,14 +199,21 @@ solve_g(K, LG, Q, Guess, U, X) :-
     newton(K, LG, LQ, -700.0, Hi, Start, 0, U),
     exp_d(U, Y), X is Y / K.
 
+% Newton stops once its step falls below 1e-8 of u, taking that step: it
+% converges quadratically, so the point after such a step is within about
+% (1e-8)^2 of the root, below the rounding of f itself (about 1e-13 at
+% shape 1000; a test on f alone never passes there, and left Newton
+% wandering in the last bits until the bracket closed). The kernel
+% interpolates linearly between entries, with errors far above either.
 newton(K, LG, LQ, Lo, Hi, U0, It, U) :-
     f_slope(K, LG, LQ, U0, V, Slope),
     (   ( abs(V) < 2.0e-15 ; It >= 100 ; Hi - Lo < 1.0e-14 ) -> U = U0
     ;   ( V > 0 -> Lo1 = Lo, Hi1 = U0 ; Lo1 = U0, Hi1 = Hi ),
         Un is U0 - V / Slope,
-        ( Un > Lo1, Un < Hi1 -> U1 = Un ; U1 is (Lo1 + Hi1) / 2 ),
-        It1 is It + 1,
-        newton(K, LG, LQ, Lo1, Hi1, U1, It1, U) ).
+        (   Un > Lo1, Un < Hi1, abs(Un - U0) =< 1.0e-8 * max(1.0, abs(U0)) -> U = Un
+        ;   ( Un > Lo1, Un < Hi1 -> U1 = Un ; U1 is (Lo1 + Hi1) / 2 ),
+            It1 is It + 1,
+            newton(K, LG, LQ, Lo1, Hi1, U1, It1, U) ) ).
 
 % f(u), and its slope d ln F / d ln y = y (pdf / Q) / F.
 f_slope(K, LG, LQ, U, V, Slope) :-

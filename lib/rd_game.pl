@@ -233,7 +233,7 @@ character_keys(Model, M, HCs, SCs, St, Keys) :-
                       functor(H1, _, HA), ( HA =:= 3 -> RI = 3, NI = 2 ; RI = 5, NI = 3 ),
                       catch(run_bounded(Model, findall(Rt-Es-N1, ( with_effects(M:B1, Es), arg(RI, H1, Rt), arg(NI, H1, N1) ), REs),
                                         character_keys), _, fail),
-                      member(Rt1-Es1-New, REs), sub_term(K, Rt1), compound(K), K = '$key'(KN),
+                      member(Rt1-Es1-New, REs), sub_term(K, Rt1), compound(K), K = '$key'(KN), key_raises(Rt1, KN),
                       ( HA =:= 5, memberchk(swap, Es1) -> Moves = true ; Moves = false ) ), KFs0),
     sort(KFs0, KFs), pairs_keys(KFs, KNs0), sort(KNs0, KNs),
     facing(Model, M, HCs, Kind, KNs, KFs, Facing),
@@ -248,6 +248,25 @@ character_keys(Model, M, HCs, SCs, St, Keys) :-
               ; Mv = true, findall(Id, member(KN-f(_, _, true, _, Id), KFs), Ids0) ),
               sort(Ids0, Ids) ),
             Keys).
+
+% key_raises(+Rate, +Key): pressing Key can raise Rate, for some setting
+% of the rate's other indicators (each 0 or 1). A key read only as
+% (1 - G), "while it is not pressed", does not act in that reaction (snake's
+% forward step slows while a side arrow is held). A rate that does not
+% evaluate this way (time, a basis) counts as raised.
+key_raises(Rt, KN) :-
+    findall(I, ( sub_term(X, Rt), ( X == '$idle' -> I = '$idle' ; compound(X), X = '$key'(I), I \== KN ) ), Is0),
+    sort(Is0, Is), length(Is, NI),
+    (   NI > 6 -> true
+    ;   length(Vs, NI), once(( maplist([V]>>member(V, [0, 1]), Vs), pairs_keys_values(Ps, Is, Vs),
+                               ind_value(Rt, KN-1, Ps, R1), ind_value(Rt, KN-0, Ps, R0),
+                               (   number(R1), number(R0) -> R1 > R0 ; true ) )) ).
+ind_value(Rt, KN-G, Ps, V) :-
+    ind_sub(Rt, KN-G, Ps, E), catch(V is E, _, V = unknown).
+ind_sub(X, _, Ps, V) :- X == '$idle', !, ( memberchk('$idle'-V, Ps) -> true ; V = 0 ).
+ind_sub(X, KN-G, Ps, V) :- compound(X), X = '$key'(I), !, ( I == KN -> V = G ; memberchk(I-V, Ps) -> true ; V = 0 ).
+ind_sub(X, _, _, X) :- \+ compound(X), !.
+ind_sub(X, KG, Ps, Y) :- X =.. [F|As], maplist([A, B]>>ind_sub(A, KG, Ps, B), As, Bs), Y =.. [F|Bs].
 
 % Facing: State-Dir for the states of the kind that face a direction: by
 % their icons (face(Dir)), else by the one key that moves them in a

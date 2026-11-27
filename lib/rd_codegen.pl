@@ -186,16 +186,28 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         ( class_dirb(SatCl, SatDB), SatDB \== none -> sum_list(SatDB, SatSum) ; SatSum is SatK * SatB ),
         SatM * SatSum > 1.0 + 1e-12
     ->  RSlot is (End1 + 7) // 8 * 8, End1r is RSlot + 8,
-        ( CursorFx == false, Ind == false -> GX = 37 ; GX = 39 ), nb_setval(rd_exact_global, GX)
+        ( CursorFx == false, Ind == false, \+ bond_effects(Placed, Opts) -> GX = 37 ; GX = 39 ), nb_setval(rd_exact_global, GX)
     ;   RSlot = 0, End1r = End1, nb_setval(rd_exact_global, none) ),
     nb_setval(rd_ring_slot, RSlot),
+    % bonds: the back-port table and the port descriptors (lib/rd_bond.pl),
+    % read by the partner fix-up of an outcome that carries a bond
+    ( memberchk(bonds(BondSpec), Opts) -> true ; BondSpec = none ),
+    (   BondSpec = bonds(_, BondTBytes, BondDBytes, _),
+        \+ \+ ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)), member(P, Progs), member(bondfix(_,_,_,_,_), P) )
+    ->  BondFx = true,
+        BondT is (End1r + 7) // 8 * 8, length(BondTBytes, NBT), BondD is (BondT + NBT + 7) // 8 * 8,
+        length(BondDBytes, NBD), End1b is BondD + NBD,
+        BondData = [data(BondT, BondTBytes), data(BondD, BondDBytes)]
+    ;   BondFx = false, BondT = 0, BondD = 0, End1b = End1r, BondData = [] ),
+    ( memberchk(world(world(_, BondK, _, _)), Opts) -> true ; BondK = 4 ),
+    nb_setval(rd_bond_fx, BondFx), nb_setval(rd_bond_layout, bl(BondT, BondD, BondK)),
     % site reactions: an i32 per state code (its increment of a row index:
     % rd_site), then rows of Omax (f64 rate, i64 new state) per (code, counts)
     % and, for coefficients on a spike basis, rows of them likewise (sweep/2)
     (   nb_getval(rd_site, site(SPats, SK1, SIncs, SRows, SOmax, _, SSpike, SInds)-_)
     ->  CT = ct(SW, _, _), NCodes is 1 << SW, length(SPats, SNP), SK2 is (SK1 + 1) ** SNP,
         length(SInds, SNI), SNC is 1 << SNI, nb_setval(rd_site_inds, SInds),
-        SiteBits is (End1r + 7) // 8 * 8, SiteRows is (SiteBits + 4 * NCodes + 7) // 8 * 8,
+        SiteBits is (End1b + 7) // 8 * 8, SiteRows is (SiteBits + 4 * NCodes + 7) // 8 * 8,
         findall(B, ( between(0, NCodes, C0), C0 < NCodes, ( memberchk(C0-Inc, SIncs) -> true ; Inc = 0 ),
                      u32_le(Inc, Bs4), member(B, Bs4) ), SBitBytes),
         site_rows_bytes(NCodes, SK1, SNP, SNC, SRows, SOmax, SRowBytes), length(SRowBytes, NR1),
@@ -207,12 +219,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         ( SRows == [] -> nb_setval(rd_site_layout, none) ; nb_setval(rd_site_layout, sl(SiteBits, SiteRows, SK2, SOmax)) ),
         ( SSpike = spike(_, _, POmax1) -> nb_setval(rd_sweep_layout, sl(SiteBits, SpikeRows, SK2, POmax1)) ; nb_setval(rd_sweep_layout, none) ),
         SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes), data(SpikeRows, PRowBytes)]
-    ;   End = End1r, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []) ),
+    ;   End = End1b, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []) ),
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
     ;   ProfOff = 0, GridOff0 = End ),
-    GridOff is (GridOff0 + 7) // 8 * 8,
+    GridOff is (GridOff0 + 7) // 8 * 8, nb_setval(rd_grid_off, GridOff),
     Pages is GridOff // 65536 + 1,
     findall(Bs, (member(G, Placed), member(PU, G), unit_data(PU, Bs)), DataLists),
     append(DataLists, TableBytes),
@@ -280,8 +292,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               func([i32,f64],[f64]), func([f64],[]), func([f64],[i32]),
               func([i64,i64],[f64]), func([i32,i32],[i32]) ],
     next_instrs(NextBody),
+    % (the partner fix-up's locals follow the attempt's own: 9 site, 10
+    % direction, 11 partner, 12 shear, 13 x, 14 y, 15 dbase, 16 scratch, 17
+    % the partner's state)
+    (   BondFx == true -> AttemptLocals = [i32,i32,i32,f64,i32,f64, i32,i32,i32,i32,i32,i32,i32,i32, i64]
+    ;   AttemptLocals = [i32,i32,i32,f64,i32,f64] ),
     Funcs = [ fn(0, [i64], NextBody),
-              fn(1, [i32,i32,i32,f64,i32,f64], AttemptBody),
+              fn(1, AttemptLocals, AttemptBody),
               fn(2, [i32,i32,i32,i32,i32,i32,i32,f64], EnumBody),
               fn(3, RunLocals, RunBody),
               % configure(w, h, topology); also lays out the clock event tree
@@ -382,7 +399,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 % 36: base of the direct kernel's bond totals
                 global(i32, true, i32_const(0)) | MoveGlobals1 ],
     % 37, 38: the sites of the attempt being fired (only with move/1)
-    ( CursorFx == false, Ind == false -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
+    ( CursorFx == false, Ind == false, BondFx == false -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
     % 37 or 39: exact mode of attempt (saturating clocks)
     ( nb_getval(rd_exact_global, none) -> MoveGlobals1 = MoveGlobals ; append(MoveGlobals, [global(i32, true, i32_const(0))], MoveGlobals1) ),
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
@@ -400,7 +417,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
     append(Data2, [data(MathOff, MathBytes)], Data3),
     ( SegBytes == [] -> Data4 = Data3 ; append(Data3, [data(SegOff, SegBytes)], Data4) ),
-    append([Data4, [data(ZigOff, ZigBytes)], SiteData], Data),
+    append([Data4, [data(ZigOff, ZigBytes)], SiteData, BondData], Data),
     wasm_module_bytes(module(Types, Funcs, mem(Pages), Globals, Exports, Data), Bytes),
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
     (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost0),
@@ -802,9 +819,54 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
 fire_attempt(Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
     gain_instrs(Copies, GI), all_gain_instrs(Copies, AI), unlatch_instrs(Copies, UI), remove_instrs(Copies, RI), swap_instrs(Copies, SI),
+    bondfix_instrs(Copies, BI),
     append([ [i32_const(0), local_get(4), i64_load(8)], CC,
              [i64_store(0), i32_const(0), local_get(4), i64_load(16)], CD,
-             [i64_store(8)], GI, AI, UI, RI, SI, [i32_const(1), return] ], Body).   % (gains to A's terminal before the cursors move)
+             [i64_store(8)], GI, AI, UI, RI, SI, BI, [i32_const(1), return] ], Body).
+
+% bondfix(From, D0, End, Back, New): a carried bond's partner, the
+% neighbour of From's site (home: global 37, neighbour: 38) in direction D0,
+% has its port of end End that points Back (toward From) rewritten to point
+% New (toward the cell that now holds the bond): its state is read, the
+% back-port table gives that port's descriptor (0: the partner does not
+% point back, and is left alone), and the field is replaced.
+bondfix_instrs(Copies, Is) :-
+    findall(I, ( member(bondfix(From, D0, End, Back, New), Copies), bondfix_one(From, D0, End, Back, New, I) ), Iss),
+    append(Iss, Is).
+bondfix_one(From, D0, End, Back, New, Is) :-
+    nb_getval(rd_bond_layout, bl(TOff, DOff, K)), nb_getval(rd_grid_off, GridOff),
+    ( From == home -> G = 37 ; G = 38 ),
+    ( End == in -> E = 0 ; E = 1 ),
+    TwoK is 2 * K, Sel is Back * 2 + E, Stride is (K + 2) * 8,
+    ( New == null -> NI = K ; NI = New ), EncOff is DOff + 8 + 8 * NI,
+    neighbour_code(Nb0), map_locals(Nb0, [3-10, 4-11, 5-12, 10-13, 11-14, 12-15, 13-16], Nb),
+    append([ [ global_get(G), local_tee(9), global_get(1), i32_rem_u, local_set(13),
+               local_get(9), global_get(1), i32_div_u, local_set(14),
+               i32_const(D0), local_set(10) ],
+             Nb,
+             [ local_get(11), i32_const(3), i32_shl, i64_load(GridOff), local_tee(17),
+               i32_wrap_i64, i32_const(TwoK), i32_mul, i32_const(Sel), i32_add, i32_load8_u(TOff), local_tee(16),
+               if([ local_get(11), i32_const(3), i32_shl,
+                    local_get(17), local_get(16), i32_const(Stride), i32_mul, i64_load(DOff), i64_const(-1), i64_xor, i64_and,
+                    local_get(16), i32_const(Stride), i32_mul, i64_load(EncOff), i64_or,
+                    i64_store(GridOff) ]) ] ], Is).
+
+% renumber the locals of an instruction list
+map_locals([], _, []).
+map_locals([I|Is], Map, [J|Js]) :- map_local(I, Map, J), map_locals(Is, Map, Js).
+map_local(local_get(N), Map, local_get(M)) :- !, ( memberchk(N-M, Map) -> true ; M = N ).
+map_local(local_set(N), Map, local_set(M)) :- !, ( memberchk(N-M, Map) -> true ; M = N ).
+map_local(local_tee(N), Map, local_tee(M)) :- !, ( memberchk(N-M, Map) -> true ; M = N ).
+map_local(if(T), Map, if(T1)) :- !, map_locals(T, Map, T1).
+map_local(if(T, E), Map, if(T1, E1)) :- !, map_locals(T, Map, T1), map_locals(E, Map, E1).
+map_local(block(B), Map, block(B1)) :- !, map_locals(B, Map, B1).
+map_local(block(T, B), Map, block(T, B1)) :- !, map_locals(B, Map, B1).
+map_local(loop(B), Map, loop(B1)) :- !, map_locals(B, Map, B1).
+map_local(I, _, I).
+
+bond_effects(Placed, Opts) :-
+    memberchk(bonds(bonds(_, _, _, _)), Opts),
+    \+ \+ ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)), member(P, Progs), member(bondfix(_,_,_,_,_), P) ).   % (gains to A's terminal before the cursors move)
 
 % unlatch: an outcome whose rate read a key fired at the source site, which
 % has processed its keys: its latched taps (mask bits 16 and up) are released
@@ -905,7 +967,7 @@ site_write(SiteLocal, GridOff, Load, Is) :-
 % where the fired program and the indicators find them; without them the
 % kernels are unchanged.
 fire_calls(Is0, Is) :-
-    (   \+ nb_getval(rd_cursor_fx, true), \+ nb_getval(rd_indicators, true) -> Is = Is0
+    (   \+ nb_getval(rd_cursor_fx, true), \+ nb_getval(rd_indicators, true), \+ nb_getval(rd_bond_fx, true) -> Is = Is0
     ;   maplist(fire_call, Is0, Iss), append(Iss, Is) ).
 fire_call(call(1), [local_get(2), global_set(37), local_get(4), global_set(38), call(1)]) :- !.
 fire_call(block(B), [block(B1)]) :- !, fire_calls(B, B1).

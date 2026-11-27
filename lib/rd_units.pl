@@ -31,6 +31,7 @@ M_group = sum over units of their largest row total is also tighter than the
 analyser's case-level bound; the plan uses the smaller of the two.
 */
 
+:- use_module(rd_load, [rd_progress/1, rd_progress/3]).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(assoc)).
@@ -50,7 +51,8 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     nb_setval(rd_units_ct, CT),
     ( memberchk(classes(false), Opts) -> nb_setval(rd_units_classes, false) ; nb_setval(rd_units_classes, true) ),
     maplist(case_unit, Cases, Units1),
-    maplist(compress, Units1, Units0),
+    length(Units1, NU1),
+    findall(U, ( nth1(IU, Units1, U1), rd_progress(tables, IU, NU1), compress(U1, U) ), Units0),
     length(Alts, NA),
     opt(Opts, max_merge, 256, MaxMerge),
     opt(Opts, merge, true, DoMerge),
@@ -61,7 +63,10 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     maplist([Us, Os-Us]>>maplist([U,O]>>arg(6,U,O), Us, Os), GroupUnits0, Keyed),
     findall(Os, member(Os-_, Keyed), AllOs), list_to_set(AllOs, UniqOs),
     findall(Us, (member(Os, UniqOs), memberchk(Os-Us, Keyed)), UniqGroups0),
-    ( DoMerge == true -> maplist(merge_group(MaxMerge), UniqGroups0, Groups) ; Groups = UniqGroups0 ),
+    length(UniqGroups0, NUG),
+    (   DoMerge == true
+    ->  findall(G, ( nth1(IG, UniqGroups0, G0), rd_progress(units, IG, NUG), merge_group(MaxMerge, G0, G) ), Groups)
+    ;   Groups = UniqGroups0 ),
     length(Groups, NG),
     labels(Mode, TagW, NA, Keyed, UniqOs, NG, Labels),
     dispatch_term(Mode, TagW, Labels, Dispatch),

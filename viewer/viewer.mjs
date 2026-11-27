@@ -821,11 +821,43 @@ function startWorker() {
     if (data.type === 'ready') { workerReady = true; $('ed-compile').disabled = false; edStatus('compiler ready'); }
     else if (data.type === 'fatal') edStatus('compiler failed to start: ' + data.detail, 'err');
     else if (data.type === 'result' && job === data.id) finishCompile(data);
+    else if (data.type === 'progress' && job === data.id) compileProgress(data);
     else if (data.type === 'answer') replPrint(data.text.startsWith('error:') ? 'e' : 'a', data.text);
   };
   worker.onerror = e => { edStatus('compiler error: ' + e.message, 'err'); endJob(); };
 }
-function endJob() { job = null; $('ed-stop').disabled = true; $('ed-compile').disabled = !workerReady; }
+function endJob() { job = null; $('ed-stop').disabled = true; $('ed-compile').disabled = !workerReady; stopDots(); }
+// Compile progress: the compiler reports its stages and counts within them
+// (lib/rd_load.pl rd_progress); the bar gives each stage a rough share of
+// a typical compile, and the dots show it is still working.
+const STAGES = [['load', 'reading the model', 0.04], ['types', 'encoding the states', 0.04],
+                ['reactions', 'analysing the reactions', 0.30], ['clocks', 'tabulating clock waits', 0.15],
+                ['tables', 'building rule tables', 0.17], ['units', 'merging rule tables', 0.18], ['game', 'compiling the game layer', 0.10], ['agents', 'agents', 0.02]];
+let progressAt = null, dotsTimer = null, dots = 0;
+function compileProgress(p) {
+  if (p.stage === 'clauses') {                // within a direction of the reactions stage
+    if (progressAt && progressAt.stage === 'reactions') progressAt.inner = p.total ? p.done / p.total : 0;
+  } else progressAt = { stage: p.stage, done: p.done, total: p.total, inner: 0 };
+  renderProgress();
+}
+function renderProgress() {
+  if (!progressAt) return;
+  const i = STAGES.findIndex(s => s[0] === progressAt.stage); if (i < 0) return;
+  const [, label, w] = STAGES[i], before = STAGES.slice(0, i).reduce((a, s) => a + s[2], 0);
+  const { done, total, inner } = progressAt;
+  const frac = total ? Math.min(1, (done + (progressAt.stage === 'reactions' ? inner : 0)) / total) : 0;
+  const count = total && progressAt.stage !== 'reactions' ? ` (${done.toLocaleString()} of ${total.toLocaleString()})`
+              : total ? ` (direction ${Math.min(done + 1, total)} of ${total})` : '';
+  edStatus(`compiling: ${label}${count}${'.'.repeat(dots + 1)}`);
+  $('ed-progress').hidden = false; $('ed-progress').value = before + w * frac;
+}
+function startDots() {
+  progressAt = { stage: 'load', done: 0, total: 0, inner: 0 }; dots = 0;
+  clearInterval(dotsTimer);
+  dotsTimer = setInterval(() => { dots = (dots + 1) % 3; renderProgress(); }, 400);
+  renderProgress();
+}
+function stopDots() { clearInterval(dotsTimer); dotsTimer = null; progressAt = null; $('ed-progress').hidden = true; }
 async function loadEditorSource() {
   if (!$('editor').open || !entry) return;
   if (!worker) { edStatus('loading compiler (about 2 MB)...'); startWorker(); }
@@ -840,7 +872,7 @@ async function loadEditorSource() {
 function compileEdit() {
   if (!workerReady || job !== null) return;
   job = ++nextJob;
-  $('ed-compile').disabled = true; $('ed-stop').disabled = false; edStatus('compiling...');
+  $('ed-compile').disabled = true; $('ed-stop').disabled = false; startDots();
   worker.postMessage({ id: job, path: editorPath, text: $('ed-text').value, world: entry.world || '' });
 }
 async function finishCompile(r) {
