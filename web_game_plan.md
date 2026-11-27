@@ -145,6 +145,41 @@ identifying the terminal's owner, and terminals are bound to clients.
 and DynamoDB (a sequence counter per world, a move table keyed by world and
 move number, a checkpoint table), at the cost of some latency.
 
+### Hosted by the lock holder: simultaneous play on a CRUD store
+
+The two modes combine. A player checks the world out as in asynchronous
+play, and their own device then runs the beacon and timestamping service
+for the others while the lock lasts. The server's load stays at the
+asynchronous mode's level: authentication, CRUD with locks, roles, and the
+commit, undo and boot that go with them. Moves never pass through it.
+
+* **Authority.** The lock holder already has full authority over the world
+  until it commits, so stamping everyone's moves on their device adds no
+  trust that the asynchronous mode does not already give it. The holder
+  could favour itself, but it could equally commit any board. The same
+  remedies apply to both: a higher role can boot the holder or undo its
+  commits, and the stamped move log lets anyone replay and check a
+  session.
+* **Transport.** Other clients connect to the holder directly, for
+  instance over WebRTC data channels. The short signalling exchange that
+  sets those connections up can go through the CRUD store by brief
+  polling (offers and answers kept as records on the world). Most networks
+  connect directly with free STUN servers. A minority need a TURN relay,
+  which is the one part of this design that costs bandwidth.
+* **Lifetime.** The session lives on the holder's device: if it sleeps or
+  drops, the simultaneous session ends. Periodic automatic commits and the
+  lock's timeout bound what is lost, and the store can hand the lock (and
+  so the hosting) to another player.
+* **Fairness.** Times are measured against the holder's clock, so the
+  holder plays with no latency and the others with their round-trip time:
+  the arrangement of a game hosted on one player's machine, fine for
+  casual play. A session that needs neutral timing uses the hosted
+  certifier above.
+* **Same protocol.** Everything in this section about ticks, beacons,
+  checkpoints, move numbers and rollback applies unchanged; only the
+  certifier's location changes, from a server to the lock holder's device,
+  and its checkpoints become the holder's commits.
+
 ### From sokoscript
 
 `~/sokoscript` (`lambda/boards.js`, `docs/architecture.md`) is an unfinished
