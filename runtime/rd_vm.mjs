@@ -553,7 +553,7 @@ class Machine {
           if (isInt(bL)) lo = hi = bL; else if (isInt(bA)) lo = hi = n - b - bA;
           for (let l = lo; l <= hi; l++) if (l >= 0 && b + l <= n) cand.push([b, l]);
         }
-        return each(cand, ([b, l]) => unify(a[1], b, tr) && unify(a[2], l, tr) && unify(a[3], n - b - l, tr) && unify(a[4], cs.slice(b, b + l).join(''), tr));
+        return each(cand, ([b, l]) => unify(a[1], b, tr) && unify(a[2], l, tr) && unify(a[3], n - b - l, tr) && (sub !== sub0 || unify(a[4], cs.slice(b, b + l).join(''), tr)));   // (a number given: matched as its text)
       }
     }
     return null;
