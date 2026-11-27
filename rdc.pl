@@ -101,6 +101,7 @@ compile(Model, Out, Opts) :-
     ( model_dir_rclauses(M, _) -> DirBits = [dir_bits(true)] ; DirBits = [] ),
     append([[dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site), bonds(BondSpec)], DirBits, COpts0], COpts),
     append(COpts, KOpts, COpts2),
+    ( BondSpec == none -> LiveReport = [] ; rd_progress(bonds), live_report(M, CT, IR, LiveReport) ),
     rd_progress(tables), ir_wasm(IR, COpts2, Bytes, Meta0),
     make_directory_path(Out),
     directory_file_path(Out, 'model.wasm', WF),
@@ -146,6 +147,11 @@ compile(Model, Out, Opts) :-
     ( Async == false -> print_kernel(Meta.kernel) ; print_site_kernel(Meta.kernel) ),
     ( Spike = spike(SP, _, _) -> format("  spikes: site reactions on a spike basis act on every cell at once, every ~w time units~n", [SP]) ; true ),
     format("  ~s~n", [MF.summary]),
+    % clauses whose ports are checked when they fire: how often they can
+    % (lib/rd_bond.pl live_report; one that never can was an error above)
+    forall(member(clause(_, CLine, _, CLive, CIn), LiveReport),
+           ( CIn > 0, P is 100 * CLive / CIn,
+             format("  bonds: the clause at line ~w can happen for ~1f% of the legal states it matches (~D of ~D)~n", [CLine, P, CLive, CIn]) )),
     ( Agents == null -> true ; print_agents(Agents) ),
     ( memberchk(check(true), Opts) -> self_check(M, IR) ; true ),
     ( memberchk(vectors(V), Opts) -> write_vectors(M, IR, CT, V, Out) ; true ),

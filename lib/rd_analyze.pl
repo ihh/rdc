@@ -71,6 +71,7 @@ analyze_clauses(Model, Opts, RCs, ir(CT, W, Cases, Bound, stats(NCases, TotalEnt
     ( W =< MaxW -> true ; rd_error(state_encoding_too_wide, bits(W, MaxW)) ),
     model_time_bases(Model, TBs), nb_setval(rd_time_bases, TBs),
     ( model_world(Model, world(_, _, WOffs, _)) -> nb_setval(rd_world_offs, WOffs) ; nb_setval(rd_world_offs, []) ),
+    cell_check_for(Model),
     length(RCs, NRC),
     findall(Case, ( nth1(IRC, RCs, RC), rd_progress(clauses, IRC, NRC), traced_clause(Model, Opts, CT, RC, Case) ), Cases0),
     number_cases(Cases0, 0, Cases),
@@ -263,12 +264,12 @@ tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I
         maplist([kc(_,_,_,R,_),R]>>true, KCs, Radices),
         rd_error(case_table_over_budget, clause(I, Line, Desc, key(KN, Radices), size(TableSize, MaxT))) ),
     maplist([whole(V,_,_,_),V]>>true, PassRecs, PVs),
-    model_module(Model, M),
+    model_module(Model, M), cell_check_for(Model),
     % With time(T) in the body, T stays unbound: using it outside the rate
     % (in a guard) raises an instantiation error, reported as such.
     catch(run_bounded(Model,
               findall(Key-Outs,
-                      ( enum_keys(KeyRecs, KCs, 0, Key),
+                      ( enum_keys(KeyRecs, KCs, 0, Key), inputs_can_be_legal(PA, PB),
                         findall(o(PVs, PA, PB, PC, PD, PR-TVs, Gs), with_effects(M:Body, Gs), Outs) ),
                       Raw),
               clause(I, Line)),
@@ -282,6 +283,23 @@ tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I
         (   Bad \== [] -> Result = demote(Bad)
         ;   exclude([_-[]]>>true, Rows0, Rows1), keysort(Rows1, Rows),
             Result = ok(KCs, Rows, Copies) ) ).
+
+% Models with bonds: a port is a field of its own (rd_type), so the type
+% holds some states cell/1 forbids; rows whose inputs cannot be legal are
+% skipped, and outputs are checked against cell/1. rd_cell_check: the
+% model's module and whether it checks (set per model: unfolding tabulates
+% before the analysis does, and the browser compiles one model after
+% another).
+cell_check_for(Model) :-
+    model_module(Model, MM),
+    (   nb_current(rd_cell_check, MM-_) -> true
+    ;   model_hclauses(Model, hclauses(HCs0, _)),
+        ( memberchk(hc(bond_dir(_, _, _, _), _, _), HCs0) -> C = MM ; C = none ),
+        nb_setval(rd_cell_check, MM-C) ).
+cell_check(C) :- ( nb_current(rd_cell_check, _-C0) -> C = C0 ; C = none ).
+inputs_can_be_legal(PA, PB) :-
+    (   cell_check(none) -> true
+    ;   cell_check(M), \+ \+ M:cell(PA), \+ \+ M:cell(PB) ).
 
 enum_keys([], [], Key, Key).
 enum_keys([R|Rs], [kc(_,_,_,_,St)|Ks], K0, Key) :-
@@ -318,7 +336,10 @@ process_outcome(CT, PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs00),
     % cell's latched taps (rd_codegen, unlatch)
     (   Rate = x(_, RE), sub_term(KX, RE), compound(KX), KX = '$key'(_) -> sort([unlatch|Gs0], Gs) ; Gs = Gs0 ),
     (   encode_out(CT, PC, PVs, 0, c, Cb, CopC), encode_out(CT, PD, PVs, 0, d, Db, CopD)
-    ->  append(CopC, CopD, Cops), msort(Cops, CopsS),
+    ->  (   cell_check(CM), CM \== none, ground(PC-PD), \+ ( CM:cell(PC), CM:cell(PD) )
+        ->  rd_error(illegal_output_state, clause(I, Line, Desc, inputs(PA, PB), outputs(PC, PD)))
+        ;   true ),
+        append(CopC, CopD, Cops), msort(Cops, CopsS),
         CS2 = [CopsS|CS], Dm2 = Dm
     ;   ( ground(PC-PD) -> rd_error(illegal_output_state, clause(I, Line, Desc, inputs(PA, PB), outputs(PC, PD)))
         ; ( \+ ground(PC-PD), term_variables(PC-PD, OVs),

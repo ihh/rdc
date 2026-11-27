@@ -145,4 +145,53 @@ async function build(model) {
   assert.equal(names.get(cells[11 * N + 12]), 'empty', 'diamond: its inside is one empty cell');
   console.log('polymers (diamond): the builder laid a closed loop of four monomers with diagonal bonds around one empty cell, and left');
 }
+// --- a growth spurt: the tip runs a Markov chain over phases (spurt.pl),
+// leaving a monomer whose type is its phase's (a, b, c) at each step, and
+// ending with an end monomer. Every polymer must read as a path of the
+// chain (each step an allowed transition, the end only after phase 3);
+// since each transition needs the same empty neighbour, crowding slows
+// the tip without changing the odds, so a phase's run length is geometric
+// (mean: the phase's total rate over its rate of leaving) and the chance
+// of going back from phase 3 to phase 1 is 0.2 / 0.5.
+{
+  const B = await build('spurt'), { sim, code, ports, names, nbr } = B;
+  const phaseOf = { a: 1, b: 2, c: 3 }, allowed = new Set(['1-1', '1-2', '2-2', '2-3', '3-3', '3-1']);
+  const runs = { a: [], b: [], c: [] };
+  let back = 0, leave3 = 0, done = 0, stuck = 0, total = 0;
+  const M = 40;
+  for (let seed = 1; seed <= 60; seed++) {
+    sim.configure(M, M); sim.seed(seed);
+    const g = sim.grid(); g.fill(code('empty'));
+    const start = 20 * M + 20; g[start] = code('g(1,null)');
+    let k = 0;
+    for (; k < 400; k++) { sim.run(M * M); if (![...sim.grid()].some(c => names.get(c).startsWith('g('))) break; }
+    const cells = [...sim.grid()];
+    if (cells.some(c => names.get(c).startsWith('g('))) { stuck++; continue; }
+    // read the polymer from its start
+    const seq = []; let i = start;
+    const typeOf = c => /^m\((\w+),/.exec(names.get(c))[1];
+    const outOf = c => { const m = /,(\w+)\)$/.exec(names.get(c)); return m[1] === 'null' ? null : +m[1]; };
+    for (;;) { seq.push(typeOf(cells[i])); const o = outOf(cells[i]); if (o === null) break; i = ((Math.floor(i / M) + B.offs[o][1] + M) % M) * M + ((i % M) + B.offs[o][0] + M) % M; }
+    assert.equal(seq[seq.length - 1], 'end', `spurt ${seed}: it ends with the end monomer`);
+    const body = seq.slice(0, -1);
+    assert.equal(phaseOf[body[0]], 1, `spurt ${seed}: it starts in phase 1`);
+    assert.equal(phaseOf[body[body.length - 1]], 3, `spurt ${seed}: it stops from phase 3`);
+    for (let j = 1; j < body.length; j++) {
+      const t = `${phaseOf[body[j - 1]]}-${phaseOf[body[j]]}`;
+      assert.ok(allowed.has(t), `spurt ${seed}: the step ${t} is not in the chain (${body.join('')})`);
+      if (t === '3-1') back++;
+      if (t === '3-1' || (j === body.length - 1)) {}
+    }
+    // runs of one type, and the ways out of phase 3
+    for (let j = 0; j < body.length;) { let e = j; while (e < body.length && body[e] === body[j]) e++; runs[body[j]].push(e - j); if (body[j] === 'c') leave3++; j = e; }
+    done++; total += body.length;
+  }
+  const mean = xs => xs.reduce((a, x) => a + x, 0) / xs.length;
+  const [ma, mb, mc] = ['a', 'b', 'c'].map(t => mean(runs[t])), fb = back / leave3;
+  assert.ok(done >= 50, `spurt: ${done} of 60 polymers finished (${stuck} tips boxed in)`);
+  assert.ok(Math.abs(ma - 6) < 1.5 && Math.abs(mb - 3) < 0.9 && Math.abs(mc - 3) < 0.9, `spurt: run lengths ${ma.toFixed(2)}, ${mb.toFixed(2)}, ${mc.toFixed(2)} (expected 6, 3, 3)`);
+  assert.ok(Math.abs(fb - 0.4) < 0.15, `spurt: went back from phase 3 ${(100 * fb).toFixed(0)}% of the time (expected 40%)`);
+  console.log(`polymers (spurt): ${done} of 60 growth spurts finished (${stuck} boxed in), mean ${(total / done).toFixed(1)} monomers, each a path of the chain; `
+    + `mean runs of a, b, c ${ma.toFixed(2)}, ${mb.toFixed(2)}, ${mc.toFixed(2)} (geometric means 6, 3, 3); back from phase 3 to 1 ${(100 * fb).toFixed(0)}% of the time (40%)`);
+}
 console.log('polymers: all checks passed');

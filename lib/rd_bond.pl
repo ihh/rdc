@@ -1,4 +1,5 @@
-:- module(rd_bond, [ bond_tables/4 ]).      % +Model, +CT, +K, -Spec (none | bonds(...))
+:- module(rd_bond, [ bond_tables/4,          % +Model, +CT, +K, -Spec (none | bonds(...))
+                     live_report/4 ]).       % +Model, +CT, +IR, -Report
 
 /** <module> Directed bonds: the tables the partner fix-up reads.
 
@@ -32,6 +33,8 @@ moves a bond to a direction its new port cannot hold.
 :- use_module(rd_type).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
+:- use_module(library(pairs)).
+:- use_module(library(aggregate)).
 
 %!  bond_tables(+Model, +CT, +K, -Spec) is det.
 %   Spec = none (no bond_dir/4), or bonds(Layout, Kinds), Layout =
@@ -126,3 +129,81 @@ take_below([C|Cs], Hi, [C|In], Rest) :- C < Hi, !, take_below(Cs, Hi, In, Rest).
 take_below(Cs, _, [], Cs).
 
 i64_bytes(X, Bs) :- U is X /\ 0xFFFFFFFFFFFFFFFF, findall(B, ( between(0, 7, J), B is (U >> (8 * J)) /\ 255 ), Bs).
+
+%% Which clauses can fire ----------------------------------------------------
+%
+% A clause whose outputs carry ports through computed copies is checked for
+% legality when it fires, not when it is compiled (rd_analyze): a rule in
+% cell/1 stricter than meant would make it silently never happen. This is
+% finite, so it is settled here by enumeration. For each case with computed
+% copies and each row of its table, every combination of values of the
+% input fields its outcomes copy (each over the values it takes in legal
+% states) gives the two input states; where both are legal, each outcome's
+% outputs are built (constant bits, copies, computed copies) and tested.
+% Report: [clause(I, Line, Desc, Live, Inputs)], Inputs the legal input
+% configurations a clause matches and Live those for which some outcome can
+% happen. A clause that can never happen is an error.
+:- dynamic legal_code/1.
+live_report(Model, CT, ir(_, _, Cases, _, _), Report) :-
+    model_module(Model, M),
+    retractall(legal_code(_)),
+    run_bounded(Model, findall(S, M:cell(S), Ss), enumerate(cell/1)),
+    forall(( member(S, Ss), encode(CT, S, C) ), assertz(legal_code(C))),
+    % (an r/6 case also tests its direction, in bits above the state's)
+    ct_width(CT, W), SM is (1 << W) - 1,
+    findall(I-c(Line, Desc, L, T),
+            ( member(case(_, I, Line, tests(MA0, VA0, MB0, VB0), KCs, Rows, Copies, info(Desc, _, _)), Cases),
+              memberchk(mp(_,_,_,_,_,_,_), Copies),
+              MA is MA0 /\ SM, VA is VA0 /\ SM, MB is MB0 /\ SM, VB is VB0 /\ SM,
+              case_live(KCs, Rows, Copies, MA, VA, MB, VB, L, T) ), ICs),
+    keysort(ICs, Sorted), group_pairs_by_key(Sorted, ByClause),
+    findall(clause(I, Line, Desc, Live, Inputs),
+            ( member(I-Cs, ByClause), Cs = [c(Line, Desc, _, _)|_],
+              foldl([c(_, _, L, T), L0-T0, L1-T1]>>(L1 is L0 + L, T1 is T0 + T), Cs, 0-0, Live-Inputs) ), Report),
+    retractall(legal_code(_)),
+    forall(( member(clause(I, Line, Desc, 0, Inputs), Report), Inputs > 0 ),
+           rd_error(clause_never_happens, clause(I, Line, Desc)-'no legal state it matches gives legal outputs (cell/1 may be stricter than meant)')).
+
+case_live(KCs, Rows, Copies, MA, VA, MB, VB, Live, Total) :-
+    findall(F, ( member(Cp, Copies), copy_source(Cp, F) ), Fs0), sort(Fs0, Fs),
+    maplist(field_domain(MA, VA, MB, VB), Fs, Doms),
+    foldl(row_live(KCs, Copies, VA, VB, Fs, Doms), Rows, 0-0, Live-Total).
+
+copy_source(cp(Src, SO, W, _, _), f(Src, SO, W)).
+copy_source(mp(Src, SO, W, _, _, _, _), f(Src, SO, W)).
+
+% the values a field takes in the legal states that pass the case's tests
+field_domain(MA, VA, MB, VB, f(Src, SO, W), Vs) :-
+    ( Src == a -> Mk = MA, Vk = VA ; Mk = MB, Vk = VB ),
+    Mask is (1 << W) - 1,
+    findall(V, ( legal_code(C), C /\ Mk =:= Vk, V is (C >> SO) /\ Mask ), Vs0), sort(Vs0, Vs).
+
+row_live(KCs, Copies, VA, VB, Fs, Doms, Key-Outs, L0-T0, L1-T1) :-
+    foldl(key_bits(Key), KCs, VA-VB, A0-B0),
+    aggregate_all(count, ( field_values(Fs, Doms, A0, B0, A, B), legal_code(A), legal_code(B) ), T),
+    aggregate_all(count, ( field_values(Fs, Doms, A0, B0, A, B), legal_code(A), legal_code(B),
+                           once(( member(o(R, CB, DB, _), Outs), rate_positive(R),
+                                  outputs(Copies, A, B, CB, DB, C, D), legal_code(C), legal_code(D) )) ), L),
+    L1 is L0 + L, T1 is T0 + T.
+
+rate_positive(R) :- ( number(R) -> R > 0 ; R = x(U, _) -> U > 0 ; true ).
+
+key_bits(Key, kc(Src, Off, _, Radix, Stride), A0-B0, A1-B1) :-
+    V is (Key // Stride) mod Radix,
+    ( Src == a -> A1 is A0 \/ (V << Off), B1 = B0 ; B1 is B0 \/ (V << Off), A1 = A0 ).
+
+field_values([], [], A, B, A, B).
+field_values([f(Src, SO, _)|Fs], [Dom|Doms], A0, B0, A, B) :-
+    member(V, Dom),
+    ( Src == a -> A1 is A0 \/ (V << SO), B1 = B0 ; B1 is B0 \/ (V << SO), A1 = A0 ),
+    field_values(Fs, Doms, A1, B1, A, B).
+
+outputs(Copies, A, B, CB, DB, C, D) :- foldl(apply_copy(A, B), Copies, CB-DB, C-D).
+apply_copy(A, B, cp(Src, SO, W, Dst, DO), C0-D0, C1-D1) :-
+    ( Src == a -> X = A ; X = B ), V is ((X >> SO) /\ ((1 << W) - 1)) << DO,
+    ( Dst == c -> C1 is C0 + V, D1 = D0 ; D1 is D0 + V, C1 = C0 ).
+apply_copy(A, B, mp(Src, SO, W, Dst, DO, _, Packed), C0-D0, C1-D1) :-
+    ( Src == a -> X = A ; X = B ), I is (X >> SO) /\ ((1 << W) - 1),
+    E is (Packed >> (4 * I)) /\ 15, E =\= 15,
+    V is E << DO,
+    ( Dst == c -> C1 is C0 + V, D1 = D0 ; D1 is D0 + V, C1 = C0 ).

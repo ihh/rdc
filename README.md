@@ -171,6 +171,30 @@ modules with a spike basis), and the runtime calls it at each spike;
 event-driven kernels then rebuild their trees. The mean field leaves spikes
 out.
 
+### Particles with a heading, and liquids
+
+Photons (`models/test/photons.pl`, Moore world) travel in a straight line
+with asynchronous steps, `ph(D)` stepping into the empty cell in its
+direction. Meeting a wall it stalls, `stall(D)`, and scans the obstacle
+with two pair reactions, the cells on either side of the blocked direction
+(D -/+ 1 for a diagonal heading, its orthogonal components; D -/+ 2 for an
+orthogonal one): a wall on one side only turns it by two directions away
+from that side, a wall on both or neither (a corner, a lone wall cell)
+reverses it. `tests/test_photons.mjs` checks seven bounces against
+reflection (a ceiling, a side wall, a corner, a lone cell, a flat wall and
+both staircases) and 30 photons in a box with a diagonal mirror over 1,500
+sweeps.
+
+A liquid (`models/test/liquid.pl`) is a site reaction with `tally/2`:
+liquid evaporates at a rate proportional to the share of its eight
+neighbours that are not liquid, so a cell inside a drop never does and a
+lone droplet does at the full rate; vapour condenses by its liquid
+neighbours; both diffuse into free space, liquid seldom. Small drops
+evaporate and large ones grow from the vapour: from a random mix the
+liquid gathers into fewer, larger drops (`tests/test_liquid.mjs`, which also
+checks lone droplets against e^-t and that liquid and vapour together are
+conserved).
+
 ### Bonds and polymers
 
 A *directed bond* joins two neighbouring cells: an outgoing port of one
@@ -216,7 +240,21 @@ copy*: its value goes through a small table for the reaction's direction,
 stretched bond makes the outcome impossible when it fires. The outputs'
 legality under `cell/1` (rules on ports) and the partner fix-up's
 directions are then settled at runtime, against a bitmap of the legal
-states. The tables are keyed by the fields the reactions actually read.
+states. The tables are keyed by the fields the reactions actually read. What
+tabulation no longer checks is settled at compile time another way, by
+enumeration: for each clause with computed copies, every combination of the
+input fields its outcomes copy (each over the values it takes in legal
+states) is built into its two input states and, where both are legal, run
+through the outcomes and tested against the legal states. A clause that can
+never happen is rejected, with its line (`models/test/reject_bond_never.pl`:
+on the von Neumann world every step stretches a bond), and the compiler
+reports for each such clause how often it can happen ("the clause at line
+46 can happen for 19.2% of the legal states it matches"), so a rule in
+`cell/1` stricter than meant shows as a smaller share. A port is always a
+field of its own, even where `cell/1` correlates it with others (the type
+then holds some forbidden combinations, which are checked against `cell/1`:
+table rows whose inputs cannot be legal are skipped, and outputs are
+checked).
 This is what makes nucleic acids affordable: `models/test/rna.pl` is RNA
 folding as a two-tolerant walk (two bases share a cell only if they pair;
 each pair designates a parallel and an antiparallel base; the rules on
@@ -246,7 +284,15 @@ TKF91 with nothing inserted at the ends (`indel.pl`: an insertion carries
 the out end of U's bond to the new V, so W's in port follows); and a
 builder that parks a seed, walks north-west, north-east and south-east
 laying monomers, and closes a diamond of four diagonal bonds around one
-empty cell on its way back to the seed (`diamond.pl`). Models with bonds
+empty cell on its way back to the seed (`diamond.pl`). A growth spurt is
+one rule (`spurt.pl`): the tip of a polymer runs a Markov chain over phases,
+declared as `trans(I, J, Rate, Type)`; each transition extends the polymer
+into an empty neighbour, leaving a monomer of Type, self-loops extend within
+a phase, entries below the diagonal return to earlier phases, and a
+transition to `done` ends it. Each transition needs the same empty
+neighbour, so crowding slows the tip without changing the odds: over 60
+spurts the runs in each phase have the geometric means the matrix gives.
+Models with bonds
 run on the uniformized kernel, with pair reactions and no clocks, for
 now.
 

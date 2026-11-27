@@ -69,7 +69,8 @@ clause_alts(Model, cc(cell(T0), B0, Line), Acc0, Acc) :-
     ( forall(member(V, TVars), (member(c(_,Vs), Comps), member_eq(V, Vs)))
     -> true
     ; rd_error(unconstrained_cell_variable, line(Line, T)) ),
-    (   catch(comp_fields(Model, M, Line, TVars, Comps, Fields), rd(clause_empty, _), fail)
+    port_vars(Model, T, Ports),
+    (   catch(comp_fields(Model, M, Line, TVars, Ports, Comps, Fields), rd(clause_empty, _), fail)
     ->  alt_from(T, Fields, Alts1),
         reverse(Alts1, R1), append(R1, Acc0, Acc)
     ;   Acc = Acc0 ).
@@ -80,10 +81,16 @@ conj_list(G, [G]).
 
 member_eq(X, [Y|T]) :- ( X == Y -> true ; member_eq(X, T) ).
 
-% Group goals into connected components by shared variables.
+% Group goals into connected components by shared variables. Each
+% component keeps the clause's order of its goals: they are not all pure
+% (==/2, if-then-else), so running them in another order can change their
+% answers.
 components(Goals, Comps) :-
-    maplist([G, c([G],Vs)]>>term_variables(G,Vs), Goals, Cs0),
-    merge_comps(Cs0, Comps).
+    length(Goals, NG), ( NG =:= 0 -> Is = [] ; numlist(1, NG, Is) ),
+    pairs_keys_values(IGs0, Is, Goals),        % (no findall: keep the variables)
+    maplist([I-G, c([I-G],Vs)]>>term_variables(G,Vs), IGs0, Cs0),
+    merge_comps(Cs0, Comps0),
+    maplist([c(IGs,Vs), c(Gs,Vs)]>>( keysort(IGs, Sorted), pairs_values(Sorted, Gs) ), Comps0, Comps).
 
 merge_comps([], []).
 merge_comps([c(Gs,Vs)|Rest], Out) :-
@@ -93,12 +100,32 @@ merge_comps([c(Gs,Vs)|Rest], Out) :-
             Overlap, c(Gs,Vs), Merged),
       merge_comps([Merged|Disjoint], Out) ).
 
-comp_fields(Model, M, Line, TVars, Comps, Fields) :-
-    foldl(comp_field(Model, M, Line, TVars), Comps, [], FieldsRev),
+% The ports of a state (bond_dir/4 facts whose pattern matches it: the
+% variables of T they name). A port is always a field of its own, even where
+% cell/1 correlates it with others (no base points in and out the same
+% way): the bonds' fix-ups and computed copies rewrite it alone. Its
+% alternative then holds some illegal combinations, which models with bonds
+% check against cell/1 (rd_analyze, and at runtime against the legal codes).
+port_vars(Model, T, Ports) :-
+    model_hclauses(Model, hclauses(HCs, _)),
+    foldl(port_var(T), HCs, [], Vs),            % (no findall: T's own variables)
+    term_variables(Vs, Ports).
+port_var(T, HC, Vs0, Vs) :-
+    (   HC = hc(bond_dir(_, Pat, X, _), true, _), copy_term(Pat-X, P1-X1), var(X1), \+ P1 \= T,
+        term_path(P1, X1, Path), path_sub(T, Path, V), var(V)
+    ->  Vs = [V|Vs0]
+    ;   Vs = Vs0 ).
+term_path(T, V, []) :- T == V, !.
+term_path(T, V, [I|P]) :- compound(T), arg(I, T, A), term_path(A, V, P), !.
+path_sub(T, [], T).
+path_sub(T, [I|P], S) :- compound(T), arg(I, T, A), path_sub(A, P, S).
+
+comp_fields(Model, M, Line, TVars, Ports, Comps, Fields) :-
+    foldl(comp_field(Model, M, Line, TVars, Ports), Comps, [], FieldsRev),
     reverse(FieldsRev, Fields0),
     append(Fields0, Fields).
 
-comp_field(Model, M, Line, TVars, c(Gs, Vs), Acc, [Fs|Acc]) :-
+comp_field(Model, M, Line, TVars, Ports, c(Gs, Vs), Acc, [Fs|Acc]) :-
     include({TVars}/[V]>>member_eq(V, TVars), Vs, Holes),
     list_to_conj(Gs, Goal),
     ( Holes == [] ->
@@ -109,7 +136,7 @@ comp_field(Model, M, Line, TVars, c(Gs, Vs), Acc, [Fs|Acc]) :-
       ( member(Tup, Ts0), \+ ground(Tup) -> rd_error(nonground_cell_component, line(Line, Tup)) ; true ),
       sort(Ts0, Ts),
       ( Ts == [] -> throw(rd(clause_empty, Line)) ; true ),
-      fields_from_tuples(Holes, Ts, Fs) ).
+      fields_from_tuples(Holes, Ts, Ports, Fs) ).
 
 list_to_conj([G], G) :- !.
 list_to_conj([G|Gs], (G,R)) :- list_to_conj(Gs, R).
@@ -154,9 +181,15 @@ norm_alt(alt(S,Fs,PW), alt(S,Fs,PW)).
 %% fields_from_tuples(+Holes, +SortedTuples, -Fields)
 %  Finest product partition of positions; constant positions are bound into
 %  the skeleton; single-alternative sub-types are inlined.
-fields_from_tuples(Holes, Tuples, Fields) :-
-    length(Holes, K), numlist(1, K, Ps),
-    product_blocks(Ps, Tuples, Blocks),
+fields_from_tuples(Holes, Tuples, Fields) :- fields_from_tuples(Holes, Tuples, [], Fields).
+% (Forced: variables that are fields of their own whatever the tuples, the
+% ports of bonds)
+fields_from_tuples(Holes, Tuples, Forced, Fields) :-
+    length(Holes, K), numlist(1, K, Ps0),
+    partition({Holes, Forced}/[P]>>( nth1(P, Holes, H), member_eq(H, Forced) ), Ps0, Fs1, Ps),
+    findall([P], member(P, Fs1), Single),
+    ( Ps == [] -> Blocks0 = [] ; product_blocks(Ps, Tuples, Blocks0) ),
+    append(Single, Blocks0, Blocks1), sort(Blocks1, Blocks),
     foldl(block_fields(Holes, Tuples), Blocks, [], Rev),
     reverse(Rev, Fields0), append(Fields0, Fields).
 

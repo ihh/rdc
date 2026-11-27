@@ -83,6 +83,18 @@ async function run(world, mobile, N = 24, L = 8, slices = 400) {
 await run('vn', false);
 await run('moore', true);
 
+// A clause that can never happen is rejected, named (lib/rd_bond.pl
+// live_report): on the von Neumann world every step stretches a bond, and
+// this cell/1 allows no monomer without one.
+{
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-bonds-'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/reject_bond_never.pl', out], { cwd: root, encoding: 'utf8' });
+  fs.rmSync(out, { recursive: true });
+  assert.notEqual(r.status, 0, 'the clause that can never happen is rejected');
+  assert.match(r.stderr + r.stdout, /clause_never_happens[\s\S]*clause\(2,13,/, r.stderr + r.stdout);
+  console.log('bonds: a clause that can never happen (every step stretches a bond) is rejected, with its line');
+}
+
 // A flexible wall (models/test/membrane.pl): a closed ring of 16 wall
 // monomers whose ports hold only orthogonal directions, on the Moore world,
 // around a particle that steps only orthogonally. After every sweep the
