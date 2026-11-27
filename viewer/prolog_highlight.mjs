@@ -5,7 +5,7 @@ const RESERVED = new Set(`r cell species color init clock time world include rat
   time_basis basis direction num_dirs is_next_dir is_opposite offset tally
   palette tool tool_radius tool_rate overwrites supply icon
   key idle swap remove gain all_gain key_code key_latch begin happen paint world_size
-  write read place remove_cursor locate removed cursor_at self measure count_type stage say pause finish
+  write read place remove_cursor respawn press release store recall restart terminal locate removed cursor_at self measure count_type say pause finish spray
   character spawn agents spectators remove_cursor_if_unresponsive may_be_unresponsive drive reward
   meter show view transparent sight remember`.split(/\s+/));
 const TOKENS = [

@@ -74,7 +74,29 @@ show(left, number(3), 'LEFT', top_right).
 show(catches, number(2), 'CATCHES', bottom_left).
 
 happen(inf, world(won), 20) :- count_type(gem, 0), finish('Every gem collected').
+% the hunters win when no explorer is left (once there has been one)
+happen(inf, world(lost), 20) :-
+    count_type(player(_, _), N1), count_type(stunned(_, _), N2),
+    (   N1 + N2 > 0 -> store(explorers, yes)
+    ;   recall(explorers, yes), finish('The hunters caught everyone') ).
 happen(inf, terminal(caught), 20) :- self(T), removed(T), finish('The hunters caught you').
+
+% the hunter's curriculum: a hunter whose terminal has gone fifteen seconds
+% without a catch is moved near the explorer (its old cell cleared), on
+% floor three cells away, facing them
+happen(inf, terminal(nearer), 1) :-
+    self(T), locate(T, HX, HY), read(HX, HY, h(_)), measure(T, catches, C),
+    ( recall(seen, C), recall(waited, W0) -> W is W0 + 1 ; W = 0 ),
+    store(seen, C),
+    (   W >= 15, near_explorer(X, Y, D)
+    ->  write(HX, HY, floor), respawn(T, X, Y, h(D)), store(waited, 0)
+    ;   store(waited, W) ).
+near_explorer(X, Y, D) :-
+    read(PX, PY, player(_, _)), approach(DX, DY), X is PX + DX, Y is PY + DY,
+    read(X, Y, floor), \+ occupied(X, Y), facing(DX, DY, D).
+occupied(X, Y) :- cursor_at(X, Y, _).
+approach(DX, DY) :- member(DX-DY, [3-0, -3-0, 0-3, 0-(-3), 2-2, -2-2, 2-(-2), -2-(-2)]).
+facing(DX, DY, D) :- ( abs(DX) >= abs(DY) -> ( DX > 0 -> D = 2 ; D = 0 ) ; ( DY > 0 -> D = 3 ; D = 1 ) ).
 
 % the cave: a border of rock, a clear corner to start in, and a scatter of
 % rock, gems and hunters from a fixed hash of the coordinates

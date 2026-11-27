@@ -25,7 +25,7 @@ take only that one.
 
 Steps (JSON):
   self  locate(x, y)  removed  cursor_at(x, y)  read(x, y, codes, reg)
-  measure(meter, reg)  count(codes, reg)  stage(reg)  set(reg, expr)
+  measure(meter, reg)  count(codes, reg)  set(reg, expr)
   test(op, expr, expr)  write(x, y, code)  spray(code, x1, y1, x2, y2, secs)
   place(x, y)  remove_cursor
   gain(meter, expr)  all_gain(meter, expr)  say/pause/finish(text)
@@ -81,8 +81,6 @@ bind(V, Val, env(B, N), env([V-Val|B], N)).
 
 step(self(T), _, E0, E1, [_{op: "self"}]) :- !,           % (fails in a world timer)
     fresh(T, E0), bind(T, self, E0, E1).
-step(stage(S), _, E0, E1, [_{op: "stage", reg: R}]) :- !,
-    fresh(S, E0), newreg(E0, R, Ea), bind(S, reg(R), Ea, E1).
 step(locate(T, X, Y), _, E0, E3, [_{op: "locate", x: RX, y: RY}]) :- !,
     bound(T, E0, self), fresh(X, E0), fresh(Y, E0), X \== Y,
     newreg(E0, RX, E1), newreg(E1, RY, E2),

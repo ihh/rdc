@@ -48,7 +48,7 @@ const holdUntil = (game, id, key, cond) => {
   game.keyUp(key, id); game.tick();
   return cond();
 };
-const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir] = process.argv.slice(2);
+const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir, memoryDir, routeDir] = process.argv.slice(2);
 const R = 'ArrowRight', U = 'ArrowUp';
 
 // --- a terminal joins, keys move its player, its cursor follows (swap)
@@ -448,9 +448,71 @@ const R = 'ArrowRight', U = 'ArrowUp';
   fs.rmSync(tmp, { recursive: true });
 }
 
+// --- memories (store/2, recall/2: the world's and each terminal's), a
+// script driving its terminal's keys (press/2, release/2), a world
+// curriculum (every terminal arrived: the next level, restart), and a
+// terminal respawning its dead character (respawn/4)
+{
+  const { sim, game, N, term, meta } = await setup(memoryDir, 1);
+  const me = joined(game, 'runner'), flagAt = () => [...sim.grid()].findIndex(c => decode(meta.cell_type, c) === 'flag');
+  assert.equal(flagAt(), 2 * N + 4, 'level 1: the flag two cells right of the start');
+  let k = 0;
+  while (game.worldMem.get('level') === undefined && k++ < 600) game.tick();
+  assert.equal(game.worldMem.get('level'), '2', 'every terminal arrived: the world stored level 2');
+  assert.equal(flagAt(), 2 * N + 6, 'and restarted: begin/0 read the level, the flag farther away');
+  assert.equal(me.site, 2 * N + 2, 'the runner respawned at the start');
+  assert.equal(me.meters.get('arrived'), 0, 'its meters at their initial values');
+  assert.equal(me.mem.get('trips'), '1', 'its memory kept');
+  while (game.worldMem.get('level') === '2' && k++ < 1200) game.tick();
+  assert.equal(game.worldMem.get('level'), '3'); assert.equal(me.mem.get('trips'), '2');
+  assert.equal(flagAt(), 2 * N + 8, 'level 3');
+  // death and respawn by the terminal's own timer
+  game.kill(me); assert.ok(me.removed);
+  for (let i = 0; i < 60 && me.removed; i++) game.tick();
+  assert.ok(!me.removed && me.site === 5 * N + 2 && term(me.site) === 'me', 'its terminal respawned it (place and write as one act)');
+  // a terminal script may not restart the world
+  rdc.play.load('models/test/memory_bad.pl', 'cell(a).\nr(a, a, a, a, 1.0).\nworld_size(4, 4).\ncharacter(c, a). spawn(c, 0, 0).\nhappen(inf, terminal(t), 10) :- restart.\n');
+  assert.throws(() => rdc.play.run('happen', 0, 0), /restart_in_a_terminal_script/);
+  rdc.play.load(sourceOf(meta.source));
+}
+
+// --- route/6 (lib/rd_route.pl, run natively; with checking on, every call
+// also runs the Prolog definition and the two must agree) and tap to go
+// (models/lib/goto.pl): a tap stores a target; a terminal timer holds the
+// arrow toward the next cell of the route, round a wall when it must
+{
+  const { sim, game, N, term } = await setup(routeDir, 1);
+  const me = joined(game, 'walker'), at = () => [me.site % N, Math.floor(me.site / N)];
+  // open ground: the path hugs the straight line (each cell within a cell of it)
+  // (the board is a torus: the ends chosen so that no way round the edge is shorter)
+  const ds = game.route(2, 2, 9, 11, new Set([String(sim.grid()[0])]));   // (cell (0, 0) is floor)
+  let x = 2, y = 2, worst = 0;
+  for (const d of ds) { const [dx, dy] = sim.meta.world.neighbours[d]; x += dx; y += dy; worst = Math.max(worst, Math.abs(7 * (y - 2) - 9 * (x - 2)) / Math.hypot(7, 9)); }
+  assert.deepEqual([x, y, ds.length], [9, 11, 16], 'a shortest path, end to end');
+  assert.ok(worst <= 1, `it stays within a cell of the line (${worst.toFixed(2)})`);
+  // tap to go: along the top, then round the wall
+  game.paintWith(2 * N + 17, 'goto', me.id);
+  for (let k = 0; k < 600 && at().join() !== '17,2'; k++) game.tick();
+  assert.deepEqual(at(), [17, 2], 'a tap walked it to (17, 2)');
+  game.paintWith(10 * N + 3, 'goto', me.id);
+  let crossed = false;
+  for (let k = 0; k < 900 && at().join() !== '3,10'; k++) { game.tick(); if (term(me.site) !== 'me') crossed = true; }
+  assert.deepEqual(at(), [3, 10], 'and round the wall to (3, 10)');
+  assert.equal(term(10 * N + 10), 'wall'); assert.ok(!crossed);
+  for (let k = 0; k < 6; k++) game.tick();          // (the next check, at 20 a second)
+  assert.equal(me.mem.get('target'), 'none', 'arrived: the target cleared');
+  assert.ok(me.down.size === 0, 'and every key released');
+  // tool_for/2: the tool only while the cursor is on a walker
+  assert.deepEqual(game.toolsOf(me.id), ['goto']);
+  game.kill(me);
+  assert.deepEqual(game.toolsOf(me.id), [], 'no cursor: no tools');
+  game.paintWith(2 * N + 5, 'goto', me.id); game.tick();
+  assert.equal(me.mem.get('target'), 'none', 'a tool the state does not allow does nothing');
+}
+
 // --- two terminals, each with its own keyboard and meters: a coin pays the
 // terminal whose player picked it up (gain/2 goes to the terminal at A); the
-// stage reaches begin/0; replay keeps each event's terminal; drive/3 and
+// replay keeps each event's terminal; drive/3 and
 // reward/2 compiled
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-duo-'));
@@ -464,7 +526,6 @@ const R = 'ArrowRight', U = 'ArrowUp';
   const run = async (script, replay) => {
     const sim = await instantiate(fs.readFileSync(`${tmp}/m/model.wasm`), meta);
     const game = new Game(sim, meta, null, rdc.play); game.checkFast = true; games.push(game);
-    game.stage = 2;
     const N = game.levelSize(); sim.configure(N, N); sim.seed(1); game.seed = 1; game.start();
     if (replay) { game.replay(replay); for (let k = 0; k < replay.ticks; k++) game.tick(); }
     else await script(game, N);
@@ -480,7 +541,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(game.terminal(0).site, 2 * N + 3, 'one moved right');
   assert.equal(game.terminal(1).site, 9 * N + 8, 'two moved down, on its own keyboard');
   assert.equal(term(2 * N + 3), 'p(1)'); assert.equal(term(9 * N + 8), 'p(2)');
-  assert.equal(game.terminal(0).meters.get('score'), 1, 'stage 2 put a coin there, and one scored it');
+  assert.equal(game.terminal(0).meters.get('score'), 1, 'one picked up the coin and scored it');
   assert.equal(game.terminal(1).meters.get('score'), 0);
   const rec = game.record();
   assert.ok(rec.events.some(e => e[1] === 'down' && e[2] === 1), 'the log keeps the terminal');
@@ -516,14 +577,18 @@ const R = 'ArrowRight', U = 'ArrowUp';
   reject('drivefeat', base + 'drive(p, a, [1]). drive(p, b(D), [1, 2]) :- direction(D).\n', 'drive_features_of_different_lengths');
   reject('drivebad', base + 'drive(p, a, x).\n', 'bad_drive');
   reject('rewardmeter', base + 'reward(p, nothing).\n', 'reward_meter_undeclared');
-  reject('stagedef', base + 'stage(1).\n', 'reserved_predicate');
+  reject('recalldef', base + 'recall(a, 1).\n', 'reserved_predicate');
   reject('tallypair', base + 'twice(N) :- tally(a, N).\nr(a, b(0), a, a, R) :- twice(N), R is N.\n', 'line(3,r(a,b(0)');   // tally_outside_a_site_reaction, with the line
   fs.rmSync(tmp, { recursive: true });
 }
-// every happen/3 clause of the bundled games compiles (rd_pattern)
-for (const dir of [pusherDir, gemsDir]) {
-  const g = JSON.parse(fs.readFileSync(`${dir}/model.json`)).game;
-  assert.ok(g.triggers.every(t => t.fast), `${dir}: every timer compiled`);
+// the bundled games' straight-line timers compile (rd_pattern); gems'
+// hunter curriculum (a search for a free cell near the explorer, memory,
+// respawn) runs in Prolog
+{
+  const pg = JSON.parse(fs.readFileSync(`${pusherDir}/model.json`)).game;
+  assert.ok(pg.triggers.every(t => t.fast), 'pusher: every timer compiled');
+  const gg = JSON.parse(fs.readFileSync(`${gemsDir}/model.json`)).game;
+  assert.deepEqual(gg.triggers.map(t => [t.owner, !!t.fast]), [['won', true], ['lost', false], ['caught', true], ['nearer', false]]);
 }
 const checks = games.reduce((n, g) => n + (g.fastChecks || 0), 0);
 assert.ok(checks > 500, `straight-line programs checked against Prolog: ${checks}`);

@@ -89,11 +89,19 @@ for (const [name, policy, n] of cases) {
   const p2 = Float64Array.from(p), adam = new Adam(net.nParams);
   for (let s = 0; s < 2; s++) { const r = ppoLoss(net, p2, b, opts); clipGlobalNorm(r.grads, opts.maxNorm); adam.step(p2, r.grads, 1e-3); gpu.update(b, 1e-3, opts); }
   const q = await gpu.getParams();
-  let ue = 0; for (let i = 0; i < net.nParams; i++) ue = Math.max(ue, Math.abs(q[i] - p2[i]));
   // Adam's step is about the rate for every parameter it moves, so an error of
-  // a small fraction of the rate is agreement
+  // a small fraction of the rate is agreement. Adam divides by the gradient's
+  // running size, so where a gradient is at the level of f32 rounding (below
+  // 1e-5 of the largest) the noise becomes a step of up to the rate: those
+  // parameters are held only to two steps' worth
+  let ue = 0, quiet = 0;
+  for (let i = 0; i < net.nParams; i++) {
+    const d = Math.abs(q[i] - p2[i]);
+    if (Math.abs(ref.grads[i]) < 1e-5 * scale) { quiet++; assert.ok(d <= 2.0001e-3, `${name}: parameter ${i} (gradient at rounding level) moved ${d}`); }
+    else ue = Math.max(ue, d);
+  }
   assert.ok(ue < 2e-5, `${name}: parameters after two updates differ by ${ue}`);
-  report.push(`${name} ${net.nParams} params: forward ${fe.toExponential(1)}, gradients ${ge.toExponential(1)}, updates ${ue.toExponential(1)}`);
+  report.push(`${name} ${net.nParams} params: forward ${fe.toExponential(1)}, gradients ${ge.toExponential(1)}, updates ${ue.toExponential(1)}${quiet ? ` (${quiet} at rounding level)` : ''}`);
 }
 
 // the whole loop on the GPU: the corridor

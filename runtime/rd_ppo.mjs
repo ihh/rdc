@@ -81,7 +81,7 @@ export class PPO {
   }
 
   newEpisode(env) {
-    env.reset(this.episodeSeed++, scheduled(this.learn.stage, this.step));
+    env.reset(this.episodeSeed++);
     return { env, ret: 0, length: 0 };
   }
 
@@ -173,16 +173,16 @@ export class PPO {
   // seeds, so it is repeatable: holding a key only where its logit is
   // positive would freeze a policy whose prior makes presses rare (a player
   // that steps now and then holds each key a twentieth of the time).
-  // The first episode is kept as an example to watch: its seed, stage,
-  // begin script and event log replay it exactly (Game.replay), with the
+  // The first episode is kept as an example to watch: its seed, begin
+  // script and event log replay it exactly (Game.replay), with the
   // agent's terminal and its return.
-  async validate(envs, seeds, stage = 1) {
+  async validate(envs, seeds) {
     let ret = 0, length = 0, example = null, firstRet = 0;
     const rng = rng32(seeds.reduce((a, s) => (a * 31 + s) >>> 0, 7));
-    const keep = env => ({ seed: seeds[0], stage, script: env.game.beginScript, record: env.game.record(),
+    const keep = env => ({ seed: seeds[0], script: env.game.beginScript, record: env.game.record(),
                            terminal: env.ids[0], policy: this.policy.policy, ret: firstRet });
     for (let s0 = 0; s0 < seeds.length; s0 += envs.length) {
-      const live = seeds.slice(s0, s0 + envs.length).map((seed, k) => (envs[k].reset(seed, stage), envs[k]));
+      const live = seeds.slice(s0, s0 + envs.length).map((seed, k) => (envs[k].reset(seed), envs[k]));
       for (let n = 0; n < this.learn.episode_limit && live.length; n++) {
         const o = this.observeAll(live), f = await this.learner.forward(o.cells, o.side, live.length), nk = this.net.nk;
         for (let k = live.length - 1; k >= 0; k--) {

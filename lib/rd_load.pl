@@ -19,7 +19,8 @@
                      '$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1,   % reaction effects
                      '$rd_effect'/1,        % a script's effects
                      '$rd_read'/3, '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1,
-                     '$rd_cursor_at'/3, '$rd_measure'/3, '$rd_count'/2, '$rd_stage'/1,   % a script's reads
+                     '$rd_cursor_at'/3, '$rd_measure'/3, '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1,   % a script's reads
+                     '$rd_route'/6,         % route/6 (lib/rd_route.pl; native in the game layer)
                      '$rd_tally'/2,         % tally/2 (in a site reaction)
                      model_site_clauses/2,  % +Model, -[sc(r(A, C, Rate), Body, Line)]
                      game_effect/1,         % ?Effect: an effect only a trigger may have
@@ -389,7 +390,7 @@ install_module(M, Terms, Defined, Untabled) :-
       format(S, ':- module(~q, []).~n', [M]),
       forall(member(I, ['$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1, '$rd_effect'/1, '$rd_read'/3,
                         '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1, '$rd_cursor_at'/3, '$rd_measure'/3,
-                        '$rd_count'/2, '$rd_stage'/1, '$rd_tally'/2]),
+                        '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1, '$rd_route'/6, '$rd_tally'/2]),
              format(S, ':- import(rd_load:(~q)).~n', [I])),
       forall(member(P, Defined),
              ( memberchk(P, Untabled) -> format(S, ':- discontiguous ~q.~n', [P])
@@ -475,6 +476,7 @@ option_default(Opt, Opts, Default) :-
 %
 % In a terminal's script or a world timer (begin/0, happen/3, paint/3), which
 % run while the game is played: write/3, spray/6, place(T, X, Y), remove_cursor(T),
+% respawn(T, X, Y, S), press(T, Key), release(T, Key), store(Key, Value), restart,
 % gain(T, M, N), all_gain/2, say/1, pause/1 and finish/1 are effects; read/3,
 % count_type/2, stage/1, self(T), locate(T, X, Y), removed(T),
 % cursor_at(X, Y, T) and measure(T, M, V) read the game as it is.
@@ -485,6 +487,11 @@ builtin_clause(remove(W), '$rd_remove'(W)).
 builtin_clause(write(X, Y, S), '$rd_effect'(write(X, Y, S))).
 builtin_clause(place(T, X, Y), '$rd_effect'(place(T, X, Y))).
 builtin_clause(remove_cursor(T), '$rd_effect'(remove_cursor(T))).
+builtin_clause(respawn(T, X, Y, S), '$rd_effect'(respawn(T, X, Y, S))).
+builtin_clause(press(T, K), '$rd_effect'(press(T, K))).
+builtin_clause(release(T, K), '$rd_effect'(release(T, K))).
+builtin_clause(store(K, V), '$rd_effect'(store(K, V))).
+builtin_clause(restart, '$rd_effect'(restart)).
 builtin_clause(spray(P, X1, Y1, X2, Y2, S), '$rd_effect'(spray(P, X1, Y1, X2, Y2, S))).
 builtin_clause(gain(T, Me, N), '$rd_effect'(gain(T, Me, N))).
 builtin_clause(say(T), '$rd_effect'(say(T))).
@@ -497,7 +504,9 @@ builtin_clause(removed(T), '$rd_removed'(T)).
 builtin_clause(cursor_at(X, Y, T), '$rd_cursor_at'(X, Y, T)).
 builtin_clause(measure(T, M, V), '$rd_measure'(T, M, V)).
 builtin_clause(count_type(P, N), '$rd_count'(P, N)).
-builtin_clause(stage(S), '$rd_stage'(S)).          % (the trainer's curriculum stage; 1 in play)
+builtin_clause(recall(K, V), '$rd_recall'(K, V)).  % (the script's memory: its terminal's, or the world's)
+builtin_clause(terminal(T), '$rd_terminal'(T)).    % (the terminals, in the order they joined)
+builtin_clause(route(X0, Y0, X1, Y1, F, Ds), '$rd_route'(X0, Y0, X1, Y1, F, Ds)).   % (a shortest path's directions over cells matching F)
 builtin_clause(tally(P, N), '$rd_tally'(P, N)).    % (in a site reaction: neighbours in a state)
 builtin_clause(key(K, G), G = '$key'(K)).          % (in a rate: 1 where a cursor's terminal has key K active)
 builtin_clause(idle(G), G = '$idle').              % (in a rate: 1 where no cursor is)
@@ -507,7 +516,9 @@ reaction_goal(gain/2). reaction_goal(all_gain/2). reaction_goal(swap/0). reactio
 reaction_goal(tally/2). reaction_goal(key/2). reaction_goal(idle/1).
 game_goal(F/A) :- builtin_goal(F/A), \+ reaction_goal(F/A).
 game_effect(write(_, _, _)). game_effect(place(_, _, _)). game_effect(remove_cursor(_)).
-game_effect(gain(_, _, _)). game_effect(spray(_, _, _, _, _, _)). game_effect(say(_)). game_effect(pause(_)). game_effect(finish(_)).
+game_effect(gain(_, _, _)). game_effect(spray(_, _, _, _, _, _)). game_effect(say(_)).
+game_effect(respawn(_, _, _, _)). game_effect(press(_, _)). game_effect(release(_, _)).
+game_effect(store(_, _)). game_effect(restart). game_effect(pause(_)). game_effect(finish(_)).
 
 '$rd_effect'(E) :- ( board_hook(_) -> true ; rd_error(game_effect_outside_a_script, E) ), rd_effect(E).
 
@@ -526,7 +537,9 @@ no_game_effects(Es, Where) :-
 '$rd_cursor_at'(X, Y, T) :- game_hook(cursor_at(X, Y, T), H), H:board_cursor_at(X, Y, T).
 '$rd_measure'(T, M, V) :- game_hook(measure(T, M, V), H), H:board_measure(T, M, V).
 '$rd_count'(P, N) :- game_hook(count_type(P, N), H), H:board_count(P, N).
-'$rd_stage'(S) :- game_hook(stage(S), H), H:board_stage(S).
+'$rd_recall'(K, V) :- game_hook(recall(K, V), H), H:board_recall(K, V).
+'$rd_terminal'(T) :- game_hook(terminal(T), H), H:board_terminal(T).
+'$rd_route'(X0, Y0, X1, Y1, F, Ds) :- game_hook(route(X0, Y0, X1, Y1, F, Ds), H), H:board_route(X0, Y0, X1, Y1, F, Ds).
 
 % tally(Pattern, N) in a site reaction, while lib/rd_site.pl tabulates it for
 % one count per known pattern: N is the count of the pattern (a variant of

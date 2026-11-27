@@ -1,5 +1,5 @@
 // Watching the agent (viewer/train.html): the trainer's worker keeps one
-// validation episode each time it validates (its seed, stage, begin script
+// validation episode each time it validates (its seed, begin script
 // and event log), and this replays the newest on the page's own copy of the
 // simulation, without Prolog (Game.replay; timers run as straight-line
 // programs), drawing the agent's view as the viewer does: colours, icons,
@@ -28,7 +28,7 @@ export class Replayer {
     const ex = this.latest; if (!ex) return;
     const sim = this.sim, game = new Game(sim, this.meta, null, null), N = game.levelSize() || 64;
     sim.configure(N, N); sim.seed(ex.seed);
-    game.stage = ex.stage; game.seed = ex.seed; game.beginScript = ex.script;
+    game.seed = ex.seed; game.beginScript = ex.script;
     game.start(); game.replay(ex.record);
     this.game = game; this.ex = ex; this.t0 = performance.now(); this.done = null;
     if (!this.raf) this.raf = requestAnimationFrame(t => this.frame(t));

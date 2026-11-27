@@ -42,13 +42,12 @@ export class Env {
     this.others = characters ? [] : g.characters.filter(c => this.policyOf.has(BigInt(c.state)) && !plays(c)).map(c => c.name);
   }
 
-  // A new episode: the world started from `seed` (begin/0, the trainer's
-  // stage), and an agent terminal joined for each character. Without Prolog
+  // A new episode: the world started from `seed` (begin/0), and an agent
+  // terminal joined for each character. Without Prolog
   // (play null), `script` is begin/0's effects as a game with Prolog recorded
   // them (game.beginScript).
-  reset(seed, stage = 1, script = null) {
+  reset(seed, script = null) {
     const sim = this.sim, game = this.game = new Game(sim, this.meta, null, this.play);
-    game.stage = stage;
     if (!this.play) game.beginScript = script;
     const N = game.levelSize(); if (N) sim.configure(N, N);
     sim.seed(seed); game.seed = seed; game.start();

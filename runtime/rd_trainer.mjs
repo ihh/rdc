@@ -35,7 +35,7 @@ export class Trainer {
     let collector = null;
     if (workers) {
       const makerEnv = await mk();
-      const maker = (seed, stage) => { makerEnv.reset(seed, stage); return { seed, stage, script: makerEnv.game.beginScript }; };
+      const maker = seed => { makerEnv.reset(seed); return { seed, script: makerEnv.game.beginScript }; };
       collector = new Collector(pol, maker, workers);
     }
     return new Trainer(pol, envs, vEnvs, learner, s, validateEvery, device ? 'gpu' : 'cpu', collector);

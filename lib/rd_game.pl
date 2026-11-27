@@ -40,15 +40,19 @@ write(X, Y, State)  place(T, X, Y)  remove_cursor(T)  gain(T, Meter, N)  all_gai
 spray(State, X1, Y1, X2, Y2, Seconds)  (the built-in tool for State along the line, over the time)
 say(Text)  pause(Text)  finish(Text)  (finish in a terminal timer ends that terminal's
                                       session; in a world timer, the world)
+respawn(T, X, Y, State)  press(T, Key)  release(T, Key)  store(Key, Value)
+restart  (a world script: begin/0 rebuilds the board, every terminal respawns)
 Reads, in a script:
-self(T)  locate(T, X, Y)  removed(T)  cursor_at(X, Y, T)  measure(T, Meter, Value)
-read(X, Y, State)  count_type(Pattern, N)  stage(S)
+self(T)  terminal(T)  locate(T, X, Y)  removed(T)  cursor_at(X, Y, T)
+measure(T, Meter, Value)  read(X, Y, State)  count_type(Pattern, N)
+recall(Key, Value)  (the script's memory: its terminal's, or the world's)
 
 Display:
 meter(Name, Spec).                    stock(Initial, Min, Max) (a terminal's), count(Pattern),
                                       supply(Particle)
 show(Meter, Style, Label, Corner).    number(Digits), bar(Max, Color), pips(Max, Color)
 view(State, Radius).                  the (2R+1)^2 window around a cursor on State
+tool_for(State, Tool).                the painting tools (paint/3) a terminal on State may use
 sight(State, Radius).  remember(State).   only what such a cursor can see; and remember it
 transparent(Pattern).                 cells that sight passes (default: all)
 icon(State, Icon, Options).           every matching clause is drawn, in order: 'lorc/ghost'
@@ -127,6 +131,15 @@ game_json(Model, CT, HCs, J) :-
     % unresponsive states
     ( memberchk(hc(remove_cursor_if_unresponsive, _, _), HCs) -> Unresp = true ; Unresp = false ),
     per_state(Model, M, HCs, SCs, may_be_unresponsive(_), MayBe),
+    % tool_for(State, Tool): the painting tools a terminal on State may use
+    % (every answer); null when the game declares none (every tool for all)
+    (   memberchk(hc(tool_for(_, _), _, _), HCs)
+    ->  findall([C, TNs], ( member(C-S, SCs),
+                            findall(TN, ( member(hc(tool_for(S0, T0), B0, _), HCs), copy_term(S0-T0-B0, S1-T1-B1),
+                                          \+ S1 \= S, S1 = S, run_bounded(Model, findall(T1, M:B1, Ts), tool_for), member(T1, Ts),
+                                          format(string(TN), '~q', [T1]) ), TNs0),
+                            sort(TNs0, TNs), TNs \== [] ), ToolsBy)
+    ;   ToolsBy = null ),
     ( Unresp == true -> responsive_states(Model, M, SCs, Responsive) ; Responsive = [] ),
     % agents
     drive_json(Model, M, CT, HCs, Drive),
@@ -138,7 +151,7 @@ game_json(Model, CT, HCs, J) :-
     J = _{ begin: Begin, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers, drive: Drive, rewards: Rewards,
            characters: Characters, observed_meters: Observed, spectators: SpecJ,
            views: Views, sights: Sights, remember: Remembers, transparent: TranspJ,
-           remove_unresponsive: Unresp, may_be_unresponsive: MayBe, responsive: Responsive,
+           remove_unresponsive: Unresp, may_be_unresponsive: MayBe, responsive: Responsive, tools_by_state: ToolsBy,
            meters: Meters, show: Shows, size: Size, blank: Blank }.
 
 % The legal states, as Code-State (sorted by state).

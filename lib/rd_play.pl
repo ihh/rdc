@@ -11,8 +11,9 @@ each happen/3 clause when its clock rings: a world timer's once, a
 terminal's for each terminal, with self/1 its terminal. They are ordinary
 Prolog in the model's module, run here, on the WebAssembly build of
 SWI-Prolog, in step with the game's ticks. A run looks for the first proof of
-the clause's body. Its effects (write/3, place/3, remove_cursor/1, gain/3,
-all_gain/2, say/1, pause/1, finish/1) are performed as Prolog output is: in
+the clause's body. Its effects (write/3, spray/6, place/3, respawn/4,
+remove_cursor/1, press/2, release/2, store/2, restart, gain/3, all_gain/2,
+say/1, pause/1, finish/1) are performed as Prolog output is: in
 the order they are called, and kept on backtracking, so effects inside
 forall/2 count. If the body succeeds they come back as JSON for the game to
 apply, all of them or none (a stock meter may not go below its minimum); if
@@ -28,6 +29,7 @@ tabulated, at compile time) they raise game_read_outside_a_trigger.
 :- use_module(rd_load).
 :- use_module(rd_type).
 :- use_module(rd_seed).
+:- use_module(rd_route).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(http/json)).
@@ -100,6 +102,20 @@ effect_json(_, S, place(T, X, Y), ["place", T, X, Y]) :- !,
     own(S, T, place(T, X, Y)),
     ( integer(X), integer(Y) -> true ; rd_error(place_needs_a_site, place(T, X, Y)) ).
 effect_json(_, S, remove_cursor(T), ["remove_cursor", T]) :- !, own(S, T, remove_cursor(T)).
+effect_json(CT, S, respawn(T, X, Y, St), ["respawn", T, X, Y, CS]) :- !,
+    own(S, T, respawn(T, X, Y, St)),
+    ( integer(X), integer(Y) -> true ; rd_error(place_needs_a_site, respawn(T, X, Y, St)) ),
+    ( ground(St), catch(encode(CT, St, C), _, fail) -> number_string(C, CS) ; rd_error(write_state_not_a_cell, St) ).
+effect_json(_, S, E, [KS, T, KeyS]) :-
+    E =.. [K, T, Key], memberchk(K, [press, release]), !,
+    own(S, T, E), ( atom(Key) -> atom_string(Key, KeyS) ; rd_error(press_needs_a_key, E) ), atom_string(K, KS).
+% store(Key, Value): in the script's memory (its terminal's, or the world's),
+% Value kept as text (writeq), so memory serializes
+effect_json(_, _, store(K, V), ["store", KS, VS]) :- !,
+    ( atom(K), ground(V) -> atom_string(K, KS), format(string(VS), '~q', [V])
+    ; rd_error(store_needs_a_key_and_a_ground_value, store(K, V)) ).
+effect_json(_, S, restart, ["restart"]) :- !,
+    ( S == none -> true ; rd_error(restart_in_a_terminal_script, 'restart rebuilds the world: a world script (begin/0, happen(_, world(_), _)) does it') ).
 effect_json(_, _, E, [KS, TS]) :-
     E =.. [K, T], memberchk(K, [say, pause, finish]), !,
     atom_string(K, KS), format(string(TS), '~w', [T]).
@@ -130,12 +146,40 @@ board_removed(T) :- own_read(T), call(':='(R, rdRemoved(T))), R == true.
 board_cursor_at(X, Y, T) :- integer(X), integer(Y), call(':='(T0, rdCursorAt(X, Y))), T0 >= 0, T = T0.
 board_measure(T, Me, V) :-
     own_read(T), atom_string(Me, MS), call(':='(V0, rdMeasure(T, MS))), number(V0), V = V0.
-own_read(T) :- b_getval(rd_self, S), ( integer(S), T == S -> true ; rd_error(not_its_own_terminal, T-'a script reads only its terminal (self/1)') ).
+% a terminal's script reads only its terminal; a world script (no self) reads
+% any (a curriculum over every terminal)
+own_read(T) :- b_getval(rd_self, S),
+    (   S == none -> integer(T)
+    ;   integer(S), T == S -> true
+    ;   rd_error(not_its_own_terminal, T-'a script reads only its terminal (self/1)') ).
 % count_type(Pattern, N): the states matching Pattern (found once per pattern),
 % counted on the board by the game
 board_count(P, N) :-
     pattern_codes(P, Cs), call(':='(N0, rdCount(Cs))), N = N0.
-board_stage(S) :- call(':='(S0, rdStage(0))), number(S0), S = S0.
+% recall(Key, Value): the script's memory (its terminal's, or the world's);
+% fails for a key never stored
+board_recall(K, V) :-
+    atom(K), atom_string(K, KS), call(':='(Str0, rdRecall(KS))),
+    text_to_string(Str0, Str), Str \== "",                % (the bridge gives an atom or a string)
+    term_string(V0, Str), V = V0.
+board_terminal(T) :- call(':='(L, rdTerminals(0))), member(T, L).
+% route(X0, Y0, X1, Y1, Free, Dirs): defined in lib/rd_route.pl; the game
+% runs it natively (rdRoute). With checking on (rdCheckNative), the
+% reference runs too and the two must agree.
+board_route(X0, Y0, X1, Y1, Free, Dirs) :-
+    maplist(integer, [X0, Y0, X1, Y1]),
+    ( is_list(Free) -> maplist(pattern_codes, Free, Css), append(Css, Cs0), sort(Cs0, Cs) ; pattern_codes(Free, Cs) ),
+    call(':='(R, rdRoute(X0, Y0, X1, Y1, Cs))),
+    ( ( R == none ; R == "none" ) -> Found = false, Ds0 = [] ; Found = true, Ds0 = R ),
+    (   call(':='(Chk, rdCheckNative(0))), Chk == true
+    ->  nb_getval(rd_play, play(M, _, _, _)), call(':='(WH, rdSize(0))), WH = [W, H],
+        findall(D-d(DX, DY), M:offset(D, d(DX, DY)), DOs0), msort(DOs0, DOs), pairs_values(DOs, Offs),
+        route_reference(W, H, Offs, free_at(Cs), X0-Y0, X1-Y1, RDs, RFound),
+        (   RFound == Found, ( Found == false -> true ; RDs == Ds0 ) -> true
+        ;   rd_error(route_native_disagrees, route(X0, Y0, X1, Y1, Free)-native(Found, Ds0)-reference(RFound, RDs)) )
+    ;   true ),
+    Found == true, Dirs = Ds0.
+free_at(Cs, X, Y) :- call(':='(S0, rdCell(X, Y))), text_to_string(S0, S), memberchk(S, Cs).
 :- dynamic pattern_codes_cache/2.
 pattern_codes(P, Cs) :-
     copy_term(P, K), numbervars(K, 0, _),
@@ -151,5 +195,7 @@ board_removed(_) :- rd_error(game_read_outside_a_trigger, removed/1).
 board_cursor_at(_, _, _) :- rd_error(game_read_outside_a_trigger, cursor_at/3).
 board_measure(_, _, _) :- rd_error(game_read_outside_a_trigger, measure/3).
 board_count(_, _) :- rd_error(game_read_outside_a_trigger, count_type/2).
-board_stage(_) :- rd_error(game_read_outside_a_trigger, stage/1).
+board_recall(_, _) :- rd_error(game_read_outside_a_trigger, recall/2).
+board_terminal(_) :- rd_error(game_read_outside_a_trigger, terminal/1).
+board_route(_, _, _, _, _, _) :- rd_error(game_read_outside_a_trigger, route/6).
 :- endif.

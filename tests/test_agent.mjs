@@ -22,11 +22,11 @@ assert.deepEqual(p.input.prior, [0.001, 0.001, 0.05, 0.05, 0.05, 0.001, 0.05, 0.
 assert.ok(hunt.input.prior[2] > 0.1 && hunt.input.prior[2] < 0.2, `a hunter's arrows: crawl and turn (${hunt.input.prior[2]})`);
 assert.deepEqual(p.layers.map(l => [l.layer, l.shape, l.params]), [
   ['cells(patch(4))', [15, 15, 50], 0], ['embed(16)', [15, 15, 16], 816], ['conv(16,3,2)', [8, 8, 16], 2320],
-  ['conv(32,3,2)', [4, 4, 32], 4640], ['flatten', [512], 0], ['join(side)', [514], 0], ['dense(64)', [64], 32960],
+  ['conv(32,3,2)', [4, 4, 32], 4640], ['flatten', [512], 0], ['join(side)', [515], 0], ['dense(64)', [64], 33024],
   ['heads([keys,value])', [9], 585]]);
-assert.equal(p.parameters, 41321);
-assert.deepEqual(p.memory.weights, 4 * 41321);
-assert.deepEqual(p.input.meters.map(m => m.meter), ['left'], 'observed: the count meters (no terminal script reads a stock)');
+assert.equal(p.parameters, 41385);
+assert.deepEqual(p.memory.weights, 4 * 41385);
+assert.deepEqual(p.input.meters.map(m => m.meter), ['catches', 'left'], 'observed: the meters terminal scripts read (catches), then the count meters');
 assert.deepEqual(p.input.keys, ['a', 'd', 'down', 'left', 'right', 's', 'up', 'w']);
 
 // the input agrees with what the environment observes
@@ -48,7 +48,6 @@ assert.deepEqual(env.observed, p.input.meters.map(m => m.meter));
 // learning: defaults filled, the rate schedule tabulated every 1000 steps
 assert.equal(p.learn.method, 'ppo');
 assert.equal(p.learn.decision_ticks, 6);
-assert.equal(p.learn.stage, 1);
 assert.equal(p.learn.rate.every, 1000);
 assert.equal(p.learn.rate.values.length, 5001);
 assert.ok(Math.abs(p.learn.rate.values[0] - 3e-4) < 1e-12 && Math.abs(p.learn.rate.values[5000] - 3e-5) < 1e-12);

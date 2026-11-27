@@ -20,19 +20,21 @@ const env = new Env(sim, meta, rdc.play, { policy: 'gem_seeker' }).reset(1);
 const code = t => { for (let c = 0n; c < 128n; c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } };
 
 // agents and the layout: 15 x 15 cells of 3 * 16 + 2 channels; side: the
-// one observed meter (left, a count), the message flag, no features
+// observed meters (catches, read by the hunter curriculum; left, a count),
+// the message flag, no features
 const [a, ...rest] = env.agents();
 assert.deepEqual(a, { terminal: 0, policy: 'gem_seeker' });
 assert.equal(rest.length, 0);
 assert.deepEqual(env.keys.map(k => k.key), ['a', 'd', 'down', 'left', 'right', 's', 'up', 'w']);
 let o = env.observe(a);
 assert.equal(o.cells.length, 15 * 15 * 50);
-assert.equal(o.side.length, 2);
+assert.equal(o.side.length, 3);
 const C = 50, cell = (dq, dr) => o.cells.subarray(((dr + 7) * 15 + dq + 7) * C, ((dr + 7) * 15 + dq + 8) * C);
 assert.deepEqual([...cell(0, 0).subarray(0, 48)], [...env.atlas(code('player(3,3)'))], 'the centre is the player');
 assert.equal(cell(0, 0)[48], 1, 'visible'); assert.equal(cell(0, 0)[49], 0);
-assert.ok(o.side[0] > 0 && o.side[0] < 0.1, 'the gems left, a count, scaled by the board');
-assert.equal(o.side[1], 0, 'no message');
+assert.equal(o.side[0], 0, 'catches (the hunter curriculum reads it), none yet');
+assert.ok(o.side[1] > 0 && o.side[1] < 0.1, 'the gems left, a count, scaled by the board');
+assert.equal(o.side[2], 0, 'no message');
 
 // a gem beside the player: hold right, collect it, reward 1
 const game = env.game, g = sim.grid(), me = game.terminal(0), right = game.offsetSite(me.site, 1, 0);
@@ -50,7 +52,7 @@ assert.equal(rewards.get(0), 0);
 g[me.site] = code('stunned(3,2)'); sim.touch(me.site);
 const [h] = env.agents();
 assert.deepEqual(h, { terminal: 0, policy: 'gem_seeker' }, 'the policy sticks to the terminal');
-assert.equal(env.observe(h).side.length, 2);
+assert.equal(env.observe(h).side.length, 3);
 
 // the end: the cursor removed (caught)
 g[me.site] = code('remains'); sim.touch(me.site);

@@ -200,7 +200,7 @@ learn_json(Model, P, ppo(Opts), J) :- !,
     ( is_list(Opts) -> true ; rd_error(bad_learn, learn(P, ppo(Opts))) ),
     Defaults = [envs-64, horizon-128, epochs-4, minibatch-512, discount-0.99, gae-0.95, clip-0.2,
                 value_weight-0.5, entropy_weight-0.01, rate-3.0e-4, decisions-every(0.1),
-                steps-1_000_000, seed-1, stage-1, grad_clip-0.5, episode_limit-2000],
+                steps-1_000_000, seed-1, grad_clip-0.5, episode_limit-2000],
     forall(member(O, Opts), ( O =.. [K, _], memberchk(K-_, Defaults) -> true ; rd_error(unknown_learn_option, P-O) )),
     findall(K-V, ( member(K-D, Defaults), ( member(O, Opts), O =.. [K, V] -> true ; V = D ) ), KVs),
     memberchk(steps-Steps, KVs),
@@ -213,7 +213,7 @@ learn_json(Model, P, ppo(Opts), J) :- !,
 learn_json(_, P, M, _) :- rd_error(unknown_learn_method, P-M).
 
 % a schedule: a number, or a predicate Name(Step, Value) tabulated every 1000 steps
-option_json(Model, M, P, K, V, Steps, J) :- memberchk(K, [rate, stage]), !,
+option_json(Model, M, P, K, V, Steps, J) :- K == rate, !,
     (   number(V) -> J = V
     ;   atom(V) -> N is Steps // 1000,
         findall(X, ( between(0, N, I), St is I * 1000, G =.. [V, St, X],

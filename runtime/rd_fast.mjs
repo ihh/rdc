@@ -7,7 +7,7 @@
 // -> BigInt code; locate() -> the terminal's cursor [x, y] (its last site
 // once removed) or null; removed() -> true once a reaction or the terminal
 // removed it; cursorAt(x, y) -> a terminal id or -1; meter(name) -> the
-// terminal's meter or undefined; count(Set of codes) -> number; stage;
+// terminal's meter or undefined; count(Set of codes) -> number;
 // regs: preset registers (paint/3: x, y).
 
 export function runFast(prog, env) {
@@ -41,7 +41,6 @@ export function runFast(prog, env) {
     for (const s of prog) {
       switch (s.op) {
         case 'self': if (env.self === null || env.self === undefined) return null; break;
-        case 'stage': regs[s.reg] = env.stage; break;
         case 'locate': { const p = env.locate(); if (!p) return null; regs[s.x] = p[0]; regs[s.y] = p[1]; break; }
         case 'removed': if (!env.removed()) return null; break;
         case 'cursor_at': { const t = env.cursorAt(ev(s.x), ev(s.y)); if (t < 0) return null; regs[s.reg] = t; break; }

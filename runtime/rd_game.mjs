@@ -28,13 +28,15 @@ export class Game {
     this.viewBy = new Map(g.views.map(([c, r]) => [BigInt(c), r]));
     this.sightBy = new Map(g.sights.map(([c, r]) => [BigInt(c), r]));
     this.rememberBy = new Set(g.remember.map(BigInt));
+    // tool_for/2: state -> the painting tools a terminal on it may use (null: all)
+    this.toolsBy = g.tools_by_state ? new Map(g.tools_by_state.map(([c, ts]) => [BigInt(c), ts])) : null;
     this.transparent = g.transparent && prepareCases(g.transparent);
     this.responsive = new Set(g.responsive.map(BigInt));
     this.mayBe = new Set(g.may_be_unresponsive.map(BigInt));
     // key and idle indicators in rates: per key, its code, mask bits and
     // latch time in ticks (meta.indicators.info, in the kernel's key order)
     this.ind = meta.indicators && meta.indicators.info
-      ? meta.indicators.info.map((x, j) => ({ code: x.code, held: 1 << (j + 1), latch: 1 << (j + 16), ticks: Math.max(1, Math.round(x.latch_ms * TICKS / 1000)) }))
+      ? meta.indicators.info.map((x, j) => ({ key: x.key, code: x.code, held: 1 << (j + 1), latch: 1 << (j + 16), ticks: Math.max(1, Math.round(x.latch_ms * TICKS / 1000)) }))
       : [];
     this.slots = meta.cursors ? meta.cursors.slots : 32;
     this.meterSpecs = g.meters.map(m => ({ ...m, cases: m.cases && prepareCases(m.cases) }));
@@ -66,24 +68,53 @@ export class Game {
     this.messages = [];               // say/1 and pause/1, waiting to be acknowledged
     this.rng = splitmix(this.seed ?? 1);
     this.queue = [];
-    this.stage = this.stage ?? 1;     // stage/1: the trainer's curriculum stage
     this.terminals = []; this.byId = new Map(); this.nextId = 0;
+    this.worldMem = new Map();        // store/2 in world scripts: key -> the value's text
+    this.restartPending = false;
     this.sprays = [];                 // spray/6 in progress
     this.global = new Map();          // count and supply meters, the same for every terminal
+    if (this.play) this.play.seed(this.seed ?? 1);
+    this.build(true);
+  }
+  // The board from begin/0: blank (with world_size/2), then each clause on
+  // the board the last one left; world timers from now. begin/0 runs in
+  // Prolog, its effects recorded (beginScript: one list per clause); without
+  // Prolog, a script recorded elsewhere is replayed, which builds the same
+  // board (agent training's rollout workers). begin/0 may read the world's
+  // memory (recall/2), which restart keeps.
+  build(first) {
+    const sim = this.sim, grid = sim.grid();
     if (this.g.size) { grid.fill(BigInt(this.g.blank)); for (let i = 0; i < grid.length; i++) sim.touch(i); }
     this.updateMeters();
-    // begin/0 in Prolog, its effects recorded (beginScript: one list per
-    // clause); without Prolog, a script recorded elsewhere is replayed, which
-    // builds the same board (agent training's rollout workers)
+    this.building = true;
     if (this.play) {
-      this.play.seed(this.seed ?? 1);
-      this.beginScript = [];
+      const script = [];
       for (let i = 0; i < this.play.counts.begin; i++) {
         const es = this.run('begin', i, null);
-        this.beginScript.push(es); this.applyEffects(es, null); this.updateMeters();
+        script.push(es); this.applyEffects(es, null); this.updateMeters();
       }
+      if (first) this.beginScript = script;
     } else if (this.beginScript) for (const es of this.beginScript) { this.applyEffects(es, null); this.updateMeters(); }
-    for (const o of this.owners) if (o.kind === 'world') o.next = this.t0 + this.wait(o);
+    this.building = false;
+    for (const o of this.owners) if (o.kind === 'world') o.next = sim.time() + this.wait(o);
+  }
+  // restart (a world script): the world rebuilt by begin/0 (which may read
+  // the world's memory, so a curriculum can make it harder or easier), and
+  // every terminal still in play respawned as if the game had just begun:
+  // its character at the first free spawn cell, its stock meters at their
+  // initial values, its timers from now. Memories (the world's and each
+  // terminal's) are kept.
+  restartWorld() {
+    for (const t of this.terminals) { if (t.site >= 0) { this.clearMask(t); this.sim.clearCursor(t.id); } t.site = -1; }
+    this.sprays = []; this.messages = [];
+    this.build(false);
+    for (const t of this.terminals) {
+      if (t.over) continue;
+      t.removed = false; t.latched.clear();
+      for (const m of this.meterSpecs) if (m.kind === 'stock') t.meters.set(m.name, m.initial);
+      this.spawnAtStart(t);
+      for (const c of t.timers) c.next = this.sim.time() + this.wait(c.o);
+    }
   }
 
   // ---------------------------------------------------------------- terminals
@@ -109,25 +140,33 @@ export class Game {
 
   doJoin(id, character, kind) {
     const ch = this.g.characters.find(c => c.name === character);
-    const t = { id, character, kind, site: -1, removed: false, over: null, meters: new Map(), down: new Set(), latched: new Map(), seen: new Map(), timers: [] };
+    const t = { id, character, kind, site: -1, removed: false, over: null, meters: new Map(), down: new Set(), latched: new Map(), seen: new Map(), timers: [],
+                mem: new Map() };           // store/2 in its scripts: key -> the value's text
     for (const m of this.meterSpecs) if (m.kind === 'stock') t.meters.set(m.name, m.initial);
     this.terminals.push(t); this.byId.set(id, t);
     if (id >= this.slots) { t.over = { message: 'no terminal slot' }; return; }
+    this.spawnAtStart(t);
+    for (const o of this.owners) if (o.kind === 'terminal') t.timers.push({ o, next: this.sim.time() + this.wait(o) });
+  }
+  // a terminal's character at the first of its spawn cells holding no
+  // cursor, the cursor placed and the state written as one act
+  spawnAtStart(t) {
+    const ch = this.g.characters.find(c => c.name === t.character);
     if (ch) for (const [x, y] of ch.spawns) {
       const i = this.siteAt(x, y);
       if (this.sim.cursorAtSite(i) >= 0) continue;
-      this.sim.placeCursor(id, i);
+      this.sim.placeCursor(t.id, i);
       const g = this.sim.grid(); g[i] = BigInt(ch.state); this.sim.touch(i);
       t.site = i; break;
     }
-    for (const o of this.owners) if (o.kind === 'terminal') t.timers.push({ o, next: this.sim.time() + this.wait(o) });
   }
   doLeave(id) {
     const t = this.byId.get(id); if (!t) return;
     if (t.site >= 0) { this.clearMask(t); this.sim.clearCursor(id); }
     t.site = -1; t.over = t.over || { message: 'left' };
   }
-  // A terminal's cursor is gone for good (death is permanent).
+  // A terminal's cursor is gone (death: for good, unless its own scripts
+  // respawn it).
   kill(t) {
     if (t.site >= 0) this.clearMask(t);
     this.sim.clearCursor(t.id); t.site = -1; t.removed = true;
@@ -144,6 +183,7 @@ export class Game {
   }
   runWith(prog, prolog, regs, self = null) {
     const g = this.sim.grid(), W = this.sim.w;
+    this.curSelf = self;                // (whose memory recall/2 reads)
     if (!prog) { this.bindBoard(g, W); return prolog(); }
     const fast = runFast(prog, this.fastEnv(g, W, regs, self)) || [];
     if (this.checkFast) {
@@ -168,7 +208,7 @@ export class Game {
   countOf(set) { const g = this.sim.grid(); let n = 0; for (let i = 0; i < g.length; i++) if (set.has(g[i])) n++; return n; }
   fastEnv(g, W, regs, self) {
     return {
-      regs, self, stage: this.stage,
+      regs, self,
       cell: (x, y) => g[this.siteAt(x, y)],
       locate: () => this.locate(self),
       removed: () => { const t = this.byId.get(self); return !!(t && t.removed); },
@@ -185,7 +225,11 @@ export class Game {
     globalThis.rdRemoved = id => { const t = this.byId.get(id); return !!(t && t.removed); };
     globalThis.rdCursorAt = (x, y) => this.sim.cursorAtSite(this.siteAt(x, y));
     globalThis.rdMeasure = (id, m) => { const v = this.meterOf(id, m); return v === undefined ? 'none' : v; };
-    globalThis.rdStage = () => this.stage;
+    globalThis.rdRecall = key => { const m = this.memOf(this.curSelf); return (m && m.get(key)) ?? ''; };
+    globalThis.rdTerminals = () => this.terminals.map(t => t.id);
+    globalThis.rdRoute = (x0, y0, x1, y1, codes) => this.route(x0, y0, x1, y1, new Set(codes.map(String))) ?? 'none';
+    globalThis.rdCheckNative = () => !!this.checkFast;
+    globalThis.rdSize = () => [this.sim.w, this.sim.h];
     globalThis.rdCount = cs => this.countOf(new Set(cs.map(BigInt)));
   }
   // A script's effects, in order, all or none: none if a stock meter would
@@ -195,7 +239,7 @@ export class Game {
     const spend = new Map();
     for (const e of es) if (e[0] === 'gain') { const k = e[1] + '|' + e[2]; spend.set(k, [e[1], e[2], (spend.get(k)?.[2] || 0) + e[3]]); }
     for (const [, [id, m, n]] of spend) if (n < 0 && !this.affords(this.byId.get(id), m, -n)) return false;
-    for (const e of es) if (e[0] === 'place') { const o = this.sim.cursorAtSite(this.siteAt(e[2], e[3])); if (o >= 0 && o !== e[1]) return false; }
+    for (const e of es) if (e[0] === 'place' || e[0] === 'respawn') { const o = this.sim.cursorAtSite(this.siteAt(e[2], e[3])); if (o >= 0 && o !== e[1]) return false; }
     const g = this.sim.grid();
     for (const e of es) switch (e[0]) {
       case 'write': { const i = this.siteAt(e[1], e[2]); g[i] = BigInt(e[3]); this.sim.touch(i); break; }
@@ -206,6 +250,21 @@ export class Game {
         this.sim.placeCursor(t.id, i); t.site = i; break;
       }
       case 'remove_cursor': { const t = this.byId.get(e[1]); if (t) this.kill(t); break; }
+      case 'respawn': {                 // the cursor placed and the state written, as one act
+        const t = this.byId.get(e[1]); if (!t || t.over) break;
+        const i = this.siteAt(e[2], e[3]);
+        if (t.site >= 0) this.clearMask(t);
+        this.sim.placeCursor(t.id, i); g[i] = BigInt(e[4]); this.sim.touch(i);
+        t.site = i; t.removed = false; break;
+      }
+      case 'press': case 'release': {   // the terminal's own keys (a tool driving its keyboard)
+        const t = this.byId.get(e[1]), ik = this.ind.find(x => x.key === e[2]); if (!t || !ik) break;
+        if (e[0] === 'release') t.down.delete(ik.code);
+        else if (!t.down.has(ik.code)) { t.down.add(ik.code); t.latched.set(ik.code, this.k + ik.ticks); }
+        break;
+      }
+      case 'store': { const m = this.memOf(self); if (m) m.set(e[1], e[2]); break; }
+      case 'restart': if (!this.building) this.restartPending = true; break;
       case 'spray': {                   // the built-in tool for a state, along a line over a time
         const [, c, x1, y1, x2, y2, secs] = e;
         this.sprays.push({ code: BigInt(c), x1, y1, x2, y2, k0: this.k, ticks: Math.max(1, Math.round(secs * TICKS)) });
@@ -285,9 +344,55 @@ export class Game {
         for (const q of o.clauses) { u -= q.rate; if (u < 0) { pick = q; break; } }
         this.updateMeters();
         this.applyEffects(this.run('happen', pick.k, self), self);
+        if (this.restartPending) { this.restartPending = false; this.restartWorld(); break; }   // (the clocks are new)
       }
     }
   }
+  // route/6 natively (lib/rd_route.pl is the definition): the directions of
+  // a shortest path from (x0, y0) to (x1, y1) over cells whose code is in
+  // `free` (the ends exempt), each step to a neighbour one closer to the
+  // goal and nearest the straight line from the start, ties by direction
+  // index; [] if the ends coincide, null if no path
+  route(x0, y0, x1, y1, free) {
+    const W = this.sim.w, H = this.sim.h, g = this.sim.grid(), offs = this.meta.world.neighbours;
+    const wrap = (x, y) => [((x % W) + W) % W, ((y % H) + H) % H];
+    const [sx, sy] = wrap(x0, y0), [gx, gy] = wrap(x1, y1), s = sy * W + sx, goal = gy * W + gx;
+    if (s === goal) return [];
+    const dist = new Int32Array(W * H).fill(-1); dist[goal] = 0;
+    let layer = [goal];
+    for (let k = 1; layer.length; k++) {
+      const next = [];
+      for (const c of layer) for (const [dx, dy] of offs) {
+        const [nx, ny] = wrap(c % W + dx, Math.floor(c / W) + dy), n = ny * W + nx;
+        if (dist[n] < 0 && (n === s || free.has(String(g[n])))) { dist[n] = k; next.push(n); }
+      }
+      layer = next;
+    }
+    if (dist[s] < 0) return null;
+    const lx = x1 - x0, ly = y1 - y0, out = [];
+    for (let c = s; c !== goal;) {
+      const x = c % W, y = Math.floor(c / W); let best = null;
+      offs.forEach(([dx, dy], i) => {
+        const [nx, ny] = wrap(x + dx, y + dy), n = ny * W + nx;
+        if (dist[n] !== dist[c] - 1) return;
+        const e = Math.abs(lx * (y + dy - y0) - ly * (x + dx - x0));
+        if (!best || e < best[0]) best = [e, i, n];
+      });
+      out.push(best[1]); c = best[2];
+    }
+    return out;
+  }
+  // tool_for/2: the tools a terminal may use now, by the state under its
+  // cursor (none without a cursor); with no tool_for/2, every tool. Painting
+  // with no terminal (editing) may use any tool.
+  toolsOf(id) {
+    if (!this.toolsBy) return this.g.paint_tools;
+    const s = this.stateUnder(id);
+    return s === null ? [] : this.toolsBy.get(s) || [];
+  }
+  toolAllowed(id, tool) { return id === null || !this.toolsBy || this.toolsOf(id).includes(tool); }
+  // the memory of a script: its terminal's, or (null) the world's
+  memOf(self) { if (self === null || self === undefined) return this.worldMem; const t = this.byId.get(self); return t ? t.mem : null; }
   // One slice: each cursor's mask goes to its cell (the cursor's presence,
   // its terminal's held keys and live latches); the kernel runs, moving
   // cursors and masks by swap and removing cursors by remove/1; then each
@@ -382,10 +487,12 @@ export class Game {
         case 'up': { const t = this.byId.get(ev[1]); if (t) t.down.delete(ev[2]); break; }
         case 'paint': { const p = this.box && this.box.particles.find(q => q.code === BigInt(ev[2])); if (p) this.box.place(this.sim, ev[1], p); break; }
         case 'tool': {                  // a tool written in Prolog (paint/3)
+          if (!this.toolAllowed(ev[3] ?? null, ev[2])) break;
           const W = this.sim.w, x = ev[1] % W, y = Math.floor(ev[1] / W); this.updateMeters();
           const j = this.g.paint_tools.indexOf(ev[2]), prog = j >= 0 && this.g.paint_fast ? this.g.paint_fast[j] : null;
           const self = ev[3] ?? null;
           this.applyEffects(this.runWith(prog, () => this.play.paint(ev[2], x, y, self ?? -1), [x, y], self), self);
+          if (this.restartPending) { this.restartPending = false; this.restartWorld(); }
           break;
         }
       }

@@ -41,7 +41,7 @@ export class Rollout {
     let b = boards.shift();
     if (!b) { b = { ...this.lastBoard, seed: this.lastBoard.seed + 7919 }; this.reused++; }
     this.lastBoard = b;
-    env.reset(b.seed, b.stage, b.script);
+    env.reset(b.seed, b.script);
     return { env, ret: 0, length: 0 };
   }
 
@@ -80,7 +80,7 @@ export class Rollout {
 // The coordinator's side: boards from a game with Prolog, rollouts from the
 // workers, put together for PPO.
 export class Collector {
-  // maker(seed, stage) -> {seed, stage, script}; workers: [{ n, run(job) }]
+  // maker(seed) -> {seed, script}; workers: [{ n, run(job) }]
   constructor(policy, maker, workers) {
     this.policy = policy; this.maker = maker; this.workers = workers;
     this.net = new Net(policy); this.need = workers.map(w => 2 * w.n);   // boards to send each worker
@@ -90,9 +90,8 @@ export class Collector {
   async collect(ppo) {
     const L = this.policy.learn, T = L.horizon, net = this.net, nk = net.nk;
     const params = await ppo.learner.params();
-    const stage = typeof L.stage === 'number' ? L.stage : L.stage.values[Math.min(L.stage.values.length - 1, Math.floor(ppo.step / L.stage.every))];
     const jobs = this.workers.map((w, k) => {
-      const boards = Array.from({ length: this.need[k] }, () => this.maker(ppo.episodeSeed++, stage));
+      const boards = Array.from({ length: this.need[k] }, () => this.maker(ppo.episodeSeed++));
       return w.run({ params: Float32Array.from(params), T, boards, seed: Math.floor(ppo.rng() * 2 ** 31) });
     });
     const rs = await Promise.all(jobs);

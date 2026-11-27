@@ -1029,16 +1029,50 @@ gamma waits of shape Shape (`inf` is regular, 1 exponential) and mean
 1/Rate, for `world(Name)` one clock, for `terminal(Name)` one per terminal,
 whose body runs with `self(T)` its terminal. A script may read the game with
 `read(X, Y, State)` (the board; with X and Y unbound, every site that
-matches), `self(T)`, `locate(T, X, Y)`, `removed(T)`, `cursor_at(X, Y, T)`,
-`measure(T, Meter, Value)`, `count_type(Pattern, N)` and `stage(S)`, and act
-with `write(X, Y, State)`, `place(T, X, Y)`, `remove_cursor(T)`,
+matches), `self(T)`, `terminal(T)` (each terminal, in the order they
+joined), `locate(T, X, Y)`, `removed(T)`, `cursor_at(X, Y, T)`,
+`measure(T, Meter, Value)`, `count_type(Pattern, N)` and `recall(Key,
+Value)` (the script's memory: its terminal's, or the world's), and act with
+`write(X, Y, State)`, `place(T, X, Y)`, `respawn(T, X, Y, State)` (cursor
+placed and state written as one act, which undoes a death),
+`remove_cursor(T)`, `press(T, Key)` and `release(T, Key)` (the terminal's own
+keys, as a tool driving its keyboard), `store(Key, Value)` (a ground value,
+kept as text, so memories serialize), `restart` (a world script: `begin/0`
+rebuilds the board and may read the world's memory, and every terminal
+respawns as at the start, its stock meters reset, memories kept),
 `gain(T, Meter, N)`, `all_gain(Meter, N)`,
 `spray(State, X1, Y1, X2, Y2, Seconds)` (the painting tool for State moved
 along the line over the time, at the tool's rate and radius, replayed from
 the seed), `say(Text)` (a message to
 acknowledge while the world runs on), `pause(Text)` (likewise, with the world
 stopped) and `finish(Text)` (in a terminal timer, that terminal's session
-ends; in a world timer, the world). A script acts only on its own terminal.
+ends; in a world timer, the world). A script acts only on its own terminal;
+a world script may read any terminal. A curriculum is a state machine in
+these terms: a terminal's scripts may respawn its character somewhere
+easier, a world script may store the next level and restart once every
+terminal is ready (`models/test/memory.pl`). The trainer's own knobs are
+for learning only; difficulty belongs to the game. Gems' hunter has such a
+curriculum: a hunter whose terminal has gone fifteen seconds without a catch
+is moved near the explorer.
+
+`route(X0, Y0, X1, Y1, Free, Dirs)` gives the directions of a shortest path
+over cells matching Free (a pattern or a list of them), choosing among
+shortest paths the one that keeps nearest the straight line from start to
+goal, so it cuts across open ground as a line drawn on a grid would and
+bends round what is in the way. Its definition is Prolog
+(`lib/rd_route.pl`); the game layer runs a JavaScript implementation, and
+with checking on (as in `tests/test_game.mjs`) every call runs both and they
+must agree. This is the pattern for library predicates that are slow in
+Prolog: the Prolog is the specification, the native code is checked
+against it. `models/lib/goto.pl` uses it for tap to go: a painting tool
+stores the tapped cell in the terminal's memory, and a terminal timer holds
+the arrow toward the next cell of the route, replanning at every check, so
+the character still moves only by its key rates (`models/test/route.pl`).
+What a terminal may use follows the state under its cursor, as its view
+does: `tool_for(State, Tool)` names the painting tools a terminal on State
+may use (in `models/test/route.pl`, only a walker may tap to go; a terminal
+without a cursor has none). Without `tool_for/2`, every tool is open to
+every terminal.
 The effects are performed as Prolog output is, in the order they are called,
 so effects inside `forall/2` count; they apply if the body succeeds, all of
 them or none (none if a stock meter would go below its minimum or a cursor
@@ -1084,8 +1118,7 @@ are gone. 7,200 ticks with two terminals take 0.2 ms a tick.
 For learned agents (`agent_training_plan.md`),
 `drive(Policy, State, Features)` says which policy plays a state and what it
 knows of itself, and `reward(Policy, Meter)` the meter whose gains reward
-it; both compile into `model.json`. `stage(S)` reads the trainer's
-curriculum stage (1 in ordinary play). `runtime/rd_env.mjs` runs a game as a
+it; both compile into `model.json`. `runtime/rd_env.mjs` runs a game as a
 training environment, headless: an agent is a terminal, joined as each
 character a policy plays. It observes its cursor's view, each cell an r x r
 patch of what the display draws with visible and remembered flags, and a

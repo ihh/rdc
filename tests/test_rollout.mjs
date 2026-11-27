@@ -1,8 +1,8 @@
 // Rollouts without Prolog (runtime/rd_rollout.mjs): a begin script replayed
 // without Prolog builds the same game as begin/0 (board, terminals, meters), for
-// gems and the corridor; and the trainer learns the corridor from two
+// the duo and the corridor (games whose timers all compile); and the trainer learns the corridor from two
 // rollout workers (run in-process here; Web Workers on the trainer page).
-// tests/test_rollout.mjs OUT_GEMS OUT_CORRIDOR
+// tests/test_rollout.mjs OUT_DUO OUT_CORRIDOR
 import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { instantiate } from '../runtime/rd_runtime.mjs';
@@ -11,22 +11,22 @@ import { Rollout, prologFree } from '../runtime/rd_rollout.mjs';
 import { Trainer } from '../runtime/rd_trainer.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const [gemsDir, corridorDir] = process.argv.slice(2);
+const [duoDir, corridorDir] = process.argv.slice(2);
 const require = createRequire(import.meta.url), cdir = path.join(root, 'viewer/compiler');
 const rdc = await require(path.join(cdir, 'rdc_core.js')).create({ SWIPL: require(path.join(cdir, 'swipl/swipl-web.js')),
   sources: JSON.parse(fs.readFileSync(path.join(cdir, 'sources.json'), 'utf8')), locateFile: f => path.join(cdir, 'swipl', f) });
 const load = dir => ({ meta: JSON.parse(fs.readFileSync(`${dir}/model.json`)), wasm: fs.readFileSync(`${dir}/model.wasm`),
                        agent: fs.existsSync(`${dir}/agent.json`) ? JSON.parse(fs.readFileSync(`${dir}/agent.json`)) : null });
 
-// begin scripts: the same game, for several seeds and stages
-for (const [file, dir] of [['models/games/gems.pl', gemsDir], ['models/test/corridor.pl', corridorDir]]) {
+// begin scripts: the same game, for several seeds
+for (const [file, dir] of [['models/test/duo.pl', duoDir], ['models/test/corridor.pl', corridorDir]]) {
   const { meta, wasm } = load(dir);
   assert.ok(prologFree(meta), `${file}: every timer has a straight-line program`);
   rdc.play.load(file);
   const withP = new Env(await instantiate(wasm, meta), meta, rdc.play), without = new Env(await instantiate(wasm, meta), meta, null);
-  for (const [seed, stage] of [[1, 1], [2, 1], [77, 2]]) {
-    withP.reset(seed, stage);
-    without.reset(seed, stage, withP.game.beginScript);
+  for (const seed of [1, 2, 77]) {
+    withP.reset(seed);
+    without.reset(seed, withP.game.beginScript);
     assert.deepEqual([...without.sim.grid()], [...withP.sim.grid()], `${file} seed ${seed}: the same board`);
     assert.deepEqual(without.game.cursors.map(c => [c.id, c.site]), withP.game.cursors.map(c => [c.id, c.site]), 'the same cursors');
     assert.deepEqual([...without.game.metersOf(0)], [...withP.game.metersOf(0)], 'the same meters');
@@ -57,5 +57,5 @@ for (let k = 0; k < 40; k++) {
   if (r.validation && r.validation.meanReturn === 1 && r.validation.meanLength < 3) break;
 }
 assert.ok(r.validation && r.validation.meanReturn === 1 && r.validation.meanLength < 3, `learned from the workers: ${JSON.stringify(r.validation)}`);
-console.log(`rollouts: begin scripts rebuild gems and the corridor exactly; corridor learned from 2 workers in ${r.step} decisions (validation ${r.validation.meanLength.toFixed(2)}; boards reused ${tr.collector.reused})`);
+console.log(`rollouts: begin scripts rebuild the duo and the corridor exactly; corridor learned from 2 workers in ${r.step} decisions (validation ${r.validation.meanLength.toFixed(2)}; boards reused ${tr.collector.reused})`);
 process.exit(0);
