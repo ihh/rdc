@@ -1260,6 +1260,28 @@ level is won (the levels are a curriculum for agents as well as people):
   etched as the graph says, and no door bypassable at any stage. Lattice
   dungeons generate in 6 ms on average, force-directed ones in 90.
 
+`models/games/snake.pl` is snake built from local reactions alone. Each
+body cell points to the next segment toward the head, so the snake is a
+chain of pointers that no cell sees whole. The head steps into the cell
+ahead, leaving a body cell that points at it, and a side arrow turns and
+steps it in one reaction (the forward step's rate is `P * (1 - GL) * (1 -
+GR)`, so while a side arrow is active the head can only turn). The tail
+empties its cell and hands the tail on to the cell it points to. Head and
+tail run on clocks of the same mean (8 beats a second, gamma shape 1000),
+and each beat fires, so the length is held only by the two clocks keeping
+time: over a minute it stays between 2 and 6 cells, from a start of 4.
+With gamma shape 30 it ranged from 2 to 18 over two minutes, and with an
+exponential tail clock up to 52. An apple swallowed marks the
+cell behind the head as a bolus, which passes from cell to cell toward the
+tail; the tail contracts into it and spends its next beat digesting
+instead of contracting, so the snake grows by one. The snake starts as an
+egg, which the first arrow hatches into a tail and a head, so the viewer
+takes the egg's four arrows for its compass. `tests/test_snake.mjs` checks
+after every tick that the pointers lead from the tail through every body
+cell to the head, and checks turning, eating, growth by one (against
+snakes that ate nothing, over twelve seeds), death at the wall and at the
+body, and the length drift.
+
 `models/games/dungeon.pl` runs at a fifth of its natural speed because its
 rates go through `slow(R0, R) :- R is R0 / 5.`, which is ordinary Prolog
 (a rate of 1 is once a second of real time). It is drawn with line of sight

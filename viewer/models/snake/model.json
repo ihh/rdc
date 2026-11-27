@@ -1,0 +1,898 @@
+{
+  "alt_bounds": [0.00015, 0.0, 0.0125, 20.0, 0.0, 20.0, 6.0, 20.0 ],
+  "bound":20.0,
+  "case_info": [
+    {
+      "clause":"1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(empty,X,apple,X,0.00015)",
+      "id":0,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":111,
+      "max_row":1,
+      "nonempty_rows":29,
+      "table_size":96
+    },
+    {
+      "clause":"2",
+      "copies":0,
+      "demoted": [],
+      "head":"r(apple,X,empty,X,0.0125)",
+      "id":1,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":112,
+      "max_row":1,
+      "nonempty_rows":29,
+      "table_size":96
+    },
+    {
+      "clause":"3.1.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(head(0),X,C,Y,R)",
+      "id":2,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":81,
+      "max_row":1,
+      "nonempty_rows":29,
+      "table_size":96
+    },
+    {
+      "clause":"4.1.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(head(H),X,C,Y,R)",
+      "id":3,
+      "key_components":2,
+      "key_fields": ["H", "X" ],
+      "line":87,
+      "max_row":1,
+      "nonempty_rows":58,
+      "table_size":384
+    },
+    {
+      "clause":"5.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(tail(0,0),body(E,Meal),empty,tail(E,N),8)",
+      "id":4,
+      "key_components":1,
+      "key_fields": ["Meal" ],
+      "line":94,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"6.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(tail(0,N),X,tail(0,N1),X,8)",
+      "id":5,
+      "key_components":2,
+      "key_fields": ["N", "X" ],
+      "line":96,
+      "max_row":1,
+      "nonempty_rows":24,
+      "table_size":288
+    },
+    {
+      "clause":"7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(body(0,plain),body(F,fed),body(0,fed),body(F,plain),6.0)",
+      "id":6,
+      "key_components":0,
+      "key_fields": [],
+      "line":104,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.1.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(egg,empty,tail(0,2),head(0),R)",
+      "id":7,
+      "key_components":0,
+      "key_fields": [],
+      "line":107,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3.1.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(head(1),X,C,Y,R)",
+      "id":8,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":81,
+      "max_row":1,
+      "nonempty_rows":29,
+      "table_size":96
+    },
+    {
+      "clause":"4.2.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(head(H),X,C,Y,R)",
+      "id":9,
+      "key_components":2,
+      "key_fields": ["H", "X" ],
+      "line":87,
+      "max_row":1,
+      "nonempty_rows":58,
+      "table_size":384
+    },
+    {
+      "clause":"5.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(tail(1,0),body(E,Meal),empty,tail(E,N),8)",
+      "id":10,
+      "key_components":1,
+      "key_fields": ["Meal" ],
+      "line":94,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"6.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(tail(1,N),X,tail(1,N1),X,8)",
+      "id":11,
+      "key_components":2,
+      "key_fields": ["N", "X" ],
+      "line":96,
+      "max_row":1,
+      "nonempty_rows":24,
+      "table_size":288
+    },
+    {
+      "clause":"7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(body(1,plain),body(F,fed),body(1,fed),body(F,plain),6.0)",
+      "id":12,
+      "key_components":0,
+      "key_fields": [],
+      "line":104,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.2.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(egg,empty,tail(1,2),head(1),R)",
+      "id":13,
+      "key_components":0,
+      "key_fields": [],
+      "line":107,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3.1.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(head(2),X,C,Y,R)",
+      "id":14,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":81,
+      "max_row":1,
+      "nonempty_rows":29,
+      "table_size":96
+    },
+    {
+      "clause":"4.3.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(head(H),X,C,Y,R)",
+      "id":15,
+      "key_components":2,
+      "key_fields": ["H", "X" ],
+      "line":87,
+      "max_row":1,
+      "nonempty_rows":58,
+      "table_size":384
+    },
+    {
+      "clause":"5.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(tail(2,0),body(E,Meal),empty,tail(E,N),8)",
+      "id":16,
+      "key_components":1,
+      "key_fields": ["Meal" ],
+      "line":94,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"6.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(tail(2,N),X,tail(2,N1),X,8)",
+      "id":17,
+      "key_components":2,
+      "key_fields": ["N", "X" ],
+      "line":96,
+      "max_row":1,
+      "nonempty_rows":24,
+      "table_size":288
+    },
+    {
+      "clause":"7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(body(2,plain),body(F,fed),body(2,fed),body(F,plain),6.0)",
+      "id":18,
+      "key_components":0,
+      "key_fields": [],
+      "line":104,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.3.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(egg,empty,tail(2,2),head(2),R)",
+      "id":19,
+      "key_components":0,
+      "key_fields": [],
+      "line":107,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3.1.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(head(3),X,C,Y,R)",
+      "id":20,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":81,
+      "max_row":1,
+      "nonempty_rows":29,
+      "table_size":96
+    },
+    {
+      "clause":"4.4.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(head(H),X,C,Y,R)",
+      "id":21,
+      "key_components":2,
+      "key_fields": ["H", "X" ],
+      "line":87,
+      "max_row":1,
+      "nonempty_rows":58,
+      "table_size":384
+    },
+    {
+      "clause":"5.1",
+      "copies":1,
+      "demoted": [],
+      "head":"r(tail(3,0),body(E,Meal),empty,tail(E,N),8)",
+      "id":22,
+      "key_components":1,
+      "key_fields": ["Meal" ],
+      "line":94,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"6.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(tail(3,N),X,tail(3,N1),X,8)",
+      "id":23,
+      "key_components":2,
+      "key_fields": ["N", "X" ],
+      "line":96,
+      "max_row":1,
+      "nonempty_rows":24,
+      "table_size":288
+    },
+    {
+      "clause":"7",
+      "copies":1,
+      "demoted": [],
+      "head":"r(body(3,plain),body(F,fed),body(3,fed),body(F,plain),6.0)",
+      "id":24,
+      "key_components":0,
+      "key_fields": [],
+      "line":104,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"8.4.1.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(egg,empty,tail(3,2),head(3),R)",
+      "id":25,
+      "key_components":0,
+      "key_fields": [],
+      "line":107,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    }
+  ],
+  "cases":26,
+  "cell_type": {
+    "alts": [
+      {"fields": [], "skeleton":"empty"},
+      {"fields": [], "skeleton":"wall"},
+      {"fields": [], "skeleton":"apple"},
+      {"fields": [], "skeleton":"egg"},
+      {"fields": [], "skeleton":"dead"},
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"0"},
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"},
+		{"fields": [], "skeleton":"3"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  }
+	],
+	"skeleton":"head(§0§)"
+      },
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"0"},
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"},
+		{"fields": [], "skeleton":"3"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  },
+	  {
+	    "holes": ["§1§" ],
+	    "offset":2,
+	    "sub": {
+	      "alts": [ {"fields": [], "skeleton":"fed"},  {"fields": [], "skeleton":"plain"} ],
+	      "tag_width":1,
+	      "width":1
+	    }
+	  }
+	],
+	"skeleton":"body(§0§,§1§)"
+      },
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"0"},
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"},
+		{"fields": [], "skeleton":"3"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  },
+	  {
+	    "holes": ["§1§" ],
+	    "offset":2,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"0"},
+		{"fields": [], "skeleton":"1"},
+		{"fields": [], "skeleton":"2"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  }
+	],
+	"skeleton":"tail(§0§,§1§)"
+      }
+    ],
+    "tag_width":3,
+    "width":7
+  },
+  "certificate": {
+    "attempt_worst_case":600,
+    "epoch_gap_extra":972,
+    "heap_allocation_per_attempt":0,
+    "max_outcomes_per_row":1,
+    "per_attempt_overhead":9509,
+    "runtime_recursion":0,
+    "scratch_bytes":16,
+    "total_worst_case_per_attempt":10109,
+    "unit":"wasm instructions executed (static count)"
+  },
+  "clock_cost": {"fixed":759, "per_tree_level":163, "saturating_ring":5914, "tree_levels_assumed":8},
+  "clocks": {
+    "classes": [
+      {
+	"alt_bound":0.00015,
+	"dir_bounds": [0.00015, 0.00015, 0.00015, 0.00015 ],
+	"mean":null,
+	"shape":1.0
+      },
+      {"alt_bound":0.0, "dir_bounds": [0.0, 0.0, 0.0, 0.0 ], "mean":null, "shape":1.0},
+      {
+	"alt_bound":0.0125,
+	"dir_bounds": [0.0125, 0.0125, 0.0125, 0.0125 ],
+	"mean":null,
+	"shape":1.0
+      },
+      {"alt_bound":20.0, "dir_bounds": [20.0, 20.0, 20.0, 20.0 ], "mean":null, "shape":1.0},
+      {"alt_bound":24.0, "dir_bounds": [8.0, 8.0, 0.0, 8.0 ], "mean":0.125, "shape":1000.0},
+      {"alt_bound":16.0, "dir_bounds": [8.0, 8.0, 8.0, 0.0 ], "mean":0.125, "shape":1000.0},
+      {"alt_bound":24.0, "dir_bounds": [0.0, 8.0, 8.0, 8.0 ], "mean":0.125, "shape":1000.0},
+      {"alt_bound":16.0, "dir_bounds": [8.0, 0.0, 8.0, 8.0 ], "mean":0.125, "shape":1000.0},
+      {"alt_bound":6.0, "dir_bounds": [6.0, 0.0, 0.0, 0.0 ], "mean":null, "shape":1.0},
+      {"alt_bound":6.0, "dir_bounds": [0.0, 6.0, 0.0, 0.0 ], "mean":null, "shape":1.0},
+      {"alt_bound":6.0, "dir_bounds": [0.0, 0.0, 6.0, 0.0 ], "mean":null, "shape":1.0},
+      {"alt_bound":6.0, "dir_bounds": [0.0, 0.0, 0.0, 6.0 ], "mean":null, "shape":1.0},
+      {"alt_bound":8.0, "dir_bounds": [8.0, 0.0, 0.0, 0.0 ], "mean":0.125, "shape":1000.0},
+      {"alt_bound":8.0, "dir_bounds": [0.0, 8.0, 0.0, 0.0 ], "mean":0.125, "shape":1000.0},
+      {"alt_bound":8.0, "dir_bounds": [0.0, 0.0, 8.0, 0.0 ], "mean":0.125, "shape":1000.0},
+      {"alt_bound":8.0, "dir_bounds": [0.0, 0.0, 0.0, 8.0 ], "mean":0.125, "shape":1000.0},
+      {"alt_bound":0.0, "dir_bounds": [0.0, 0.0, 0.0, 0.0 ], "mean":0.125, "shape":1000.0}
+    ],
+    "ring_slot":81616,
+    "valid":true
+  },
+  "colors": [
+    {"clause":1, "keys": [], "line":120, "ma":"7", "rows": [ [0, 3881526 ] ], "va":"1"},
+    {"clause":2, "keys": [], "line":120, "ma":"7", "rows": [ [0, 4856346 ] ], "va":"4"},
+    {"clause":3, "keys": [], "line":121, "ma":"39", "rows": [ [0, 3112250 ] ], "va":"38"},
+    {"clause":4, "keys": [], "line":121, "ma":"39", "rows": [ [0, 4168264 ] ], "va":"6"},
+    {"clause":5, "keys": [], "line":122, "ma":"7", "rows": [ [0, 3112250 ] ], "va":"7"},
+    {"clause":6, "keys": [], "line":122, "ma":"7", "rows": [ [0, 3112250 ] ], "va":"5"},
+    {"clause":7, "keys": [], "line":123, "ma":"0", "rows": [ [0, 1119759 ] ], "va":"0"}
+  ],
+  "cursors": {"cur_slot":81600, "pos":81472, "slots":32, "term_gains":81216},
+  "directional":true,
+  "directions":"isotropic (no dir/3)",
+  "epoch_batch":64,
+  "epochs":"batch",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":75056},
+  "format":"rd-wasm-v3",
+  "gains": {"meters": ["apples" ], "offset":81208},
+  "game": {
+    "begin":true,
+    "begin_count":1,
+    "begin_vm": [
+      {
+	"body": {
+	  "c":"forall",
+	  "x": [
+	    {
+	      "c":",",
+	      "x": [
+		{"c":"between", "x": [ {"n":0},  {"n":19},  {"v":0} ]},
+		{
+		  "c":",",
+		  "x": [
+		    {"c":"between", "x": [ {"n":0},  {"n":19},  {"v":1} ]},
+		    {"c":"edge", "x": [ {"v":0},  {"v":1} ]}
+		  ]
+		}
+	      ]
+	    },
+	    {"c":"write", "x": [ {"v":0},  {"v":1},  {"a":"wall"} ]}
+	  ]
+	},
+	"head": [],
+	"nv":2,
+	"preds": {
+	  "edge/2": [
+	    {
+	      "body": {
+		"c":";",
+		"x": [
+		  {"c":"=:=", "x": [ {"v":0},  {"n":0} ]},
+		  {
+		    "c":";",
+		    "x": [
+		      {"c":"=:=", "x": [ {"v":1},  {"n":0} ]},
+		      {
+			"c":";",
+			"x": [
+			  {"c":"=:=", "x": [ {"v":0},  {"n":19} ]},
+			  {"c":"=:=", "x": [ {"v":1},  {"n":19} ]}
+			]
+		      }
+		    ]
+		  }
+		]
+	      },
+	      "head": [ {"v":0},  {"v":1} ],
+	      "nv":2
+	    }
+	  ]
+	}
+      }
+    ],
+    "blank":"0",
+    "characters": [
+      {
+	"agents":0,
+	"dynamic":false,
+	"keys": [
+	  {"moves":true, "name":"down", "relative":null, "rules": [6 ], "step": [0, 1 ]},
+	  {"moves":true, "name":"left", "relative":null, "rules": [6 ], "step": [-1, 0 ]},
+	  {"moves":true, "name":"right", "relative":null, "rules": [6 ], "step": [1, 0 ]},
+	  {"moves":true, "name":"up", "relative":null, "rules": [6 ], "step": [0, -1 ]}
+	],
+	"name":"snake",
+	"spawn_vm":null,
+	"spawns": [ [9, 10 ] ],
+	"state":"3"
+      }
+    ],
+    "drive": [],
+    "keys": [
+      {"code":"ArrowDown", "key":"down", "latch_ms":250},
+      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
+      {"code":"ArrowRight", "key":"right", "latch_ms":250},
+      {"code":"ArrowUp", "key":"up", "latch_ms":250}
+    ],
+    "may_be_unresponsive": [],
+    "meters": [ {"initial":0, "kind":"stock", "max":999, "min":0, "name":"apples"} ],
+    "observed_meters": [],
+    "paint_fast": [],
+    "paint_tools": [],
+    "remember": [],
+    "remove_unresponsive":false,
+    "responsive": [],
+    "rewards": [],
+    "show": [
+      {
+	"corner":"top_left",
+	"label":"APPLES",
+	"meter":"apples",
+	"style": {"digits":3, "kind":"number"}
+      }
+    ],
+    "sights": [],
+    "size": [20, 20 ],
+    "spectators":"whole_board",
+    "tools_by_state":null,
+    "transparent":null,
+    "triggers": [
+      {
+	"fast": {
+	  "body": {
+	    "c":",",
+	    "x": [
+	      {"c":"self", "x": [ {"v":0} ]},
+	      {
+		"c":",",
+		"x": [
+		  {"c":"removed", "x": [ {"v":0} ]},
+		  {"c":"finish", "x": [ {"a":"The snake ran into something"} ]}
+		]
+	      }
+	    ]
+	  },
+	  "head": [],
+	  "nv":1,
+	  "preds": {}
+	},
+	"kind":"terminal",
+	"owner":"lost",
+	"rate":20,
+	"shape":"inf"
+      }
+    ],
+    "views": [],
+    "vm_states": [
+      ["2",  {"a":"apple"} ],
+      ["4",  {"a":"dead"} ],
+      ["3",  {"a":"egg"} ],
+      ["0",  {"a":"empty"} ],
+      ["1",  {"a":"wall"} ],
+      ["5",  {"c":"head", "x": [ {"n":0} ]} ],
+      ["13",  {"c":"head", "x": [ {"n":1} ]} ],
+      ["21",  {"c":"head", "x": [ {"n":2} ]} ],
+      ["29",  {"c":"head", "x": [ {"n":3} ]} ],
+      ["6",  {"c":"body", "x": [ {"n":0},  {"a":"fed"} ]} ],
+      ["38",  {"c":"body", "x": [ {"n":0},  {"a":"plain"} ]} ],
+      ["14",  {"c":"body", "x": [ {"n":1},  {"a":"fed"} ]} ],
+      ["46",  {"c":"body", "x": [ {"n":1},  {"a":"plain"} ]} ],
+      ["22",  {"c":"body", "x": [ {"n":2},  {"a":"fed"} ]} ],
+      ["54",  {"c":"body", "x": [ {"n":2},  {"a":"plain"} ]} ],
+      ["30",  {"c":"body", "x": [ {"n":3},  {"a":"fed"} ]} ],
+      ["62",  {"c":"body", "x": [ {"n":3},  {"a":"plain"} ]} ],
+      ["7",  {"c":"tail", "x": [ {"n":0},  {"n":0} ]} ],
+      ["39",  {"c":"tail", "x": [ {"n":0},  {"n":1} ]} ],
+      ["71",  {"c":"tail", "x": [ {"n":0},  {"n":2} ]} ],
+      ["15",  {"c":"tail", "x": [ {"n":1},  {"n":0} ]} ],
+      ["47",  {"c":"tail", "x": [ {"n":1},  {"n":1} ]} ],
+      ["79",  {"c":"tail", "x": [ {"n":1},  {"n":2} ]} ],
+      ["23",  {"c":"tail", "x": [ {"n":2},  {"n":0} ]} ],
+      ["55",  {"c":"tail", "x": [ {"n":2},  {"n":1} ]} ],
+      ["87",  {"c":"tail", "x": [ {"n":2},  {"n":2} ]} ],
+      ["31",  {"c":"tail", "x": [ {"n":3},  {"n":0} ]} ],
+      ["63",  {"c":"tail", "x": [ {"n":3},  {"n":1} ]} ],
+      ["95",  {"c":"tail", "x": [ {"n":3},  {"n":2} ]} ]
+    ]
+  },
+  "grid_offset":81624,
+  "groups": [
+    {"comps": [ ["b@0:7 96->30" ] ], "origins": [ [0 ] ], "unit_sizes": [30 ], "units":1},
+    {"comps": [], "origins": [], "unit_sizes": [], "units":0},
+    {"comps": [ ["b@0:7 96->30" ] ], "origins": [ [1 ] ], "unit_sizes": [30 ], "units":1},
+    {"comps": [ ["b@61:3 8->5" ] ], "origins": [ [7, 13, 19, 25 ] ], "unit_sizes": [5 ], "units":1},
+    {
+      "comps": [
+	["b@0:7 96->30" ],
+	["a@3:2 4->2", "b@0:7 96->30", "b@61:3 8->4" ],
+	["b@0:7 96->30" ],
+	["b@0:7 96->30" ],
+	["a@3:2 4->3", "b@0:7 96->30", "b@61:3 8->2" ]
+      ],
+      "origins": [ [2 ],  [3, 9, 15 ],  [8 ],  [14 ],  [20, 21 ] ],
+      "unit_sizes": [30, 240, 30, 30, 180 ],
+      "units":5
+    },
+    {
+      "comps": [ ["a@3:3 8->5", "b@5:1 2->2", "b@61:3 8->5" ] ],
+      "origins": [ [6, 12, 18, 24 ] ],
+      "unit_sizes": [50 ],
+      "units":1
+    },
+    {
+      "comps": [
+	["a@5:2 3->2", "b@0:7 96->13" ],
+	["a@5:2 3->2", "b@0:7 96->13" ],
+	["a@5:2 3->2", "b@0:7 96->13" ],
+	["a@5:2 3->2", "b@0:7 96->13" ]
+      ],
+      "origins": [ [5 ],  [11 ],  [17 ],  [23 ] ],
+      "unit_sizes": [26, 26, 26, 26 ],
+      "units":4
+    },
+    {
+      "comps": [
+	["a@3:4 16->5", "b@5:1 2->2", "b@61:3 8->5" ],
+	["a@5:2 3->2", "b@0:7 96->13" ],
+	["a@5:2 3->2", "b@0:7 96->13" ],
+	["a@5:2 3->2", "b@0:7 96->13" ],
+	["a@5:2 3->2", "b@0:7 96->13" ]
+      ],
+      "origins": [ [4, 10, 16, 22 ],  [5 ],  [11 ],  [17 ],  [23 ] ],
+      "unit_sizes": [50, 26, 26, 26, 26 ],
+      "units":5
+    }
+  ],
+  "icons": {
+    "images": [
+      "game-icons:lorc/shiny-apple",
+      "game-icons:lorc/dread-skull",
+      "game-icons:delapouite/snake-egg",
+      "game-icons:delapouite/brick-wall",
+      "game-icons:delapouite/snake-tongue",
+      "game-icons:delapouite/plain-circle"
+    ],
+    "states": [
+      [
+	"2",
+	[ {"color":"#e5484d", "dx":0, "dy":0, "face":null, "image":0, "scale":1, "turn":0} ]
+      ],
+      [
+	"4",
+	[ {"color":"#ff8080", "dx":0, "dy":0, "face":null, "image":1, "scale":1, "turn":0} ]
+      ],
+      [
+	"3",
+	[ {"color":"#e8e0c8", "dx":0, "dy":0, "face":null, "image":2, "scale":1, "turn":0} ]
+      ],
+      [
+	"1",
+	[ {"color":"#6b665c", "dx":0, "dy":0, "face":null, "image":3, "scale":1, "turn":0} ]
+      ],
+      [
+	"5",
+	[ {"color":"#b8f07a", "dx":0, "dy":0, "face":0, "image":4, "scale":1, "turn":180} ]
+      ],
+      [
+	"13",
+	[ {"color":"#b8f07a", "dx":0, "dy":0, "face":1, "image":4, "scale":1, "turn":180} ]
+      ],
+      [
+	"21",
+	[ {"color":"#b8f07a", "dx":0, "dy":0, "face":2, "image":4, "scale":1, "turn":180} ]
+      ],
+      [
+	"29",
+	[ {"color":"#b8f07a", "dx":0, "dy":0, "face":3, "image":4, "scale":1, "turn":180} ]
+      ],
+      [
+	"6",
+	[ {"color":"#e5484d", "dx":0, "dy":0, "face":null, "image":5, "scale":0.55, "turn":0} ]
+      ],
+      [
+	"14",
+	[ {"color":"#e5484d", "dx":0, "dy":0, "face":null, "image":5, "scale":0.55, "turn":0} ]
+      ],
+      [
+	"22",
+	[ {"color":"#e5484d", "dx":0, "dy":0, "face":null, "image":5, "scale":0.55, "turn":0} ]
+      ],
+      [
+	"30",
+	[ {"color":"#e5484d", "dx":0, "dy":0, "face":null, "image":5, "scale":0.55, "turn":0} ]
+      ],
+      [
+	"7",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"39",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"71",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"15",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"47",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"79",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"23",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"55",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"87",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"31",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"63",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ],
+      [
+	"95",
+	[ {"color":"#8fd16a", "dx":0, "dy":0, "face":null, "image":5, "scale":0.35, "turn":0} ]
+      ]
+    ]
+  },
+  "indicators": {
+    "info": [
+      {"code":"ArrowDown", "key":"down", "latch_ms":250},
+      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
+      {"code":"ArrowRight", "key":"right", "latch_ms":250},
+      {"code":"ArrowUp", "key":"up", "latch_ms":250}
+    ],
+    "keys": ["down", "left", "right", "up" ],
+    "slot":81608
+  },
+  "init": [],
+  "initial_pages":2,
+  "kernel": {"kind":"clocked"},
+  "mean_field": {
+    "exact_rates":false,
+    "mean_field":"time-dependent",
+    "notes": [
+      "rates depend on time: no fixed points, trajectories only",
+      "clock shapes [1000.0]: waiting times are not exponential, both closures ignore clock memory",
+      "r/6: mean field takes each pair's rates averaged over the directions; the pair approximation uses one pair law for all directions"
+    ],
+    "pair":"approximate",
+    "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction); both approximate (clock shapes [1000.0] are not exponential)"
+  },
+  "module_bytes":97917,
+  "plan": {
+    "analyser_bound":20.0,
+    "cases":26,
+    "dispatch":"ab",
+    "group_bound":40.0,
+    "groups":8,
+    "max_units_per_group":5,
+    "table_entries":883,
+    "units":18
+  },
+  "profile":false,
+  "profile_bins":4096,
+  "profile_offset":0,
+  "site_reactions":false,
+  "source":"snake.pl",
+  "state_bits":7,
+  "states":29,
+  "sweep":null,
+  "table_bytes":81368,
+  "time_mode": {"kind":"thinning"},
+  "time_rates": [
+    "20* $key(right)",
+    "20* $key(down)",
+    "20* $key(left)",
+    "20* $key(up)",
+    "8*(1- $key(down))*(1- $key(up))",
+    "8* $key(right)",
+    "8* $key(down)",
+    "8* $key(left)",
+    "8*(1- $key(right))*(1- $key(left))",
+    "8* $key(up)"
+  ],
+  "tools":null,
+  "unfolding": [
+    "clause 3.1 (line 81): unfolded key/2 into 1 branch(es), est. table 128 -> 128",
+    "clause 3.1.1 (line 81): unfolded key/2 into 1 branch(es), est. table 128 -> 128",
+    "clause 3 (line 81): unfolded pace/1 into 1 branch(es), est. table 128 -> 128",
+    "clause 4.1 (line 87): unfolded pace/1 into 1 branch(es), est. table 416 -> 416",
+    "clause 4.1.1 (line 87): unfolded key/2 into 1 branch(es), est. table 416 -> 416",
+    "clause 4 (line 87): unfolded key_dir/2 into 1 branch(es), est. table 416 -> 416",
+    "clause 5 (line 94): unfolded pace/1 into 1 branch(es), est. table 34 -> 34",
+    "clause 6.1 (line 96): unfolded pace/1 into 1 branch(es), est. table 320 -> 320",
+    "clause 6 (line 96): unfolded segment/1 into 1 branch(es), est. table 320 -> 320",
+    "clause 8.1 (line 107): unfolded swap/0 into 1 branch(es), est. table 33 -> 33",
+    "clause 8.1.1 (line 107): unfolded key/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 8 (line 107): unfolded key_dir/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 4.2 (line 87): unfolded pace/1 into 1 branch(es), est. table 416 -> 416",
+    "clause 4.2.1 (line 87): unfolded key/2 into 1 branch(es), est. table 416 -> 416",
+    "clause 8.2 (line 107): unfolded swap/0 into 1 branch(es), est. table 33 -> 33",
+    "clause 8.2.1 (line 107): unfolded key/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 4.3 (line 87): unfolded pace/1 into 1 branch(es), est. table 416 -> 416",
+    "clause 4.3.1 (line 87): unfolded key/2 into 1 branch(es), est. table 416 -> 416",
+    "clause 8.3 (line 107): unfolded swap/0 into 1 branch(es), est. table 33 -> 33",
+    "clause 8.3.1 (line 107): unfolded key/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 4.4 (line 87): unfolded pace/1 into 1 branch(es), est. table 416 -> 416",
+    "clause 4.4.1 (line 87): unfolded key/2 into 1 branch(es), est. table 416 -> 416",
+    "clause 8.4 (line 107): unfolded swap/0 into 1 branch(es), est. table 33 -> 33",
+    "clause 8.4.1 (line 107): unfolded key/2 into 1 branch(es), est. table 33 -> 33"
+  ],
+  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
+}
