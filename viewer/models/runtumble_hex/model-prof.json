@@ -1,5 +1,6 @@
 {
   "alt_bounds": [0.0, 5.162857142857143 ],
+  "bond_styles":null,
   "bound":5.162857142857143,
   "case_info": [
     {
@@ -189,7 +190,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":17678,
+  "module_bytes":17680,
   "plan": {
     "analyser_bound":30.877142857142857,
     "cases":7,

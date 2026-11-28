@@ -8,33 +8,33 @@
 /** <module> Per-cell clocks: clock(X, Shape) and clock(X, Shape, Mean).
 
 Without clock/2,3 a model is a continuous-time Markov chain simulated by
-uniformization (rd_codegen). A cell in a state that has a clock declared is
-instead observed in snapshots. The cell's snapshots come at the rings of its
-own clock, Gamma(Shape, Mean/Shape) apart. Between two of them it runs the
-Markov chain from its state at the last snapshot, its neighbours held at
-theirs, and the next snapshot shows the outcome of that chain's first
-transition, if there was one, else nothing changes. Over an interval tau an
-outcome of rate r_o fires with probability
+uniformization (rd_codegen). A state that has a clock declared holds the
+cell back after it enters the state: entering it starts a delay of
+Gamma(Shape, Mean/Shape), and only when the delay is over is the cell
+armed, after which it acts as the Markov chain does, at its rates, until
+its state changes again. For an integer Shape k the delay is a chain of k
+hidden stages, each left at rate k/Mean, before the cell's own transitions
+compete, so the clocked model is exactly a Markov chain on states with a
+stage attached (for other shapes a Coxian chain approximates it), and
+removing the clocks removes the delay. A cell's time to its next
+transition is the delay plus an exponential wait at its total rate R; for
+the cell to keep time with its clock, R should be large against 1/Mean.
 
-    (r_o / R) (1 - exp(-R tau)),    R the cell's total rate over its bonds,
-
-so the firing probability saturates smoothly and never needs clipping;
-averaged over the gamma interval a cell fires with probability
-1 - (1 + R Mean / Shape)^-Shape per ring. The kernel samples exactly this:
-at a ring, attempts at the cell's bound, with exponential gaps, until one
-fires or the interval is spent (rd_codegen, the snapshot ring). The clock
-is resampled at every ring, and whenever the cell is written by a reaction
-(as A or as B), which restarts its interval. For small R Mean this is the
-Markov chain to first order; Shape = 1 is not exactly it (that limit is
-Mean -> 0). Larger shapes make snapshots more regular (coefficient of
-variation 1/sqrt(Shape)); neighbours written by the same reaction restart
-together, which gives local synchrony.
+The kernel runs this directly (rd_codegen): entering a state (a reaction
+changed the cell, as A, as B or as a bond partner, or the board was written)
+samples the delay and marks the cell waiting; the event that ends the
+delay arms it and schedules its first attempt; an armed cell attempts at
+its bound with exponential gaps (thinning, exact for the Markov chain), and
+an attempt that changes it starts the next delay. Larger shapes make the
+delays more regular (coefficient of variation 1/sqrt(Shape)); neighbours
+changed by the same reaction start their delays together, which gives
+local synchrony.
 
 Mean defaults to 1/(deg * M_alt) with clock/2 (auto), where M_alt bounds the
 total hazard of any cell in X's top-level alternative. A state with no clock
-declared keeps the default class (mean default), which the kernel runs as
-the Markov chain itself (one thinned attempt per ring at its bound); kernel
-switching uses those for constant-rate models.
+declared keeps the default class (mean default), which is always armed: the
+Markov chain itself (thinned attempts at its bound); kernel switching uses
+those for constant-rate models.
 
 Like dir/3, the first answer in clause order wins and the absence of an
 answer means the default class (the Markov chain). The compiled form is

@@ -1,5 +1,6 @@
 {
   "alt_bounds": [0.0, 0.0, 0.0, 0.0, 24.0025, 5.76, 24.0 ],
+  "bond_styles":null,
   "bound":24.0025,
   "case_info": [
     {
@@ -1904,11 +1905,11 @@
     ],
     "drive": [],
     "keys": [
-      {"code":"ArrowDown", "key":"down", "latch_ms":250},
-      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
-      {"code":"ArrowRight", "key":"right", "latch_ms":250},
-      {"code":" ", "key":"space", "latch_ms":250},
-      {"code":"ArrowUp", "key":"up", "latch_ms":250}
+      {"code":"ArrowDown", "delay_ms":0, "key":"down", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowLeft", "delay_ms":0, "key":"left", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowRight", "delay_ms":0, "key":"right", "latch_ms":250, "repeat_ms":0},
+      {"code":" ", "delay_ms":0, "key":"space", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowUp", "delay_ms":0, "key":"up", "latch_ms":250, "repeat_ms":0}
     ],
     "may_be_unresponsive": [],
     "meters": [
@@ -2782,11 +2783,11 @@
   },
   "indicators": {
     "info": [
-      {"code":"ArrowDown", "key":"down", "latch_ms":250},
-      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
-      {"code":"ArrowRight", "key":"right", "latch_ms":250},
-      {"code":" ", "key":"space", "latch_ms":250},
-      {"code":"ArrowUp", "key":"up", "latch_ms":250}
+      {"code":"ArrowDown", "delay_ms":0, "key":"down", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowLeft", "delay_ms":0, "key":"left", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowRight", "delay_ms":0, "key":"right", "latch_ms":250, "repeat_ms":0},
+      {"code":" ", "delay_ms":0, "key":"space", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowUp", "delay_ms":0, "key":"up", "latch_ms":250, "repeat_ms":0}
     ],
     "keys": ["down", "left", "right", "space", "up" ],
     "slot":24216
@@ -2804,7 +2805,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":42848,
+  "module_bytes":42850,
   "plan": {
     "analyser_bound":64.0025,
     "cases":107,

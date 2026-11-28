@@ -1,5 +1,5 @@
 // Per-cell clocks: ln accuracy, gamma sampler moments, per-state clock classes
-// against the reference, the snapshot rule (rd_clock) against closed forms,
+// against the reference, the delay rule (rd_clock) against closed forms,
 // renewal statistics.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -44,11 +44,9 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   });
 }
 
-// 4. snapshot decay: a cell shows the first transition of the Markov chain
-// at each ring of its clock (exponential here, mean 1/Lambda with Lambda its
-// bound = R its rate, clock/2), so it is still a at t if no completed
-// interval held a transition: exp(-R S) with S its last ring, which
-// averages to exp(-R t) (1 + R t)
+// 4. delayed decay: entering a waits an exponential delay (clock/2: mean
+// 1/R, R = the cell's bound) and then decays at rate R, so a cell is still
+// a at t with probability exp(-R t) (1 + R t)
 {
   for (const topo of ['vn', 'hex', 'moore']) {
     const sim = await load(`out/decay_clock-${topo}`);
@@ -63,8 +61,9 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   }
 }
 
-// 5. renewal counts with Gamma(10, 0.025) gaps over time T (rate high enough
-// that every ring shows a transition): mean ~ T/mu + (cv^2-1)/2, var ~ T sigma^2/mu^3
+// 5. renewal counts: each gap is a Gamma(10, 0.025) delay and then Exp(R),
+// R = 400, so over time T the mean count is ~ T/mu + (cv^2-1)/2 and the
+// variance ~ T sigma^2/mu^3, with mu = 0.25 + 1/R, sigma^2 = 0.00625 + 1/R^2
 {
   const sim = await load('out/ticker');
   const N = 64; sim.configure(N, N); sim.seed(7); sim.grid().fill(0n);
@@ -73,7 +72,7 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   const ct = sim.meta.cell_type, off = BigInt(ct.tag_width), w = BigInt(ct.width - ct.tag_width);
   const counts = [...sim.grid()].map(c => Number(c));
   // counts are codes of c(K); the alternative has a single field holding K's code (= K)
-  const mu = 0.25, cv2 = 0.1, t = sim.time();
+  const R = 400, mu = 0.25 + 1 / R, s2 = 0.25 ** 2 / 10 + 1 / R ** 2, cv2 = s2 / mu ** 2, t = sim.time();
   const m = counts.reduce((a, b) => a + b) / counts.length;
   const v = counts.reduce((a, b) => a + (b - m) ** 2, 0) / counts.length;
   const em = t / mu + (cv2 - 1) / 2, ev = t * cv2 / mu;
@@ -82,16 +81,18 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   assert.ok(Math.abs(v / ev - 1) < 0.15, 'renewal variance');
 }
 
-// 6. the snapshot rule over gamma intervals: at rate 1 a bond (R = 4) a ring
-// shows a transition with probability 1 - (1 + R mu / k)^-k, so the counts
-// grow at that fraction of the rings (ticker_snap.pl)
+// 6. a slow rate after the delay (ticker_slow.pl, R = 4): the gaps are
+// Gamma(10, 0.025) + Exp(4), mean 0.5 and variance 0.00625 + 1/16, so the
+// counts follow the renewal formulas with those
 {
-  const sim = await load('out/ticker_snap');
+  const sim = await load('out/ticker_slow');
   const N = 64; sim.configure(N, N); sim.seed(8); sim.grid().fill(0n);
   const T = 50; while (sim.time() < T) sim.run(1024);
   const counts = [...sim.grid()].map(c => Number(c)), t = sim.time();
-  const mu = 0.25, k = 10, R = 4, p = 1 - (1 + R * mu / k) ** -k;
-  const m = counts.reduce((a, b) => a + b) / counts.length, em = (t / mu + (0.1 - 1) / 2) * p;
-  console.log(`snapshot rings: mean count ${m.toFixed(2)} over ${t.toFixed(1)} time units (theory ${em.toFixed(2)}: ${(100 * p).toFixed(1)}% of the rings)`);
-  assert.ok(Math.abs(m / em - 1) < 0.01, 'snapshot firing fraction');
+  const R = 4, mu = 0.25 + 1 / R, s2 = 0.25 ** 2 / 10 + 1 / R ** 2, cv2 = s2 / mu ** 2;
+  const m = counts.reduce((a, b) => a + b) / counts.length, em = t / mu + (cv2 - 1) / 2;
+  const v = counts.reduce((a, b) => a + (b - m) ** 2, 0) / counts.length, ev = t * cv2 / mu;
+  console.log(`delay then rate 4: mean count ${m.toFixed(2)} over ${t.toFixed(1)} time units (theory ${em.toFixed(2)}), variance ${v.toFixed(2)} (theory ${ev.toFixed(2)})`);
+  assert.ok(Math.abs(m / em - 1) < 0.01, 'delay then rate: mean');
+  assert.ok(Math.abs(v / ev - 1) < 0.15, 'delay then rate: variance');
 }

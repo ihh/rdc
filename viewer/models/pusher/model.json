@@ -1,5 +1,6 @@
 {
   "alt_bounds": [0.0, 72.025 ],
+  "bond_styles":null,
   "bound":72.025,
   "case_info": [
     {
@@ -1641,14 +1642,14 @@
     ],
     "drive": [],
     "keys": [
-      {"code":"a", "key":"a", "latch_ms":250},
-      {"code":"d", "key":"d", "latch_ms":250},
-      {"code":"ArrowDown", "key":"down", "latch_ms":250},
-      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
-      {"code":"ArrowRight", "key":"right", "latch_ms":250},
-      {"code":"s", "key":"s", "latch_ms":250},
-      {"code":"ArrowUp", "key":"up", "latch_ms":250},
-      {"code":"w", "key":"w", "latch_ms":250}
+      {"code":"a", "delay_ms":0, "key":"a", "latch_ms":250, "repeat_ms":0},
+      {"code":"d", "delay_ms":0, "key":"d", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowDown", "delay_ms":0, "key":"down", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowLeft", "delay_ms":0, "key":"left", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowRight", "delay_ms":0, "key":"right", "latch_ms":250, "repeat_ms":0},
+      {"code":"s", "delay_ms":0, "key":"s", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowUp", "delay_ms":0, "key":"up", "latch_ms":250, "repeat_ms":0},
+      {"code":"w", "delay_ms":0, "key":"w", "latch_ms":250, "repeat_ms":0}
     ],
     "may_be_unresponsive": [],
     "meters": [
@@ -2846,14 +2847,14 @@
   },
   "indicators": {
     "info": [
-      {"code":"a", "key":"a", "latch_ms":250},
-      {"code":"d", "key":"d", "latch_ms":250},
-      {"code":"ArrowDown", "key":"down", "latch_ms":250},
-      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
-      {"code":"ArrowRight", "key":"right", "latch_ms":250},
-      {"code":"s", "key":"s", "latch_ms":250},
-      {"code":"ArrowUp", "key":"up", "latch_ms":250},
-      {"code":"w", "key":"w", "latch_ms":250}
+      {"code":"a", "delay_ms":0, "key":"a", "latch_ms":250, "repeat_ms":0},
+      {"code":"d", "delay_ms":0, "key":"d", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowDown", "delay_ms":0, "key":"down", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowLeft", "delay_ms":0, "key":"left", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowRight", "delay_ms":0, "key":"right", "latch_ms":250, "repeat_ms":0},
+      {"code":"s", "delay_ms":0, "key":"s", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowUp", "delay_ms":0, "key":"up", "latch_ms":250, "repeat_ms":0},
+      {"code":"w", "delay_ms":0, "key":"w", "latch_ms":250, "repeat_ms":0}
     ],
     "keys": ["a", "d", "down", "left", "right", "s", "up", "w" ],
     "slot":76048
@@ -2871,7 +2872,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":99028,
+  "module_bytes":99030,
   "plan": {
     "analyser_bound":72.025,
     "cases":89,

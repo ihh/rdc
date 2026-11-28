@@ -1,5 +1,6 @@
 {
   "alt_bounds": [0.0, 3.0, 0.0 ],
+  "bond_styles":null,
   "bound":3.0,
   "case_info": [
     {
@@ -63,26 +64,25 @@
     "total_worst_case_per_attempt":265,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":504, "per_tree_level":163, "snapshot_ring":0, "tree_levels_assumed":8},
+  "clock_cost": {"fixed":504, "per_tree_level":163, "tree_levels_assumed":8},
   "clocks": {
+    "armed_slot":0,
     "classes": [
       {
 	"alt_bound":0.0,
+	"delay":false,
 	"dir_bounds": [0.0, 0.0, 0.0, 0.0 ],
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":3.0,
+	"delay":false,
 	"dir_bounds": [0.5, 3.0, 0.5, 0.0 ],
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       }
     ],
-    "last_slot":0,
-    "ring_slot":0,
     "valid":true
   },
   "colors": [
@@ -129,7 +129,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":15351,
+  "module_bytes":15359,
   "plan": {
     "analyser_bound":3.0,
     "cases":3,

@@ -1,5 +1,6 @@
 {
   "alt_bounds": [0.41000000000000003, 1.4500000000000002 ],
+  "bond_styles":null,
   "bound":1.4500000000000002,
   "case_info": [
     {
@@ -400,7 +401,7 @@
     "pair":"isotropic",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure"
   },
-  "module_bytes":42740,
+  "module_bytes":42742,
   "plan": {
     "analyser_bound":1.5499999999999998,
     "cases":13,

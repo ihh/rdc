@@ -52,22 +52,17 @@ export class Simulation {
     // held, bit k + 16 key k tapped and latched; meta.indicators.keys)
     if (this.meta.indicators) { this.kappaPtr = Math.ceil(need / 8) * 8; need = this.kappaPtr + 4 * w * h; }
     if (this.meta.cursors) { this.curPtr = Math.ceil(need / 8) * 8; need = this.curPtr + 4 * w * h; }
-    // snapshot clocks: each cell's last resample time (the start of its
-    // interval), and a ring buffer of 4096 outcomes (24 bytes each) and a
-    // total per direction, each address in the module's slot
-    this.lastPtr = 0; this.ringPtr = 0;
-    if (this.meta.clocks && this.meta.clocks.last_slot) {
-      this.lastPtr = Math.ceil(need / 8) * 8; need = this.lastPtr + 8 * w * h;
-      this.ringPtr = Math.ceil(need / 8) * 8; need = this.ringPtr + 24 * 4096 + 8 * 64;
-    }
+    // declared clocks: a byte per cell, 0 while its delay runs, 1 once armed
+    // (its address in the module's slot)
+    this.armedPtr = 0;
+    if (this.meta.clocks && this.meta.clocks.armed_slot) { this.armedPtr = Math.ceil(need / 8) * 8; need = this.armedPtr + w * h; }
     // r/6 clocks: a direction table per class (16 bytes per direction)
     if (this.meta.clocks && this.meta.clocks.classes.some(c => c.dir_bounds)) { this.dirTabPtr = Math.ceil(need / 8) * 8; need = this.dirTabPtr + 16 * this.meta.world.degree * this.meta.clocks.classes.length; }
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
-    if (this.lastPtr) {
-      new Uint32Array(this.x.memory.buffer, this.meta.clocks.ring_slot, 1)[0] = this.ringPtr;
-      new Uint32Array(this.x.memory.buffer, this.meta.clocks.last_slot, 1)[0] = this.lastPtr;
-      new Float64Array(this.x.memory.buffer, this.lastPtr, w * h).fill(0);
+    if (this.armedPtr) {
+      new Uint32Array(this.x.memory.buffer, this.meta.clocks.armed_slot, 1)[0] = this.armedPtr;
+      new Uint8Array(this.x.memory.buffer, this.armedPtr, w * h).fill(0);
     }
     if (this.meta.indicators) {
       new Uint32Array(this.x.memory.buffer, this.meta.indicators.slot, 1)[0] = this.kappaPtr;
@@ -84,24 +79,25 @@ export class Simulation {
     this.w = w; this.h = h; this.deg = this.meta.world.degree;
     this.attempts = 0; this.events = 0;
     if (this.clocked) {
-      // Per-class clock parameters depend on the degree: the mean (explicit,
-      // or 1/(deg*M_alt)); for a default class (no clock declared, the
-      // Markov chain) lam = 1/(deg*mean), the scale of u in its one attempt;
-      // a snapshot class (rd_clock) is flagged, and its ring enumerates its
-      // bonds' actual rates instead
+      // Per-class clock parameters depend on the degree. Every class attempts
+      // like the Markov chain's thinning: gaps of mean 1/(deg*M_alt), lam =
+      // M_alt the scale of u. A class with a clock declared (rd_clock) is
+      // flagged: entering its state starts a gamma delay of the declared mean
+      // (auto: 1/(deg*M_alt)), and it attempts only once armed
       const base = this.x.clock_params_ptr(), f = new Float64Array(this.x.memory.buffer);
       this.meta.clocks.classes.forEach((c, k) => {
-        // a class with no outgoing hazard (bound 0) never acts: infinite mean
-        const mean = c.mean ?? (c.alt_bound > 0 ? 1 / (this.deg * c.alt_bound) : Infinity);
+        // a class with no outgoing hazard (bound 0) never acts: infinite gaps
+        const gap = c.alt_bound > 0 ? 1 / (this.deg * c.alt_bound) : Infinity;
+        const mean = c.delay ? (c.mean ?? gap) : gap;
         // r/6: each direction's bound; the sum over the cell's bonds is its
         // total bound (else deg times the alternative's bond bound)
         const dirB = c.dir_bounds, total = dirB ? dirB.reduce((x, y) => x + y, 0) : this.deg * c.alt_bound;
-        f[(base + 32 * k) / 8] = c.snapshot ? total : mean === Infinity ? 0 : 1 / (this.deg * mean);
+        f[(base + 32 * k) / 8] = gap === Infinity ? 0 : 1 / (this.deg * gap);
         f[(base + 32 * k) / 8 + 1] = mean;
-        new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 20) / 4] = c.snapshot ? 1 : 0;
+        new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 20) / 4] = c.delay ? 1 : 0;
         // the direction table (r/6): bond d with probability B_d / total, u
-        // on [0, B_d / (mean * total)) for a default class and [0, B_d) for a
-        // snapshot class; the last direction with weight takes the rounding
+        // on [0, B_d / (gap * total)); the last direction with weight takes
+        // the rounding
         if (this.dirTabPtr) {
           const t = this.dirTabPtr + 16 * this.deg * k, tf = new Float64Array(this.x.memory.buffer, t, 2 * this.deg);
           let cum = 0; const last = dirB ? dirB.reduce((j, b, d) => b > 0 ? d : j, 0) : this.deg - 1;
@@ -109,7 +105,7 @@ export class Simulation {
             const b = dirB ? dirB[d] : c.alt_bound;
             cum += total > 0 ? b / total : 1 / this.deg;
             tf[2 * d] = d >= last ? 2 : cum;
-            tf[2 * d + 1] = c.snapshot ? b : mean === Infinity || total === 0 ? 0 : b / (mean * total);
+            tf[2 * d + 1] = gap === Infinity || total === 0 ? 0 : b / (gap * total);
           }
           new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 24) / 4] = t;
         }

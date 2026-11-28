@@ -1,16 +1,13 @@
-// Snapshot clocks (models/test/clocked_keys.pl, rd_clock): a ring shows the
-// first transition of the Markov chain run over the interval since the
-// cell's last resample, tau: it enumerates the cell's outcomes over every
-// bond with their actual rates, total R, and fires with probability
-// 1 - exp(-R tau), choosing in proportion to rate; over a gamma interval of
-// mean mu and shape k, 1 - (1 + R mu / k)^-k. A held key at rate 50 on a
-// clock of mean 0.1 (shape 30) steps on 99% of the rings, as regularly as
-// the clock (cv 0.18); idle at 0.5 a bond (R = 2), 18% of the rings step;
-// two keys held split the rings; a tap is one step. With a profiling
-// build, the worst event with every arrow held on a board of players stays
-// within the certificate (a ring is one pass over the bonds). A clocked
-// walker that moves only along its heading (models/test/clocked_heading.pl,
-// rate 50) steps on 99% of the rings too.
+// Declared clocks (models/test/clocked_keys.pl, rd_clock): entering a state
+// with a clock waits a gamma delay, and the armed cell then fires at its
+// rates, so each step's gap is the delay plus an exponential wait at the
+// cell's total rate R. A held key at rate 500 on a delay of mean 0.1 (shape
+// 30) steps about ten times a second, as regularly as the delay (cv
+// 0.18); idle at 0.5 a bond (R = 2) a step comes every 0.1 + 0.5 on average;
+// two keys held split the steps; a tap is one step. With a profiling build,
+// the worst event with every arrow held on a board of players stays within
+// the certificate. A clocked walker that moves only along its heading
+// (models/test/clocked_heading.pl, rate 500) steps ten times a second too.
 // tests/test_clock_sat.mjs OUT_CLOCKED_KEYS [OUT_CLOCKED_KEYS_PROFILE [OUT_CLOCKED_HEADING]]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -42,15 +39,15 @@ async function walk(seed, mask, T) {
   const { ts, moves } = await walk(1, 1 | bit('right'), 3);
   const d = ts.slice(1).map((t, i) => t - ts[i]), m = d.reduce((a, b) => a + b, 0) / d.length;
   const cv = Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / d.length) / m;
-  assert.ok(ts.length >= 26 && ts.length <= 33, `held right: a step on nearly every ring (${ts.length} in 3 s)`);
+  assert.ok(ts.length >= 26 && ts.length <= 33, `held right: a step after nearly every delay (${ts.length} in 3 s; 29 expected)`);
   assert.ok(moves.every(x => x === 1), 'all to the right');
-  assert.ok(cv < 0.3, `as regular as the clock (cv ${cv.toFixed(2)}; shape 30: 0.18)`);
+  assert.ok(cv < 0.3, `as regular as the delay (cv ${cv.toFixed(2)}; shape 30 plus 2 ms: 0.18)`);
   var held = { n: ts.length, cv };
 }
 {
   const { ts, moves } = await walk(2, 1 | bit('right') | bit('down'), 3);
   const r = moves.filter(x => x === 1).length, dn = moves.filter(x => x === N).length;
-  assert.ok(ts.length >= 26 && ts.length <= 33, `two keys: still a step on nearly every ring (${ts.length})`);
+  assert.ok(ts.length >= 26 && ts.length <= 33, `two keys: still a step after nearly every delay (${ts.length})`);
   assert.equal(r + dn, ts.length, 'right or down');
   assert.ok(r >= 7 && dn >= 7, `split between them (${r} right, ${dn} down)`);
   var two = { r, dn };
@@ -62,8 +59,8 @@ async function walk(seed, mask, T) {
     for (let t = 0.01; t < T; t += 0.01) { sim.runUntil(t); const w = [...sim.grid()].indexOf(ME); if (w !== at) { n++; at = w; } }
   }
   const rate = n / (S * T);
-  const want = 10 * (1 - (1 + 2 * 0.1 / 30) ** -30);
-  assert.ok(Math.abs(rate - want) < 0.4, `idle: 18% of the rings step (${rate.toFixed(2)} a second; ${want.toFixed(2)} expected)`);
+  const want = 1 / (0.1 + 1 / 2);
+  assert.ok(Math.abs(rate - want) < 0.3, `idle: a step every delay plus Exp(2) (${rate.toFixed(2)} a second; ${want.toFixed(2)} expected)`);
   var idle = rate;
 }
 {
@@ -93,7 +90,7 @@ if (headDir) {
   for (let t = 0.002; t < 3; t += 0.002) { sim.runUntil(t); const w = [...sim.grid()].indexOf(W0); if (w !== at) { assert.equal(w, at + 1, 'only along its heading'); ts.push(t); at = w; } }
   const d = ts.slice(1).map((t, i) => t - ts[i]), m = d.reduce((a, b) => a + b, 0) / d.length;
   const cv = Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / d.length) / m;
-  assert.ok(ts.length >= 26 && ts.length <= 33 && cv < 0.35, `the heading walker steps on nearly every ring (${ts.length} in 3 s, cv ${cv.toFixed(2)})`);
+  assert.ok(ts.length >= 26 && ts.length <= 33 && cv < 0.35, `the heading walker steps after nearly every delay (${ts.length} in 3 s, cv ${cv.toFixed(2)})`);
   prof += `; heading walker ${ts.length} steps in 3 s (cv ${cv.toFixed(2)})`;
 }
-console.log(`snapshot clocks: held right ${held.n} steps in 3 s (cv ${held.cv.toFixed(2)}), two keys ${two.r} right and ${two.dn} down, idle ${idle.toFixed(2)} steps a second, a tap one step${prof}`);
+console.log(`declared clocks: held right ${held.n} steps in 3 s (cv ${held.cv.toFixed(2)}), two keys ${two.r} right and ${two.dn} down, idle ${idle.toFixed(2)} steps a second, a tap one step${prof}`);

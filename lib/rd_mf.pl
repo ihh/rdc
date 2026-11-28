@@ -11,12 +11,12 @@ bond. Three properties of the source decide what they give:
   * Time. Rates that do not depend on t give autonomous equations, so fixed
     points and their stability are defined. Rates that use time(T) or a
     declared basis function give time-dependent equations: trajectories only.
-  * Clocks. A state with clock/2,3 declared is observed in snapshots (rd_clock):
-    a ring shows the first transition of the Markov chain since the last, so
-    a cell's transitions are thinned by 1 - (1 + R Mean / Shape)^-Shape per
-    ring, R its total rate, and its waiting times carry the clock's memory.
-    The closures model neither, so with declared clocks both are
-    approximations. States with no clock declared are the Markov chain.
+  * Clocks. A state with clock/2,3 declared holds a cell back for a gamma
+    delay after it enters the state (rd_clock), then the cell acts at its
+    rates. For an integer shape that is the Markov chain with each state
+    split into its delay's stages; the closures here do not split states, so
+    with declared clocks both are approximations. States with no clock
+    declared are the Markov chain.
   * Directions. With r/6 a pair's rates depend on the bond's direction; a
     site has one bond per direction, so mean field (which sees no bonds)
     takes each pair's rates averaged over the directions (rdmf.pl). The pair
@@ -39,12 +39,12 @@ mf_class(Dir, Shapes, Timed, _{mean_field: MF, exact_rates: XR, pair: PA, notes:
     ( Timed == true -> What = "trajectories only" ; What = "fixed points and trajectories" ),
     ( PA == "isotropic" -> PS = "isotropic closure" ; PS = "approximate (r/6: bonds differ by direction)" ),
     ( XR == true -> Ex = ""
-    ; format(string(Ex), "; both approximate (declared clocks, shapes ~w, are snapshots)", [Odd]) ),
+    ; format(string(Ex), "; both approximate (declared clocks, shapes ~w, delay cells)", [Odd]) ),
     format(string(Sum), "mean field: ~w (~w); pair approximation: ~w~w", [MF, What, PS, Ex]).
 
 note(true, _, _, "rates depend on time: no fixed points, trajectories only").
 note(_, Odd, _, N) :- Odd \== [],
-    format(string(N), "declared clocks (shapes ~w) are snapshots of the Markov chain: the closures ignore their thinning and memory", [Odd]).
+    format(string(N), "declared clocks (shapes ~w) delay a cell after it enters a state: the closures ignore the delays", [Odd]).
 note(_, _, true, "r/6: mean field takes each pair's rates averaged over the directions; the pair approximation uses one pair law for all directions").
 
 %% texpr_py(+Expr, -Src): a rate expression over '$t' (rd_texpr) as Python

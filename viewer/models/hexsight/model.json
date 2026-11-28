@@ -1,5 +1,6 @@
 {
   "alt_bounds": [0.0, 0.0, 5.0 ],
+  "bond_styles":null,
   "bound":5.0,
   "case_info": [
     {
@@ -122,7 +123,7 @@
       }
     ],
     "drive": [],
-    "keys": [ {"code":"t", "key":"t", "latch_ms":250} ],
+    "keys": [ {"code":"t", "delay_ms":0, "key":"t", "latch_ms":250, "repeat_ms":0} ],
     "may_be_unresponsive": [],
     "meters": [],
     "observed_meters": [],
@@ -172,7 +173,11 @@
       ["22",  [ {"color":null, "dx":0, "dy":0, "face":5, "image":0, "scale":1, "turn":0} ] ]
     ]
   },
-  "indicators": {"info": [ {"code":"t", "key":"t", "latch_ms":250} ], "keys": ["t" ], "slot":11584},
+  "indicators": {
+    "info": [ {"code":"t", "delay_ms":0, "key":"t", "latch_ms":250, "repeat_ms":0} ],
+    "keys": ["t" ],
+    "slot":11584
+  },
   "init": [],
   "initial_pages":1,
   "kernel": {"kind":"uniformized"},
@@ -186,7 +191,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":16023,
+  "module_bytes":16025,
   "plan": {
     "analyser_bound":5.0,
     "cases":3,

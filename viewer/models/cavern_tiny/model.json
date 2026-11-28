@@ -1,5 +1,6 @@
 {
   "alt_bounds": [0.41000000000000003, 1.4500000000000002 ],
+  "bond_styles":null,
   "bound":1.4500000000000002,
   "case_info": [
     {
@@ -277,82 +278,81 @@
     "total_worst_case_per_attempt":432,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":573, "per_tree_level":163, "snapshot_ring":0, "tree_levels_assumed":8},
+  "clock_cost": {"fixed":573, "per_tree_level":163, "tree_levels_assumed":8},
   "clocks": {
+    "armed_slot":0,
     "classes": [
-      {"alt_bound":0.0, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
-      {"alt_bound":0.01, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
-      {"alt_bound":0.001, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
-      {"alt_bound":0.4, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
+      {"alt_bound":0.0, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":0.01, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":0.001, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":0.4, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
       {
 	"alt_bound":0.41000000000000003,
+	"delay":false,
 	"dir_bounds":null,
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
-      {"alt_bound":0.401, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
+      {"alt_bound":0.401, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
       {
 	"alt_bound":0.6499999999999999,
+	"delay":false,
 	"dir_bounds":null,
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":0.8999999999999999,
+	"delay":false,
 	"dir_bounds":null,
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
-      {"alt_bound":0.75, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
-      {"alt_bound":1.0, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
-      {"alt_bound":0.8, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
-      {"alt_bound":1.05, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
-      {"alt_bound":0.55, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
-      {"alt_bound":0.3, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
+      {"alt_bound":0.75, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":1.0, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":0.8, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":1.05, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":0.55, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":0.3, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
       {
 	"alt_bound":1.0499999999999998,
+	"delay":false,
 	"dir_bounds":null,
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":1.2999999999999998,
+	"delay":false,
 	"dir_bounds":null,
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
-      {"alt_bound":1.15, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
-      {"alt_bound":1.4, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
+      {"alt_bound":1.15, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":1.4, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
       {
 	"alt_bound":1.2000000000000002,
+	"delay":false,
 	"dir_bounds":null,
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":1.4500000000000002,
+	"delay":false,
 	"dir_bounds":null,
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":0.9500000000000001,
+	"delay":false,
 	"dir_bounds":null,
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
-      {"alt_bound":0.7, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false}
+      {"alt_bound":0.7, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0}
     ],
-    "last_slot":0,
-    "ring_slot":0,
     "valid":true
   },
   "colors": [
@@ -483,7 +483,7 @@
     "pair":"isotropic",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure"
   },
-  "module_bytes":46273,
+  "module_bytes":46281,
   "plan": {
     "analyser_bound":1.5499999999999998,
     "cases":13,

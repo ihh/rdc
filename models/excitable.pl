@@ -1,11 +1,10 @@
-% Excitable medium with near-regular cell clocks. Every cell ticks with
-% gamma-distributed gaps of shape 12 (coefficient of variation 0.29) and mean
-% 0.125, and a tick shows the first transition of the Markov chain since the
-% last (rd_clock): a firing cell with four resting neighbours (total rate 5)
-% excites one or stops on about 45% of its ticks. A neighbour that is
-% excited restarts its clock, so a wave front advances in step. Change the
-% 12 to 1 for less regular ticks, or delete the clock for the Markov chain,
-% and compare.
+% Excitable medium with near-regular cell clocks. Every cell that enters a
+% state waits a gamma delay of shape 12 (coefficient of variation 0.29) and
+% mean 0.125 before it acts at its rates (rd_clock): a firing cell then
+% excites a resting neighbour at rate 1 a bond or stops at 0.25. A
+% neighbour that is excited starts its own delay at once, so a wave front
+% advances in step. Change the 12 to 1 for less regular delays, or delete
+% the clock for the Markov chain, and compare.
 cell(rest). cell(fire). cell(ref(K)) :- between(1, 4, K).
 clock(_, 12, 0.125).
 r(fire, rest, fire, fire, 1.0).              % excite a resting neighbour

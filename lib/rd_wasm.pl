@@ -102,6 +102,7 @@ instr(i32_load16_u(O)) --> [0x2F, 0x01], uleb(O).
 instr(f64_load(O))  --> [0x2B, 0x03], uleb(O).
 instr(i32_store(O)) --> [0x36, 0x02], uleb(O).
 instr(i64_store(O)) --> [0x37, 0x03], uleb(O).
+instr(i32_store8(O)) --> [0x3A, 0x00], uleb(O).
 instr(f64_store(O)) --> [0x39, 0x03], uleb(O).
 instr(memory_size)  --> [0x3F, 0x00].
 instr(memory_grow)  --> [0x40, 0x00].

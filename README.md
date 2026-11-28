@@ -425,36 +425,38 @@ evaluate `clock/2,3` and `color/2` clauses in order explicitly.
 ### Per-cell clocks
 
 Without `clock/2,3` a model is a continuous-time Markov chain, simulated by
-uniformization. A cell whose state has a clock declared is observed in
-snapshots. Its clock rings after Gamma(Shape, Mean/Shape) waits, and each
-ring shows the outcome of the first transition of the Markov chain run from
-the cell's state over the interval since its clock last renewed, its
-neighbours held, or no change if there was none. Over an interval τ an
-outcome of rate r fires with probability (r / R)(1 − e^(−Rτ)), with R the
-cell's actual total rate over its bonds at the ring. The clock renews at
-each ring, and whenever the cell is changed by a reaction (as A or as B).
-The first answer in clause order wins; a state with no clock declared is
-the Markov chain itself.
+uniformization. A state with a clock declared holds a cell back after it
+enters the state: entering it starts a delay of Gamma(Shape, Mean/Shape),
+and when the delay is over the cell is armed and acts as the Markov chain
+does, at its rates, until its state changes again. Only an actual change
+starts a delay: a rule that leaves a cell's state as it was (the initiator
+of `r(fire, rest, fire, fire)`, or a neighbour copied through) leaves its
+stage alone. A cell's time to its
+next transition is the delay plus an exponential wait at its total rate R,
+so for a cell to keep time with its clock, R should be large against
+1/Mean. The first answer in clause order wins; a state with no clock
+declared is always armed, the Markov chain itself.
 
-* Averaged over a gamma interval a ring fires with probability
-  1 − (1 + R × Mean / Shape)^(−Shape): Mean × R to first order, so snapshots
-  recover the Markov chain as Mean → 0, and the probability saturates
-  smoothly as R grows. With exponential snapshots (Shape 1) at rate Λ a
-  cell decays as (Λe^(−Rt) − Re^(−Λt)) / (Λ − R): the shown state lags the
-  chain by up to one interval.
-* Larger shapes make a cell's snapshots more regular (coefficient of
-  variation 1/sqrt(Shape)). Neighbours changed by the same reaction restart
-  together, which gives local synchrony (`models/excitable.pl`).
+* For an integer Shape k the delay is a chain of k hidden stages, each left
+  at rate k/Mean, before the cell's transitions compete: a clocked model is
+  exactly a Markov chain on states with a stage attached (a Coxian chain
+  approximates other shapes), and deleting the clocks deletes the delays.
+* Decay at rate R behind an exponential delay of rate Λ leaves a cell
+  undecayed with probability (Λe^(−Rt) − Re^(−Λt)) / (Λ − R), and
+  e^(−Rt)(1 + Rt) when Λ = R (`clock(X, 1)` with its default mean). A
+  counter whose delays are Gamma(10, 0.025) and whose rate is 400 counts a
+  renewal process with gaps of mean 0.2525 (`models/test/ticker.pl`);
+  `tests/test_clock.mjs` checks both against these forms.
+* Larger shapes make delays more regular (coefficient of variation
+  1/sqrt(Shape)). Neighbours changed by the same reaction start their
+  delays together, which gives local synchrony (`models/excitable.pl`).
 * `clock(X, Shape)` takes Mean = `1/(deg * M_s)`, where M_s bounds the total
   hazard of the state X against any neighbour, computed per state (or per
   top-level alternative when enumerating its states would exceed the
   compile budget). Any positive Mean is allowed.
-* A ring enumerates the cell's outcomes over every bond with their actual
-  rates (indicators and time evaluated) and fires one, so only the outcome
-  that fires has its side effects, and a ring is one pass over the bonds:
-  its cost has a fixed worst case. States with no clock declared attempt
-  once per ring at their bound (thinning), which is the Markov chain
-  exactly; kernel switching uses them.
+* An armed cell attempts at its bound with exponential gaps and fires with
+  probability rate/bound (thinning), so a refused bond fix-up is a null
+  event: bonds run with declared clocks (`models/test/chain_clocked.pl`).
 
 The kernel for clocked models is event-driven. Next attempt times sit in a
 fixed-size 4-ary tree of minima, stored as one implicit array: node 0 is the
@@ -1550,7 +1552,7 @@ state's fields, which kept the photons' tables from growing to 560,000
 rows). Each module's `begin/0` clause scatters a few of its things on empty
 cells of a new world. The liquid's evaporation is a site reaction
 (`tally/2`), which runs beside the bond modules. The snake is not a
-module: it needs clocks, which bond models do not have.
+module yet; since bonds now run with declared clocks, it could become one.
 
 Keeping the number of distinct state skeletons at 16 or fewer matters: past
 that the dispatch tests only A's tag and table merging took 60 s for every

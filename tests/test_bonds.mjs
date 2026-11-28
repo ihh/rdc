@@ -36,8 +36,8 @@ function states(meta) {
   return { byName, ports };
 }
 
-async function run(world, mobile, kernel = null, N = 24, L = 8, slices = 400) {
-  const { sim, meta } = await build(world);
+async function run(world, mobile, kernel = null, N = 24, L = 8, slices = 400, model = undefined) {
+  const { sim, meta } = await build(world, model);
   const offs = meta.world.neighbours.map(o => Array.isArray(o) ? o : [o.dx ?? o[0], o.dy ?? o[1]]);
   const K = offs.length, dirOf = (dx, dy) => offs.findIndex(([x, y]) => x === dx && y === dy);
   const east = dirOf(1, 0), west = dirOf(-1, 0), opp = d => dirOf(-offs[d][0], -offs[d][1]);
@@ -78,7 +78,7 @@ async function run(world, mobile, kernel = null, N = 24, L = 8, slices = 400) {
     return mono.map(i => `${i % N},${Math.floor(i / N)}`).join(' ');
   })();
   const rate = sim.events / sim.time();
-  console.log(`bonds (${world}${kernel ? `, ${kernel} kernel` : ''}): a chain of ${L} stayed one doubly linked list over ${slices} slices; it ends at ${span}`
+  console.log(`bonds (${world}${kernel ? `, ${kernel} kernel` : ''}${model ? `, ${path.basename(model)}` : ''}): a chain of ${L} stayed one doubly linked list over ${slices} slices; it ends at ${span}`
     + (kernel ? `; ${sim.events.toLocaleString()} events in ${sim.time().toFixed(0)} time units (${rate.toFixed(2)} per unit)` : ''));
   return { rate, events: sim.events };
 }
@@ -99,6 +99,14 @@ await run('moore', true);
     const sd = ref.rate * Math.sqrt(1 / ref.events + 1 / rates[k].events);
     assert.ok(Math.abs(rates[k].rate - ref.rate) < 5 * sd + 0.02 * ref.rate, `the ${k} kernel's event rate ${rates[k].rate.toFixed(3)} against the clocked kernel's ${ref.rate.toFixed(3)}`);
   }
+}
+
+// Bonds on declared clocks (models/test/chain_clocked.pl): each monomer
+// waits a delay after it moves, then attempts like the Markov chain's
+// thinning, so a refused fix-up is a null event and the chain stays whole.
+{
+  const r = await run('moore', true, null, 24, 8, 400, 'models/test/chain_clocked.pl');
+  assert.ok(r.events > 0, 'the clocked chain moved');
 }
 
 // A broken bond heals (lib/rd_load.pl carry_end): a monomer in the middle of

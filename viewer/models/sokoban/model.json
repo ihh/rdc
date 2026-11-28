@@ -1,5 +1,6 @@
 {
   "alt_bounds": [0.0, 0.0, 100.0 ],
+  "bond_styles":null,
   "bound":100.0,
   "case_info": [
     {
@@ -2737,11 +2738,11 @@
     ],
     "drive": [],
     "keys": [
-      {"code":"ArrowDown", "key":"down", "latch_ms":250},
-      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
-      {"code":"r", "key":"r", "latch_ms":250},
-      {"code":"ArrowRight", "key":"right", "latch_ms":250},
-      {"code":"ArrowUp", "key":"up", "latch_ms":250}
+      {"code":"ArrowDown", "delay_ms":0, "key":"down", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowLeft", "delay_ms":0, "key":"left", "latch_ms":250, "repeat_ms":0},
+      {"code":"r", "delay_ms":0, "key":"r", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowRight", "delay_ms":0, "key":"right", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowUp", "delay_ms":0, "key":"up", "latch_ms":250, "repeat_ms":0}
     ],
     "may_be_unresponsive": [],
     "meters": [
@@ -3108,11 +3109,11 @@
   },
   "indicators": {
     "info": [
-      {"code":"ArrowDown", "key":"down", "latch_ms":250},
-      {"code":"ArrowLeft", "key":"left", "latch_ms":250},
-      {"code":"r", "key":"r", "latch_ms":250},
-      {"code":"ArrowRight", "key":"right", "latch_ms":250},
-      {"code":"ArrowUp", "key":"up", "latch_ms":250}
+      {"code":"ArrowDown", "delay_ms":0, "key":"down", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowLeft", "delay_ms":0, "key":"left", "latch_ms":250, "repeat_ms":0},
+      {"code":"r", "delay_ms":0, "key":"r", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowRight", "delay_ms":0, "key":"right", "latch_ms":250, "repeat_ms":0},
+      {"code":"ArrowUp", "delay_ms":0, "key":"up", "latch_ms":250, "repeat_ms":0}
     ],
     "keys": ["down", "left", "r", "right", "up" ],
     "slot":13048
@@ -3130,7 +3131,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":28460,
+  "module_bytes":28462,
   "plan": {
     "analyser_bound":100.0,
     "cases":43,

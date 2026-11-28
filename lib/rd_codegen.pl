@@ -174,18 +174,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   Ind == true -> KSlot is (End1a + 7) // 8 * 8, End1 is KSlot + 8
     ;   KSlot = 0, End1 = End1a ),
     nb_setval(rd_kappa_slot, KSlot),
-    % snapshot clocks (a state with a clock declared, rd_clock): each cell's
-    % last resample time, the start of its interval, in an f64 per cell the
-    % runtime places; an i32 slot holds its address
-    % A ring enumerates every bond's outcomes with their actual rates into
-    % the runtime's ring buffer (an i32 slot holds its address) and fires
-    % through attempt in exact mode (the global after the cursor globals,
-    % set while it runs).
-    (   ClockSpec1 = clocks(_, SnapCls, _), member(cl(_, SnapM, _), SnapCls), SnapM \== default
-    ->  LSlot is (End1 + 7) // 8 * 8, RSlot is LSlot + 8, End1r is RSlot + 8, nb_setval(rd_snap, true),
-        ( CursorFx == false, Ind == false, \+ bond_effects(Placed, Opts) -> GX = 37 ; GX = 39 ), nb_setval(rd_exact_global, GX)
-    ;   LSlot = 0, RSlot = 0, End1r = End1, nb_setval(rd_snap, false), nb_setval(rd_exact_global, none) ),
-    nb_setval(rd_ring_slot, RSlot), nb_setval(rd_last_slot, LSlot),
+    % clocks declared (rd_clock): entering such a state starts a gamma
+    % delay, and the cell is armed when it ends; a byte per cell (0 waiting,
+    % 1 armed) the runtime places, its address in an i32 slot
+    (   ClockSpec1 = clocks(_, DelCls, _), member(cl(_, DelM, _), DelCls), DelM \== default
+    ->  ASlot is (End1 + 7) // 8 * 8, End1r is ASlot + 8, nb_setval(rd_delay, true)
+    ;   ASlot = 0, End1r = End1, nb_setval(rd_delay, false) ),
+    nb_setval(rd_armed_slot, ASlot),
     % bonds: the back-port table and the port descriptors (lib/rd_bond.pl),
     % read by the partner fix-up of an outcome that carries a bond
     ( memberchk(bonds(BondSpec), Opts) -> true ; BondSpec = none ),
@@ -410,8 +405,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 global(i32, true, i32_const(0)) | MoveGlobals1 ],
     % 37, 38: the sites of the attempt being fired (only with move/1)
     ( CursorFx == false, Ind == false, BondFx == false -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
-    % 37 or 39: exact mode of attempt (snapshot clocks)
-    ( nb_getval(rd_exact_global, none) -> MoveGlobals1 = MoveGlobals ; append(MoveGlobals, [global(i32, true, i32_const(0))], MoveGlobals1) ),
+    MoveGlobals1 = MoveGlobals,
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -432,9 +426,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
     (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost0),
         clock_cost_parts(ClockFns0, CFixed, CPerLevel),
-        sat_cost(Dispatch, Placed, SatCost),
-        ClockCost is ClockCost0 + SatCost,
-        ClockCert = _{ fixed: CFixed, per_tree_level: CPerLevel, tree_levels_assumed: 8, snapshot_ring: SatCost }
+        ClockCost = ClockCost0,
+        ClockCert = _{ fixed: CFixed, per_tree_level: CPerLevel, tree_levels_assumed: 8 }
     ;   ClockCost = 0, ClockCert = null ),
     certificate(Dispatch, Placed, StepPlain, DirCost + ClockCost, Cert),
     (   Switch == true
@@ -787,7 +780,7 @@ timed_pieces(attempt, pieces(P, LP, Fire, Post), pieces(P, LP, Fire1, Post)) :-
                   f64_const(1.1102230246251565e-16), f64_mul, local_get(4), f64_load(0), f64_mul,
                   f64_le, if([ i32_const(0), return ]) ]) ],
     % (in exact mode the walk used the actual rates: no thinning)
-    ( nb_getval(rd_exact_global, GX), GX \== none -> Thin = [global_get(GX), i32_eqz, if(Thin0)] ; Thin = Thin0 ),
+    Thin = Thin0,
     append(Thin, Fire, Fire1).
 timed_pieces(enumerate, pieces(P, LP, Fire, Post), pieces(P, LP1, Fire, Post)) :-
     Old = [ local_get(7), local_get(4), f64_load(0), f64_store(0) ],
@@ -827,15 +820,7 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
         append(RIss, RIs),
         append([local_get(4), f64_load(0)], RIs, Rate)
     ;   Total = [ local_get(3), i32_const(3), i32_shl, f64_load(TB) ],
-        (   Mode == attempt, unit_timed(U), \+ vector_unit(U), nb_getval(rd_exact_global, GX), GX \== none
-        ->  % exact mode (a snapshot clock's ring): the actual rate r(now)
-            % of a thinned outcome (local 8), and no skip by the row's bound
-            Rate = [ local_get(4), f64_load(0), local_set(8),
-                     global_get(GX), if([ local_get(4), i32_load(28), local_tee(7),
-                                          if([ local_get(7), global_get(9), call(23), local_set(8) ]) ]),
-                     local_get(8) ],
-            NoSkip = [global_get(GX), i32_eqz, i32_and]
-        ;   Rate = [ local_get(4), f64_load(0) ], NoSkip = [] ) ),
+        Rate = [ local_get(4), f64_load(0) ], NoSkip = [] ),
     ( var(NoSkip) -> NoSkip = [] ; true ),
     append([ [local_get(2)], Total, [ local_tee(6), f64_ge ], NoSkip,
              [ if([ local_get(2), local_get(6), f64_sub, local_set(2), br(1) ]) ] ], Skip),
@@ -2071,26 +2056,6 @@ certificate(Dispatch, Placed, StepPlain, DirCost, Cert) :-
               runtime_recursion: 0, heap_allocation_per_attempt: 0,
               scratch_bytes: 16 }.
 
-% A snapshot clock's ring (snap_ring) beyond what the event code counts
-% once: the other k - 1 passes of the bond loop and of the walk; the
-% summing loop over the most outcomes a pair can have, in every bond; k
-% enumerations, each scanning every unit's longest row (no row-total skip),
-% with a rate evaluation per outcome of a thinned unit; and the exact
-% attempt beyond the ordinary one (every unit may scan its row, evaluating
-% rates). 0 without snapshot classes.
-sat_cost(Dispatch, Placed, Cost) :-
-    (   nb_getval(rd_sat_parts, sat(NBond, NSum, NWalk))
-    ->  nb_getval(rd_world_degree, K),
-        ( Dispatch == none -> DCost = 0 ; Dispatch = a(_,_) -> DCost = 6 ; DCost = 12 ),
-        eval_worst(EvalW),
-        aggregate_all(max(O), ( member(G, Placed), aggregate_all(sum(M), member(pu(_,_,_,_,_,M), G), O) ), MaxOut0),
-        ( var(MaxOut0) -> MaxOut = 0 ; MaxOut = MaxOut0 ),
-        ( aggregate_all(max(C), ( member(G, Placed), foldl(full_scan_cost(enumerate, EvalW), G, 0, C0), C is DCost + C0 ), EW) -> true ; EW = 0 ),
-        ( aggregate_all(max(C), ( member(G, Placed), foldl(full_scan_cost(attempt, EvalW), G, 0, C0), C is DCost + C0 ), AW) -> true ; AW = 0 ),
-        ( aggregate_all(max(W), ( member(G, Placed), foldl(unit_cost, G, 0-0, Sc-MF), W is DCost + Sc + MF + 2 ), OW) -> true ; OW = 0 ),
-        Cost is (K - 1) * NBond + K * MaxOut * NSum + K * (EW + 4) + (K - 1) * NWalk + max(0, AW - OW)
-    ;   Cost = 0 ).
-
 % a unit scanning its longest row in full (and firing once), with a rate
 % evaluation per outcome when its outcomes are thinned
 full_scan_cost(Mode, EvalW, PU, C0, C) :-
@@ -2551,13 +2516,24 @@ update_pieces([ local_get(0), global_get(7), i32_add, local_set(0) ], Loop) :-
 
 grid_load(L, GridOff, [local_get(L), i32_const(3), i32_shl, i64_load(GridOff)]).
 taddr(L, [local_get(L), i32_const(3), i32_shl, global_get(6), i32_add]).
+% resample(L): site L has entered its state (it changed, or the board was
+% written): its next event after a draw from its class (the gamma delay for
+% a state with a clock declared, which also leaves it waiting; the
+% exponential attempt gap of a default class)
 resample(L, GridOff, Is) :-
     taddr(L, TA), grid_load(L, GridOff, G),
-    (   nb_current(rd_snap, true)
-    ->  nb_getval(rd_last_slot, LS),
-        Last = [i32_const(LS), i32_load(0), local_get(L), i32_const(3), i32_shl, i32_add, global_get(9), f64_store(0)]
-    ;   Last = [] ),
-    append([TA, [global_get(9)], G, [call(12), call(13), f64_add, f64_store(0)], Last], Is).
+    (   nb_current(rd_delay, true)
+    ->  armed_addr(L, AA), append(AA, [i32_const(0), i32_store8(0)], Wait)
+    ;   Wait = [] ),
+    append([TA, [global_get(9)], G, [call(12), call(13), f64_add, f64_store(0)], Wait], Is).
+armed_addr(L, [i32_const(AS), i32_load(0), local_get(L), i32_add]) :- nb_getval(rd_armed_slot, AS).
+% armed_resample(L): an armed site's next attempt, an exponential gap of
+% mean 1 / (k M_s) (its class's bound per bond, at its record + 0)
+armed_resample(L, GridOff, ClsBase, Is) :-
+    taddr(L, TA), grid_load(L, GridOff, G),
+    append([TA, [global_get(9), call(27)], G,
+            [call(12), i32_const(5), i32_shl, f64_load(ClsBase), global_get(3), f64_convert_i32_u, f64_mul, f64_div,
+             f64_add, f64_store(0)]], Is).
 
 % clock_init(): sample every cell's clock from now, pad to 4^k with +inf,
 % then compute the internal nodes from the last to the root, so each node's
@@ -2652,12 +2628,23 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
                f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
                call(1) ], FireTail ], Plain),
     nb_setval(rd_sat_parts, none),
-    (   nb_current(rd_snap, true)
-    ->  nb_getval(rd_exact_global, GX), snap_ring(GX, Nb, GB, DB3, FireTail, Snap),
-        ClsFlag is ClsBase + 20,
-        Main = [ local_get(6), call(12), i32_const(5), i32_shl, i32_load(ClsFlag), if(Snap, Plain) ]
-    ;   Main = Plain ),
+    Main = Plain,
     resample(31, GridOff, RP), append(RP, [local_get(31), call(15)], RPT), dirty_loop(RPT, Partners),
+    % a declared clock (its class's flag at record + 20): a waiting site's
+    % event arms it (no attempt) and schedules its first attempt; an armed
+    % site attempts like a default class's, and stays armed (next attempt
+    % after an exponential gap) until its state changes, which resamples it
+    (   nb_current(rd_delay, true)
+    ->  ClsFlag is ClsBase + 20,
+        Flag6 = [ local_get(6), call(12), i32_const(5), i32_shl, i32_load(ClsFlag) ],
+        armed_addr(2, AA2), armed_resample(2, GridOff, ClsBase, ARI),
+        append([ Flag6, [ if(Wait2, [i32_const(0), local_set(31)]) ] ], Gate),
+        append([AA2, [i32_load8_u(0), i32_eqz, local_set(31)]], Wait2),
+        append([AA2, [i32_const(1), i32_store8(0)], ARI, [local_get(2), call(15)]], Arm),
+        append([GA, [local_get(6), i64_ne], Flag6, [i32_eqz, i32_or, if(RI, ARI)]], RIc),
+        append([ [block(Main)], RIc, [local_get(2), call(15)], [local_get(14), if(RJT)], Partners ], Normal),
+        append(Gate, [local_get(31), if(Arm, Normal)], Act)
+    ;   append([ [block(Main)], RI, [local_get(2), call(15)], [local_get(14), if(RJT)], Partners ], Act) ),
     append([ [ call(14), local_tee(2),
                i32_const(3), i32_shl, global_get(6), i32_add, f64_load(0), local_tee(15),
                % the next event is past the stop time (global 35, +inf unless
@@ -2671,9 +2658,7 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
                i32_trunc_f64_u, local_set(11),
                local_get(2), local_get(11), global_get(1), i32_mul, i32_sub, local_set(10) ],
              GA, [local_set(6), call(0), local_set(9), i32_const(0), local_set(14)],
-             [ block(Main) ],
-             RI, [ local_get(2), call(15) ],
-             [ local_get(14), if(RJT) ], Partners,
+             Act,
              [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
     append([RJ, [local_get(4), call(15)]], RJT),
     Exit = [ local_get(1), local_get(0), i32_ge_u, br_if(1) ],
@@ -2682,56 +2667,6 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
         append([ [i32_const(0), global_set(5)], Exit, StepI, Record, [br(0)] ], Step)
     ;   append([ Exit, StepPlain, [br(0)] ], Step) ),
     Body = [ block([loop(Step)]), local_get(8) ].
-
-% A snapshot clock's ring (its class's flag, set by the runtime for a state
-% with a clock declared, rd_clock): the Markov chain run from the cell's
-% state over the interval since its last resample, tau = now - last, its
-% neighbours held, and its first transition is the ring's outcome. Every
-% bond's outcomes are enumerated with their actual rates into the ring
-% buffer, giving each bond's total T_d (kept after the buffer's 4096
-% outcomes) and their sum S; with u uniform on [0, S / (1 - exp(-S tau))),
-% the ring fires when u < S, on the bond where u falls, through attempt in
-% exact mode (actual rates, no thinning), so outcome o fires with
-% probability (r_o / S) (1 - exp(-S tau)), and only the outcome that fires
-% has its effects. One pass: its cost is bounded (sat_cost). Locals: 3 the
-% direction, 4 the neighbour, 7 its state, 13 the outcome count, 14 a
-% counter (reset), 16 S, 17 T_d, 18 u, 19 tau.
-snap_ring(GX, Nb, GB, DB3, FireTail, Sat) :-
-    nb_getval(rd_ring_slot, RS), nb_getval(rd_last_slot, LS),
-    Buf = [i32_const(RS), i32_load(0)],
-    TotAddr = [ i32_const(RS), i32_load(0), i32_const(98304), i32_add, local_get(3), i32_const(3), i32_shl, i32_add ],
-    ( nb_getval(rd_cursor_fx, true) -> Src = [local_get(2), global_set(37)]
-    ; nb_getval(rd_indicators, true) -> Src = [local_get(2), global_set(37)]
-    ; nb_getval(rd_bond_fx, true) -> Src = [local_get(2), global_set(37)] ; Src = [] ),
-    append([ [ local_get(14), local_get(13), i32_ge_u, br_if(1), local_get(17) ], Buf,
-             [ local_get(14), i32_const(24), i32_mul, i32_add, f64_load(0), f64_add, local_set(17),
-               local_get(14), i32_const(1), i32_add, local_set(14), br(0) ] ], SumLoop),
-    append([ Nb, GB, [local_set(7)], Src, [local_get(6), local_get(7)], DB3, Buf, [ call(2), local_set(13),
-             f64_const(0.0), local_set(17), i32_const(0), local_set(14),
-             block([loop(SumLoop)]) ],
-             TotAddr, [ local_get(17), f64_store(0),
-             local_get(16), local_get(17), f64_add, local_set(16),
-             local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], BondBody),
-    append([ [ global_get(9), i32_const(LS), i32_load(0), local_get(2), i32_const(3), i32_shl, i32_add, f64_load(0), f64_sub, local_set(19),
-               f64_const(0.0), local_set(16), i32_const(0), local_set(3),
-               block([loop([ local_get(3), global_get(3), i32_ge_u, br_if(1) | BondBody ])]),
-               i32_const(0), local_set(14),
-               % u on [0, S / (1 - exp(-S tau))): S = 0 or tau = 0 never fire
-               local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul,
-               local_get(16), f64_const(1.0), f64_const(0.0), local_get(16), f64_sub, local_get(19), f64_mul, call(20), f64_sub,
-               f64_div, f64_mul, local_tee(18), local_get(16), f64_lt,
-               if([ i32_const(0), local_set(3),
-                    block([loop([ local_get(3), global_get(3), i32_ge_u, br_if(1) | Walk ])]) ]) ] ], Sat),
-    append([ TotAddr, [ f64_load(0), local_tee(17), local_get(18), f64_gt,
-             if(Chosen),
-             local_get(18), local_get(17), f64_sub, local_set(18),
-             local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], Walk),
-    append([ Nb, GB, [local_set(7), i32_const(1), global_set(GX), local_get(6), local_get(7)], DB3,
-             [ local_get(18), call(1), i32_const(0), global_set(GX) ], FireTail, [ br(2) ] ], Chosen),
-    % (for the certificate: the event code counts each piece once)
-    maplist(instr_count, [BondBody, SumLoop, Walk, Chosen], [NBond, NSum, NWalk, NChosen]),
-    NWalk1 is NWalk - NChosen,
-    nb_setval(rd_sat_parts, sat(NBond, NSum, NWalk1)).
 
 profile_record(ProfOff, Record) :-
     prof_bins(NB), Max is NB - 1, SumOff is ProfOff + 4*NB, MaxOff is SumOff + 8,
@@ -2764,14 +2699,14 @@ clock_cost_parts(Fns, Fixed, PerLevel) :-
     PerLevel is CNL + 2*CUL.
 
 clock_meta(none, null) :- !.
-clock_meta(cp(_, _, Classes, _, _), _{ classes: Cs, valid: true, ring_slot: RS, last_slot: LS }) :-
-    % snapshot: a state with a clock declared (rd_clock; mean auto, from
-    % clock/2, is 1/(deg M_alt) like the default's)
-    findall(_{shape: S, mean: MJ, alt_bound: B, dir_bounds: DBJ, snapshot: Snap},
+clock_meta(cp(_, _, Classes, _, _), _{ classes: Cs, valid: true, armed_slot: AS }) :-
+    % delay: a state with a clock declared (rd_clock; mean auto, from
+    % clock/2, is 1/(deg M_alt) like the default's attempt gap)
+    findall(_{shape: S, mean: MJ, alt_bound: B, dir_bounds: DBJ, delay: Del},
             ( member(Cl, Classes), Cl = cl(S, M, B0), class_bound(B0, B), ( number(M) -> MJ = M ; MJ = null ),
-              ( M == default -> Snap = false ; Snap = true ),
+              ( M == default -> Del = false ; Del = true ),
               ( class_dirb(Cl, DB), DB \== none -> DBJ = DB ; DBJ = null ) ), Cs),
-    nb_getval(rd_ring_slot, RS), nb_getval(rd_last_slot, LS).
+    nb_getval(rd_armed_slot, AS).
 
 %% ---------------------------------------------------------------------------
 %% Time-dependent rates: eval_rate(e, t) (function 23) evaluates expression e

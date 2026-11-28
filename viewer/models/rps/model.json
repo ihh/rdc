@@ -1,5 +1,6 @@
 {
   "alt_bounds": [1.37, 1.37, 1.37, 1.37 ],
+  "bond_styles":null,
   "bound":1.37,
   "case_info": [
     {
@@ -90,14 +91,13 @@
     "total_worst_case_per_attempt":342,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":582, "per_tree_level":163, "snapshot_ring":0, "tree_levels_assumed":8},
+  "clock_cost": {"fixed":582, "per_tree_level":163, "tree_levels_assumed":8},
   "clocks": {
+    "armed_slot":0,
     "classes": [
-      {"alt_bound":0.0, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false},
-      {"alt_bound":2.72, "dir_bounds":null, "mean":null, "shape":1.0, "snapshot":false}
+      {"alt_bound":0.0, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":2.72, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0}
     ],
-    "last_slot":0,
-    "ring_slot":0,
     "valid":true
   },
   "colors": [
@@ -154,7 +154,7 @@
     "pair":"isotropic",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure"
   },
-  "module_bytes":18409,
+  "module_bytes":18417,
   "plan": {
     "analyser_bound":1.37,
     "cases":5,

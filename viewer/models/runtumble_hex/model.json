@@ -1,5 +1,6 @@
 {
   "alt_bounds": [0.0, 5.162857142857143 ],
+  "bond_styles":null,
   "bound":5.162857142857143,
   "case_info": [
     {
@@ -134,18 +135,20 @@
     "total_worst_case_per_attempt":347,
     "unit":"wasm instructions executed (static count)"
   },
-  "clock_cost": {"fixed":477, "per_tree_level":163, "snapshot_ring":0, "tree_levels_assumed":8},
+  "clock_cost": {"fixed":477, "per_tree_level":163, "tree_levels_assumed":8},
   "clocks": {
+    "armed_slot":0,
     "classes": [
       {
 	"alt_bound":0.0,
+	"delay":false,
 	"dir_bounds": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ],
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":5.162857142857143,
+	"delay":false,
 	"dir_bounds": [
 	  5.162857142857143,
 	  0.19142857142857142,
@@ -155,11 +158,11 @@
 	  0.19142857142857142
 	],
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":5.162857142857143,
+	"delay":false,
 	"dir_bounds": [
 	  0.19142857142857142,
 	  5.162857142857143,
@@ -169,11 +172,11 @@
 	  0.19142857142857142
 	],
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":5.162857142857143,
+	"delay":false,
 	"dir_bounds": [
 	  0.19142857142857142,
 	  0.19142857142857142,
@@ -183,11 +186,11 @@
 	  0.19142857142857142
 	],
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":5.162857142857143,
+	"delay":false,
 	"dir_bounds": [
 	  0.19142857142857142,
 	  0.19142857142857142,
@@ -197,11 +200,11 @@
 	  0.19142857142857142
 	],
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":5.162857142857143,
+	"delay":false,
 	"dir_bounds": [
 	  0.19142857142857142,
 	  0.19142857142857142,
@@ -211,11 +214,11 @@
 	  0.19142857142857142
 	],
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       },
       {
 	"alt_bound":5.162857142857143,
+	"delay":false,
 	"dir_bounds": [
 	  0.19142857142857142,
 	  0.19142857142857142,
@@ -225,12 +228,9 @@
 	  5.162857142857143
 	],
 	"mean":null,
-	"shape":1.0,
-	"snapshot":false
+	"shape":1.0
       }
     ],
-    "last_slot":0,
-    "ring_slot":0,
     "valid":true
   },
   "colors": [
@@ -293,7 +293,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":20913,
+  "module_bytes":20921,
   "plan": {
     "analyser_bound":30.877142857142857,
     "cases":7,
