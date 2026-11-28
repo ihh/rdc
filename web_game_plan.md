@@ -289,6 +289,53 @@ predicted cost before anyone runs it.
    catches what the estimates miss: structure mean field cannot see, and
    how hard players push their keys.
 
+## Pets: one interface for every agent (future)
+
+The system taking shape is a gym that runs on phones: players train
+virtual pets in shared worlds whose entities are told apart by how they
+behave more than by how they look. A pet is an agent terminal, playing by
+the same rules and keys as a person. For pets to move between worlds, and
+between owners, a network's shape must not depend on the world. So every
+agent has one fixed interface, and each world binds a subset of it; the
+rest is masked.
+
+**Actions: one fixed set of keys,** in a fixed order:
+
+- the four cursor keys;
+- typewriter keys: a to z, 0 to 9, space and enter (38);
+- four tool slots. Which kind of tool goes in which slot is left to
+  convention, as it develops.
+
+That is 46 logits. A world's keys map onto them by their browser codes
+(`key_code/2`): arrows to the cursor keys, single characters and space and
+enter to the typewriter keys, and a game's tools to slots by a declaration
+(say `tool_slot(N, Tool)`). A key outside the set is a compile error for a
+world that offers itself to agents. The logits of keys the world does not
+bind are masked out before sampling, and in training, so a pet never
+presses a key that does nothing and learns nothing from one.
+
+**Observation: one maximum frame.** The cell input is a fixed square, the
+largest view any world gives an agent (say radius 7, 15 by 15 cells, at the
+patch size of the atlas, 4 pixels), each cell its rendered tile and the
+visible and remembered flags. A world whose view is smaller fills the rest
+with zeros, which the visible flag already reads as unseen; a larger view
+is cropped to the frame, centred on the cursor. The side vector has fixed
+slots too: a maximum number of meters and of drive features, each with a
+mask bit, meters matched to slots by name (a convention, like tools).
+
+**Agents choose their own size within it.** A small network crops the
+frame to its own radius, and a large one pads it, so the frame is the
+exchange format and not a constraint on architecture. The interface
+signature then depends only on the frame, the patch size and the version of
+the key layout, and every pet fits every world that offers itself to
+agents, needing only fine-tuning for what it has not seen.
+
+**Memory.** If entities are told apart by behaviour, a pet must see them
+over time. Today's networks (convolutions and dense layers) see one frame
+per decision, and the remembered flag marks only cells seen before. Frames
+stacked over the last few decisions, or a small recurrent layer, would let
+a pet learn what a thing does, not only what it looks like.
+
 ## What the runtime must guarantee now
 
 So that both forms stay possible without a redesign:
