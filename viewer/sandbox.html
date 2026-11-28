@@ -29,7 +29,7 @@ body.painting canvas#grid{cursor:crosshair}
 /* overlays on the world */
 #hud{position:fixed;inset:0;pointer-events:none;font:700 12px/1.3 ui-monospace,Menlo,monospace;color:#fff;text-shadow:0 1px 2px #000}
 #hud .corner{position:absolute;padding:calc(10px + env(safe-area-inset-top)) 12px 10px}
-#hud .tl{top:0;left:0} #hud .tr{top:0;right:96px;text-align:right}
+#hud .tl{top:0;left:0} #hud .tr{top:0;right:184px;text-align:right}
 #hud .tl,#hud .tr{min-height:52px} #hud .bl{bottom:0;left:0} #hud .br{bottom:0;right:0;text-align:right}
 #hud b{font-size:18px;margin-left:4px}
 #hud-cursors i{position:absolute;box-sizing:border-box;border:2px solid #fff;border-radius:2px;box-shadow:0 0 6px #fff}
@@ -46,6 +46,12 @@ body.painting canvas#grid{cursor:crosshair}
 .pad button{background:var(--glass);border:1px solid #fff5;color:#fff;border-radius:8px;padding:0;font:700 16px/1 ui-monospace,Menlo,monospace;touch-action:none}
 .compass button{width:48px;height:48px}
 .pad button.down{background:#74e0c8cc;color:#06272a;border-color:#74e0c8}
+/* the zoom (body --zoom, 0 the map, 1 the player's view): the pads at half
+   strength far out; the brushes fade as the view closes in on the player */
+.pad{opacity:clamp(0.5, calc(0.5 + (var(--zoom, 1) - 0.15) * 1.1), 1);transition:opacity .2s}
+#tools .swatches{opacity:clamp(0, calc((0.85 - var(--zoom, 0)) * 3), 1);transition:opacity .2s}
+body.zoomed-in #tools .swatches{display:none}
+@media (max-width:640px){body.zoomed-in #tools{right:auto}}
 #chars{display:none}
 
 /* the toolbar: the move tool, then the brushes */
@@ -71,6 +77,7 @@ body.moving .swatch.on{border-color:#ffffff26}
 #corner{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));display:flex;gap:6px}
 #corner button{width:38px;height:38px;padding:0;display:grid;place-items:center;background:var(--glass);border-color:#fff3}
 #corner svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+#zoom-grid .hx{display:none} body.hex #zoom-grid .hx{display:inline} body.hex #zoom-grid .sq{display:none}
 #run svg .play{display:none} #run.paused svg .play{display:inline} #run.paused svg .pause{display:none}
 
 /* compile status, at the bottom centre while there is something to say */
@@ -146,6 +153,8 @@ input[type=range]{accent-color:var(--accent);width:110px}
 </div>
 
 <div id="corner">
+  <button id="zoom-map" title="Whole map" aria-label="Zoom out to the whole map"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button>
+  <button id="zoom-grid" title="Close up" aria-label="Zoom in to your player"><svg class="sq" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"/></svg><svg class="hx" viewBox="0 0 24 24"><path d="M12 3l4 2.3v4.6l-4 2.3-4-2.3V5.3zM8 9.9l-4 2.3v4.6l4 2.3 4-2.3M16 9.9l4 2.3v4.6l-4 2.3-4-2.3M12 12.2v4.6"/></svg></button>
   <button id="run" title="Pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path class="pause" d="M8 5v14M16 5v14"/><path class="play" d="M7 5l12 7-12 7z"/></svg></button>
   <button id="open" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="config"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 </div>

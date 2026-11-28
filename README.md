@@ -1547,6 +1547,21 @@ settings page over from the right, a scrolling list of collapsible
 sections: the world (new world, size), the picker of worlds, games and
 demos, the rule modules, the brush's settings and the saved worlds.
 
+A camera looks at the board. Its zoom runs from the whole map to the view
+around your player (`view/2`, else 7 cells each way), the scale moving
+geometrically between them; far out the board is drawn one pixel a cell,
+close in as tiles with icons and bonds, crossfading between 8 and 14 pixels
+a cell. By default it snaps: in to your player when it joins, slowly out to
+the map when it dies. The wheel and a two-finger pinch zoom by hand until
+the next of those, and the map and grid buttons (the grid square or hex,
+as the world is) jump all the way out and in. Midway, faint miniviews of
+the two ends show in the right corners. The brushes fade as the view
+closes in, and the key pads show at half strength far out. With the move
+tool, a drag pans and a tap sends your player there: the page presses the
+compass keys for it (through the game's key events, so replays keep them),
+toward the larger component of the displacement, until it arrives, stops
+moving for 1.5 s, or you press a key yourself.
+
 The bundled games and demos of `viewer/models/index.json` load from the
 picker under "Worlds, games and demos", or from a link (`#game=snake`):
 their prebuilt modules and, for a game, its scripts, with no compile. They

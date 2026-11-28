@@ -122,6 +122,7 @@ async function onResult(r) {
   buildPut(p.key, { wasm: copy, json: r.json, seconds: r.seconds, ids: p.ids });
   install(built, p.ids, p.key, p.world, `compiled in ${r.seconds.toFixed(1)} s (${wall.toFixed(1)} s in all)`);
 }
+const markWorld = () => document.body.classList.toggle('hex', !!(V.meta && V.meta.world && V.meta.world.shear === 2));
 function install(built, ids, key, world, how) {
   let cells = null, kept = '';
   if (world) {
@@ -130,7 +131,7 @@ function install(built, ids, key, world, how) {
     if (!cells) kept = '; the saved world has states these modules lack, so this is a new world';
   }
   current = { ids, key };
-  V.install(built, cells);
+  V.install(built, cells); markWorld();
   $('boot').hidden = true;
   const carried = world && world.name === '(carried over)';
   V.status(`${how}; ${built.meta.states.toLocaleString()} states${cells ? (carried ? '; world kept (New world places the new modules\' things)' : '; world restored') : kept}`);
@@ -149,7 +150,7 @@ async function playGame(name, world = null) {
   if (world) setSize(world.size);
   let restored = false;
   await V.play(e, meta => { const c = world ? cellsFor(world, meta) : null; restored = !!c; return c; });
-  current = { game: e.name, ids: [] };
+  current = { game: e.name, ids: [] }; markWorld();
   $('boot').hidden = true; $('game-pick').value = e.name;
   V.status(`${e.title}: ${V.meta.states.toLocaleString()} states${restored ? '; world restored' : ''}`);
   history.replaceState(null, '', '#game=' + encodeURIComponent(e.name));
@@ -275,19 +276,10 @@ function hashModules() {
 }
 
 // ---------------------------------------------------------------- the screen
-// The board fills the screen: the canvas is sized to fit the window, keeping
-// the drawing's aspect (the viewer changes the canvas's size with the world).
-let fitKey = '';
-function fit() {
-  const c = $('grid'), w = innerWidth, h = innerHeight, key = `${c.width}x${c.height}@${w}x${h}`;
-  if (key !== fitKey) {
-    fitKey = key;
-    const a = c.width / c.height, cw = Math.min(w, h * a);
-    c.style.width = Math.floor(cw) + 'px'; c.style.height = Math.floor(cw / a) + 'px'; c.style.aspectRatio = 'auto';
-  }
-  requestAnimationFrame(fit);
-}
-requestAnimationFrame(fit);
+// The board fills the screen; the viewer sizes the canvas to it and runs the
+// camera (zoom). The map and grid buttons jump all the way out and in.
+$('zoom-map').onclick = () => V.zoomTo('map');
+$('zoom-grid').onclick = () => V.zoomTo('grid');
 // The move tool (the default): touching the board does nothing; choosing a
 // brush leaves it, and the move button comes back to it.
 let moving = true;

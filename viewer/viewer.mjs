@@ -158,6 +158,7 @@ function reset() {
     canvas.style.aspectRatio = `${canvas.width} / ${canvas.height}`;
   }
   image = ctx.createImageData(S * N, N); pix = new Uint32Array(image.data.buffer);
+  if (SANDBOX) { tiles = true; zoomReset(); }
   const g = sim.grid(), mode = $('initmode').value;
   if (mode === 'init' && meta.init.length) for (let i = 0; i < g.length; i++) g[i] = sampleInit();
   else if (mode === 'uniform') for (let i = 0; i < g.length; i++) g[i] = randomState(meta.cell_type);
@@ -226,6 +227,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (spraying) spray(dt);
   if (game) {                           // game time: TICKS ticks per second of wall-clock time
+    if (SANDBOX) tapGo(now);
     if (running && !game.over) {
       const due = Math.floor((now - gameWall) / 1000 * TICKS);
       let n = 0;
@@ -292,7 +294,8 @@ function draw() {
     }
     if (counts) { const e = counts.get(c); if (e) e.n++; else counts.set(c, { n: 1, code: g[i] }); }
   }
-  if (tiles) drawTiles(); else ctx.putImageData(image, 0, 0);
+  if (SANDBOX) drawCamera(performance.now());
+  else if (tiles) drawTiles(); else ctx.putImageData(image, 0, 0);
   if (counts) renderLegend(counts, g.length);
 }
 
@@ -447,8 +450,14 @@ function drawBonds(code, x, y) {
   }
 }
 
-function drawTiles() {
+// view (the sandbox's camera): {rect: {x, y, w, h}, cq, cr, main}: the cells
+// around lattice point (cq, cr) at T pixels a cell, clipped to rect; main is
+// the board itself (it animates and maps the pointer), else a miniview.
+let tileAlpha = 1;
+function drawTiles(view = null) {
   const g = sim.grid(), sight = game && me !== null ? game.sightOf(me) : null, now = performance.now();
+  const main = !view || view.main;
+  if (view) { ctx.save(); ctx.beginPath(); ctx.rect(view.rect.x, view.rect.y, view.rect.w, view.rect.h); ctx.clip(); }
   const cursorSites = new Set(game && game.cursors ? game.cursors.map(c => c.site) : []);
   const z = hexTiles ? T * 0.78 : T - 4;
   // a state's icons at (x, y), all turned by a - (the first's angle) if a is given
@@ -472,7 +481,23 @@ function drawTiles() {
     }
     placed.set(i, [px, py, code, dim, dark]);
   };
-  if (V !== N || (game && game.viewBy.size)) {
+  if (view) {
+    const { x, y, w, h } = view.rect, cxp = x + w / 2, cyp = y + h / 2;
+    const iq = Math.floor(view.cq), ir = Math.floor(view.cr), fq = view.cq - iq, fr = view.cr - ir;
+    const base = offsetSiteV(0, iq, ir), [cx0, cy0] = screenVec(fq, fr), hx = w / (2 * T), hy = h / (2 * T);
+    if (main) tileView = { base, fq, fr, cx: cxp, cy: cyp };
+    const rows = Math.ceil((hy + 1) / (hexTiles ? SQ3 / 2 : 1)) + 1, cols = Math.ceil(hx) + rows + 2;
+    // (a board smaller than the view shows once: each site where it is
+    // nearest the centre)
+    const best = new Map();
+    for (let dr = -rows; dr <= rows; dr++) for (let dq = -cols; dq <= cols; dq++) {
+      const [sx, sy] = screenVec(dq, dr);
+      if (Math.abs(sx - cx0) > hx + 1 || Math.abs(sy - cy0) > hy + 1) continue;
+      const i = offsetSiteV(base, dq, dr), d = Math.hypot(sx - cx0, sy - cy0), b = best.get(i);
+      if (!b || d < b[2]) best.set(i, [cxp + (sx - cx0) * T, cyp + (sy - cy0) * T, d]);
+    }
+    for (const [i, [px, py]] of best) place(i, px, py);
+  } else if (V !== N || (game && game.viewBy.size)) {
     // a view: cells around the camera, at their screen offsets from it (this
     // terminal's cursor, or where it was last; watching, the first cursor)
     const t = game && me !== null ? game.terminal(me) : null;
@@ -496,24 +521,27 @@ function drawTiles() {
     }
   }
   // 2. moves and turns since the last frame
-  const visibleCodes = new Map();
-  for (const [i, p] of placed) if (!p[4] && !p[3]) visibleCodes.set(i, p[2]);
-  detectMoves(new Map([...placed].filter(([i, p]) => !p[4] && !p[3])), now);
-  prevCodes = visibleCodes;
+  if (main) {
+    const visibleCodes = new Map();
+    for (const [i, p] of placed) if (!p[4] && !p[3]) visibleCodes.set(i, p[2]);
+    detectMoves(new Map([...placed].filter(([i, p]) => !p[4] && !p[3])), now);
+    prevCodes = visibleCodes;
+  }
   // 3. cells, with the icons of cells an animation is arriving in left out
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!view) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   for (const [i, [px, py, code, dim, dark]] of placed) {
-    if (dark) { cellPath(px, py); ctx.fillStyle = '#000'; ctx.fill(); continue; }
-    ctx.globalAlpha = dim ? 0.35 : 1;
+    if (dark) { ctx.globalAlpha = tileAlpha; cellPath(px, py); ctx.fillStyle = '#000'; ctx.fill(); continue; }
+    ctx.globalAlpha = (dim ? 0.35 : 1) * tileAlpha;
     cellPath(px, py); ctx.fillStyle = css(rgbOf(code)); ctx.fill();
     if (bondLook) drawBonds(code, px, py);
     const ic = iconFor(code);
-    if (ic && !anims.has(i)) drawIcon(ic, px, py);
-    ctx.globalAlpha = 1;
-    if (cursorSites.has(i)) { cellPath(px, py); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke(); }
+    if (ic && (!main || !anims.has(i))) drawIcon(ic, px, py);
+    ctx.globalAlpha = tileAlpha;
+    if (cursorSites.has(i)) { cellPath(px, py); ctx.lineWidth = Math.max(2, T / 16); ctx.strokeStyle = '#fff'; ctx.stroke(); }
   }
+  ctx.globalAlpha = tileAlpha;
   // 4. the sliding and turning icons, on top
-  for (const [j, a] of anims) {
+  if (main) for (const [j, a] of anims) {
     const p = placed.get(j), ic = p && iconFor(p[2]);
     if (!p || !ic) { anims.delete(j); continue; }
     a.tx = p[0]; a.ty = p[1];             // the destination may have scrolled
@@ -521,6 +549,8 @@ function drawTiles() {
     drawIcon(ic, x, y, ang);
     if (done) anims.delete(j);
   }
+  ctx.globalAlpha = 1;
+  if (view) ctx.restore();
 }
 // The cell under canvas pixel (px, py) of a tile drawing, as [x, y].
 function tileCell(px, py) {
@@ -665,8 +695,8 @@ function spray(dt) {
 }
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 canvas.addEventListener('pointerdown', ev => {
+  if (SANDBOX && zoomPointerDown(ev)) return;                 // (a pinch, or the move tool's pan and tap)
   const s = site(ev); if (!s) return;
-  if (hooks.move && hooks.move() && !ev.shiftKey) return;     // (the sandbox's move tool: a touch paints nothing)
   if (ev.shiftKey) {
     if (box.pick(sim.grid()[s[1] * N + s[0]])) renderSwatches();
     return;
@@ -674,11 +704,12 @@ canvas.addEventListener('pointerdown', ev => {
   painting = true; spraying = $('tool').value === 'spray'; canvas.setPointerCapture(ev.pointerId); paint(ev);
 });
 canvas.addEventListener('pointermove', ev => {
+  if (SANDBOX && zoomPointerMove(ev)) return;
   const s = site(ev);
   if (s) { const code = sim.grid()[s[1] * N + s[0]]; $('inspect').textContent = `(${s[0]}, ${s[1]})  ${decode(meta.cell_type, code)}`; }
   if (painting) paint(ev);
 });
-const stop = () => { painting = false; spraying = false; sprayAt = null; };
+const stop = ev => { painting = false; spraying = false; sprayAt = null; if (SANDBOX && ev) zoomPointerUp(ev); };
 canvas.addEventListener('pointerup', stop);
 canvas.addEventListener('pointercancel', stop);
 
@@ -699,7 +730,7 @@ $('hud-msg-ok').onclick = () => { if (game && game.modalFor(me)) game.ack(me); }
 window.addEventListener('keydown', ev => {
   if (game && game.modalFor(me) && !game.over && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); game.ack(me); }
 });
-window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (!ev.repeat) game.keyDown(ev.key, me); } });
+window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (goal) releaseGoal(); if (!ev.repeat) game.keyDown(ev.key, me); } });
 window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); game.keyUp(ev.key, me); } });
 // On-screen keys for the character this page plays (its keys, from the
 // compiler: name, step, relative, moves, rules). Four keys whose steps are
@@ -743,7 +774,7 @@ function buildPads() {
   const button = (k, label) => {
     const code = game.g.keys.find(g => g.key === k.name).code, b = document.createElement('button');
     b.type = 'button'; b.setAttribute('aria-label', k.name); b.textContent = label;
-    const press = ev => { ev.preventDefault(); b.setPointerCapture(ev.pointerId); b.classList.add('down'); if (game && me !== null) game.keyDown(code, me); };
+    const press = ev => { ev.preventDefault(); b.setPointerCapture(ev.pointerId); b.classList.add('down'); if (goal) releaseGoal(); if (game && me !== null) game.keyDown(code, me); };
     const lift = () => { if (!b.classList.contains('down')) return; b.classList.remove('down'); if (game && me !== null) game.keyUp(code, me); };
     b.addEventListener('pointerdown', press);
     for (const e of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(e, lift);
@@ -1032,6 +1063,206 @@ $('repl-in').addEventListener('keydown', ev => {
   worker.postMessage({ id: 'q' + id, query: q });
 });
 
+// ---------------------------------------------------------------- the camera (sandbox)
+// The board fills the screen and a camera looks at it: a centre (cq, cr) in
+// lattice coordinates and z in [0, 1] between the whole map (z = 0) and the
+// view around this page's cursor (z = 1), the scale in pixels a cell moving
+// geometrically between them. Far out the board is drawn as one pixel a cell,
+// scaled; close in as tiles (icons, bonds), crossfading between 8 and 14
+// pixels a cell. By default z snaps: in to the cursor when one joins, slowly
+// out to the map when it dies; the wheel and a pinch set z by hand until the
+// next of those, and the map and grid buttons jump out and in. Between z =
+// 0.25 and 0.75 ghostly miniviews of the two ends show in the right corners.
+// The body's --zoom variable carries z for the page's overlays.
+const zoom = { z: 0, target: 0, tau: 180, panQ: 0, panR: 0, alive: false, t: 0 };
+const TILE0 = 8, TILE1 = 14;
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+let pixCanvas = null;
+function zoomReset() { Object.assign(zoom, { z: 0, target: 0, tau: 180, panQ: 0, panR: 0, alive: false }); goal = null; }
+function zoomTo(where) {
+  zoom.panQ = zoom.panR = 0;
+  if (where === 'map') Object.assign(zoom, { target: 0, tau: 220 }); else Object.assign(zoom, { target: 1, tau: 180 });
+}
+function sizeScreen() {
+  const dpr = window.devicePixelRatio || 1, W = Math.max(1, Math.floor(innerWidth * dpr)), H = Math.max(1, Math.floor(innerHeight * dpr));
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  if (canvas.style.width !== '100vw') { canvas.style.width = '100vw'; canvas.style.height = '100vh'; canvas.style.aspectRatio = 'auto'; }
+}
+// the view radius around the cursor (view/2, else 7) and the two scales
+function zoomScales(W, H) {
+  const R = game && me !== null ? (game.viewOf(me) ?? 7) : 7, m = Math.min(W, H);
+  const sMin = hexTiles ? Math.min(W / (N + 0.5), H / (N * SQ3 / 2)) : Math.min(W, H) / N;
+  return { sMin, sMax: Math.max(sMin * 2, m / (2 * R + 1)) };
+}
+const wrapD = (d) => ((d % N) + N + N / 2) % N - N / 2;
+function cursorPos(now) {
+  const t = game && me !== null ? game.terminal(me) : null;
+  const at = t ? (t.site >= 0 ? t.site : t.last) : undefined;
+  if (at === undefined || at < 0) return null;
+  const c = follow(at, now);
+  return { q: c.base % N + c.fq, r: Math.floor(c.base / N) + c.fr };
+}
+function drawPixels(rect, cq, cr, s) {
+  if (!pixCanvas) pixCanvas = document.createElement('canvas');
+  if (pixCanvas.width !== S * N || pixCanvas.height !== N) { pixCanvas.width = S * N; pixCanvas.height = N; }
+  pixCanvas.getContext('2d').putImageData(image, 0, 0);
+  const sx = s / S, sy = hexTiles ? s * SQ3 / 2 : s, Wt = N * s, Ht = N * sy;
+  const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+  const x0 = cx - (cq + (hexTiles ? cr / 2 : 0) + 0.5) * s, y0 = cy - (cr + 0.5) * sy;
+  ctx.save(); ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip(); ctx.imageSmoothingEnabled = false;
+  // (along an axis where the board is smaller than the view, one copy, the
+  // one centred; else every copy the view crosses)
+  const kc = Math.round((cx - x0 - Wt / 2) / Wt), lc = Math.round((cy - y0 - Ht / 2) / Ht);
+  const kx0 = Wt <= rect.w ? kc : Math.floor((rect.x - x0) / Wt), kx1 = Wt <= rect.w ? kc : Math.floor((rect.x + rect.w - x0) / Wt);
+  const ky0 = Ht <= rect.h ? lc : Math.floor((rect.y - y0) / Ht), ky1 = Ht <= rect.h ? lc : Math.floor((rect.y + rect.h - y0) / Ht);
+  for (let ky = ky0; ky <= ky1; ky++) for (let kx = kx0; kx <= kx1; kx++)
+    ctx.drawImage(pixCanvas, x0 + kx * Wt, y0 + ky * Ht, S * N * sx, Ht);
+  ctx.restore();
+}
+// screen position of site i under a camera
+function siteScreen(i, rect, cq, cr, s) {
+  const [dx, dy] = screenVec(wrapD(i % N - cq), wrapD(Math.floor(i / N) - cr));
+  return [rect.x + rect.w / 2 + dx * s, rect.y + rect.h / 2 + dy * s];
+}
+function drawCamera(now) {
+  sizeScreen();
+  const W = canvas.width, H = canvas.height, dt = Math.min(100, now - (zoom.t || now)); zoom.t = now;
+  // a cursor joined: zoom in; it died: zoom slowly out
+  const t = game && me !== null ? game.terminal(me) : null;
+  const alive = !!(t && t.site >= 0 && !t.over && !game.over);
+  if (alive !== zoom.alive) { zoom.alive = alive; zoom.panQ = zoom.panR = 0; Object.assign(zoom, alive ? { target: 1, tau: 180 } : { target: 0, tau: 800 }); if (!alive) releaseGoal(); }
+  zoom.z += (zoom.target - zoom.z) * (1 - Math.exp(-dt / zoom.tau));
+  if (Math.abs(zoom.target - zoom.z) < 1e-4) zoom.z = zoom.target;
+  const z = zoom.z, { sMin, sMax } = zoomScales(W, H), s = sMin * (sMax / sMin) ** z;
+  const mapQ = (N - 1) / 2 - (hexTiles ? (N - 1) / 4 : 0), mapR = (N - 1) / 2, cur = cursorPos(now);
+  const cq = mapQ + (cur ? z * wrapD(cur.q - mapQ) : 0) + zoom.panQ, cr = mapR + (cur ? z * wrapD(cur.r - mapR) : 0) + zoom.panR;
+  zoom.view = { cq, cr, s };
+  const rect = { x: 0, y: 0, w: W, h: H };
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  T = s;
+  const ta = smooth(TILE0, TILE1, s);
+  if (ta < 1) drawPixels(rect, cq, cr, s);
+  {
+    const iq = Math.floor(cq), ir = Math.floor(cr);
+    tileView = { base: offsetSiteV(0, iq, ir), fq: cq - iq, fr: cr - ir, cx: W / 2, cy: H / 2 };
+  }
+  if (ta > 0) { tileAlpha = ta; drawTiles({ rect, cq, cr, main: true }); tileAlpha = 1; }
+  else resetAnimation();
+  // cursors (far out, where tiles do not outline them) and the tap-to-go goal
+  if (ta < 1 && game) for (const c of game.cursors || []) {
+    const [x, y] = siteScreen(c.site, rect, cq, cr, s), w = Math.max(6, s);
+    ctx.globalAlpha = 1 - ta; ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.strokeRect(x - w / 2, y - w / 2, w, w); ctx.globalAlpha = 1;
+  }
+  if (goal) {
+    const [x, y] = siteScreen(goal.site, rect, cq, cr, s), w = Math.max(8, s * 0.7);
+    ctx.lineWidth = 2; ctx.strokeStyle = '#74e0c8'; ctx.beginPath(); ctx.arc(x, y, w / 2, 0, 2 * Math.PI); ctx.stroke();
+  }
+  // the ghostly miniviews of the two ends
+  const ghost = 0.6 * (1 - Math.abs(z - 0.5) / 0.25);
+  if (ghost > 0) {
+    const dpr = window.devicePixelRatio || 1, B = Math.round(0.26 * Math.min(W, H)), m = Math.round(12 * dpr);
+    const out = { x: W - B - m, y: Math.round(58 * dpr), w: B, h: B }, inn = { x: W - B - m, y: H - B - Math.round(190 * dpr), w: B, h: B };
+    ctx.globalAlpha = ghost;
+    for (const r of [out, inn]) { ctx.fillStyle = '#000'; ctx.fillRect(r.x, r.y, r.w, r.h); }
+    const so = hexTiles ? Math.min(B / (N + 0.5), B / (N * SQ3 / 2)) : B / N;
+    drawPixels(out, mapQ, mapR, so);
+    const R = game && me !== null ? (game.viewOf(me) ?? 7) : 7, si = B / (2 * R + 1);
+    T = si; tileAlpha = ghost;
+    drawTiles({ rect: inn, cq: cur ? cur.q : mapQ, cr: cur ? cur.r : mapR, main: false });
+    tileAlpha = 1; T = s;
+    ctx.globalAlpha = ghost; ctx.lineWidth = Math.max(1, dpr); ctx.strokeStyle = '#ffffff88';
+    for (const r of [out, inn]) ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    ctx.globalAlpha = 1;
+  }
+  document.body.style.setProperty('--zoom', z.toFixed(3));
+  document.body.classList.toggle('zoomed-in', z > 0.8);
+}
+
+// Tap-to-go (the sandbox's move tool): a tap on the board sets a goal, and
+// this page's player walks there, the page pressing the compass keys for it
+// (through the game's key events, so replays keep them): each frame it holds
+// the key of the larger component of the wrapped displacement. It stops on
+// arrival, when the player has not moved for 1.5 s, or at any key the person
+// presses.
+let goal = null;
+function compassCodes() {
+  const ch = game && me !== null ? game.g.characters.find(c => c.name === $('character').value) : null;
+  if (!ch) return null;
+  const keys = (ch.keys || []).filter(k => game.g.keys.some(g => g.key === k.name)), cs = compasses(keys)[0];
+  if (!cs) return null;
+  const by = {};
+  for (const { k } of cs) by[String(k.step)] = game.g.keys.find(g => g.key === k.name).code;
+  return by;
+}
+function releaseGoal() { if (goal && goal.held && game && me !== null) game.keyUp(goal.held, me); goal = null; }
+function setGoal(site) {
+  releaseGoal();
+  if (!game || me === null || hexTiles || !compassCodes()) return;
+  goal = { site, held: null, last: -1, since: performance.now() };
+}
+function tapGo(now) {
+  if (!goal) return;
+  const t = game && me !== null ? game.terminal(me) : null;
+  if (!t || t.site < 0) { releaseGoal(); return; }
+  if (t.site === goal.site) { releaseGoal(); return; }
+  if (t.site !== goal.last) { goal.last = t.site; goal.since = now; } else if (now - goal.since > 1500) { releaseGoal(); return; }
+  const [dq, dr] = game.relDelta(t.site, goal.site), codes = compassCodes();
+  if (!codes) { releaseGoal(); return; }
+  const slot = Math.abs(dq) >= Math.abs(dr) ? `${Math.sign(dq)},0` : `0,${Math.sign(dr)}`, code = codes[slot];
+  if (code && goal.held !== code) { if (goal.held) game.keyUp(goal.held, me); game.keyDown(code, me); goal.held = code; }
+}
+
+// Input on the board in the sandbox: the wheel and a two-finger pinch zoom;
+// with the move tool, a drag pans and a tap sets the tap-to-go goal.
+const touches = new Map();
+let drag = null, pinch = null;
+if (SANDBOX) {
+  canvas.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    zoom.z = Math.min(1, Math.max(0, zoom.z - ev.deltaY * 0.0015)); zoom.target = zoom.z;
+  }, { passive: false });
+}
+function zoomPointerDown(ev) {
+  touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (touches.size === 2) {
+    const [a, b] = [...touches.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: zoom.z }; drag = null; painting = false; spraying = false; sprayAt = null;
+    return true;
+  }
+  if (hooks.move && hooks.move() && !ev.shiftKey) {
+    drag = { x: ev.clientX, y: ev.clientY, q: zoom.panQ, r: zoom.panR, moved: false };
+    canvas.setPointerCapture(ev.pointerId);
+    return true;
+  }
+  return false;
+}
+function zoomPointerMove(ev) {
+  if (!touches.has(ev.pointerId)) return false;
+  touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (pinch && touches.size === 2) {
+    const [a, b] = [...touches.values()], W = canvas.width, H = canvas.height, { sMin, sMax } = zoomScales(W, H);
+    zoom.z = Math.min(1, Math.max(0, pinch.z + Math.log((Math.hypot(a.x - b.x, a.y - b.y) || 1) / pinch.d) / Math.log(sMax / sMin)));
+    zoom.target = zoom.z; return true;
+  }
+  if (drag) {
+    const dpr = canvas.width / canvas.getBoundingClientRect().width, s = zoom.view ? zoom.view.s : 1;
+    const dx = (ev.clientX - drag.x) * dpr / s, dy = (ev.clientY - drag.y) * dpr / s;
+    if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 6) drag.moved = true;
+    if (drag.moved) {
+      const dr = hexTiles ? dy / (SQ3 / 2) : dy, dq = hexTiles ? dx - dr / 2 : dx;
+      zoom.panQ = drag.q - dq; zoom.panR = drag.r - dr;
+    }
+    return true;
+  }
+  return false;
+}
+function zoomPointerUp(ev) {
+  touches.delete(ev.pointerId);
+  if (touches.size < 2) pinch = null;
+  if (drag && !drag.moved) { const sc = site(ev); if (sc) setGoal(sc[1] * N + sc[0]); }
+  drag = null;
+}
+
 // ---------------------------------------------------------------- sandbox mode
 // What viewer/sandbox.mjs uses: the running build and board, installing a
 // compiled module (with a saved world, or a new one from begin/0), and the
@@ -1072,6 +1303,9 @@ export const sandbox = {
   set label(f) { hooks.label = f; },
   set move(f) { hooks.move = f; },               // true: the move tool is on, and the board is not painted
   set picked(f) { hooks.picked = f; },           // a brush was chosen
+  zoomTo,                                        // 'map' (all the way out) or 'grid' (in to the cursor)
+  get zoom() { return { z: zoom.z, target: zoom.target, view: zoom.view, goal: goal && goal.site }; },
+  setGoal,
   status: edStatus, esc, css, rgbOf,
   rerenderSwatches() { renderSwatches(); },
 };
