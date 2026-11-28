@@ -149,9 +149,24 @@ test(piecewise_linear_recognized) :-
 test(time_rate_bound_is_static_rate) :-
     compile('models/test/seasonal.pl', _, ir(_,_,_,Bound,_), _), assertion(abs(Bound - 0.6) < 1e-12).
 
+% the reaction syntax (A + B => C + D @ R :- Body) means the r forms
+test(arrow_syntax_is_the_r_forms) :-
+    compile('models/test/arrow.pl', _, IR1, _), compile('models/test/arrow_ref.pl', _, IR2, _),
+    ir_wasm(IR1, W1, _), ir_wasm(IR2, W2, _), assertion(W1 == W2).
+test(arrow_chain_with_neighbor) :-
+    compile('models/test/arrow_chain.pl', _, IR1, _), compile('models/test/chain.pl', _, IR2, _),
+    ir_wasm(IR1, W1, _), ir_wasm(IR2, W2, _), assertion(W1 == W2).
+
 :- end_tests(semantics).
 
 :- begin_tests(rejections).
+
+test(arrow_no_rate)        :- rejects('models/test/reject_arrow_no_rate.pl', reaction_without_rate).
+test(arrow_rate_twice)     :- rejects('models/test/reject_arrow_rate_twice.pl', rate_given_twice).
+test(arrow_shape)          :- rejects('models/test/reject_arrow_reaction_shape.pl', reaction_shape).
+test(arrow_site_dir)       :- rejects('models/test/reject_arrow_site_dir.pl', qualifier_not_allowed).
+test(arrow_pair_tally)     :- rejects('models/test/reject_arrow_pair_tally.pl', qualifier_not_allowed).
+test(arrow_site_carry)     :- rejects('models/test/reject_arrow_site_carry.pl', qualifier_not_allowed).
 
 test(unbound_output)      :- rejects('models/test/reject_unbound_output.pl', unbound_output).
 test(illegal_output)      :- rejects('models/test/reject_illegal_output.pl', illegal_output_state).

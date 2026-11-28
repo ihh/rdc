@@ -346,15 +346,100 @@ read_source(File, Chain, Terms) :-
           Terms0, [], Terms).
 
 read_all(In, Terms) :-
-    read_term(In, T, [syntax_errors(error), term_position(P), variable_names(Names)]),
-    ( T == end_of_file -> Terms = []
+    read_term(In, T0, [syntax_errors(error), term_position(P), variable_names(Names), module(rd_syntax)]),
+    ( T0 == end_of_file -> Terms = []
     ; stream_position_data(line_count, P, Line),
-      ( T = (:- D) -> rd_error(directive_not_allowed, line(Line, D)) ; true ),
+      ( T0 = (:- D) -> rd_error(directive_not_allowed, line(Line, D)) ; true ),
+      reaction_clause(T0, Line, T),
       ( T = (H :- B) -> true ; H = T, B = true ),
       ( callable(H) -> true ; rd_error(clause_head_not_callable, line(Line, H)) ),
       Terms = [t(H,B,Line,Names)|Rest],
       read_all(In, Rest)
     ).
+
+%% Reaction syntax ----------------------------------------------------------
+%
+% A model file is read with two operators of its own (module rd_syntax):
+% @ (550, xfx), the rate, and => (1150, below :-), the reaction arrow.
+%
+%   A => C @ R.                    a site reaction, r(A, C, R)
+%   A => C @ R :- Body.            the same with conditions
+%   A => C :- Body.                the rate given by rate(R) in Body
+%   A + B => C + D @ R [:- Body].  a pair reaction, r(A, B, C, D, R), or
+%                                  r(A, B, C, D, R, Dir) when Body has dir(Dir)
+%
+% A rate is stated exactly once: @ R, or rate(R) somewhere in the body. A
+% plain Prolog reader rejects every form (an undeclared @, or => and :- at
+% one priority), so no reaction reads as an SSU rule (Head => Body). The
+% body's qualifiers are those of the r forms: dir and carry in a pair
+% reaction; tally, and carry on home ports, in a site reaction.
+:- op(550, xfx, rd_syntax:(@)).
+:- op(1150, xfx, rd_syntax:(=>)).
+
+% (written canonically: this file does not declare the two operators)
+reaction_clause(':-'('=>'(L, Rhs), Body), Line, Clause) :- !, reaction(L, Rhs, Body, Line, Clause).
+reaction_clause('=>'(L, Rhs), Line, Clause) :- !, reaction(L, Rhs, none, Line, Clause).
+reaction_clause(T, _, T).
+
+reaction(L, Rhs, Body0, Line, (Head :- Body)) :-
+    ( Rhs = '@'(Out, R) -> At = yes(R) ; Out = Rhs, At = no ),
+    ( Body0 == none -> Body1 = true ; Body1 = Body0 ),
+    rate_goals(Body1, RV, Body2, Found),
+    (   At = yes(R)
+    ->  ( Found == true -> rd_error(rate_given_twice, line(Line, 'a reaction states its rate once: @ R or rate(R)')) ; true ),
+        RV = R
+    ;   Found == true -> true
+    ;   rd_error(reaction_without_rate, line(Line, 'give the rate as @ R, or as rate(R) in the body'))
+    ),
+    (   L = (A + B)
+    ->  ( Out = (C + D) -> true ; rd_error(reaction_shape, line(Line, 'a pair reaction A + B => C + D needs two states on each side')) ),
+        dir_goal(Body2, Line, Dir, Body3),
+        check_qualifiers(pair, Body3, Line),
+        ( Dir == none -> Head = r(A, B, C, D, RV) ; Head = r(A, B, C, D, RV, Dir) ),
+        Body = Body3
+    ;   ( Out = (_ + _) -> rd_error(reaction_shape, line(Line, 'a site reaction A => C has one state on each side')) ; true ),
+        check_qualifiers(site, Body2, Line),
+        Head = r(L, Out, RV), Body = Body2
+    ).
+
+% each rate(E) in the body becomes RV = E; Found is true if there was one
+rate_goals(G, _, G, false) :- var(G), !.
+rate_goals(rate(E), RV, RV = E, true) :- !.
+rate_goals(G, RV, G1, Found) :-
+    member(G-F, [(X,Y)-',', (X;Y)-';', (X->Y)-'->', (X*->Y)-'*->']), !,
+    rate_goals(X, RV, X1, F1), rate_goals(Y, RV, Y1, F2),
+    G1 =.. [F, X1, Y1], ( (F1 == true ; F2 == true) -> Found = true ; Found = false ).
+rate_goals(\+ X, RV, \+ X1, Found) :- !, rate_goals(X, RV, X1, Found).
+rate_goals(G, _, G, false).
+
+% dir(Dir) among the body's top-level goals: the direction (r/6), removed;
+% none if absent (every direction, as r/5); elsewhere or twice, an error
+dir_goal(Body, Line, Dir, Rest) :-
+    rx_conj(Body, Gs),
+    partition([G]>>(nonvar(G), G = dir(_)), Gs, Ds, Others),
+    (   Ds == [] -> Dir = none
+    ;   Ds = [dir(Dir)] -> true
+    ;   rd_error(dir_twice, line(Line, 'a pair reaction has at most one dir(Dir)'))
+    ),
+    ( sub_term(X, Others), nonvar(X), X = dir(_) -> rd_error(dir_not_top_level, line(Line, 'dir(Dir) must be one of the body''s top-level goals')) ; true ),
+    rx_list(Others, Rest).
+rx_conj(G, [G]) :- var(G), !.
+rx_conj((X, Y), L) :- !, rx_conj(X, LX), rx_conj(Y, LY), append(LX, LY, L).
+rx_conj(true, []) :- !.
+rx_conj(G, [G]).
+rx_list([], true).
+rx_list([G], G) :- !.
+rx_list([G|Gs], (G, R)) :- rx_list(Gs, R).
+
+% the qualifiers each form allows
+check_qualifiers(pair, Body, Line) :-
+    ( sub_term(X, Body), nonvar(X), X = tally(_, _) -> rd_error(qualifier_not_allowed, line(Line, 'tally is for site reactions (A => C)')) ; true ).
+check_qualifiers(site, Body, Line) :-
+    ( sub_term(X, Body), nonvar(X), X = dir(_) -> rd_error(qualifier_not_allowed, line(Line, 'dir is for pair reactions (A + B => C + D)')) ; true ),
+    ( sub_term(X, Body), nonvar(X), X = carry(F, T), \+ ( home_side(F), home_side(T) )
+    -> rd_error(qualifier_not_allowed, line(Line, 'a site reaction carries home ports only: carry(home:P, home:Q)')) ; true ).
+home_side(V) :- var(V), !, fail.
+home_side(home:_).
 
 defined_preds(Terms, Preds) :-
     findall(F/A, (member(t(H,_,_,_), Terms), functor(H,F,A)), Ps0),
@@ -728,12 +813,15 @@ carry_ends([End|Es], M, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
     carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY),
     carry_ends(Es, M, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY).
 
-carry_side(S:P/End, S, P, [End]) :- !, carry_where(S).
-carry_side(S:P, S, P, all) :- !, carry_where(S).
-carry_side(X, _, _, _) :- rd_error(bad_carry, X-'home:Pair or neighbour:Pair (or Pair/in, Pair/out)').
+carry_side(S0:P/End, S, P, [End]) :- !, carry_where(S0), side_name(S0, S).
+carry_side(S0:P, S, P, all) :- !, carry_where(S0), side_name(S0, S).
+carry_side(X, _, _, _) :- rd_error(bad_carry, X-'home:Pair or neighbor:Pair (or Pair/in, Pair/out)').
+side_name(neighbor, neighbour) :- !.        % (the American spelling, as models write it)
+side_name(S, S).
 carry_where(home) :- !.
 carry_where(neighbour) :- !.
-carry_where(X) :- rd_error(bad_carry, X-'home or neighbour').
+carry_where(neighbor) :- !.
+carry_where(X) :- rd_error(bad_carry, X-'home or neighbor').
 side_state(home, A, _, A).
 side_state(neighbour, _, B, B).
 side_pos(home, _, _, 0, 0).
