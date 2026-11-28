@@ -88,8 +88,9 @@ not rewritten, since it still points at `B`.
 
 **The positions.** So that every cell a pair rule reads is among its
 arguments, `Bs` covers the pair's joint neighbourhood when `dir` is present:
-the cells next to `A` or `B` (12 cells on the Moore world when `B` is
-orthogonal to `A`, 14 when diagonal; 6 on the von Neumann world). Without
+the cells next to `A` or `B`, `A` and `B` included (12 cells on the Moore
+world when `B` is orthogonal to `A`, 14 when diagonal; 8 on the von Neumann
+world). Without
 `dir`, `Bs` is A's k neighbours. The extra cells cost nothing in the tables:
 a partner is read only when an outcome fires, never as part of a table key.
 
