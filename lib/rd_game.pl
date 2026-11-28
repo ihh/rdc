@@ -37,6 +37,8 @@ reward(Policy, Meter).                the meter whose gains reward the policy
 remove_cursor_if_unresponsive.        remove a cursor standing on a state that responds to no
                                       key, unless may_be_unresponsive(State) (it will recover)
 key_code(Key, Code).  key_latch(Key, Ms).   a key's browser name; how long a tap is latched
+key_repeat(Key, Delay, Repeat).            a held key latches again after Delay ms, then every
+                                           Repeat ms (inf: never); 0, 0 (the default): held is active
 
 Effects, in a script (a terminal's own only):
 write(X, Y, State)  place(T, X, Y)  remove_cursor(T)  gain(T, Meter, N)  all_gain(Meter, N)
@@ -410,17 +412,24 @@ default_code(space, " ").          default_code(enter, "Enter").
 % The keys read by key/2 in rates, in their order: each one's browser code
 % (key_code/2 or the default) and how long a tap stays latched if nothing
 % processes it (key_latch(Key, Ms), the first answer for the key, so a clause
-% with Key unbound sets a default; otherwise 250 ms).
+% with Key unbound sets a default; otherwise 250 ms), and how a held key
+% repeats (key_repeat(Key, Delay, Repeat) in ms, likewise; otherwise 0, 0: a
+% held key is active the whole time it is held).
 indicator_keys(Model, Names, Info) :-
     model_hclauses(Model, hclauses(HCs, _)),
     answers(Model, HCs, key_code(_, _), KCs),
     answers_open(Model, HCs, key_latch(_, _), Lats),
-    findall(_{ key: KS, code: Code, latch_ms: Ms },
+    answers_open(Model, HCs, key_repeat(_, _, _), Reps),
+    findall(_{ key: KS, code: Code, latch_ms: Ms, delay_ms: DJ, repeat_ms: RJ },
             ( member(K, Names), str(K, KS),
               ( key_code_of(KCs, K, Code) -> true ; rd_error(key_without_code, K-'name it with key_code(Key, Code)') ),
               ( member(key_latch(K1, Ms0), Lats), K1 = K -> true ; Ms0 = 250 ),
-              ( number(Ms0), Ms0 >= 0 -> Ms = Ms0 ; rd_error(bad_key_latch, key_latch(K, Ms0)) ) ),
+              ( number(Ms0), Ms0 >= 0 -> Ms = Ms0 ; rd_error(bad_key_latch, key_latch(K, Ms0)) ),
+              ( member(key_repeat(K2, D0, R0), Reps), K2 = K -> true ; D0 = 0, R0 = 0 ),
+              ( repeat_ms(D0, DJ), repeat_ms(R0, RJ) -> true ; rd_error(bad_key_repeat, key_repeat(K, D0, R0)-'times in ms, or inf') ) ),
             Info).
+% (inf, never, as the string "inf" in JSON)
+repeat_ms(X, J) :- ( X == inf -> J = "inf" ; number(X), X >= 0, J = X ).
 
 key_code_of(KCs, K, Code) :-
     (   member(key_code(K, C), KCs) -> atom_string(C, Code)

@@ -98,7 +98,23 @@ console.log(`indicators: idle wanders, a cursor without keys stays, a held key s
     for (let k = 0; k < 60; k++) game.tick();
     assert.equal(y(), 31, 'a tap: one step up');
     assert.equal(x(), x1);
-    console.log(`indicators (game layer): held right moved the player ${moved} cells in a second, release stops it, a tap is one step`);
+    // key_repeat/3: left latches on the press, after 300 ms, then every 100
+    // ms (at most 1 + 8 steps in a second held: each latch is taken by a
+    // step at rate 10, and a repeat that comes before the last latch was
+    // taken merges with it); held for 250 ms it steps once. Down never
+    // repeats.
+    assert.deepEqual(gm.indicators.info.map(x => [x.key, x.delay_ms, x.repeat_ms]),
+      [['down', 'inf', 'inf'], ['left', 300, 100], ['right', 0, 0], ['up', 0, 0]]);
+    const hold = (code, ticks) => { game.keyDown(code, id); for (let k = 0; k < ticks; k++) game.tick(); game.keyUp(code, id); for (let k = 0; k < 60; k++) game.tick(); };
+    let x2 = x(); hold('ArrowLeft', 15);
+    assert.equal(x2 - x(), 1, `left held for 250 ms: one step (${x2 - x()})`);
+    x2 = x(); hold('ArrowLeft', 60);
+    const reps = x2 - x();
+    assert.ok(reps >= 3 && reps <= 9, `left held for a second: ${reps} steps (at most 9)`);
+    const y2 = y(); hold('ArrowDown', 60);
+    assert.equal(y() - y2, 1, 'down held for a second: one step');
+    console.log(`indicators (game layer): held right moved the player ${moved} cells in a second, release stops it, a tap is one step; `
+      + `left with a 300 ms delay and 100 ms repeat stepped once when held 250 ms and ${reps} times in a second; down, never repeating, once`);
   }
 }
 

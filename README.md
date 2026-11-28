@@ -1121,7 +1121,12 @@ r(me, empty, empty, me, R, Dir) :- direction(Dir), swap,
 
 A key is active while held, or after a tap until the cell processes it (an
 outcome whose rate reads a key fires there, releasing every latch at the
-cell) or the latch expires (`key_latch(K, Ms)`, 250 ms by default). Each
+cell) or the latch expires (`key_latch(K, Ms)`, 250 ms by default). A
+held key is active the whole time it is held, unless it repeats like a
+keyboard: `key_repeat(K, Delay, Repeat)` (in ms, `inf` for never) makes it
+latch on the press, again once held for Delay, then every Repeat, and not
+be active in between; a Repeat of 0 makes it active from Delay on, so
+`key_repeat(K, 0, 0)`, the default, is a plain held key. Each
 site has a mask (cursor, keys held, keys latched) that the game layer writes
 before each slice and the kernel reads at an attempt's source site. Rates
 that read indicators are thinned against their bound with each indicator at

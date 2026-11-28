@@ -12,7 +12,7 @@ game_pred(begin/0). game_pred(happen/3). game_pred(paint/3). game_pred(world_siz
 game_pred(spectators/1).
 game_pred(character/2). game_pred(spawn/3). game_pred(agents/2).
 game_pred(remove_cursor_if_unresponsive/0). game_pred(may_be_unresponsive/1).
-game_pred(key_code/2). game_pred(key_latch/2).
+game_pred(key_code/2). game_pred(key_latch/2). game_pred(key_repeat/3).
 game_pred(drive/3). game_pred(reward/2).
 game_pred(policy_value/2). game_pred(learn/2).
 game_pred(meter/2). game_pred(show/4).

@@ -23,6 +23,8 @@ import { runScript, queryScript, statesTable, termText, sameEffects, Unsupported
 const SCRIPT_STEPS = { begin: 5000000, other: 500000 };
 
 export const TICKS = 60;              // game ticks per second of real time
+// a time in ms as game ticks ("inf": never; a time above 0 is at least a tick)
+const msTicks = ms => ms === 'inf' ? Infinity : ms > 0 ? Math.max(1, Math.round(ms * TICKS / 1000)) : 0;
 
 export class Game {
   constructor(sim, meta, box, play = null) {
@@ -42,7 +44,8 @@ export class Game {
     // key and idle indicators in rates: per key, its code, mask bits and
     // latch time in ticks (meta.indicators.info, in the kernel's key order)
     this.ind = meta.indicators && meta.indicators.info
-      ? meta.indicators.info.map((x, j) => ({ key: x.key, code: x.code, held: 1 << (j + 1), latch: 1 << (j + 16), ticks: Math.max(1, Math.round(x.latch_ms * TICKS / 1000)) }))
+      ? meta.indicators.info.map((x, j) => ({ key: x.key, code: x.code, held: 1 << (j + 1), latch: 1 << (j + 16), ticks: Math.max(1, Math.round(x.latch_ms * TICKS / 1000)),
+                                               delay: msTicks(x.delay_ms ?? 0), repeat: msTicks(x.repeat_ms ?? 0) }))
       : [];
     this.slots = meta.cursors ? meta.cursors.slots : 32;
     this.vmStates = statesTable(g.vm_states);           // (the interpreter reads cells as terms)
@@ -155,7 +158,7 @@ export class Game {
 
   doJoin(id, character, kind) {
     const ch = this.g.characters.find(c => c.name === character);
-    const t = { id, character, kind, site: -1, removed: false, over: null, meters: new Map(), down: new Set(), latched: new Map(), seen: new Map(), timers: [],
+    const t = { id, character, kind, site: -1, removed: false, over: null, meters: new Map(), down: new Set(), downAt: new Map(), repeats: new Map(), latched: new Map(), seen: new Map(), timers: [],
                 mem: new Map() };           // store/2 in its scripts: key -> the value's text
     for (const m of this.meterSpecs) if (m.kind === 'stock') t.meters.set(m.name, m.initial);
     this.terminals.push(t); this.byId.set(id, t);
@@ -333,7 +336,7 @@ export class Game {
       case 'press': case 'release': {   // the terminal's own keys (a tool driving its keyboard)
         const t = this.byId.get(e[1]), ik = this.ind.find(x => x.key === e[2]); if (!t || !ik) break;
         if (e[0] === 'release') t.down.delete(ik.code);
-        else if (!t.down.has(ik.code)) { t.down.add(ik.code); t.latched.set(ik.code, this.k + ik.ticks); }
+        else if (!t.down.has(ik.code)) { t.down.add(ik.code); t.downAt.set(ik.code, this.k); t.repeats.set(ik.code, 0); t.latched.set(ik.code, this.k + ik.ticks); }
         break;
       }
       case 'store': { const m = this.memOf(self); if (m) m.set(e[1], JSON.stringify(e[2])); break; }
@@ -508,11 +511,21 @@ export class Game {
     for (const t of this.terminals) if (t.site >= 0) t.last = t.site;
   }
   // a terminal's indicator mask: bit 0 (a cursor is here), its held keys
-  // (bit k + 1) and latched taps (bit k + 16, until processed or expired)
+  // (bit k + 1) and latched taps (bit k + 16, until processed or expired).
+  // A key with a repeat (key_repeat/3) is not active while held: it latches
+  // on the press, again once held for its delay, then every repeat; a repeat
+  // of 0 makes it active from the delay on (0, 0: active while held)
   maskOf(t) {
     let m = 1;
     for (const x of this.ind) {
-      if (t.down.has(x.code)) m |= x.held;
+      if (t.down.has(x.code)) {
+        const held = this.k - (t.downAt.get(x.code) ?? this.k);
+        if (x.repeat === 0) { if (held >= x.delay) m |= x.held; }
+        else if (held >= x.delay) {
+          const due = 1 + Math.floor((held - x.delay) / x.repeat);
+          if (due > (t.repeats.get(x.code) ?? 0)) { t.repeats.set(x.code, due); t.latched.set(x.code, this.k + x.ticks); }
+        }
+      }
       const until = t.latched.get(x.code);
       if (until !== undefined) { if (until > this.k) m |= x.latch; else t.latched.delete(x.code); }
     }
@@ -559,7 +572,7 @@ export class Game {
         case 'down': {
           const t = this.byId.get(ev[1]); if (!t || (this.modalFor(t.id))) break;
           if (!t.down.has(ev[2])) {
-            t.down.add(ev[2]);
+            t.down.add(ev[2]); t.downAt.set(ev[2], k); t.repeats.set(ev[2], 0);
             const ik = this.ind.find(x => x.code === ev[2]);
             if (ik) t.latched.set(ev[2], k + ik.ticks);    // a tap stays latched until processed or expired
           }
