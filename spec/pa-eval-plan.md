@@ -6,14 +6,14 @@ Plan only. Nothing here has been run. All file paths under
 ## Conventions used throughout
 
 rdc rates are per oriented bond. A rule `r(A, B, C, D, R)` fires at R on each
-ordered neighbour pair (A at site i, B at its neighbour), so:
+ordered neighbor pair (A at site i, B at its neighbor), so:
 
 * a one-cell event at per-cell rate X is `r(A, Y, C, Y, X/k)` for every Y,
   with k the degree of the world;
-* a contagion in which each A-neighbour converts a B cell at rate X (per
-  neighbour) is `r(A, B, A, C, X)`;
+* a contagion in which each A-neighbor converts a B cell at rate X (per
+  neighbor) is `r(A, B, A, C, X)`;
 * a birth in which a cell reproduces at per-cell rate f and places the
-  offspring on one of its k neighbours chosen uniformly is `r(A, B, A, A, f/k)`.
+  offspring on one of its k neighbors chosen uniformly is `r(A, B, A, A, f/k)`.
 
 `tools/meanfield.py` builds mean field as dp_s/dt = k Σ R p_A p_B (...), and the
 pair approximation with the closure q(x|A) = P[A,x]/p_A and the same k.
@@ -54,10 +54,10 @@ doi:10.1073/pnas.2211853120. PMID 37903268, PMCID PMC10636392. CC BY 4.0.
   fire on a square lattice and in continuous time." Simulated "via a Gillespie
   algorithm" on "N=100×100 (N=200×200 in Fig. 1) cells with periodic boundary
   conditions."
-* Neighbourhood: "The latter type of interaction occurs over each four nearest
+* Neighborhood: "The latter type of interaction occurs over each four nearest
   neighbor connections of the indicated type. For example, fire will spread
   into a given grass cell with a rate ρg for each burning neighbor."
-  So von Neumann, k = 4, per-neighbour additive rates.
+  So von Neumann, k = 4, per-neighbor additive rates.
 * States: "each lattice cell can be in one of four states", forest (F),
   grass (G), burning (B) and ash (A).
 * Transitions (Table 1, rates per year):
@@ -69,9 +69,9 @@ doi:10.1073/pnas.2211853120. PMID 37903268, PMCID PMC10636392. CC BY 4.0.
 | G→B (ignition) | per cell | φ ∈ [0, 2]×10⁻⁴ |
 | B→A (burn-out) | per cell | μ = 10⁶ |
 | A→G (regrowth) | per cell | λ = 5 |
-| GF→FF, AF→FF (short-range seeding) | per F neighbour | α = 3×10⁻² |
-| GB→BB (fire into grass) | per B neighbour | ρg = 9×10⁶ |
-| FB→BB (fire into forest) | per B neighbour | ρf = 1.11×10⁵ |
+| GF→FF, AF→FF (short-range seeding) | per F neighbor | α = 3×10⁻² |
+| GB→BB (fire into grass) | per B neighbor | ρg = 9×10⁶ |
+| FB→BB (fire into forest) | per B neighbor | ρf = 1.11×10⁵ |
 
 * Derived: "pg:=ρg/(ρg+μ)=0.9, pf:=ρf/(ρf+μ)=0.1" (Eq. 3).
 * Ignition is scaled with system size: "We take fire ignition rate ϕ∼1/N such
@@ -81,7 +81,7 @@ doi:10.1073/pnas.2211853120. PMID 37903268, PMCID PMC10636392. CC BY 4.0.
 
 ### Mapping to rdc
 
-Fits exactly: four states, every rate per cell or per neighbour additive,
+Fits exactly: four states, every rate per cell or per neighbor additive,
 k = 4, periodic square lattice.
 
 ```prolog
@@ -146,7 +146,7 @@ Problems to flag:
 * Saddle starting points used: φN = 0.257 and 1.32 (Fig. 2B), and the columns
   of Fig. 4 at φN = 0.257, 0.38, 1.32.
 * Forest aggregation: the simulated perimeter satisfies [FG] < 4[F](1−[F])
-  (Eq. 14), with [xy] counting neighbour pairs normalized by N (Eq. 18).
+  (Eq. 14), with [xy] counting neighbor pairs normalized by N (Eq. 18).
 * The mean-field comparison curves are in SI Appendix Figs. S2 and S3, which
   were not fetched; their values are UNVERIFIED.
 * The upper end of the bistable range is in Fig. 2A only as a plot; no number
@@ -196,7 +196,7 @@ from volume 72 and is UNVERIFIED.
 * Lattice ℤᵈ, simulated on "(ℤ mod L)ᵈ and N = Lᵈ sites", one cell per site.
   d = 2 is the case to use.
 * Types 0, 1, 2; type i has fitness (1+s)ⁱ. Each cell "reproduces at rate
-  equal to its fitness" and replaces one of its 2d nearest neighbours at
+  equal to its fitness" and replaces one of its 2d nearest neighbors at
   random with its offspring (Sect. 1, paraphrased).
 * Mutation i → i+1 at rate u_{i+1}; u_i = 0 for i ≥ 2.
 * Continuous time, exponential clocks (rates throughout; the words
@@ -218,7 +218,7 @@ s(0.01). u1(0.0). u2(0.0).             % mutation off for the closure test
 fit(t0, 1.0).
 fit(t1, F) :- s(S), F is 1 + S.
 fit(t2, F) :- s(S), F is (1 + S) ** 2.
-r(A, B, A, A, R) :- fit(A, F), cell(B), B \== A, R is F / 4.   % birth onto a random neighbour
+r(A, B, A, A, R) :- fit(A, F), cell(B), B \== A, R is F / 4.   % birth onto a random neighbor
 r(t0, Y, t1, Y, R) :- cell(Y), u1(U), R is U / 4.
 r(t1, Y, t2, Y, R) :- cell(Y), u2(U), R is U / 4.
 init(t0, 1). init(t1, 1).               % 50:50 random start for the closure test
@@ -311,15 +311,15 @@ whether v1 has the same parameters is UNVERIFIED.
   patches (at rate 1) stochastically and in continuous time", with
   exponential waiting times stated explicitly.
 * Contact process: "if r*=1, each patch has four neighbors (North, East, South
-  and West)", and a vacant site picks a neighbour at random. Colonization rate
-  is 1/Z* per occupied neighbour.
+  and West)", and a vacant site picks a neighbor at random. Colonization rate
+  is 1/Z* per occupied neighbor.
 * Ephemeral landscape: third state destroyed (−1). "All patches, regardless of
   state, are destroyed at rate e".
 * Niche constructor (NC) reactions (Fig. 1): 1→∅ at δ; 1→−1 at e;
   (−1)ₓ + 1ᵧ → ∅ₓ + 1ᵧ at c/Z; ∅ₓ + 1ᵧ → 1ₓ + 1ᵧ at (1−c)α/Z*.
   Mean field (Eqs. 4–5): ṗ₋ = e(1−p₋) − c p₊p₋;
   ṗ₊ = (1−c)α p₊(1−p₊−p₋) − p₊(δ+e).
-* Neighbourhoods: "We use a von Neumann neighborhood for colonization and
+* Neighborhoods: "We use a von Neumann neighborhood for colonization and
   construction." Colonization is fixed at ‖Z*‖ = 4; construction range r gives
   ‖Z‖ = 2r(r+1) (Eq. 9), a diamond of radius r.
 * Second strategy (exploiter): the plain contact process (c = 0) competing for
@@ -366,9 +366,9 @@ r(occ, dest, occ, vac, R) :- c(C), num_dirs(K), R is C / K.        % over the wh
 
 Vacant cells' one-cell events (destruction) are unaffected by the weights,
 since the hazard summed over directions is still rate · k. Flags: the
-pair closure assumes one neighbour set, and `rdmf.pl` classes the pair
+pair closure assumes one neighbor set, and `rdmf.pl` classes the pair
 approximation as approximate under `dir/3`; the closure for two nested
-neighbourhoods is not the standard one, so for r > 1 compare simulation
+neighborhoods is not the standard one, so for r > 1 compare simulation
 against mean field and treat the PA column as indicative. The paper's
 ‖Z‖ = ℒ case (global construction) is long-range and does not fit; it is the
 mean-field limit and needs no simulation.
@@ -447,7 +447,7 @@ PMCID PMC2855507. (Published online 28 October 2008.)
 ### Model (Sect. 2, paraphrased, with short quotes)
 
 * Square lattice wrapped into a torus; each node is linked to its k nearest
-  neighbours along each of the four axis directions, no diagonals, so
+  neighbors along each of the four axis directions, no diagonals, so
   K = 4k contacts, with k = 3 unless stated (K = 12).
 * Small-world rewiring: with probability p each link is rewired to an
   arbitrary node ("short cuts").
@@ -488,10 +488,10 @@ Infection is per-contact independent, so it is per-bond additive: per-step
 probability q becomes hazard β = −ln(1−q) per infectious contact per unit
 time (0.2231 for q = 0.2, 0.4463 for q = 0.36).
 
-The 12-neighbour neighbourhood is a custom world:
+The 12-neighbor neighborhood is a custom world:
 
 ```prolog
-% worlds/axial3.pl : 12 neighbours, 3 along each axis
+% worlds/axial3.pl : 12 neighbors, 3 along each axis
 neighbours([d(1,0), d(2,0), d(3,0), d(0,1), d(0,2), d(0,3),
             d(-1,0), d(-2,0), d(-3,0), d(0,-1), d(0,-2), d(0,-3)]).
 boundary(periodic, periodic).
@@ -521,8 +521,8 @@ at μ per step. Each outcome is a separate (C, D), so they are separate
 channels as rdc requires.
 
 Also run k = 4 (`vn`) and K = 8 (two per axis), since the paper uses K = 8 or
-12 and the closure's accuracy depends on k. The axial neighbourhood contains
-triangles (e.g. offsets (1,0) and (2,0) are neighbours of each other); the
+12 and the closure's accuracy depends on k. The axial neighborhood contains
+triangles (e.g. offsets (1,0) and (2,0) are neighbors of each other); the
 pair closure ignores them, which is an extra source of error at K = 8 and 12.
 
 ### What the paper reports that can be reproduced
@@ -549,7 +549,7 @@ results need p > 0.
 * Predictions: mean field (endemic point or oscillation), pair approximation
   trajectory (mean and half-range, as `meanfield.py` reports).
 * Expected failure: a lattice SIRS with long immunity is an excitable medium;
-  persistence on the lattice runs on travelling waves and spirals, which the
+  persistence on the lattice runs on traveling waves and spirals, which the
   homogeneous pair closure cannot represent. The closure may predict a stable
   endemic point where the lattice shows waves or extinction.
 
@@ -557,7 +557,7 @@ results need p > 0.
 
 Rates ≤ about 1 per cell plus β per bond: with K = 12 and β = 0.22,
 M ≈ 0.3 per bond; 4×10⁴ · 12 · 0.3 ≈ 1.4×10⁵ attempts per step; T = 2,000 is
-3×10⁸ attempts, about 8 s. The grid (2 settings × 3 neighbourhoods × 6 q ×
+3×10⁸ attempts, about 8 s. The grid (2 settings × 3 neighborhoods × 6 q ×
 2 sizes × 6 seeds ≈ 430 runs, ×4 for L = 400) is about 3 core-hours.
 
 ---
@@ -594,7 +594,7 @@ update order and temperatures is UNVERIFIED.
 
 ### Model as used for the plan
 
-Square lattice, k = 4, spins ±1, nearest-neighbour coupling K and field H,
+Square lattice, k = 4, spins ±1, nearest-neighbor coupling K and field H,
 single-spin-flip dynamics. In continuous time the flip rate of spin i is a
 function of the local field K Σ_j s_j + H, for example the heat-bath rate
 w = ½[1 − s_i tanh(K Σ_j s_j + H)] or the acceptance rule above. Protocol:
@@ -604,16 +604,16 @@ to m = 0.7.
 ### Mapping to rdc
 
 **Does not fit.** The flip rate depends nonlinearly on the sum over all four
-neighbours. A per-bond additive rate gives a flip rate linear in the number
-of unlike neighbours; with k = 4 a linear rate cannot satisfy detailed
-balance against exp(−ΔE) for all five neighbour configurations, and the
+neighbors. A per-bond additive rate gives a flip rate linear in the number
+of unlike neighbors; with k = 4 a linear rate cannot satisfy detailed
+balance against exp(−ΔE) for all five neighbor configurations, and the
 linear (noisy voter) dynamics has no ordering transition. Expanding the cell
-state to carry a neighbour count does not work either, because a flip would
-have to update four neighbours' counters at once and an rdc event changes two
+state to carry a neighbor count does not work either, because a flip would
+have to update four neighbors' counters at once and an rdc event changes two
 cells.
 
 **Closest encoding: a fast sequential probe** using `dir/3`. A cell that
-attempts a flip enters a probe state that reads its four neighbours one at a
+attempts a flip enters a probe state that reads its four neighbors one at a
 time, then flips with the probability for the accumulated sum:
 
 ```prolog
@@ -639,14 +639,14 @@ r(done(S, A), Y, sp(S), Y, R) :- cell(Y), fast(F), kk(K), hh(H),
 arithmetic needs checking against rdc's allowed builtins; `tanh` is not in the
 README's list of rate functions, so precompute the five weights as facts.)
 
-This is exact only as `fast` → ∞: neighbours can flip during a probe, the
+This is exact only as `fast` → ∞: neighbors can flip during a probe, the
 probe reads them at slightly different times, and the attempt-to-flip delay is
 a sum of exponentials. The error is of order 1/fast per attempt. Cost scales
 with `fast` through the global bound M. The pair closure in `meanfield.py`
 does not apply to this encoding in any useful sense (the probe states are
-artefacts). The alternative is to treat this model outside rdc: a 50-line
+artifacts). The alternative is to treat this model outside rdc: a 50-line
 reference simulator in the harness for the true dynamics, plus a dynamic pair
-closure for count-dependent rates (the other k−1 neighbours of a cell drawn
+closure for count-dependent rates (the other k−1 neighbors of a cell drawn
 from q(x|s), which makes the flip rate an expectation over a binomial). That
 closure is a small extension of `meanfield.py`, separate from this evaluation.
 
@@ -756,11 +756,11 @@ Total: roughly 25–30 core-hours, dominated by NC at r > 1 and the contact proc
   paper 3) are easy to get wrong; the shuffled control against mean field
   catches them, so every model runs it at one grid point.
 * **Model mismatch.** Paper 4 is synchronous with fixed durations and
-  shortcuts, paper 5 has neighbour-count rates; results for those are for the
-  closest rdc model, not the paper's model, and must be labelled so.
+  shortcuts, paper 5 has neighbor-count rates; results for those are for the
+  closest rdc model, not the paper's model, and must be labeled so.
 * **Unverified details.** bioRxiv v1 text (used the 2020 article), PNAS SI
   (Figs. S1–S3), the formula in Theorem 1 of paper 2, and everything in the
   body of paper 5. Numbers read from figures only are marked UNVERIFIED above.
-* **Neighbourhoods with triangles** (axial K = 8, 12; diamond r > 1) add
+* **Neighborhoods with triangles** (axial K = 8, 12; diamond r > 1) add
   closure error beyond the usual pair approximation, which confounds the
   comparison with k = 4.

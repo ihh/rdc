@@ -16,18 +16,18 @@ simulation extension, scoped here for a decision.
 
 ## Goal
 
-Let a model define *directed bonds* between neighbouring cells, so that
+Let a model define *directed bonds* between neighboring cells, so that
 chains of cells (polymers, doubly linked lists) keep their connectivity as
 their monomers move. The intended use is lattice models of nucleic acid
 folding kinetics in the style of `~/carnaval`. There, an RNA strand is a
 walk on the lattice where two bases may share a site only if they pair
 (the "two-tolerant" walk of the folding literature), and a monomer moves to
-a neighbouring site only if that site is still adjacent to both of its
+a neighboring site only if that site is still adjacent to both of its
 backbone partners.
 
 As elsewhere in rdc, the feature has a conceptual definition in Prolog,
 written with board reads and writes, which the pure Prolog simulator runs
-as the reference semantics. The compiler recognises it and implements it
+as the reference semantics. The compiler recognizes it and implements it
 in a form that runs fast.
 
 ## The idea in one paragraph
@@ -35,10 +35,10 @@ in a form that runs fast.
 A bond is a pair of pointers. Each end lives in a *port*, a field of a
 cell's state that holds a direction or `null`. Ports come in named pairs,
 one incoming and one outgoing (a monomer's `prev` and `next`), and two
-neighbouring cells are bonded when an outgoing port of one points at the
+neighboring cells are bonded when an outgoing port of one points at the
 other and an incoming port of the same type in the other points back. A reaction AB -> CD already
 rewrites both cells of its pair, so it can make, break and redirect any
-bond *between* home and neighbour by writing port fields, as models do
+bond *between* home and neighbor by writing port fields, as models do
 today. What it cannot do is move a cell that is bonded to a third cell: the
 third cell's pointer would go stale. The extension adds exactly that, with
 one primitive: carry a port's bond from one cell of the pair to the other.
@@ -103,7 +103,7 @@ where both pointers agree. A dangling pointer is no bond.
 
 ### Making and breaking bonds inside the pair: no new primitive
 
-Ports are fields, so a reaction makes a bond between home and neighbour by
+Ports are fields, so a reaction makes a bond between home and neighbor by
 writing C's out port as the reaction's direction and D's in port as its
 opposite. It breaks one by writing `null`. Reading a port's direction, or
 testing whether two ports line up or oppose, is ordinary unification on the
@@ -113,12 +113,12 @@ needs a reserved word.
 ### Moving a bond: one primitive, `carry/2`
 
 ```prolog
-carry(home:Pair0, neighbour:Pair1)          % both ends of the pair
-carry(home:Pair0/out, neighbour:Pair1/out)  % one end
+carry(home:Pair0, neighbor:Pair1)          % both ends of the pair
+carry(home:Pair0/out, neighbor:Pair1/out)  % one end
 ```
 
 Read it as: "the bonds at Pair0 of the home cell before the reaction are
-at Pair1 of the neighbour cell after it". The partner keeps its port, and its
+at Pair1 of the neighbor cell after it". The partner keeps its port, and its
 pointer is redirected to the cell that now holds the bond. When From and To
 are the same cell and the same port, the bond stays and nothing needs
 doing. `carry(home:p, home:q)` renames the port within a cell. The brief's
@@ -126,16 +126,16 @@ predicates are sugar over this one:
 
 | brief | rdc |
 | --- | --- |
-| `moves_outgoing_home_bonds` | `carry(home:P, neighbour:P)` for each out port P of A |
+| `moves_outgoing_home_bonds` | `carry(home:P, neighbor:P)` for each out port P of A |
 | `moves_incoming_home_bonds` | the same for each in port |
 | `moves_home_bonds` | both |
 | `keeps_*_home_bonds` | nothing (the ports pass through unchanged), or `carry(home:P, home:P)` to ask for the repair check below |
-| `*_target_bonds` | the same with `neighbour:` as the source |
+| `*_target_bonds` | the same with `neighbor:` as the source |
 | a named subset | `carry` on just those ports |
 | `equal_up_to_bond_dir_rotation/3` | not written by models (they leave the port fields of an output as variables and `carry` binds them); in the reference semantics it is the step under `carry` (below) |
 
 Conceptual definition, with reads and writes (r/6, move direction M from
-home at H to neighbour at N), for one end. Both `carry` and `release` are
+home at H to neighbor at N), for one end. Both `carry` and `release` are
 built on one lookup, `bond_partner/4`, which follows a port to the cell it
 names and reads that cell's state, whatever it holds. Whether that state
 points back is a separate test, ordinary Prolog over the `bond_dir/4`
@@ -223,7 +223,7 @@ name may change, since `release/2` is taken.
 `bond_dir/4` and `bond_type/2` or `bond_compatible/2` (declarations), `carry/2` and `release/1`
 (reaction goals, like `swap` and `gain/2`), and optionally sugar such as
 `moves_bonds(Type)`, which carries every port of that type from home to
-neighbour under the same names. Everything else is fields and unification.
+neighbor under the same names. Everything else is fields and unification.
 
 ## How it compiles
 
@@ -243,8 +243,8 @@ for each direction. A `carry` contributes to the outcome in two ways.
 2. **A partner fix-up**, carried in the outcome's program as gains and
    cursor moves already are (`rd_units`: one program per distinct list of
    effects). When the outcome fires, for each carried port:
-   - the partner's site is the home or neighbour site plus D0 (the
-     neighbour-index table the kernels already use);
+   - the partner's site is the home or neighbor site plus D0 (the
+     neighbor-index table the kernels already use);
    - read the partner's state, find its alternative from the tag, and find
      the matching port of the opposite end and same type whose direction
      points back (a small table per bond type and alternative: port offsets
@@ -258,7 +258,7 @@ for each direction. A `carry` contributes to the outcome in two ways.
      update it, as they do for the pair.
 
 **Stretched bonds** are rejected at runtime, not in the table. Testing D0 -
-M against the neighbour set is one lookup. Rejecting an outcome after
+M against the neighbor set is one lookup. Rejecting an outcome after
 selecting it amounts to thinning with acceptance 0 or 1, which is exact
 under the uniformized and clocked kernels: the event becomes a null event,
 as if its rate were zero in that configuration. The direct kernel's pair
@@ -285,9 +285,9 @@ attempts.
 
 What the extension does not give: rates that depend on the partners'
 states. In carnaval the energy of a move depends on stacking with
-neighbouring pairs, and stacking is out of scope here. Within this proposal a move's rate can depend on A and
+neighboring pairs, and stacking is out of scope here. Within this proposal a move's rate can depend on A and
 B (including whether A is a paired site), and site reactions can tally
-neighbour states (`tally/2`), but a pair reaction cannot read a bonded
+neighbor states (`tally/2`), but a pair reaction cannot read a bonded
 partner's base. A Metropolis rule that needs the partner's state would need
 rates that read third cells, a larger change that touches every kernel's
 bound computation. This is the main limit for nucleic acid kinetics, and a
@@ -316,7 +316,7 @@ to the same bytes.
 ## What it costs at runtime
 
 An outcome without carries costs what it does now. An outcome with c
-carried ports adds, per port, a neighbour lookup, a state read, a tag
+carried ports adds, per port, a neighbor lookup, a state read, a tag
 decode, a port scan over at most a few ports, a field write and a change
 mark. That is a few tens of instructions, plus the event-driven kernels'
 update for the partner site. A monomer has two ports, so a move costs
@@ -358,15 +358,15 @@ an `anti` one.
 ### What the designation buys
 
 * **Hairpin stems are legal.** With i paired with j in cell p and i+1 with
-  j-1 in the neighbouring cell q, p has a `par` out to q and an `anti` in
+  j-1 in the neighboring cell q, p has a `par` out to q and an `anti` in
   from q. Those are different kinds, so the rule below allows them, though
   both strands are one molecule.
 * **Next-but-one pairing is caught by a cell-level rule:** *no cell has an
-  in and an out of the same kind pointing to the same neighbour.* If i
+  in and an out of the same kind pointing to the same neighbor.* If i
   pairs with i+2, the base i+1 between them points its in and its out at
   the same cell, with one port pair. That holds whether i+1 is single or
   itself paired.
-* **Neighbouring paired cells agree.** Since `par` meets only `par` (or a
+* **Neighboring paired cells agree.** Since `par` meets only `par` (or a
   single base) and `anti` only `anti`, a bond between two paired cells
   carries the designation across. Along a stem, the parallel strand is the
   same strand in every cell, and single bases let it change between
@@ -378,7 +378,7 @@ an `anti` one.
 ### Parallel stacking needs its own rule
 
 If i pairs with j in p and i+1 with j+1 in q, the forced designations make
-p's `par` out and `anti` out point at the same neighbour, and q's two ins
+p's `par` out and `anti` out point at the same neighbor, and q's two ins
 point back. The rule above sees no in and out of one kind there. Parallel
 stacking therefore needs a second cell-level rule: *a cell's `par` and
 `anti` outs never point the same way, nor do its ins.* An antiparallel
@@ -389,19 +389,19 @@ toward the next cell.
 
 The designation flips between the two bases of a cell and is kept along
 any bond between paired cells. A loop of bases alternating bonds and
-pairs can therefore be labelled only if it contains an even number of
+pairs can therefore be labeled only if it contains an even number of
 pairs. That number equals the number of steps between cells around the
 loop. On the square grid every closed walk has an even number of steps,
-so a labelling always exists. On hex or diagonal worlds a three-cell loop
+so a labeling always exists. On hex or diagonal worlds a three-cell loop
 exists, and a stacked three-way junction with no unpaired bases between
-its helices has no labelling. That structure is then unrepresentable on
+its helices has no labeling. That structure is then unrepresentable on
 those worlds, which is a real limit, but only there.
 
 ### Pair formation reads the partners
 
 When base u is joined by another base to make a pair, u's port pair
 changes from `single` to `par` or `anti` without moving. If u is bonded to
-a paired neighbour w, only one choice keeps the bond valid, and that
+a paired neighbor w, only one choice keeps the bond valid, and that
 depends on w's designation, which is a third cell. So bonds that stay in
 place but change kind need the fix-up path's partner check: a read with no
 write, and the reaction does not fire if a bond would break. A model writes
@@ -415,7 +415,7 @@ compatible with everything, so that direction never fails).
 | carnaval rule (`cell.h:128-144`) | here |
 | --- | --- |
 | no pairing with the next base | impossible: a bond joins two different cells |
-| no pairing with next-but-one | no cell has an in and an out of one kind to the same neighbour |
+| no pairing with next-but-one | no cell has an in and an out of one kind to the same neighbor |
 | no pairing with next-but-two | impossible on the square grid; not caught on hex or diagonal worlds |
 | no parallel stacking | a cell's `par` and `anti` outs never point the same way, nor its ins |
 | stacking energy | out of scope (it needs rates that read partner cells) |
@@ -424,7 +424,7 @@ All of these are rules on one cell's state, written in `cell/1`. A
 reaction's own two output states are checked when it is compiled. The
 fix-up is the one way a state can change at runtime from outside its
 pair, so it checks the partner's new state against the bitmap of legal
-states: a base joining a pair cell can otherwise leave its old neighbour
+states: a base joining a pair cell can otherwise leave its old neighbor
 pointing in and out the same way. With these checks, every rule holds at
 every step.
 
@@ -453,10 +453,10 @@ Each uses only ports, ordinary writes inside a reaction's pair, and
 * **Internal insertion and deletion**, a birth-death process close to
   TKF91 (no insertions at the ends). Insertion, U-W to U-V-W: a reaction
   of U with an empty cell beside both creates V there, moves the out end of
-  the U-W bond to V (`carry(home:b/out, neighbour:b/out)`; the fix-up
-  redirects W, and the stretch rule needs W to be V's neighbour), and bonds
+  the U-W bond to V (`carry(home:b/out, neighbor:b/out)`; the fix-up
+  redirects W, and the stretch rule needs W to be V's neighbor), and bonds
   U to V. Deletion, the reverse: a reaction of V with U moves the V-W
-  bond's out end to U and empties V's cell (U and W must be neighbours).
+  bond's out end to U and empties V's cell (U and W must be neighbors).
 * **A diamond builder.** A builder state carries the growing end and a
   step counter: from the seed it steps NW, NE and SE, laying a monomer at
   each, then SW, closing the loop with a bond to the seed: a loop of four
@@ -475,7 +475,7 @@ the price of turning off the direct kernel for these models.
 
 **Feasible?** Yes. Each piece has a precedent in the compiler: effects
 carried in outcome programs (gains, cursor moves), copies of input fields
-into outputs, neighbour tables, and changed-site marking in the
+into outputs, neighbor tables, and changed-site marking in the
 event-driven kernels. The new code is the direction-copy lookup and the
 partner fix-up in `rd_codegen`.
 
@@ -490,7 +490,7 @@ fix-up and the conformance tests as the largest items.
   resolve conflicts.
 - Ports in site reactions (no movement) make sense only for `release/1`.
 - Hex worlds work unchanged (offsets are axial, and D0 - M is checked
-  against the world's neighbour list). Worlds with diagonal neighbours make
+  against the world's neighbor list). Worlds with diagonal neighbors make
   the two-tolerant walk closer to carnaval's cubic lattice with diagonal
   steps.
 

@@ -95,10 +95,10 @@ in the current `models/` tree.
 
 ```prolog
 action(Name, Dir, A, B, C, D, Move) :- Body.     % Move: stay | follow
-place(Name, Dir, Particle).                      % a placement into the neighbour
+place(Name, Dir, Particle).                      % a placement into the neighbor
 ```
 
-An action is a rewrite of an ordered neighbour pair, in the same terms as `r/5`
+An action is a rewrite of an ordered neighbor pair, in the same terms as `r/5`
 with no rate. `Dir` is the direction from `A`'s site to `B`'s. `Move` matters
 only when a player applies the action: `stay` leaves the cursor at `A`'s site
 and `follow` moves it to `B`'s. The first answer in clause order wins, the
@@ -110,7 +110,7 @@ action(turn(D), D, h(_, T), X, h(D, T), X, stay) :- direction(D), direction(T), 
 action(glide(D), D, A, B, A, B, follow) :- cell(A), cell(B).    % a free crosshair: moves, writes nothing
 ```
 
-`place/3` is a radius-0 brush placement at the neighbour. It applies only if
+`place/3` is a radius-0 brush placement at the neighbor. It applies only if
 `overwrites(Particle, Old)` holds and the particle's `supply/3` stock is at
 least 1, exactly as `ToolBox.place` does now:
 
@@ -203,7 +203,7 @@ key(K, step, D, all([latest([up, down, left, right]), repeat(180, 90)])) :- key_
 ```
 
 When a binding fires, the layer takes the cursor's site `i` with state `A` and
-the neighbour `j` in direction `Dir` with state `B`. It writes `(C, D)` through
+the neighbor `j` in direction `Dir` with state `B`. It writes `(C, D)` through
 `ToolBox` and moves the cursor by `Move`. With no matching clause, nothing
 happens and the press is spent. All bindings whose guards hold fire in clause
 order within one tick, and each reads the board left by the previous one with no
@@ -338,7 +338,7 @@ with through ordinary rules. A crosshair points at whatever is there.
 The seventh argument of `action/7` says which:
 
 ```prolog
-action(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player), follow).   % ends at the neighbour
+action(go(D), D, c(G, player), c(H, none), c(G, none), c(H, player), follow).   % ends at the neighbor
 action(go(D), D, c(G, player), c(H, box),  c(G, wait(D)), c(H, imp(D)), stay).  % ends where it was
 ```
 
@@ -629,7 +629,7 @@ rates, optionally weighted by the state of `B` through `npc_rate/4`.
 | Lemmings | many independent walkers with local rules | side world; each walker is an NPC on a `step` action with a heading; the cursor glides and assigns a job with an action on the walker under it |
 | The Powder Toy | the genre is cellular reaction rules | `r/5` plus the painting tools; no game layer needed |
 | Pipe Dream | flow advances along placed pieces | pipe states with port sets; the fluid front moves when ports match; a gliding cursor places pieces with `place/3` |
-| Q*bert | hopping recolours the cell landed on | hex world; a `hop` action with `follow` recolours the destination; hopping enemies are NPCs on the same `hop` action |
+| Q*bert | hopping recolors the cell landed on | hex world; a `hop` action with `follow` recolors the destination; hopping enemies are NPCs on the same `hop` action |
 | Lode Runner | digging and refilling holes are local | side world; `action(dig, D, P, brick, P, hole(K), stay)` with a clocked countdown; guards are NPCs on the player's movement actions, with `npc_rate/4` higher toward a rising scent field |
 | Gauntlet | swarms and generators with local pursuit | generators emit monsters at a rate; monsters use the player's `step` action through `npc_rate/4` weighted by scent; contact receipts drain a health meter |
 
@@ -647,7 +647,7 @@ rates, optionally weighted by the state of `B` through `npc_rate/4`.
 | Centipede | a chain of segments follows its head | retraction-token chain (section 7.2), where the head's `step` is an `npc_rate` action; a hit splits the chain by turning the next segment into a new head |
 | Dig Dug | the digger reshapes terrain | movement writes tunnel behind it with `follow`; the pump is `place/3` of a short directed particle that adds to an enemy's inflation counter |
 | Missile Command | the crosshair is off the board | a gliding cursor; a click is `place/3` of an explosion state from a `supply/3` stock, which spreads for a fixed number of generations |
-| Minesweeper | numbers read eight neighbours | counts computed once at level load and stored in the state; revealing a zero cell starts a spreading wave |
+| Minesweeper | numbers read eight neighbors | counts computed once at level load and stored in the state; revealing a zero cell starts a spreading wave |
 | Qix | claiming an area needs a flood fill | when the line closes, a wave spreads from the enemy's cell marking its region, and a timed sweep claims unmarked cells |
 | Rogue | the world waits for the player | turn pacing: each accepted action runs a fixed simulated span, so monsters take on average their `npc_rate` times that span in moves; field of view needs the ray query of section 7.5 |
 | SimCity | buildings are multi-tile, influence is global | demand and pollution are diffusing fields; multi-tile buildings are stamped by the layer and then behave as separate cells |
@@ -759,7 +759,7 @@ c = 0, so standard Sokoban is exact.
 **Measured against an exact three-cell reference, with the cursor.** On 200
 random 12×12 boards with 300 random keys each, there were 60,000 keys and 8,767
 attempted pushes, 2,905 of them into a free cell. After every key the board
-matched the reference, and the cursor equalled the reference player position.
+matched the reference, and the cursor equaled the reference player position.
 `follows/2` moved the cursor 2,905 times, once per successful push, and never
 reported a lost or ambiguous search outside a pending push. Settling took a mean
 0.050 time units and at most 0.28, polling every 0.02.
@@ -834,7 +834,7 @@ the tail's step is a separate cursor's action. NPC snakes use the next encoding.
 Here the head's step is spontaneous, so it can be written as
 `npc_rate(step, h(_, _), 10.0)` on an action that emits a retraction token. The
 token runs to the tail, and eating emits none. Segments store pointers toward
-the head and the tail, because a rule cannot otherwise tell which neighbour is
+the head and the tail, because a rule cannot otherwise tell which neighbor is
 next along the body. The expanded `r/5`:
 
 ```prolog
@@ -924,7 +924,7 @@ Setting `rate = 1 / (deg * Mean)` makes each clock tick fire with probability 1,
 so a bullet's speed is `1 / Mean`, and its timing spread is set by the shape. Over
 4,000 runs a bullet made a mean 39.55 hops by t = 2, with sd 1.592. The renewal
 approximations are 39.53 and 1.581. In a separate test (50 boards, 6,000 ticks,
-9,452 enemies destroyed), the score from harvested receipts equalled the number
+9,452 enemies destroyed), the score from harvested receipts equaled the number
 of enemies lost on every tick. Firing through `place/3`, `overwrites/2` and
 `supply/3` was not run. Enemies that shoot back are NPCs with
 `npc_rate(fire, ...)` on a `place`-style action, which would expand to an `r/5`
@@ -940,7 +940,7 @@ layer state.
 | Lane or row shift | same | `shift(Row, Dir)`, a special case of `sweep` that is much cheaper; cursors and control bits in the row move with it |
 | Scrolling | the world is a fixed torus | `camera(Cursor)` for display. Forced scrolling keeps the world fixed and rewrites the row at the seam as the camera passes it, O(width) per scrolled row |
 | Exact global synchrony | the kernels are event-driven | `sweep` is the only route, and a game that needs it everywhere gets little from the kernel |
-| Long-range line of sight | rules see one neighbour | for the player: a layer query `ray(Dir, Range, Pattern)` as a guard. For NPCs: a fast directed "sight" particle, with latency proportional to distance |
+| Long-range line of sight | rules see one neighbor | for the player: a layer query `ray(Dir, Range, Pattern)` as a guard. For NPCs: a fast directed "sight" particle, with latency proportional to distance |
 | Connected-component or run-length tests | non-local | a layer query at tick boundaries, or a marking wave as in Qix |
 | Sub-cell continuous physics | states are discrete and sites are fixed | outside the scope of this layer |
 

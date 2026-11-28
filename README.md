@@ -1,7 +1,8 @@
 # rdc: a Prolog-to-WebAssembly compiler for stochastic lattice reactions
 
 `rdc` compiles a pure Prolog description of a reaction-diffusion cellular
-automaton (legal cell states in `cell/1`, local reactions in `r/5`) into a
+automaton (legal cell states in `cell/1`, local reactions written
+`A + B => C + D @ Rate`) into a
 self-contained WebAssembly module that simulates the continuous-time jump
 process exactly, by uniformization. It implements the factored, A-specialized,
 resource-certified pipeline proposed in `../local_worlds_research_report_updated.md`
@@ -63,16 +64,18 @@ A model is an ordinary Prolog file. Nothing in it is executed until every
 clause has been checked; directives are rejected.
 
 * `cell(T)` defines the finite set of legal cell states (ground terms of any shape).
-* `r(A, B, C, D, Rate) :- Body.` is a reaction: an ordered neighbour pair in
+* `A + B => C + D @ Rate :- Body.` is a reaction: an ordered neighbor pair in
   states `(A,B)` changes atomically to `(C,D)` with hazard `Rate`. `Rate` may be
   a number, an arithmetic expression over body variables, or an atom `N`
-  looked up as `rate(N, R)`.
-* `r(A, B, C, D, Rate, Dir) :- Body.` is a reaction on the bonds in direction
-  `Dir` only, with hazard `Rate` on each: a cell acts toward its heading, or
-  falls faster than it slides. See "Directions and topology" below.
+  looked up as `rate(N, R)`. "Writing reactions" below gives the full syntax.
+* `A + B => C + D @ Rate :- dir(Dir), Body.` is a reaction on the bonds in
+  direction `Dir` only, with hazard `Rate` on each: a cell acts toward its
+  heading, or falls faster than it slides. See "Worlds and directions" below.
+* `A => C @ Rate :- Body.` is a site reaction: a single cell changes from A to
+  C. See "Site reactions" below.
 * `clock(Cell, Shape)` or `clock(Cell, Shape, Mean)` (optional) gives cells a
   gamma-distributed waiting time between attempts. See "Per-cell clocks" below.
-* `color(Cell, Color)` (optional) gives the viewer's colour for a state:
+* `color(Cell, Color)` (optional) gives the viewer's color for a state:
   `'#rrggbb'` or `rgb(R,G,B)`, first matching clause wins. It is compiled like
   a one-cell rule, tabulated over only the fields its body reads.
 * `init(Cell, Weight)` (optional, finite and ground) weights random initial states.
@@ -87,6 +90,48 @@ clause has been checked; directives are rejected.
   `min_list/2`, type tests, `functor/3`, `arg/3`, `=../2`. Anything else (assert,
   I/O, cut) is rejected.
 
+### Writing reactions
+
+A model file is read with two operators of its own: `@` (priority 550, xfx)
+gives the rate, and `=>` (priority 1150, xfx, just below `:-`) is the
+reaction arrow. A reaction takes one of five forms:
+
+```prolog
+A => C @ R.                      % a site reaction: one cell, A to C
+A => C @ R :- Body.              % with conditions
+A => C :- Body.                  % the rate given by rate(R) somewhere in Body
+A + B => C + D @ R.              % a pair reaction, in every direction
+A + B => C + D @ R :- Body.      % with conditions; dir(Dir) in Body names the direction
+```
+
+The rate is stated exactly once, either as `@ R` or as `rate(R)` in the body;
+`rate(R)` may appear in any branch of a disjunction, so each branch can set
+its own rate.
+
+A pair reaction without `dir/1` applies in every direction at the same rate.
+With `dir(Dir)` as a top-level goal of its body (at most once) it applies on
+the bonds in direction Dir, where Dir may be a constant or bound by the body. A
+pair reaction that uses `carry/2` but names no direction gets one
+implicitly, since a carry needs the direction to place the neighbor, so
+`dir(_)` is never needed. The other qualifiers are body goals too: a pair
+reaction may use `dir/1` and `carry/2`; a site reaction may use `tally/2`,
+and `carry/2` on home ports only (`carry(home:P, home:Q)`). A carry names
+the other cell's port as `neighbor:P` (`neighbour:P` is still accepted).
+
+The arrow forms are surface syntax for the clauses `r(A, C, R)` (a site
+reaction), `r(A, B, C, D, R)` (a pair reaction in every direction) and
+`r(A, B, C, D, R, Dir)` (a pair reaction with `dir(Dir)`). Those forms remain
+valid, the explanations below sometimes use them as notation, and the
+models under `models/test/` are still written with them. A plain Prolog
+reader rejects every arrow form (the `@` is undeclared, or `=>` and `:-`
+share a priority), so no reaction can be misread as an SWI-Prolog
+single-sided unification rule (`Head => Body`).
+
+`tools/convert_reactions.pl` rewrites a model's `r/3`, `r/5` and `r/6`
+clauses in the arrow syntax, in place, keeping comments and layout:
+
+    swipl tools/convert_reactions.pl -- FILE...
+
 ### Stochastic semantics
 
 For an ordered pair `(A,B)`:
@@ -97,43 +142,43 @@ Within one clause the answers `{(C,D,Rate)}` of the body form a set: several
 proofs of the same outcome are one event channel, not several. Separate clauses
 add. A clause that gives one `(C,D)` two different rates is rejected. Identity
 outcomes are null events. Every oriented bond is a proposal site, so a rule that
-ignores `B` (for example `r(A, B, empty, B, 0.02)`) fires at 0.02 per bond, and a
+ignores `B` (for example `A + B => empty + B @ 0.02`) fires at 0.02 per bond, and a
 site of degree k loses its occupant at 0.02k.
 
 ### Site reactions
 
-`r(A, C, Rate) :- Body` changes a single cell from A to C. Its body may call
-`tally(Pattern, N)`: N is the number of the cell's neighbours whose state
+`A => C @ Rate :- Body` (the clause `r(A, C, Rate) :- Body`) changes a single cell from A to C. Its body may call
+`tally(Pattern, N)`: N is the number of the cell's neighbors whose state
 matches Pattern, so the rate can be any function of the cell's state and that
 count. Asynchronous Life (`models/test/life.pl`, Moore world) and the Ising
 ferromagnet under Glauber dynamics (`models/test/ising.pl`):
 
 ```prolog
-r(dead, alive, 1.0) :- tally(alive, 3).
-r(alive, dead, 1.0) :- tally(alive, N), ( N < 2 ; N > 3 ).
+dead => alive @ 1.0 :- tally(alive, 3).
+alive => dead @ 1.0 :- tally(alive, N), ( N < 2 ; N > 3 ).
 
-r(up, down, R) :- tally(up, U), num_dirs(K), beta(B), H is 2 * U - K, R is 1 / (1 + exp(2 * B * H)).
-r(down, up, R) :- tally(up, U), num_dirs(K), beta(B), H is 2 * U - K, R is 1 / (1 + exp(-2 * B * H)).
+up => down @ R :- tally(up, U), num_dirs(K), beta(B), H is 2 * U - K, R is 1 / (1 + exp(2 * B * H)).
+down => up @ R :- tally(up, U), num_dirs(K), beta(B), H is 2 * U - K, R is 1 / (1 + exp(-2 * B * H)).
 ```
 
 A count runs from 0 to k, so the compiler tabulates each site reaction over
 every legal state and every count (`lib/rd_site.pl`). Two kernels run them,
 and the runtime chooses between them as for other models. The direct kernel
 keeps each cell's site rate (its row's total) beside its bond totals, and
-after an event recomputes it for the changed cells and their neighbours,
+after an event recomputes it for the changed cells and their neighbors,
 whose counts may have changed; past a cell's bonds, a draw is a site event.
 It pays where most cells have rate 0. The uniformized kernel: each bond's attempts also carry its site's, at Ms / k (Ms the
 largest row total), and a draw past the pair bound is a site attempt, which
-counts the neighbours through a table of increments per state (unrolled, so
+counts the neighbors through a table of increments per state (unrolled, so
 the certificate counts it: 744 instructions per attempt for Life, 492 for
 Ising) and walks the row for that state and its counts. A model may tally up
 to three patterns (`models/test/tally2.pl` tallies two), so a row is a state
 and a count for each. `tests/test_tally.mjs` checks the
 kernel against independent Gillespie simulations of asynchronous Life and of
-the two-pattern model, and Ising ordered at beta 0.7 (magnetisation 0.98)
+the two-pattern model, and Ising ordered at beta 0.7 (magnetization 0.98)
 and disordered at beta 0.25. The mean-field export (`rdmf.pl`,
 `tools/meanfield.py`) includes them: a row (A, counts n) -> C at rate R adds
-R p_A P(n), with P(n) the multinomial chance that k independent neighbours
+R p_A P(n), with P(n) the multinomial chance that k independent neighbors
 give those counts; Ising's stable fixed point matches the binomial balance,
 and a rate linear in the count gives the pair rule's mean field
 (`tests/test_meanfield.py`). The pair approximation does not include them.
@@ -162,8 +207,8 @@ the two (`models/test/spike_mix.pl`; both in `tests/test_tally.mjs`):
 
 ```prolog
 time_basis(generation, _, spike(1)).
-r(dead, alive, R) :- tally(alive, 3), basis(generation, G), R = inf * G.
-r(alive, dead, R) :- tally(alive, N), ( N < 2 ; N > 3 ), basis(generation, G), R = inf * G.
+dead => alive @ R :- tally(alive, 3), basis(generation, G), R = inf * G.
+alive => dead @ R :- tally(alive, N), ( N < 2 ; N > 3 ), basis(generation, G), R = inf * G.
 ```
 
 The kernel builds the next board in scratch memory (`sweep`, exported by
@@ -209,23 +254,23 @@ conserved, stay out of the walls and take all 24 programs.
 
 A liquid (`models/test/liquid.pl`) is a site reaction with `tally/2`:
 liquid evaporates at a rate proportional to the share of its eight
-neighbours that are not liquid, so a cell inside a drop never does and a
-lone droplet does at the full rate; vapour condenses by its liquid
-neighbours; both diffuse into free space, liquid seldom. Small drops
-evaporate and large ones grow from the vapour: from a random mix the
+neighbors that are not liquid, so a cell inside a drop never does and a
+lone droplet does at the full rate; vapor condenses by its liquid
+neighbors; both diffuse into free space, liquid seldom. Small drops
+evaporate and large ones grow from the vapor: from a random mix the
 liquid gathers into fewer, larger drops (`tests/test_liquid.mjs`, which also
-checks lone droplets against e^-t and that liquid and vapour together are
+checks lone droplets against e^-t and that liquid and vapor together are
 conserved).
 
 ### Bonds and polymers
 
-A *directed bond* joins two neighbouring cells: an outgoing port of one
+A *directed bond* joins two neighboring cells: an outgoing port of one
 points at the other, and an incoming port of the other points back
 (`spec/polymer-proposal.md`). A port is a field of a state holding a
 direction or `null`, declared with `bond_dir(Pair, State, Dir, End)`, End
 `in` or `out`; ports come in named pairs, one of each end. A reaction makes
 or breaks a bond between its two cells by writing their port fields.
-`carry(home:Pair, neighbour:Pair)` in an `r/6` reaction moves the bonds at
+`carry(home:Pair, neighbor:Pair)` in a pair reaction moves the bonds at
 a port pair of one cell of the pair to the other: the compiler works out
 the bond's new direction (the output's port), a move that would leave a
 partner out of reach cannot fire, and when the outcome fires the partner's
@@ -240,7 +285,7 @@ cell(m(I, O)) :- port(I), port(O).
 port(null). port(D) :- direction(D).
 bond_dir(b, m(I, _), I, in).
 bond_dir(b, m(_, O), O, out).
-r(m(_, _), empty, empty, m(_, _), 1.0, _) :- carry(home:b, neighbour:b).
+m(_, _) + empty => empty + m(_, _) @ 1.0 :- carry(home:b, neighbor:b).
 ```
 
 On the Moore world a chain of eight wanders and stays one list
@@ -290,7 +335,7 @@ reaction's output must be legal under `cell/1`.
 drawing, under any icon: `color(C)`, `width(W)` (a fraction of a cell,
 0.25 by default) and `radius(R)` (the rounding where a cell's two ports
 of the pair turn, 0.25 by default). Each port draws half a bond, from its
-cell's centre to the edge it points through, so a bond whose two ports
+cell's center to the edge it points through, so a bond whose two ports
 agree is one line and a dangling port shows as a stub:
 
 ```prolog
@@ -324,7 +369,7 @@ spelling its sequence from its 5' end, that every cell obeys the rules and
 every bond joins kinds that may meet; pairs form and break along the way
 (stacking energies are out of scope). `models/test/replicate.pl` adds
 template-directed replication in the manner of carnaval: free monomers
-pair with a strand's bases, and two neighbouring pairs whose template bases
+pair with a strand's bases, and two neighboring pairs whose template bases
 are bonded join their other two bases with a bond antiparallel to the
 template (all within the reaction's two cells). Among 128 free monomers an
 8-base template yields faithful copies (up to 4 bases, several at once)
@@ -344,10 +389,10 @@ laying monomers, and closes a diamond of four diagonal bonds around one
 empty cell on its way back to the seed (`diamond.pl`). A growth spurt is
 one rule (`spurt.pl`): the tip of a polymer runs a Markov chain over phases,
 declared as `trans(I, J, Rate, Type)`; each transition extends the polymer
-into an empty neighbour, leaving a monomer of Type, self-loops extend within
+into an empty neighbor, leaving a monomer of Type, self-loops extend within
 a phase, entries below the diagonal return to earlier phases, and a
 transition to `done` ends it. Each transition needs the same empty
-neighbour, so crowding slows the tip without changing the odds: over 60
+neighbor, so crowding slows the tip without changing the odds: over 60
 spurts the runs in each phase have the geometric means the matrix gives.
 Models with bonds
 run on the uniformized kernel, with pair reactions and no clocks, for
@@ -372,7 +417,7 @@ exports([is_up/1, is_down/1, is_level/1, is_mirror/2]).  % vocabulary visible to
 is_down(D) :- offset(D, d(0,1)).                         % rules over direction/1, num_dirs/1, offset/2
 ```
 
-A direction is an index 0..k-1 into the world's neighbour list. World rules
+A direction is an index 0..k-1 into the world's neighbor list. World rules
 may use `direction/1`, `num_dirs/1` and `offset/2`; each exported predicate is
 evaluated at load time to ground facts and injected into the model. A model
 sees `direction/1`, `num_dirs/1` and the exports, and nothing else, so the
@@ -381,7 +426,7 @@ unexported predicate is a compile error). The model names its world with a
 `world(Name).` fact or `--world=NAME|FILE` (default `vn`); a compiled module
 is model x world.
 
-| World | Neighbours | Vocabulary |
+| World | Neighbors | Vocabulary |
 |---|---|---|
 | `vn` | 4, clockwise from east | `is_next_dir/2`, `is_opposite/2` |
 | `moore` | 8, clockwise from east | `is_next_dir/2`, `is_opposite/2` |
@@ -392,42 +437,43 @@ is model x world.
 In the standard worlds `is_next_dir(L, R)` means R = L+1 mod k and
 `is_opposite(O, D)` means O = D + k/2 mod k; opposition negates the offset,
 while "next" is a cyclic order (a 45-degree turn is not a lattice symmetry).
-Neighbour offsets are the same at every site. The lattice is
+Neighbor offsets are the same at every site. The lattice is
 `Z^2 / <(W,0), (s,H)>`: `periodic` has s = 0, and `periodic_sheared(N)` has
 s = -H/N and needs H divisible by N, so crossing the bottom edge shifts x by
 H/N and crossing the top shifts it back. For axial hex coordinates N = 2 is
 the shear that makes the torus a rectangle; the viewer draws sheared worlds
 with each row offset accordingly, so a hex world wraps seamlessly in both
 directions on screen. The kernels support offsets within distance 1 and up to
-16 neighbours; `tests/test_geometry.mjs` checks every boundary crossing
+16 neighbors; `tests/test_geometry.mjs` checks every boundary crossing
 against a reference torus. The same source can mean different state
 spaces in different worlds: `cell(s(H)) :- direction(H)` has 4, 6 or 8
 headings. `models/sand.pl` uses the side world.
 
-`species(S, Color)` declares legal states and their display colour together
+`species(S, Color)` declares legal states and their display color together
 (it stands for `cell(S)` and `color(S, Color)` with the same body).
 
-A reaction's sixth field is a direction: `r(A, B, C, D, Rate, Dir)` rewrites
-a cell holding A and its neighbour in direction Dir, holding B, at `Rate` on
-that bond. Dir may be fixed by the head or by the body, and an `r/5` clause
-acts on every bond. Oriented pieces carry their heading in their state:
+A pair reaction with `dir(Dir)` in its body, `A + B => C + D @ Rate :-
+dir(Dir), Body` (the clause `r(A, B, C, D, Rate, Dir)`), rewrites a cell
+holding A and its neighbor in direction Dir, holding B, at `Rate` on that
+bond. Dir may be a constant or bound by the body, and a reaction without
+`dir/1` (an `r/5` clause) acts on every bond. Oriented pieces carry their heading in their state:
 
 ```prolog
 cell(empty).
 cell(s(H)) :- direction(H).
-r(s(H), empty, empty, s(H), R, D) :-               % move: 30 times as fast along the heading
-    direction(D), num_dirs(K),
+s(H) + empty => empty + s(H) @ R :-               % move: 30 times as fast along the heading
+    dir(D), direction(D), num_dirs(K),
     ( D == H -> R is 30.0 * K / (29 + K) ; R is 1.0 * K / (29 + K) ).
-r(s(H), X, s(H2), X, 0.01) :-                      % turn left or right
+s(H) + X => s(H2) + X @ 0.01 :-                    % turn left or right
     ( is_next_dir(H, H2) ; is_next_dir(H2, H) ).
 ```
 
 This is `models/runtumble.pl`: with exclusion, persistent swimmers cluster
-(the mean number of occupied neighbours of a swimmer rises from 1.17 under
+(the mean number of occupied neighbors of a swimmer rises from 1.17 under
 random mixing to about 2.2 on the von Neumann lattice). `models/runtumble_mass.pl`
 gives each swimmer a mass of 1, 2 or 3: a heavier swimmer also moves past a
-lighter one, the two exchanging places (`r(s(M, H), s(M2, H2), s(M2, H2),
-s(M, H), R, D) :- M > M2`) at the rates of a move into an empty cell, and
+lighter one, the two exchanging places (`s(M, H) + s(M2, H2) => s(M2, H2) +
+s(M, H) @ R :- dir(D), M > M2, ...`) at the rates of a move into an empty cell, and
 heavier swimmers are drawn brighter. On a board packed solid with light
 swimmers, which then cannot move, a heavy swimmer still travels through
 them (`tests/test_runtumble_mass.mjs`). `models/sand.pl`
@@ -435,7 +481,7 @@ falls at 3 a unit and slides at 0.5 (`is_down/1`, `is_level/1`), and never
 rises.
 
 For each direction d the compiler takes the model's `r/5` clauses and its
-`r/6` clauses with Dir = d, and analyses and tabulates them as usual. The
+`r/6` clauses with Dir = d, and analyzes and tabulates them as usual. The
 directions' cases are then merged into one set: a case that comes out the
 same in every direction (every `r/5` case, and an `r/6` case that does not
 depend on d) is kept once, and any other tests three direction bits placed
@@ -458,7 +504,7 @@ enters the state: entering it starts a delay of Gamma(Shape, Mean/Shape),
 and when the delay is over the cell is armed and acts as the Markov chain
 does, at its rates, until its state changes again. Only an actual change
 starts a delay: a rule that leaves a cell's state as it was (the initiator
-of `r(fire, rest, fire, fire)`, or a neighbour copied through) leaves its
+of `fire + rest => fire + fire`, or a neighbor copied through) leaves its
 stage alone. A `swap` moves the clocks with the cells: the partner takes
 its pending time and armed state to the initiator's old site (a fresh
 delay instead if its state changed beyond the exchange), and the mover,
@@ -480,10 +526,10 @@ declared is always armed, the Markov chain itself.
   renewal process with gaps of mean 0.2525 (`models/test/ticker.pl`);
   `tests/test_clock.mjs` checks both against these forms.
 * Larger shapes make delays more regular (coefficient of variation
-  1/sqrt(Shape)). Neighbours changed by the same reaction start their
+  1/sqrt(Shape)). Neighbors changed by the same reaction start their
   delays together, which gives local synchrony (`models/excitable.pl`).
 * `clock(X, Shape)` takes Mean = `1/(deg * M_s)`, where M_s bounds the total
-  hazard of the state X against any neighbour, computed per state (or per
+  hazard of the state X against any neighbor, computed per state (or per
   top-level alternative when enumerating its states would exceed the
   compile budget). Any positive Mean is allowed.
 * An armed cell attempts at its bound with exponential gaps and fires with
@@ -553,7 +599,7 @@ choose what happens next, and so in what they waste:
 * **Clocked (shape 1).** Each cell in state s has an exponential clock at
   `deg * M_s`, its own state's bound, in the 4-ary tree of next times; the
   earliest fires and thins within the cell. It wastes attempts only where a
-  cell's rate depends on its neighbours. A tree update stops at the first
+  cell's rate depends on its neighbors. A tree update stops at the first
   unchanged minimum, usually after a level or two.
 * **Sum tree.** The same per-cell rates, sampled the other way: one
   exponential wait from the total, then a uniform walk down a tree of sums
@@ -566,7 +612,7 @@ choose what happens next, and so in what they waste:
   pair totals, which are stored (8 bytes per bond). Every draw fires. An
   event recomputes the totals of the bonds of each changed cell, in both
   directions (2k pair totals), and the leaves of those cells and their
-  neighbours.
+  neighbors.
 
 `--kernel=auto|uniformized|clocked` chooses at compile time (`--clocked` is
 `--kernel=clocked`). `auto`, the default for constant-rate models without
@@ -615,7 +661,7 @@ a warm-up):
 
 On the fire model the clocked kernel is cheaper between fires and the direct
 kernel during them (burning cells have bound 9·10^6, and their actual rate
-is much lower once their neighbours have burnt), and `auto` follows. Costs
+is much lower once their neighbors have burnt), and `auto` follows. Costs
 per attempt relative to a uniformized attempt, measured: clocked 4.3 to 7.2,
 sum tree 6.3 to 10.8, direct 13 to 40 (pair totals cost more in models with
 more rule units).
@@ -634,7 +680,7 @@ and the uniformized one.
 time, and T may then appear in the rate, and only there:
 
 ```prolog
-r(a, X, b, X, 0.3 * (1 + sin(T))) :- time(T).
+a + X => b + X @ 0.3 * (1 + sin(T)) :- time(T).
 ```
 
 Rates are arithmetic terms over T built from numbers, `pi`, `+ - * /`,
@@ -653,7 +699,7 @@ time out of the rules altogether:
 ```prolog
 time_basis(night, T, periodic(T, 4, [0-1, 0.25-0, 0.75-0])).  % a model predicate: the body may compute E
 time_basis(season, T, sinusoidal(T, 365, 0.5)).               % peaks at midsummer, day 182.5
-r(a, X, b, X, R) :- basis(night, N), basis(season, S), R = 0.05 + 0.4 * N + 0.1 * S.
+a + X => b + X @ R :- basis(night, N), basis(season, S), R = 0.05 + 0.4 * N + 0.1 * S.
 ```
 
 `basis(Name, Y)` (generated from the declarations; a model may not define
@@ -700,7 +746,7 @@ the uniformization kernel, in one of these modes.
   Attempts arrive at rate cells · deg · m(t), where
   m(t) = a + b sin(ωt) + c cos(ωt) dominates the total hazard of every
   possible proposal at every time; it is fitted at compile time to the
-  smallest daily mean (a weighted one-centre problem; `envelope/3` in
+  smallest daily mean (a weighted one-center problem; `envelope/3` in
   `lib/rd_codegen.pl`), so few attempts are wasted at the quiet time of day.
   Each attempt time inverts the integrated rate against the gap, as
   Chen and Schmeiser (1992) do for trigonometric rates: series reversion of
@@ -821,14 +867,14 @@ form `exp(-0.3 k (t + 1 - cos t))`.
 World models reach time through a header. A model includes
 `models/lib/daily.pl`, defines `day_length/1`, and gives each time-dependent
 rate nonnegative weights on a constant and four triangular pulses, which
-peak at midnight, 6:00, noon and 18:00 and fall to zero at the neighbouring
+peak at midnight, 6:00, noon and 18:00 and fall to zero at the neighboring
 peaks:
 
 ```prolog
 include('../lib/daily.pl').
 day_length(20).
 daily(wolf_move, [always-0.05, night-0.4]).    % 0.45 at midnight, 0.05 from 6:00 to 18:00
-r(c(G, wolf), c(H, none), c(G, none), c(H, wolf), R) :- daily_rate(wolf_move, R).
+c(G, wolf) + c(H, none) => c(G, none) + c(H, wolf) @ R :- daily_rate(wolf_move, R).
 ```
 
 The header declares the pulses with `time_basis/3` as `periodic` knots, for
@@ -1001,9 +1047,9 @@ scan of at most one row and, if a unit has several copy programs, a
 `br_table` to the right one. `run(n)` uses two splitmix64 draws per attempt:
 x and y from the two halves of the first by multiply-shift, the direction from
 the low half of the second and `u = M (r >> 11) 2^-53` from its high bits (the
-overlap moves outcome probabilities by under 2^-32 relative). Neighbour
+overlap moves outcome probabilities by under 2^-32 relative). Neighbor
 coordinates wrap by compare-and-subtract, with no integer division. Von
-Neumann, hexagonal (axial) and Moore neighbourhoods are runtime options.
+Neumann, hexagonal (axial) and Moore neighborhoods are runtime options.
 Physical time is `attempts / (bonds × M)`. Keys are bounds-checked, so even
 illegal state codes cannot read outside the tables.
 
@@ -1038,11 +1084,11 @@ within eight time units as the system organizes. The viewer shows the same measu
 
 `viewer/index.html` loads compiled modules from `viewer/models/` (built by
 `make viewer`) and runs them on the main thread with a per-frame time budget.
-It colours cells with the model's `color/2`, initializes from `init/2` (or
+It colors cells with the model's `color/2`, initializes from `init/2` (or
 uniform legal states, or clumps), paints with a brush or a spray (cells
 scattered in the disc at a set rate while the pointer is held; shift-click
 picks a cell's state), decodes the state under the cursor, lists the
-commonest colours, shows the kernel in use, and with "measure" checked swaps
+commonest colors, shows the kernel in use, and with "measure" checked swaps
 in the profiling build and plots the live instruction histogram against the
 certificate. Models with at most 24 states offer every state as a brush.
 Speed is set in sweeps or in simulated time units per second; the forest-fire
@@ -1071,8 +1117,8 @@ and `model.json` equal up to how SWI-Prolog versions spell floats.
 When cells are drawn as tiles (icons, a view, or sight), the viewer animates
 what it can infer from one frame to the next, and nothing in the simulation
 changes for it: an icon that leaves a cell and appears in exactly one
-neighbouring cell slides there over 90 ms, and an icon whose angle
-(`icon/3`'s `face/1` and `turn/1`) changes turns. "The same icon" means the same art and colour, so a move
+neighboring cell slides there over 90 ms, and an icon whose angle
+(`icon/3`'s `face/1` and `turn/1`) changes turns. "The same icon" means the same art and color, so a move
 that also changes the state but keeps the icon still slides. Moves it cannot
 pair up (several hops between frames, crossings, a change of icon) jump as
 before. The "animate" box turns it off, as does the browser's reduced-motion
@@ -1081,7 +1127,7 @@ setting.
 ### Editor and REPL
 
 The source editor highlights Prolog (rdc's own words, such as `r`, `cell`,
-`key` and `gain`, in their own colour) and numbers its lines. A compile that
+`key` and `gain`, in their own color) and numbers its lines. A compile that
 fails at a line (a syntax error, or a rejection naming a clause) marks the
 line in the gutter, selects it and scrolls to it; "go to line" in the message
 does the same. Below it, `?-` runs a query in the browser compiler against the
@@ -1147,9 +1193,9 @@ go(c(G, p(B, L)), c(H, none), c(G, none), c(H, p(B, L)), D) :-   % a step; the c
     tile(G), tile(H), direction(D), gain(moves, 1), swap.
 go(c(G, p(B, L)), c(H, box), c(G, wait(D, B, L)), c(H, imp(D)), D) :-   % a push
     tile(G), tile(H), direction(D), gain(moves, 1).
-r(A, B, C, D, R, Dir) :- key_dir(K, Dir), go(A, B, C, D, Dir), key(K, G), R = 8 * G.
-r(c(G, wait(D, B, L)), c(H, none), c(G, none), c(H, p(B, L)), 50.0, D) :- swap.   % into the gap
-r(c(G, walker), c(H, p(_, 1)), c(G, walker), c(H, none), 1.0) :- remove(target).  % caught
+A + B => C + D @ R :- dir(Dir), key_dir(K, Dir), go(A, B, C, D, Dir), key(K, G), R = 8 * G.
+c(G, wait(D, B, L)) + c(H, none) => c(G, none) + c(H, p(B, L)) @ 50.0 :- dir(D), swap.   % into the gap
+c(G, walker) + c(H, p(_, 1)) => c(G, walker) + c(H, none) @ 1.0 :- remove(target).        % caught
 character(pusher, c(plain, p(3, 3))).
 spawn(pusher, X, Y) :- rows(Rows), find_in_rows(Rows, '@', X, Y).
 happen(inf, world(won), 20) :- count_type(c(plain, box), 0), finish('Every box is on a goal').
@@ -1162,7 +1208,7 @@ active, or where no cursor stands, so one clause can say what a cell does
 when steered and when not (`models/test/indicators.pl`):
 
 ```prolog
-r(me, empty, empty, me, R, Dir) :- direction(Dir), swap,
+me + empty => empty + me @ R :- dir(Dir), direction(Dir), swap,
     ( key_dir(K, Dir), key(K, G), R = 10 * G ; idle(G), R = 0.5 * G ).
 ```
 
@@ -1347,9 +1393,9 @@ icon(player(S, _), 'lorc/stone-block', [color('#c9b99a'), scale(0.35), at(0.3, 0
 icon(h(D), 'lorc/ghost', [color('#e07ae6'), face(D)]).
 ```
 
-Hunters crawl along their heading (`r/6`, the heading as the direction),
+Hunters crawl along their heading (`dir(D)`, the heading as the direction),
 stun the player they face and catch them the third time
-(`r(h(D), player(_, 1), h(D), remains, 16.0, D) :- remove(target).`);
+(`h(D) + player(_, 1) => h(D) + remains @ 16.0 :- dir(D), remove(target).`);
 stones dropped with WASD come from the player's state. A terminal timer ends
 a caught player's session, and a world timer ends the world when the gems
 are gone. 7,200 ticks with two terminals take 0.2 ms a tick.
@@ -1422,7 +1468,7 @@ seed, begin script and event log, and the page replays it on its own copy of
 the simulation without Prolog, drawing the agent's view with its icons and
 sight, so you can watch the agent improve without slowing the training.
 The agent's tiles are drawn as the viewer draws them (`runtime/rd_appearance.mjs`:
-colour, hashed where `color/2` is silent, and each icon with its tint, scale,
+color, hashed where `color/2` is silent, and each icon with its tint, scale,
 offset and angle), by `runtime/rd_atlas.mjs` on an OffscreenCanvas in the
 worker, from icon bitmaps the page decodes. `tests/test_trainer.mjs` tests the
 trainer under node; `tests/test_train_page.mjs` drives the page in headless
@@ -1492,20 +1538,20 @@ rates go through `slow(R0, R) :- R is R0 / 5.`, which is ordinary Prolog
 (`sight/2`, `transparent/1`, `remember/1`) and icons that face their
 heading (`icon(wolf(D), 'lorc/wolf-head', [color('#d9a3ff'), face(D),
 turn(-90)])`, the art corrected by `turn/1`). Space fires a bolt the way
-you face: `r(me(D, B, L), floor, me(D, B1, L), bolt(D), R, D) :- B > 0, B1
-is B - 1, key(space, G), R = 10 * G.`, the bolts carried in your state.
+you face: `me(D, B, L) + floor => me(D, B1, L) + bolt(D) @ R :- dir(D), B > 0,
+B1 is B - 1, key(space, G), R = 10 * G.`, the bolts carried in your state.
 
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On
 hex worlds the viewer draws hexagonal tiles, and sight and icon facing
 follow the hex geometry. The viewer's terminal joins as the character chosen
 from the cards below the board (each shows its starting state's icon, or
-its colour), or watches. While it plays, the character's keys are buttons on
+its color), or watches. While it plays, the character's keys are buttons on
 the board, held as long as they are pressed, for touch screens. A
 character's keys are those read by the rates of reactions whose source is a
 state of its kind (the functor of its starting state), and the compiler
 gives each a direction: the one in which it moves the character (an `r/6`
-clause for that direction reads it and swaps the cursor to the neighbour),
+clause for that direction reads it and swaps the cursor to the neighbor),
 or else the one direction any reaction reads it in
 (gems' w, a, s and d drop a stone to one side). Four keys whose directions
 are up, left, right and down and which the same clauses read form a
@@ -1513,7 +1559,7 @@ compass: the arrows that walk, the four drop keys. A key with no direction
 may act relative to where the character faces (its icon's `face(Dir)`, or
 else the way its one state-dependent moving key takes it): forward or
 backward (it swaps the cursor toward the facing direction or away), left,
-right or reverse (it turns the state a quarter anticlockwise, clockwise, or
+right or reverse (it turns the state a quarter counterclockwise, clockwise, or
 about). Left and right keys form a keypad, with forward above, backward
 below and reverse between when the character has them
 (`models/test/tank.pl`). The pad that moves the character sits in the
@@ -1529,7 +1575,7 @@ the way, cursors, latches and gains read back after each slice, meters) at
 `viewer/sandbox.html` (on the site,
 <https://ianholmes.org/games/cavern/prolog-first-compiler/viewer/sandbox.html>)
 puts you straight into a world of your own. It is the viewer in a mode with
-no catalogue (`viewer/sandbox.mjs` drives `viewer.mjs` through its `sandbox`
+no catalog (`viewer/sandbox.mjs` drives `viewer.mjs` through its `sandbox`
 export): the page composes a model from rule modules in `models/sandbox/`,
 compiles it in the compiler worker with the usual progress display, and runs
 it as a game whose one character is your player, steered by the arrow keys
@@ -1670,7 +1716,7 @@ and models with more than 256 states.
   generator on all 16,641 pairs of `cavern_tiny` and 3,000 random pairs of
   `cavern_large`. Every pair's total hazard is at most M, and sweeping `u`
   through `attempt` reproduces outcome probabilities `rate/M` to 2e-5.
-* `tests/harvest.mjs` collects the ordered neighbour pairs that actually occur
+* `tests/harvest.mjs` collects the ordered neighbor pairs that actually occur
   along simulations (several topologies, dense and sparse starts); the
   reference generator is computed for them in Prolog and the WASM module must
   match (247 pairs for `cavern_tiny`, 4,000 for `cavern_large`).
@@ -1699,7 +1745,7 @@ and models with more than 256 states.
   rejected; `species/2` desugars correctly; `r/6` gives each direction its
   rates (sand), and `dir/3` is rejected.
 * `tests/test_geometry.mjs`. On each topology, a pointer acting forward, in
-  the opposite direction, or one step clockwise marks exactly the neighbour
+  the opposite direction, or one step clockwise marks exactly the neighbor
   the built-ins say it should, for every heading.
 * `tests/test_clock.mjs`. `ln` against `Math.log` over 200,000 arguments;
   gamma samples with shapes 0.5, 1, 3 and 25 against the gamma mean, variance
@@ -1760,8 +1806,10 @@ colormap (with classes), `!INCLUDE`, comments, and the settings `geometry`
 The simulator fires a unimolecular rule (r) A -> B at rate r per site, and a
 bimolecular rule (r) A + B -> C + D at rate r per unordered adjacent pair
 holding A and B (each orientation at rate r when A = B). rdc rates are per
-oriented bond, so a bimolecular rule is written once, on bonds from A to B,
-and a unimolecular rule as r/k on each of a site's k bonds. The square grid
+oriented bond, so a bimolecular rule is written once, on bonds from A to B
+(`A + B => C + D @ r`), and a unimolecular rule as r/k on each of a site's k
+bonds (`A + X => B + X @ R :- num_dirs(K), R is r / K`). The importer writes
+its reactions in this arrow syntax. The square grid
 is the `vn` world. The hex grid (offset rows) is the axial `hex` world:
 offset cell (x, y) is axial (x - floor(y/2) mod W, y), and with wrap the
 sheared torus is the simulator's. Without wrap the grid is padded on the
@@ -1771,14 +1819,14 @@ on the torus separates opposite sides exactly.
 `make scrn` imports `models/scrn/*.txt` and runs `tests/test_scrn.mjs`:
 every rate syntax and the per-bond rates; one A next to one B reacting by
 t = 1 in 0.6305 of 4,000 runs (exact 1 - 1/e = 0.6321, sd 0.0076); and hex
-adjacency with and without wrap, where every true neighbour of a marker is
+adjacency with and without wrap, where every true neighbor of a marker is
 reached and no other site is.
 
 Writing the hex test found a bug in the kernel: the uniformized kernel for
-non-directional models computed neighbours on an unsheared torus, so hex
+non-directional models computed neighbors on an unsheared torus, so hex
 worlds without direction weights wrapped vertically without the half-height shift
 (still a hex torus, but not the rectangle the world declares). It now uses
-the same neighbour code as the directional and clocked kernels.
+the same neighbor code as the directional and clocked kernels.
 
 ## Compile-time scaling
 
@@ -1824,7 +1872,7 @@ reports the Jacobian eigenvalues, so a stable point is also uninvadable.
 same table: a channel on bond (A,B) changes that bond and the k-1 other bonds
 of each cell, whose states are drawn from q(x|A) = P[A,x]/p_A.
 `tests/foodweb_run.mjs` runs the lattice and a shuffled control (the grid
-permuted every 0.05 time units, which removes neighbour correlations) and
+permuted every 0.05 time units, which removes neighbor correlations) and
 prints layer totals beside both predictions. `make foodweb` does all of it.
 
 ### Which models the closures apply to
@@ -1956,14 +2004,14 @@ replaces individual rates with `override/2` facts.
   read occupants, plants or scent. Its means and pair covariance are exact
   (spec, appendix D), and `tests/test_geology.mjs` checks them on
   `models/world/geology_alone.pl`: cave 0.445 against 0.444, fertile 0.135
-  against 0.1355, cave/solid neighbour pairs 0.232 against 0.232, and the
+  against 0.1355, cave/solid neighbor pairs 0.232 against 0.232, and the
   correlation at distances 1 to 16 to within 0.002.
 * Portals (using `time/1`) bring immigrants until t = 100, then close.
 * Plants seed next to fertile rock, spread at most three steps, and regrow
   stock. Food is the only energy source: everyone grazes; farmers also
-  harvest into cargo, eat from it, and feed hungry neighbours (transfers
-  conserve food) and sow a unit of cargo on a bare neighbour, making a plant
-  that regrows but does not spread. Juveniles imitate an adult neighbour's profession at a rate
+  harvest into cargo, eat from it, and feed hungry neighbors (transfers
+  conserve food) and sow a unit of cargo on a bare neighbor, making a plant
+  that regrows but does not spread. Juveniles imitate an adult neighbor's profession at a rate
   proportional to the adult's energy, and rarely innovate.
 * Tribal scent: people mark their cell, scent fades and spreads one level
   weaker; movement onto one's own tribe's scent is faster (x2) and onto
@@ -1981,7 +2029,7 @@ time: open-cave fraction, interface density, plant cover and stock, scent
 cover, population, tribes and their effective number, segregation (the
 same-tribe share of adjacent person pairs over the share expected from random
 mixing), farmer and builder shares, energy, walls, rooms and people in rooms.
-A room is a connected region of open ground (4-neighbour) of at most 100
+A room is a connected region of open ground (4-neighbor) of at most 100
 cells with at least half of its solid boundary built wall.
 
 On 128², two seeds each, at t = 3,000:
@@ -1997,7 +2045,7 @@ segregation 2.8 and scent raises it to 3.7; with farming that only moved
 food (no sowing), the farmer share was the same with and without the
 farming advantage.
 
-Sowing makes farming productive, and selection now favours it: farmers rise
+Sowing makes farming productive, and selection now favors it: farmers rise
 to 55 to 65% where they sow, against 21 to 44% (drift) where they cannot.
 Under scarce food, sowing raises plant cover from 35 to 46% and roughly
 doubles the population. Builders, who pay energy for walls with no return,
@@ -2008,7 +2056,7 @@ The world compiles in 15 to 20 s per variant and runs at about 5.3 to 5.5 M
 events/s on the clocked kernel.
 
 Default clock rates are per state: each state's bound is the maximum over
-neighbours of its total outgoing hazard, computed over the bits the rules read
+neighbors of its total outgoing hazard, computed over the bits the rules read
 (narrowest ranges first, within the enumeration budget), so idle cells never
 act and rock acts rarely. For shape-1 clocks this does not change the law; on
 this model each event covers about 1.8 times more simulated time than with
@@ -2043,7 +2091,7 @@ its fields copied instead it takes milliseconds).
 * **Geological autonomy and other projection certificates** (report section 3)
   can be read off the per-case read/write field sets but are deferred.
 * **Viewer.** Runs on the main thread; a worker with `OffscreenCanvas` would
-  keep painting smooth at high speeds. Colours are per state, with no
+  keep painting smooth at high speeds. Colors are per state, with no
   projection views (geology only, signals only) yet.
 * **Ecology.** The cavern rates are illustrative. With the current ones the
   population fills the open cave; nothing here is calibrated.

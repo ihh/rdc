@@ -106,7 +106,7 @@ function useBuild() {
   if (!box.current) box.current = box.particles.find(p => p.paint) || null;
   renderSwatches(); renderInfo();
   // a module is compiled for one world (neighbours, directions)
-  $('topo').innerHTML = `<option>${meta.world.name} (${meta.world.degree} neighbours)</option>`; $('topo').disabled = true;
+  $('topo').innerHTML = `<option>${meta.world.name} (${meta.world.degree} neighbors)</option>`; $('topo').disabled = true;
   $('c-cert').textContent = meta.certificate.total_worst_case_per_attempt;
 }
 
@@ -580,7 +580,7 @@ function renderLegend(counts, total) {
   const top = [...counts.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 10);
   $('legend').innerHTML = top.map(([c, e]) =>
     `<i style="background:${css(c)}"></i><span title="${decode(meta.cell_type, e.code)}">${decode(meta.cell_type, e.code)}</span><em>${(100 * e.n / total).toFixed(1)}%</em>`).join('') +
-    (counts.size > 10 ? `<i></i><span>${counts.size - 10} more colours</span><em></em>` : '');
+    (counts.size > 10 ? `<i></i><span>${counts.size - 10} more colors</span><em></em>` : '');
 }
 
 function showProfile(p) {
@@ -647,8 +647,8 @@ function renderInfo() {
     <p>${m.source}: ${m.states.toLocaleString()} legal states in ${m.state_bits} bits.
     ${m.cases} residual cases, merged into ${p.units} units in ${p.groups} dispatch groups (${p.dispatch}).
     Tables ${m.table_bytes.toLocaleString()} bytes; module ${m.module_bytes.toLocaleString()} bytes.
-    Bound M = ${m.bound.toPrecision(4)} (analyser ${p.analyser_bound.toPrecision(4)}).
-    World: ${m.world.name} (${m.world.degree} neighbours, periodic).${m.directional ? ' The model uses directions.' : ''}
+    Bound M = ${m.bound.toPrecision(4)} (analyzer ${p.analyser_bound.toPrecision(4)}).
+    World: ${m.world.name} (${m.world.degree} neighbors, periodic).${m.directional ? ' The model uses directions.' : ''}
     ${m.clocks ? `Per-cell clocks: ${m.clocks.classes.map(c => 'shape ' + c.shape + (c.mean ? ', mean ' + c.mean : '')).filter((v, i, a) => a.indexOf(v) === i).join('; ')} (event-driven).` : ''}
     Worst case ${c.total_worst_case_per_attempt} instructions per attempt (${c.attempt_worst_case} in rules + ${c.per_attempt_overhead} bond choice and update).</p>
     ${m.unfolding.length ? '<p>' + m.unfolding.map(esc).join('<br>') + '</p>' : ''}
@@ -923,7 +923,7 @@ function endJob() { job = null; $('ed-stop').disabled = true; $('ed-compile').di
 // (lib/rd_load.pl rd_progress); the bar gives each stage a rough share of
 // a typical compile, and the dots show it is still working.
 const STAGES = [['load', 'reading the model', 0.04], ['types', 'encoding the states', 0.04],
-                ['reactions', 'analysing the reactions', 0.30], ['clocks', 'tabulating clock waits', 0.15],
+                ['reactions', 'analyzing the reactions', 0.30], ['clocks', 'tabulating clock waits', 0.15],
                 ['tables', 'building rule tables', 0.17], ['units', 'merging rule tables', 0.18], ['game', 'compiling the game layer', 0.10], ['agents', 'agents', 0.02]];
 let progressAt = null, dotsTimer = null, dots = 0;
 function compileProgress(p) {

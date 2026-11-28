@@ -156,12 +156,12 @@ commit, undo and boot that go with them. Moves never pass through it.
 * **Authority.** The lock holder already has full authority over the world
   until it commits, so stamping everyone's moves on their device adds no
   trust that the asynchronous mode does not already give it. The holder
-  could favour itself, but it could equally commit any board. The same
+  could favor itself, but it could equally commit any board. The same
   remedies apply to both: a higher role can boot the holder or undo its
   commits, and the stamped move log lets anyone replay and check a
   session.
 * **Transport.** Other clients connect to the holder directly, for
-  instance over WebRTC data channels. The short signalling exchange that
+  instance over WebRTC data channels. The short signaling exchange that
   sets those connections up can go through the CRUD store by brief
   polling (offers and answers kept as records on the world). Most networks
   connect directly with free STUN servers. A minority need a TURN relay,
@@ -254,7 +254,7 @@ grid and its seed.
   the compiler's version, in the store and in the browser, so a popular
   combination compiles once and then loads in well under a second. Compile
   cost grows with the number of distinct state shapes in the union (the
-  sandbox's merge time rose steeply past 16), which a shared catalogue
+  sandbox's merge time rose steeply past 16), which a shared catalog
   will have to watch.
 
 What consistency does not cover is taste: a module whose rules erase
@@ -275,8 +275,8 @@ predicted cost before anyone runs it.
    match measured costs. Site reactions and clocks add their own certified
    bounds; rates that read key indicators count them at 1, as the thinning
    does.
-2. *Expected.* The event rate is the sum over neighbouring pairs of
-   q(a, b): N·k·Σ p_a p_b q(a, b) in mean field, or with neighbour
+2. *Expected.* The event rate is the sum over neighboring pairs of
+   q(a, b): N·k·Σ p_a p_b q(a, b) in mean field, or with neighbor
    correlations from the pair approximation, which matters for anything
    that clusters (liquids, polymers). Run forward from the world's own
    grid (`rdmf`), it gives a cost curve over time rather than one number,
@@ -302,7 +302,7 @@ content stays available when no peer has it.
 
 What stays central is what changes or needs one arbiter:
 
-- **Signalling and relays.** WebRTC needs a server to introduce peers, STUN,
+- **Signaling and relays.** WebRTC needs a server to introduce peers, STUN,
   and TURN relays for peers behind strict NATs; TURN is the one real
   bandwidth cost.
 - **Names.** `player/module` is a mutable pointer to a hash. A signature by
@@ -364,7 +364,7 @@ largest view any world gives an agent (say radius 7, 15 by 15 cells, at the
 patch size of the atlas, 4 pixels), each cell its rendered tile and the
 visible and remembered flags. A world whose view is smaller fills the rest
 with zeros, which the visible flag already reads as unseen; a larger view
-is cropped to the frame, centred on the cursor. The side vector has fixed
+is cropped to the frame, centered on the cursor. The side vector has fixed
 slots too: a maximum number of meters and of drive features, each with a
 mask bit, meters matched to slots by name (a convention, like tools).
 
@@ -375,7 +375,7 @@ signature then depends only on the frame, the patch size and the version of
 the key layout, and every pet fits every world that offers itself to
 agents, needing only fine-tuning for what it has not seen.
 
-**Memory.** If entities are told apart by behaviour, a pet must see them
+**Memory.** If entities are told apart by behavior, a pet must see them
 over time. Today's networks (convolutions and dense layers) see one frame
 per decision, and the remembered flag marks only cells seen before. Frames
 stacked over the last few decisions, or a small recurrent layer, would let
@@ -392,7 +392,7 @@ memory stays aligned with the view as the pet moves. Acting needs only the
 one-step recurrence, at a cost per decision that does not grow with
 history; training uses the chunked scan, each chunk starting from a stored
 state with a few steps of warm-up. The complex-SSM option (data-dependent
-rotation) suits behaviour with cycles and phases, which a real diagonal
+rotation) suits behavior with cycles and phases, which a real diagonal
 SSM tracks poorly. The layer would be ported to the trainer's network code
 (`runtime/rd_nn_ref.mjs` and its WebGPU kernels, with the Prolog reference
 `lib/rd_learn_ref.pl`) and checked against selectssm's fixtures, JAX the

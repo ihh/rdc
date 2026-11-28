@@ -1,7 +1,13 @@
-# Proposal: neighbourhood rules, with qualifiers as operators
+# Proposal: neighborhood rules, with qualifiers as operators
 
-Status: proposed, not built. The semantics it rests on is in
-`spec/rdc-spec.tex` §3, "Neighbourhood rules: the general form".
+Status: not built as written. What was implemented instead is a reaction
+syntax that is sugar for the existing `r` forms, `A + B => C + D @ R :- Body`
+for a pair and `A => C @ R :- Body` for a site, with the qualifiers (`dir`,
+`carry`, `tally`) as goals in the body (README, "Writing reactions"; `lib/rd_load.pl`). The
+`update/6` form below was not implemented. A rule that names a cell and its
+whole neighborhood, `update_hood`, remains a planned conceptual form. The
+semantics it rests on is in `spec/rdc-spec.tex` §3, "Neighborhood rules: the
+general form".
 
 ## The problem
 
@@ -9,11 +15,11 @@ A reaction clause names a pair of cells, `r(A, B, C, D, Rate)` or
 `r(A, B, C, D, Rate, Dir)`, or a single cell, `r(A, C, Rate)`. Some goals in
 its body reach past those arguments:
 
-- `tally(Pattern, N)` counts the neighbours of the cell that match
-  `Pattern`. The neighbours appear nowhere in the clause.
-- `carry(home:P, neighbour:Q)` reads the cell a port points at, and the
+- `tally(Pattern, N)` counts the neighbors of the cell that match
+  `Pattern`. The neighbors appear nowhere in the clause.
+- `carry(home:P, neighbor:Q)` reads the cell a port points at, and the
   outcome may rewrite it. That cell is neither `A` nor `B`; `home` and
-  `neighbour` are keywords that stand in for arguments the clause does not
+  `neighbor` are keywords that stand in for arguments the clause does not
   have.
 - `swap`, `remove(target)` and `gain(Meter, N)` act on things that are not
   in any state: cursors and meters.
@@ -24,7 +30,7 @@ be read, run or reasoned about as Prolog on its own.
 
 ## The full form
 
-One rule names a cell, its neighbourhood, both after the event, the side
+One rule names a cell, its neighborhood, both after the event, the side
 effects, and the rate:
 
 ```prolog
@@ -32,14 +38,14 @@ update(A, Bs, C, Ds, SideEffects, Rate).
 ```
 
 - `A` and `C` are the cell's state before and after.
-- `Bs` and `Ds` are the neighbourhood's states before and after, a list in a
+- `Bs` and `Ds` are the neighborhood's states before and after, a list in a
   fixed order of positions (below).
 - `SideEffects` lists what the event does beyond the states:
   `move(From, To)` for a label (a cursor) carried from one position to
   another, `remove(Pos)` for a label destroyed, `gain(Meter, N)` for a
   meter. The moves and removals are the partial bijection on positions that
   the spec calls σ.
-- `Rate` is the rate of this outcome in this neighbourhood.
+- `Rate` is the rate of this outcome in this neighborhood.
 
 This is the semantics written as a predicate: the spec's generator sums
 the rates of the answers of `update/6` over every cell, with the side
@@ -61,15 +67,15 @@ short form's arguments to the full form's:
 
 | Qualifier | Reads | Writes |
 |---|---|---|
-| `dir(Dir)` | `B` is the neighbour at `Dir` | `D` replaces it |
-| `tally(P, N)` | `N` counts the neighbours matching `P` | nothing |
-| `carry(X:P, Y:Q)`, X and Y each `home` or `neighbour` | the partner of `X`'s port `P`, and whether it points back | `Y`'s port `Q`; the partner's port, redirected to `Y`, or `Y`'s port set to `null` if nothing points back |
+| `dir(Dir)` | `B` is the neighbor at `Dir` | `D` replaces it |
+| `tally(P, N)` | `N` counts the neighbors matching `P` | nothing |
+| `carry(X:P, Y:Q)`, X and Y each `home` or `neighbor` | the partner of `X`'s port `P`, and whether it points back | `Y`'s port `Q`; the partner's port, redirected to `Y`, or `Y`'s port set to `null` if nothing points back |
 | `swap` | nothing | `move(home, Dir)` and `move(Dir, home)` in `SideEffects` |
 | `remove(target)` | nothing | `remove(Dir)` |
 | `gain(M, N)` | nothing | `gain(M, N)` |
 
-**The frame rule.** Nothing in the neighbourhood changes except by
-permission of `dir` (the neighbour at `Dir`) and of the carries (each
+**The frame rule.** Nothing in the neighborhood changes except by
+permission of `dir` (the neighbor at `Dir`) and of the carries (each
 partner's port). Every other position of `Ds` equals `Bs`. A single-cell
 rule, with no `dir`, has `Ds = Bs`, so it can change only its own cell.
 
@@ -80,18 +86,18 @@ redirect its port, but the bond itself stays held by `A` or `B`. Where the
 partner lies follows from the stretch test: before the event it is next to
 the cell the bond comes from, X, and after it must be next to the cell the
 bond goes to, Y, so it lies in N(X) ∩ N(Y). For a carry between the two
-cells of the pair that is next to both, and so within A's neighbours. For a
+cells of the pair that is next to both, and so within A's neighbors. For a
 carry that keeps the bond at `A` (renaming a port at home), it is next to
 `A`. For one that keeps the bond at `B` (renaming a port at the
-neighbour), it is next to `B`, up to two steps from `A`, and it is read but
+neighbor), it is next to `B`, up to two steps from `A`, and it is read but
 not rewritten, since it still points at `B`.
 
 **The positions.** So that every cell a pair rule reads is among its
-arguments, `Bs` covers the pair's joint neighbourhood when `dir` is present:
+arguments, `Bs` covers the pair's joint neighborhood when `dir` is present:
 the cells next to `A` or `B`, `A` and `B` included (12 cells on the Moore
 world when `B` is orthogonal to `A`, 14 when diagonal; 8 on the von Neumann
 world). Without
-`dir`, `Bs` is A's k neighbours. The extra cells cost nothing in the tables:
+`dir`, `Bs` is A's k neighbors. The extra cells cost nothing in the tables:
 a partner is read only when an outcome fires, never as part of a table key.
 
 **The expansion** puts the reads before the body and the writes after it:
@@ -137,7 +143,7 @@ qualifiers, which are static, and the reads of its body, and picks:
 | `dir` only | a pair table | `r/5`, `r/6` |
 | `tally` only | a tally table | site reactions |
 | `dir` and carries | a pair table with copy tables and the partner fix-up | `carry/2` |
-| `update/6` written directly, reading `Bs` otherwise | a table keyed on the whole neighbourhood | not available now |
+| `update/6` written directly, reading `Bs` otherwise | a table keyed on the whole neighborhood | not available now |
 
 The last row is new: a model could write `update/6` itself, and the
 compiler would accept it when the table fits its budget (for 3 states on
@@ -149,7 +155,7 @@ reads that forced the full key.
 - **Every clause is Prolog.** The expanded program runs as plain Prolog: the
   reference evaluator can evaluate `update/6` directly, and a test can ask
   `update(fire, Bs, C, Ds, E, R)` for a given `Bs` and get every outcome.
-- **No keywords stand in for missing arguments.** `home` and `neighbour`
+- **No keywords stand in for missing arguments.** `home` and `neighbor`
   become positions in `Bs`, and every qualifier is an operator with its
   inputs and outputs among the rule's arguments.
 - **A rule's footprint is in its head.** The qualifiers say which cells it
@@ -162,7 +168,7 @@ reads that forced the full key.
 ## Steps, if adopted
 
 1. A library module: `update/6`, the position order of `Bs` (A's
-   neighbours, and the pair's joint neighbourhood under `dir`), the
+   neighbors, and the pair's joint neighborhood under `dir`), the
    qualifier operators and the frame rule, and the expansion from `r/3,4,5,6`.
 2. The reference evaluator runs the expanded clauses, checked against the
    compiled kernels on every bundled model (the conformance tests already
