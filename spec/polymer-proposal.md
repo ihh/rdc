@@ -135,20 +135,46 @@ predicates are sugar over this one:
 | `equal_up_to_bond_dir_rotation/3` | not written by models (they leave the port fields of an output as variables and `carry` binds them); in the reference semantics it is the step under `carry` (below) |
 
 Conceptual definition, with reads and writes (r/6, move direction M from
-home at H to neighbour at N), for one end:
+home at H to neighbour at N), for one end. Both `carry` and `release` are
+built on one lookup, `bond_partner/4`, which follows a port to the cell it
+names and reads that cell's state, whatever it holds. Whether that state
+points back is a separate test, ordinary Prolog over the `bond_dir/4`
+projections.
 
 ```prolog
+% bond_partner(Cell:P/End, N, A): port P/End of Cell holds a direction D;
+% the cell at offset D holds N, and A is its address (the write handle).
+% N need not have a port pointing back.
+bond_partner(Cell:P/End, N, A) :-
+    cell_at(Cell, X, Y, S), bond_dir(P, S, D, End), D \== null,
+    neighbour(X, Y, D, Xp, Yp), A = at(Xp, Yp), read(Xp, Yp, N).
+
+% points_back(N, P/End, D, Pp): N has a port Pp of the opposite end, of a
+% kind that may meet P's, holding the opposite of D
+points_back(N, P/End, D, Pp/End1) :-
+    opposite_end(End, End1), opposite(D, E),
+    bond_dir(Pp, N, E, End1), kinds_meet(P, Pp).
+
 carry(From:P0/End, To:P1/End) :-
     cell_at(From, Xf, Yf, S0), bond_dir(P0, S0, D0, End),
     (   D0 == null -> set_port(To, P1, End, null)
-    ;   neighbour(Xf, Yf, D0, Xp, Yp),            % the partner
-        read(Xp, Yp, Sp), back_port(Sp, P0, End, D0, Pp)
-    ->  cell_at(To, Xt, Yt, _),
-        (   direction_between(Xt, Yt, Xp, Yp, D1)  % still a neighbour: redirect both ends
+    ;   neighbour(Xf, Yf, D0, Xp, Yp), cell_at(To, Xt, Yt, _),
+        direction_between(Xt, Yt, Xp, Yp, D1)      % (fails: stretched, the reaction cannot fire)
+    ->  bond_partner(From:P0/End, N, A),
+        (   points_back(N, P0/End, D0, Pp)
         ->  set_port(To, P1, End, D1), opposite(D1, E1),
-            with_port(Sp, Pp, E1, Sp1), cell(Sp1), write(Xp, Yp, Sp1)
-        ;   fail )                                 % stretched: the reaction cannot fire
-    ;   set_port(To, P1, End, null) ).             % dangling: repaired to null
+            with_port(N, Pp, E1, N1), cell(N1), write(A, N1)
+        ;   set_port(To, P1, End, null) )         % dangling: repaired to null
+    ).
+
+% release(Cell:P/End): the bond at P/End is broken from this side: P
+% becomes null, and so does the partner's end if it points back
+release(Cell:P/End) :-
+    cell_at(Cell, _, _, S), bond_dir(P, S, D, End),
+    (   D \== null, bond_partner(Cell:P/End, N, A), points_back(N, P/End, D, Pp)
+    ->  with_port(N, Pp, null, N1), cell(N1), write(A, N1)
+    ;   true ),
+    set_port(Cell, P, End, null).
 
 % with_port(S0, Pair/End, Dir, S): S is S0 with that port's direction
 % replaced (equal_up_to_bond_dir_rotation, as a function); derived from the
@@ -158,35 +184,39 @@ carry(From:P0/End, To:P1/End) :-
 `with_port/4` is the brief's `equal_up_to_bond_dir_rotation` in the form
 the reference semantics needs: the pure Prolog definition of `carry` has to
 build "this state, with one port redirected", and the compiler derives that
-from the projections. The `cell(Sp1)` test is the partner legality check.
+from the projections. The `cell(N1)` test is the partner legality check.
 
-Two choices are built in. First, a carry that would stretch the bond, with
-the partner no longer adjacent, makes the reaction impossible: its rate is
+The stretch test comes first and reads only the pair (where the partner
+sits relative to To follows from the port's direction and the move), so a
+dangling port constrains its owner's moves exactly as a bond would, and
+the first move within that constraint finds nothing pointing back and
+resets the port. Repair is part of the move, not a reaction of its own.
+This keeps stretching moves out of every kernel's rates (the direct
+kernel never draws one), so intact chains move without rejected draws. A
+carry that would stretch a bond makes the reaction impossible: its rate is
 zero in that configuration. That is the polymer constraint, and what
 carnaval does. A model that wants the bond to snap instead uses
-`release/1` in a second clause. Second, a carried port whose partner does
-not point back is repaired to `null`, as the brief asks (implemented:
-the check pass of the fix-up resets the To cell's port through a table of
-each alternative's ports by name, and checks the repaired state against
-`cell/1`). As implemented, the stretch test comes first and reads only the
-pair, unlike the reference definition above: a partner left with a
-dangling port moves as if still bonded, never stretching it, until a move
-finds that nothing points back and resets the port. This keeps stretching
-moves out of every kernel's rates (the direct kernel never draws one), so
-intact chains move without rejected draws. Ports that merely
-pass through are not checked. Checking them would mean reading every
-partner on every event; a model that wants it asks with
-`carry(home:P, home:P)`.
+`release/1` in a second clause.
 
-### Dropping a bond to an outside partner: `release/1`
+Implemented: `carry` as above (`bond_partner` in `rd_codegen` locates and
+reads the partner; its slot search is `points_back`; the check pass
+tests the kind and the new state's legality, or resets the To cell's port
+through a table of each alternative's ports by name and checks that
+state; the write pass writes). Ports that merely pass through are not
+checked. Checking them would mean reading every partner on every event; a
+model that wants it asks with `carry(home:P, home:P)`.
+
+### Dropping a bond to an outside partner: `release/1` (planned)
 
 ```prolog
-release(home:P)    % the bond at P is broken: P becomes null, and so does the partner's end
+release(home:P/End)    % P/End becomes null, and so does the partner's end if it points back
 ```
 
-This is needed when a monomer is destroyed or a bond to a third cell
-breaks: without it, the partner keeps a dangling pointer, which could
-become a spurious bond if a cell later arrives that happens to point back.
+This is the polite drop, for a monomer about to be removed or a bond to a
+third cell that breaks. It is not needed for correctness: a partner left
+with a dangling port resets it at its next carry. It saves the partner
+the moves it would spend constrained by a bond that no longer exists. Its
+name may change, since `release/2` is taken.
 
 ### Reserved words, in all
 
