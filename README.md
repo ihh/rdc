@@ -118,6 +118,17 @@ reaction may use `dir/1` and `carry/2`; a site reaction may use `tally/2`,
 and `carry/2` on home ports only (`carry(home:P, home:Q)`). A carry names
 the other cell's port as `neighbor:P` (`neighbour:P` is still accepted).
 
+A site reaction may also let go of a bond politely: `release(home:P)` (or
+`release(home:P/in)`, `release(home:P/out)`) sets the cell's port to `null`
+and, in the same event, the partner's port that pointed back. A monomer that
+decays with `m(_, _) => empty @ 0.02 :- release(home:b).` leaves no dangling
+port (`models/test/decay_release.pl`; without the release its partners keep
+dangling ports until they next move). A site reaction that carries or
+releases bonds is compiled as a pair reaction on the bonds in the directions
+its ports do not hold, at rate R / (k - b) on each, b the number of bonded
+directions: the same law, run on every kernel by the pair reactions' bond
+fix-ups, with no partner ever the pair's other cell. It cannot also tally.
+
 The arrow forms are surface syntax for the clauses `r(A, C, R)` (a site
 reaction), `r(A, B, C, D, R)` (a pair reaction in every direction) and
 `r(A, B, C, D, R, Dir)` (a pair reaction with `dir(Dir)`). Those forms remain
@@ -411,7 +422,7 @@ that defines both the topology back end and the direction vocabulary the
 model may use.
 
 ```prolog
-neighbours([d(1,0), d(0,1), d(-1,0), d(0,-1)]).        % back end: offsets, in direction order
+neighbors([d(1,0), d(0,1), d(-1,0), d(0,-1)]).         % back end: offsets, in direction order (neighbours/1 also accepted)
 boundary(periodic, periodic).                            % back end: x periodic; y periodic or periodic_sheared(N)
 exports([is_up/1, is_down/1, is_level/1, is_mirror/2]).  % vocabulary visible to models
 is_down(D) :- offset(D, d(0,1)).                         % rules over direction/1, num_dirs/1, offset/2

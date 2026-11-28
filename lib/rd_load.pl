@@ -19,7 +19,7 @@
                      rd_error/2,            % +Kind, +Detail (throws)
                      with_effects/2,        % :Goal, -Effects (the proof's side effects)
                      '$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1,   % reaction effects
-                     '$rd_carry'/7, '$rd_carry_unbound'/2,                          % bonds (carry/2)
+                     '$rd_carry'/7, '$rd_carry_unbound'/2, '$rd_release'/3, '$rd_site_dirs'/4,   % bonds (carry/2, release/1)
                      '$rd_effect'/1,        % a script's effects
                      '$rd_read'/3, '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1,
                      '$rd_cursor_at'/3, '$rd_measure'/3, '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1,   % a script's reads
@@ -86,7 +86,8 @@ model_direction(model(M, R, C, Opts, H), D, model(M, RD, C, Opts, H)) :-
 % A world file (worlds/NAME.pl, or any path) is pure Prolog with three
 % required facts and the rules for its vocabulary:
 %
-%   neighbours([d(DX,DY), ...]).   backend: neighbour offsets; list order is
+%   neighbors([d(DX,DY), ...]).    backend: neighbor offsets; list order is
+%                                  (neighbours/1 is accepted too)
 %                                  the direction order (indices 0..k-1)
 %   boundary(periodic, Y).         backend: x is periodic; Y is periodic
 %                                  (x,y) ~ (x, y+H), or periodic_sheared(N):
@@ -110,7 +111,8 @@ world_core(direction/1). world_core(num_dirs/1). world_core(offset/2).
 load_world(Spec, Options, world(Name, K, Offs, Facts)) :-
     world_file(Spec, File, Name),
     read_source(File, Terms0),
-    (   member(t(neighbours(Offs), true, _, _), Terms0), ground(Offs) -> true
+    % (neighbors/1, the American spelling, or neighbours/1)
+    (   member(t(NT, true, _, _), Terms0), ( NT = neighbors(Offs) ; NT = neighbours(Offs) ), ground(Offs) -> true
     ;   rd_error(world_missing_neighbours, File) ),
     length(Offs, K),
     ( K >= 1, K =< 16 -> true ; rd_error(world_degree_unsupported, File-K) ),
@@ -122,7 +124,7 @@ load_world(Spec, Options, world(Name, K, Offs, Facts)) :-
     ;   BX == periodic, BY = periodic_sheared(SN), integer(SN), SN >= 1 -> Bnd = sheared(SN)
     ;   rd_error(world_boundary_unsupported, File-boundary(BX,BY)) ),
     (   member(t(exports(Ex), true, _, _), Terms0), is_list(Ex) -> true ; rd_error(world_missing_exports, File) ),
-    exclude([t(H,_,_,_)]>>(functor(H,F,A), memberchk(F/A, [neighbours/1, boundary/2, exports/1])), Terms0, Rules),
+    exclude([t(H,_,_,_)]>>(functor(H,F,A), memberchk(F/A, [neighbors/1, neighbours/1, boundary/2, exports/1])), Terms0, Rules),
     K1 is K - 1,
     findall(t(C, true, 0, []), ( between(0, K1, D), ( C = direction(D) ; nth0(D, Offs, Off), C = offset(D, Off) ) ), CoreA),
     Core = [t(num_dirs(K), true, 0, [])|CoreA],
@@ -153,6 +155,8 @@ world_file(Spec, File, Name) :-
 allowed_builtin((_,_)).        allowed_builtin((_;_)).
 allowed_builtin((_->_)).       allowed_builtin(\+ _).
 allowed_builtin(true).         allowed_builtin(fail).      allowed_builtin(false).
+allowed_builtin('$rd_release'(_, _, _)).     % (release/1 in a site reaction: reaction/5)
+allowed_builtin('$rd_site_dirs'(_, _, _, _)).
 allowed_builtin(_ = _).        allowed_builtin(_ \= _).
 allowed_builtin(_ == _).       allowed_builtin(_ \== _).
 allowed_builtin(_ @< _).       allowed_builtin(_ @> _).
@@ -406,8 +410,31 @@ reaction(L, Rhs, Body0, Line, (Head :- Body)) :-
         Body = Body3
     ;   ( Out = (_ + _) -> rd_error(reaction_shape, line(Line, 'a site reaction A => C has one state on each side')) ; true ),
         check_qualifiers(site, Body2, Line),
-        Head = r(L, Out, RV), Body = Body2
+        (   sub_term(X, Body2), nonvar(X), ( X = carry(_, _) ; X = release(_) )
+        ->  % a site reaction that carries or releases bonds: the same law as a
+            % pair reaction on the bonds whose direction no touched port
+            % holds, at rate R / (k - b) on each (b of the k directions are
+            % bonded), leaving the neighbor as it is; the bond fix-ups
+            % (partner writes) run on it, and a partner is never the pair's
+            % other cell, whose unchanged state would be written over it
+            ( sub_term(Y, Body2), nonvar(Y), Y = tally(_, _)
+            -> rd_error(qualifier_not_allowed, line(Line, 'a site reaction that carries or releases bonds cannot also tally')) ; true ),
+            findall(S, ( sub_term(Z, Body2), nonvar(Z), ( Z = carry(S, _) ; Z = release(S) ) ), Specs),
+            release_goals(Body2, L, Out, Body4),
+            Head = r(L, Nb, Out, Nb, RE, Dir),
+            Body = ('$rd_site_dirs'(Specs, L, Dir, Kf), Body4, RE = RV / Kf)
+        ;   Head = r(L, Out, RV), Body = Body2 )
     ).
+
+% release(home:P) and release(home:P/End): the bond at that port is let go
+% politely (its partner's port set to null, as is this cell's)
+release_goals(G, _, _, G) :- var(G), !.
+release_goals(release(S), A, C, '$rd_release'(S, A, C)) :- !.
+release_goals(G, A, C, G1) :-
+    member(G-F, [(X,Y)-',', (X;Y)-';', (X->Y)-'->', (X*->Y)-'*->']), !,
+    release_goals(X, A, C, X1), release_goals(Y, A, C, Y1), G1 =.. [F, X1, Y1].
+release_goals(\+ X, A, C, \+ X1) :- !, release_goals(X, A, C, X1).
+release_goals(G, _, _, G).
 
 % each rate(E) in the body becomes RV = E; Found is true if there was one
 rate_goals(G, _, G, false) :- var(G), !.
@@ -440,11 +467,14 @@ rx_list([G|Gs], (G, R)) :- rx_list(Gs, R).
 
 % the qualifiers each form allows
 check_qualifiers(pair, Body, Line) :-
-    ( sub_term(X, Body), nonvar(X), X = tally(_, _) -> rd_error(qualifier_not_allowed, line(Line, 'tally is for site reactions (A => C)')) ; true ).
+    ( sub_term(X, Body), nonvar(X), X = tally(_, _) -> rd_error(qualifier_not_allowed, line(Line, 'tally is for site reactions (A => C)')) ; true ),
+    ( sub_term(X, Body), nonvar(X), X = release(_) -> rd_error(qualifier_not_allowed, line(Line, 'release is for site reactions (A => C)')) ; true ).
 check_qualifiers(site, Body, Line) :-
     ( sub_term(X, Body), nonvar(X), X = dir(_) -> rd_error(qualifier_not_allowed, line(Line, 'dir is for pair reactions (A + B => C + D)')) ; true ),
     ( sub_term(X, Body), nonvar(X), X = carry(F, T), \+ ( home_side(F), home_side(T) )
-    -> rd_error(qualifier_not_allowed, line(Line, 'a site reaction carries home ports only: carry(home:P, home:Q)')) ; true ).
+    -> rd_error(qualifier_not_allowed, line(Line, 'a site reaction carries home ports only: carry(home:P, home:Q)')) ; true ),
+    ( sub_term(X, Body), nonvar(X), X = release(S), \+ home_side(S)
+    -> rd_error(qualifier_not_allowed, line(Line, 'a site reaction releases home ports only: release(home:P)')) ; true ).
 home_side(V) :- var(V), !, fail.
 home_side(home:_).
 
@@ -503,7 +533,7 @@ install_module(M, Terms, Defined, Untabled) :-
     ; tmp_file_stream(text, Tmp, S),
       format(S, ':- module(~q, []).~n', [M]),
       forall(member(I, ['$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1, '$rd_effect'/1, '$rd_read'/3,
-                        '$rd_carry'/7, '$rd_carry_unbound'/2,
+                        '$rd_carry'/7, '$rd_carry_unbound'/2, '$rd_release'/3, '$rd_site_dirs'/4,
                         '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1, '$rd_cursor_at'/3, '$rd_measure'/3,
                         '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1, '$rd_route'/6, '$rd_tally'/2,
                         '$rd_random_between'/3, '$rd_random_member'/2]),
@@ -815,6 +845,49 @@ bond_goals(G, _, G).
     M:offset(D, d(MX, MY)),
     rd_load:side_pos(FromS, MX, MY, FX, FY), rd_load:side_pos(ToS, MX, MY, TX, TY),
     rd_load:carry_ends(Ends, M, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY).
+% '$rd_site_dirs'(Specs, A, Dir, Kf): the directions the ports of Specs
+% (home:P or home:P/End) hold in A are bonded; Dir is any other direction,
+% and Kf the number of those (a port the body does not otherwise read is
+% read here, so its direction is known)
+:- module_transparent('$rd_site_dirs'/4).
+'$rd_site_dirs'(Specs, A, Dir, Kf) :-
+    context_module(M),
+    foldl({M, A}/[S, D0s, D1s]>>(
+              ( S = home:P/E -> Es = [E] ; S = home:P -> Es = [in, out] ; Es = [] ),
+              foldl({M, A, P}/[End, X0, X1]>>(
+                        (   M:bond_dir(P, A, D0, End)
+                        ->  ( var(D0) -> ( D0 = null ; M:direction(D0) ) ; true ),
+                            ( D0 == null -> X1 = X0 ; X1 = [D0|X0] )
+                        ;   X1 = X0 )), Es, D0s, D1s)), Specs, [], Ds0),
+    sort(Ds0, Ds), length(Ds, B), M:num_dirs(K), Kf is K - B, Kf > 0,
+    M:direction(Dir), \+ memberchk(Dir, Ds).
+
+% release(home:P[/End]) in a site reaction (compiled as a pair reaction):
+% each port of the pair P (or the one end) that holds a direction lets its
+% bond go: the output's port is null, and when the outcome fires the
+% partner's port that points back is set to null too (bondfix with New
+% null; a partner that does not point back is left alone). A port the body
+% does not otherwise read is read here, so its direction is known.
+:- module_transparent('$rd_release'/3).
+'$rd_release'(Spec, A, C) :-
+    context_module(M),
+    (   Spec = home:P/End0 -> Ends = [End0]
+    ;   Spec = home:P -> Ends = [in, out]
+    ;   rd_error(bad_release, Spec-'release(home:Pair) or release(home:Pair/in), release(home:Pair/out)') ),
+    rd_load:release_ends(Ends, M, P, A, C).
+release_ends([], _, _, _, _).
+release_ends([End|Es], M, P, A, C) :-
+    (   M:bond_dir(P, A, D0, End)
+    ->  ( var(D0) -> ( D0 = null ; M:direction(D0) ) ; true ),
+        ( M:bond_dir(P, C, CP, End) -> CP = null ; true ),    % (an output with the port holds null there)
+        (   D0 == null -> true
+        ;   M:offset(D0, d(OX, OY)), BX is -OX, BY is -OY, M:offset(Back, d(BX, BY)),
+            ( End == out -> PEnd = in ; PEnd = out ),
+            ( current_predicate(M:bond_type/2), M:bond_type(P, Kind0) -> Kind = Kind0 ; Kind = P ),
+            rd_effect(bondfix(home, D0, PEnd, Back, null, rep(Kind, home, P))) )
+    ;   true ),
+    release_ends(Es, M, P, A, C).
+
 carry_ends([], _, _, _, _, _, _, _, _, _, _, _, _).
 carry_ends([End|Es], M, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
     carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY),

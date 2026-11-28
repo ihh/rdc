@@ -711,13 +711,14 @@ switch(Selector, Bodies, [block(Out)]) :-
 group_code(Mode, PUs, Code) :-
     maplist(unit_code(Mode), PUs, Cs), append(Cs, Code).
 
-% an outcome's computed copies are all valid for (a, b): local 7
-prog_valid(Copies, Is) :-
+% an outcome's computed copies are all valid for (a, b): local V (1 or 0)
+prog_valid(Copies, Is) :- prog_valid(7, Copies, Is).
+prog_valid(V, Copies, Is) :-
     findall(I, ( member(mp(Src, SO, W, _, _, _, Packed), Copies), src_local(Src, L), Mask is (1 << W) - 1, signed64(Packed, PS),
                  ( SO =:= 0 -> S1 = [] ; S1 = [i64_const(SO), i64_shr_u] ),
                  append([ [i64_const(PS), local_get(L)], S1, [ i64_const(Mask), i64_and, i64_const(2), i64_shl, i64_shr_u,
-                          i64_const(15), i64_and, i64_const(15), i64_ne, local_get(7), i32_and, local_set(7) ] ], I) ), Iss),
-    append([[i32_const(1), local_set(7)] | Iss], Is).
+                          i64_const(15), i64_and, i64_const(15), i64_ne, local_get(V), i32_and, local_set(V) ] ], I) ), Iss),
+    append([[i32_const(1), local_set(V)] | Iss], Is).
 
 %% ---------------------------------------------------------------------------
 %% Code for one unit
@@ -825,11 +826,22 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
     ( var(NoSkip) -> NoSkip = [] ; true ),
     append([ [local_get(2)], Total, [ local_tee(6), f64_ge ], NoSkip,
              [ if([ local_get(2), local_get(6), f64_sub, local_set(2), br(1) ]) ] ], Skip),
-    ( Mode == attempt -> Pre = Skip ; Pre = [] ),
+    % (a unit whose outcomes carry ports through computed copies counts an
+    % outcome's rate only where its copies are valid for (a, b), local 16,
+    % so the walk matches the direct kernel's checked totals, and skips no
+    % row by its unchecked total; under uniformization the valid outcomes
+    % still fire with probability rate / M)
+    (   Mode == attempt, member(P0, Progs), memberchk(mp(_,_,_,_,_,_,_), P0)
+    ->  maplist(prog_valid(16), Progs, Vs),
+        (   Vs = [V1] -> VSel = V1
+        ;   length(Vs, NV), NV1 is NV - 1, numlist(0, NV1, VLs),
+            switch([local_get(4), i32_load(24), br_table(VLs, NV1)], Vs, VSel) ),
+        append([VSel, [local_get(16), f64_convert_i32_u, f64_mul]], Checked), Pre = []
+    ;   Checked = [], ( Mode == attempt -> Pre = Skip ; Pre = [] ) ),
     append([TA, TBi, KI, [local_set(3)], Pre, Row], Prefix),
     Advance = [ local_get(4), i32_const(Stride), i32_add, local_set(4), br(0) ],
     (   Mode == attempt
-    ->  append([ [ local_get(4), local_get(5), i32_ge_u, br_if(1), local_get(2) ], Rate,
+    ->  append([ [ local_get(4), local_get(5), i32_ge_u, br_if(1), local_get(2) ], Rate, Checked,
                  [ f64_sub, local_tee(2), f64_const(0.0), f64_lt ] ], LoopPre),
         maplist(fire_attempt, Progs, FireBodies)
     ;   append([ [ local_get(4), local_get(5), i32_ge_u, br_if(1),

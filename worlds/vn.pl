@@ -1,5 +1,5 @@
-% von Neumann: square lattice, 4 neighbours, clockwise from east (y down).
-neighbours([d(1,0), d(0,1), d(-1,0), d(0,-1)]).
+% von Neumann: square lattice, 4 neighbors, clockwise from east (y down).
+neighbors([d(1,0), d(0,1), d(-1,0), d(0,-1)]).
 boundary(periodic, periodic).
 exports([is_next_dir/2, is_opposite/2]).
 is_next_dir(L, R) :- num_dirs(N), direction(L), R is (L + 1) mod N.
