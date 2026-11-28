@@ -16,7 +16,8 @@ const STORE = 'rdc-sandbox';                 // localStorage prefix
 const TOP = `${SM.DIR}/world.pl`;            // where the worker writes the top-level file
 let sourcesText = '', sources = {}, mods = {}, labels = {};
 let chosen = new Set();                      // the ticked modules
-let current = null;                          // the running build: {ids, key}
+let current = null;                          // the running build: {ids, key}, or {game, ids: []}
+let catalog = [];                            // the bundled games and demos (models/index.json)
 let pending = null;                          // a compile in progress: {ids, top, key, world, t0}
 
 // ---------------------------------------------------------------- storage
@@ -65,7 +66,7 @@ const fromB64 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
 function snapshot(name) {
   const g = V.sim.grid(), meta = V.meta, legend = {};
   for (const c of new Set(g)) legend[String(c)] = decode(meta.cell_type, c);
-  return { v: 1, name, modules: current.ids, size: V.N, saved: Date.now(), types: typesOf(meta),
+  return { v: 1, name, modules: current.ids, game: current.game || null, size: V.N, saved: Date.now(), types: typesOf(meta),
            codes: toB64(new Uint8Array(g.buffer.slice(g.byteOffset, g.byteOffset + g.byteLength))), legend };
 }
 // A saved world's cells as codes of `meta`: the codes themselves under the
@@ -134,8 +135,41 @@ function install(built, ids, key, world, how) {
   const carried = world && world.name === '(carried over)';
   V.status(`${how}; ${built.meta.states.toLocaleString()} states${cells ? (carried ? '; world kept (New world places the new modules\' things)' : '; world restored') : kept}`);
   history.replaceState(null, '', '#modules=' + SM.encodeSet(ids));
-  chosen = new Set(ids); renderMods(); renderModState();
+  chosen = new Set(ids); renderMods(); renderModState(); setConfig(false);
   window.rdcSandbox.builds = (window.rdcSandbox.builds || 0) + 1;
+}
+
+// ---------------------------------------------------------------- games and demos
+// A bundled model replaces the module world: its prebuilt build, and a
+// game's scripts. `world` (a saved record) goes on the board if it fits.
+async function playGame(name, world = null) {
+  const e = catalog.find(m => m.name === name);
+  if (!e || pending) return;
+  V.status(`loading ${e.title}...`);
+  if (world) setSize(world.size);
+  let restored = false;
+  await V.play(e, meta => { const c = world ? cellsFor(world, meta) : null; restored = !!c; return c; });
+  current = { game: e.name, ids: [] };
+  $('boot').hidden = true; $('game-pick').value = e.name;
+  V.status(`${e.title}: ${V.meta.states.toLocaleString()} states${restored ? '; world restored' : ''}`);
+  history.replaceState(null, '', '#game=' + encodeURIComponent(e.name));
+  renderModState(); setConfig(false);
+}
+// the picker: your saved worlds first (value slot:Name), then the bundled
+// games and demos
+function renderGames() {
+  const was = $('game-pick').value;
+  const slots = lsKeys().map(k => lsGet('slot:' + k)).filter(Boolean).sort((a, b) => b.saved - a.saved);
+  const opt = (v, t) => `<option value="${V.esc(v)}">${V.esc(t)}</option>`;
+  $('game-pick').innerHTML =
+    (slots.length ? `<optgroup label="Your saved worlds">${slots.map(w => opt('slot:' + w.name, w.name)).join('')}</optgroup>` : '') +
+    `<optgroup label="Games and demos">${catalog.map(m => opt(m.name, m.title)).join('')}</optgroup>`;
+  const want = [was, 'snake'].find(v => v && [...$('game-pick').options].some(o => o.value === v));
+  if (want) $('game-pick').value = want;
+}
+function pick(v) {
+  if (v.startsWith('slot:')) { const w = lsGet(v); if (w) loadWorld(w); }
+  else playGame(v);
 }
 
 // ---------------------------------------------------------------- modules
@@ -163,9 +197,10 @@ function toggle(id, on) {
 }
 const sameSet = (a, b) => { const A = new Set(a), B = new Set(b); A.add('core'); B.add('core'); return A.size === B.size && [...A].every(x => B.has(x)); };
 function renderModState() {
-  const changed = !current || !sameSet(current.ids, chosen);
+  const changed = !current || !!current.game || !sameSet(current.ids, chosen);
   $('recompile').disabled = !!pending || !changed;
-  $('mod-state').textContent = pending ? 'compiling...' : changed ? 'changed: recompile to use them' : '';
+  $('mod-state').textContent = pending ? 'compiling...' : current && current.game ? 'playing a bundled game: Recompile returns to these modules'
+                             : changed ? 'changed: recompile to use them' : '';
   $('mod-state').className = 'mono' + (changed && !pending ? ' dirty' : '');
 }
 function renderNotes(plan) {
@@ -178,10 +213,11 @@ function renderSlots() {
   const slots = lsKeys().map(k => lsGet('slot:' + k)).filter(Boolean).sort((a, b) => b.saved - a.saved);
   for (const w of slots) {
     const row = document.createElement('div'); row.className = 'slot';
-    const titles = w.modules.filter(id => id !== 'core').map(id => mods[id] ? mods[id].title : id).join(', ') || 'core only';
+    const titles = w.game ? (catalog.find(m => m.name === w.game) || { title: w.game }).title
+                 : w.modules.filter(id => id !== 'core').map(id => mods[id] ? mods[id].title : id).join(', ') || 'core only';
     row.innerHTML = `<div><b>${V.esc(w.name)}</b><small>${w.size}×${w.size}, ${new Date(w.saved).toLocaleString()} · ${V.esc(titles)}</small></div>`;
     const load = Object.assign(document.createElement('button'), { textContent: 'Load', onclick: () => loadWorld(w) });
-    const del = Object.assign(document.createElement('button'), { textContent: 'Delete', onclick: () => { lsDel('slot:' + w.name); renderSlots(); } });
+    const del = Object.assign(document.createElement('button'), { textContent: 'Delete', onclick: () => { lsDel('slot:' + w.name); renderSlots(); renderGames(); } });
     load.setAttribute('aria-label', 'Load ' + w.name); del.setAttribute('aria-label', 'Delete ' + w.name);
     row.append(load, del); box.append(row);
   }
@@ -191,13 +227,14 @@ function saveWorld() {
   if (!current || !V.sim) return;
   const name = $('save-name').value.trim() || `world ${new Date().toLocaleString()}`;
   if (!lsSet('slot:' + name, snapshot(name))) { V.status('could not save: this browser\'s storage is full or blocked', 'err'); return; }
-  $('save-name').value = ''; renderSlots();
+  $('save-name').value = ''; renderSlots(); renderGames();
   V.status(`saved "${name}"`);
 }
 // Loading compiles the world's own module set first (usually from the
 // cache), so its codes mean what they meant when it was saved.
 function loadWorld(w) {
   if (pending) return;
+  if (w.game) { playGame(w.game, w); return; }
   chosen = new Set(w.modules); renderMods();
   V.status(`loading "${w.name}"...`);
   build(w.modules, w);
@@ -208,11 +245,12 @@ function autosave() { if (current && V.sim && !pending) lsSet('auto', snapshot('
 $('recompile').onclick = () => {
   if (pending) return;
   // the world carries over when every state on the board is in the new build
-  const keep = current && V.sim ? snapshot('(carried over)') : null;
+  const keep = current && !current.game && V.sim ? snapshot('(carried over)') : null;
   build([...chosen], keep);
 };
 $('share').onclick = async () => {
-  const url = location.href.split('#')[0] + '#modules=' + SM.encodeSet(current ? current.ids : [...chosen]);
+  const url = location.href.split('#')[0] + (current && current.game ? '#game=' + encodeURIComponent(current.game)
+                                                                    : '#modules=' + SM.encodeSet(current ? current.ids : [...chosen]));
   try { await navigator.clipboard.writeText(url); $('share').textContent = 'Copied'; }
   catch { prompt('A link to these modules:', url); }
   setTimeout(() => { $('share').textContent = 'Copy link'; }, 1500);
@@ -220,17 +258,67 @@ $('share').onclick = async () => {
 $('save').onclick = saveWorld;
 $('save-name').addEventListener('keydown', ev => { if (ev.key === 'Enter') saveWorld(); });
 $('ed-stop').onclick = () => { pending = null; V.stopCompile(); $('ed-stop').hidden = true; renderModState(); };
+$('game-play').onclick = () => pick($('game-pick').value);
 addEventListener('hashchange', () => {
+  const g = hashGame();
+  if (g && !pending && (!current || current.game !== g)) { playGame(g); return; }
   const ids = hashModules();
   if (ids && !pending && (!current || !sameSet(current.ids, ids))) { chosen = new Set(ids); renderMods(); build(ids); }
 });
 addEventListener('pagehide', autosave);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autosave(); });
 setInterval(autosave, 10000);
+function hashGame() { const m = /game=([^&]*)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : null; }
 function hashModules() {
   const m = /modules=([^&]*)/.exec(location.hash);
   return m ? ['core', ...SM.decodeSet(decodeURIComponent(m[1]))].filter(id => mods[id]) : null;
 }
+
+// ---------------------------------------------------------------- the screen
+// The board fills the screen: the canvas is sized to fit the window, keeping
+// the drawing's aspect (the viewer changes the canvas's size with the world).
+let fitKey = '';
+function fit() {
+  const c = $('grid'), w = innerWidth, h = innerHeight, key = `${c.width}x${c.height}@${w}x${h}`;
+  if (key !== fitKey) {
+    fitKey = key;
+    const a = c.width / c.height, cw = Math.min(w, h * a);
+    c.style.width = Math.floor(cw) + 'px'; c.style.height = Math.floor(cw / a) + 'px'; c.style.aspectRatio = 'auto';
+  }
+  requestAnimationFrame(fit);
+}
+requestAnimationFrame(fit);
+// The move tool (the default): touching the board does nothing; choosing a
+// brush leaves it, and the move button comes back to it.
+let moving = true;
+function setMoving(on) {
+  moving = on;
+  $('move').classList.toggle('on', on); $('move').setAttribute('aria-pressed', String(on));
+  document.body.classList.toggle('moving', on); document.body.classList.toggle('painting', !on);
+}
+V.move = () => moving;
+V.picked = () => setMoving(false);
+$('move').onclick = () => setMoving(true);
+// The settings page slides over from the right.
+function setConfig(on) {
+  if (document.body.classList.contains('config') === on) return;
+  document.body.classList.toggle('config', on); $('open').setAttribute('aria-expanded', String(on));
+  if (on) $('close').focus(); else $('open').focus();
+}
+$('open').onclick = () => setConfig(!document.body.classList.contains('config'));
+$('close').onclick = () => setConfig(false);
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && document.body.classList.contains('config')) setConfig(false); });
+// The status line shows while compiling, and for a few seconds after news.
+let quietTimer = null;
+function wake() {
+  $('status').classList.remove('quiet'); clearTimeout(quietTimer);
+  quietTimer = setTimeout(function hush() {
+    if (V.compiling || !$('ed-progress').hidden) { quietTimer = setTimeout(hush, 1000); return; }
+    $('status').classList.add('quiet');
+  }, 5000);
+}
+new MutationObserver(wake).observe($('ed-status'), { childList: true, characterData: true, subtree: true });
+new MutationObserver(wake).observe($('ed-progress'), { attributes: true });
 
 // for browser tests
 window.rdcSandbox = { get current() { return current; }, get pending() { return pending; }, snapshot: () => current && snapshot('test'), viewer: V };
@@ -243,12 +331,19 @@ async function boot() {
   sources = JSON.parse(sourcesText);
   mods = SM.catalogue(sources);
   for (const m of Object.values(mods)) Object.assign(labels, m.labels);
+  try { catalog = await (await fetch('models/index.json')).json(); } catch { catalog = []; }
+  renderGames();
   V.label = p => labels[p.term] || null;
-  const auto = lsGet('auto'), fromHash = hashModules();
-  const ids = fromHash || (auto ? auto.modules : SM.DEFAULT);
+  const auto = lsGet('auto'), fromHash = hashModules(), game = hashGame() || (!fromHash && auto && auto.game);
+  if (game && catalog.some(m => m.name === game)) {
+    chosen = new Set(SM.DEFAULT); renderMods(); renderSlots();
+    await playGame(game, auto && auto.game === game ? auto : null);
+    return;
+  }
+  const ids = fromHash || (auto && !auto.game ? auto.modules : SM.DEFAULT);
   chosen = new Set(ids.filter(id => mods[id]));
   renderMods(); renderSlots();
-  const world = auto && sameSet(auto.modules, chosen) ? auto : null;
+  const world = auto && !auto.game && sameSet(auto.modules, chosen) ? auto : null;
   V.status(world ? 'restoring your last world...' : 'compiling the default world...');
   await build([...chosen], world);
 }

@@ -262,7 +262,20 @@ same terms: one cannot reach a partner, so a monomer it removes, or a port
 it drops, leaves the partner dangling until the partner's next move
 (`models/test/decay_chain.pl`, where monomers decay at rate 0.02: 12 of
 20 gone after 50 time units, and no port dangled for more than 5). A site
-reaction's output must be legal under `cell/1`. The tables are keyed by the fields the reactions actually read. What
+reaction's output must be legal under `cell/1`.
+
+`bond_style(Pair, Options)` draws a port pair's bonds in the viewer's tile
+drawing, under any icon: `color(C)`, `width(W)` (a fraction of a cell,
+0.25 by default) and `radius(R)` (the rounding where a cell's two ports
+of the pair turn, 0.25 by default). Each port draws half a bond, from its
+cell's centre to the edge it points through, so a bond whose two ports
+agree is one line and a dangling port shows as a stub:
+
+```prolog
+bond_style(poly_b, [color('#e8eef7'), width(0.28), radius(0.3)]).
+```
+
+The tables are keyed by the fields the reactions actually read. What
 tabulation no longer checks is settled at compile time another way, by
 enumeration: for each clause with computed copies, every combination of the
 input fields its outcomes copy (each over the values it takes in legal
@@ -1488,6 +1501,15 @@ compiles it in the compiler worker with the usual progress display, and runs
 it as a game whose one character is your player, steered by the arrow keys
 or the on-screen compass. The modules' painting states make up the brush
 palette.
+
+The bundled games and demos of `viewer/models/index.json` load from the
+picker under "Worlds, games and demos", or from a link (`#game=snake`):
+their prebuilt modules and, for a game, its scripts, with no compile. They
+run on their own rules; Recompile returns to the module world. Saved
+worlds head the same picker and remember which game they were, so a saved
+snake world loads as snake. The polymer and membrane modules draw their
+bonds (`bond_style/2`).
+`tests/test_sandbox_page.mjs` drives the page in headless Chrome.
 
 | Module | What it adds |
 |---|---|

@@ -36,6 +36,8 @@ r(poly(K1, I1, D), poly(K2, E, O2), poly(K1, I1, null), poly(K2, null, O2), 0.01
     is_opposite(E, D).
 
 color(poly(plain, _, _), '#7fd0ff').
+% the bonds, drawn between the monomers' centres (diamonds and tendrils share them)
+bond_style(poly_b, [color('#e8eef7'), width(0.28), radius(0.3)]).
 
 palette(poly(plain, null, null)).
 overwrites(poly(plain, null, null), empty).

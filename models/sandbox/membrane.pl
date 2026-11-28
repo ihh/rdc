@@ -23,6 +23,7 @@ bond_dir(mem_b, mem(w(_, O)), O, out).
 r(mem(w(_, _)), empty, empty, mem(w(_, _)), 1.0, _) :- carry(home:mem_b, neighbour:mem_b).
 r(mem(p), empty, empty, mem(p), 4.0, D) :- core_key_dir(_, D).
 
+bond_style(mem_b, [color('#b9f5c4'), width(0.34), radius(0.2)]).
 color(mem(w(_, _)), '#57c26b'). color(mem(p), '#f2c14e').
 
 palette(mem(p)).

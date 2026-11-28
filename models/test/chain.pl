@@ -17,3 +17,4 @@ r(m(I, O), empty, empty, m(_, _), 1.0, _) :- carry(home:b, neighbour:b), I = I, 
 
 color(empty, '#0b1018').
 color(m(_, _), '#7fd0ff').
+bond_style(b, [color('#f4d35e'), width(0.3), radius(0.3)]).

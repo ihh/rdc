@@ -110,7 +110,7 @@ compile(Model, Out, Opts) :-
                         [I,Line,G,NB,S0,S1]) ), LogS),
     file_base_name(Model, MB),
     compile_colors(M, CT, Colors), compile_init(M, CT, Init),
-    rd_progress(game), compile_tools(M, CT, Tools), compile_game(M, CT, Game), compile_icons(M, CT, Icons),
+    rd_progress(game), compile_tools(M, CT, Tools), compile_game(M, CT, Game), compile_icons(M, CT, Icons), bond_styles(M, CT, KDeg, BondStyles),
     ( model_directional(M) -> Dirl = true ; Dirl = false ), _ = WName,
     mf_class_ir(Dirl, ClockSpec, IR, MF0),
     % (the mean-field closures read the pair generator; site reactions are not in them yet)
@@ -129,7 +129,7 @@ compile(Model, Out, Opts) :-
     (   Game == null -> Game1 = null
     ;   get_dict(indicators, Meta0b, I1), is_dict(I1) -> Game1 = Game.put(keys, I1.info)
     ;   Game1 = Game.put(keys, []) ),
-    Meta = Meta0b.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: Game1, icons: Icons, directional: Dirl,
+    Meta = Meta0b.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: Game1, icons: Icons, bond_styles: BondStyles, directional: Dirl,
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),

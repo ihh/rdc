@@ -191,6 +191,7 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/duo.pl out/test_duo > /dev/null
 	node tests/test_rollout.mjs out/gems out/test_duo out/test_corridor
 	node tests/test_train_page.mjs
+	node tests/test_sandbox_page.mjs
 	$(SWIPL) rdc.pl -- models/test/memory.pl out/test_memory > /dev/null
 	$(SWIPL) rdc.pl -- models/games/sokoban.pl out/sokoban > /dev/null
 	node tests/test_sokoban.mjs out/sokoban

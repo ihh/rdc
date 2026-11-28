@@ -1,4 +1,5 @@
 :- module(rd_bond, [ bond_tables/4,          % +Model, +CT, +K, -Spec (none | bonds(...))
+                     bond_styles/4,          % +Model, +CT, +K, -Json (null if none)
                      live_report/4 ]).       % +Model, +CT, +IR, -Report
 
 /** <module> Directed bonds: the tables the partner fix-up reads.
@@ -93,6 +94,55 @@ bond_tables(Model, CT, K, Spec) :-
 
 end_index(in, 0).
 end_index(out, 1).
+
+%!  bond_styles(+Model, +CT, +K, -Json) is det.
+%   How the viewer draws bonds: bond_style(Pair, Options) gives a port
+%   pair's look, Options from color(C), width(W) (a fraction of a cell,
+%   default 0.25) and radius(R) (the corner's radius where a cell's two
+%   ports of the pair turn, a fraction of a cell, default 0.25). Each port
+%   draws a half bond from its cell's centre to the edge it points through,
+%   so a bond whose ports agree is one line and a dangling port a stub. Json:
+%   null, or {tag_bits, styles: [{pair, color, width, radius, ports}]},
+%   ports [{tag, end, mask, encs}] for each alternative's port of the pair
+%   (encs: the field's bits for directions 0..K-1, as strings).
+bond_styles(Model, CT, K, Json) :-
+    model_module(Model, M),
+    model_hclauses(Model, hclauses(HCs, _)),
+    findall(H-B-L, ( member(hc(H, B, L), HCs), functor(H, bond_style, 2) ), SCs),
+    (   SCs == [] -> Json = null
+    ;   \+ memberchk(hc(bond_dir(_, _, _, _), _, _), HCs) -> SCs = [_-_-L0|_], rd_error(bond_style_without_bonds, line(L0, bond_style/2))
+    ;   CT = ct(_, TagW, Alts), length(Alts, NAlts), TagMask is (1 << TagW) - 1,
+        run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
+        findall(P-O-L, ( member(H-B-L, SCs), copy_term(H-B, bond_style(P, O)-B1),
+                         run_bounded(Model, findall(P-O, M:B1, POs), bond_style/2), member(P-O, POs) ), PO0),
+        findall(St, ( member(P-O-L, PO0), ground(P),
+                      style_json(L, P, O, St0),
+                      findall(_{ tag: Tag, end: EndS, mask: MaskS, encs: EncSs },
+                              ( between(0, NAlts, Tag), Tag < NAlts,
+                                once(( member(S, Ss), encode(CT, S, C), C /\ TagMask =:= Tag )),
+                                run_bounded(Model, findall(P2-End, M:bond_dir(P2, S, _, End), PEs0), bond_dir), sort(PEs0, PEs),
+                                member(P3-End, PEs), P3 == P,
+                                port_desc(HCs, CT, K, S, C, P, End, desc(Mask, Encs, _)),
+                                atom_string(End, EndS), format(string(MaskS), '~w', [Mask]),
+                                length(DirEncs, K), append(DirEncs, _, Encs),
+                                maplist([E, ES]>>format(string(ES), '~w', [E]), DirEncs, EncSs) ), Ports),
+                      ( Ports == [] -> rd_error(bond_style_unknown_pair, line(L, P)) ; true ),
+                      St = St0.put(ports, Ports) ), Styles0),
+        % (the first answer for a pair applies, as with color/2)
+        dedup_pairs(Styles0, Styles),
+        Json = _{ tag_bits: TagW, styles: Styles } ).
+
+dedup_pairs([], []).
+dedup_pairs([S|Ss], [S|Rs]) :- get_dict(pair, S, P), exclude({P}/[T]>>get_dict(pair, T, P), Ss, Ss1), dedup_pairs(Ss1, Rs).
+
+style_json(L, P, O, J) :-
+    ( is_list(O) -> true ; rd_error(bad_bond_style, line(L, O)-'bond_style(Pair, [color(C), width(W), radius(R)])') ),
+    format(string(PS), '~w', [P]),
+    foldl(style_option(L), O, _{ pair: PS, color: "#e8e0c8", width: 0.25, radius: 0.25 }, J).
+style_option(_, color(C), J0, J) :- !, format(string(S), '~w', [C]), J = J0.put(color, S).
+style_option(_, width(W), J0, J) :- number(W), W > 0, W =< 1, !, J = J0.put(width, W).
+style_option(_, radius(R), J0, J) :- number(R), R >= 0, R =< 0.5, !, J = J0.put(radius, R).
+style_option(L, O, _, _) :- rd_error(bad_bond_style_option, line(L, O)-'color(C), width(W) (0 to 1 of a cell), radius(R) (0 to 0.5)').
 
 pair_kind(HCs, P, K) :- ( member(hc(bond_type(P1, T), true, _), HCs), P1 == P -> K = T ; K = P ).
 

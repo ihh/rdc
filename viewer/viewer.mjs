@@ -80,7 +80,7 @@ async function loadBuild(name, suffix) {
   return instantiate(bytes, m);
 }
 async function selectModel(i) {
-  entry = cat[i];
+  entry = cat[i]; usePlay = false;
   fast = await loadBuild(entry.name, '');
   prof = entry.profile ? await loadBuild(entry.name, '-prof') : null;
   useBuild();
@@ -97,7 +97,7 @@ function useBuild() {
   $('profile').disabled = !prof; $('profile').checked = false;
   sim = fast; meta = fast.meta;
   prepareColors(meta);
-  colorCache = new Map(); iconOf.clear(); look = appearance(meta); resetAnimation(); padFor = null;
+  colorCache = new Map(); iconOf.clear(); look = appearance(meta); resetAnimation(); padFor = null; prepareBonds(meta);
   box = new ToolBox(meta, { decode, randomState });
   // tools written in Prolog (paint/3): palette entries beside the built-in ones
   for (const name of (meta.game && meta.game.paint_tools) || [])
@@ -120,7 +120,7 @@ function sampleInit() {
 }
 // The game's triggers run on the WebAssembly build of SWI-Prolog, on this
 // thread (each run is about 0.1 ms); loaded the first time a game is chosen.
-let playRdc = null;
+let playRdc = null, usePlay = false;     // (usePlay: the running build's scripts are loaded in playRdc)
 const loadScript = src => new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.append(s); });
 async function ensurePlay() {
   if (playRdc) return playRdc;
@@ -130,11 +130,11 @@ async function ensurePlay() {
 }
 async function loadPlay(path, text) {
   const r = await ensurePlay();
-  r.play.load(path, text);
+  r.play.load(path, text); usePlay = true;
 }
 
 function reset() {
-  game = meta.game ? new Game(fast, meta, null, playRdc && playRdc.play) : null;
+  game = meta.game ? new Game(fast, meta, null, usePlay && playRdc ? playRdc.play : null) : null;
   N = game && game.levelSize() ? game.levelSize() : +$('size').value;
   const seed = pendingReplay ? pendingReplay.seed : Math.floor(Math.random() * 2 ** 32);
   for (const s of [fast, prof]) if (s) { s.configure(N, N); s.seed(seed); }
@@ -147,7 +147,7 @@ function reset() {
   // world. A view is a square of 2R + 1 cell widths around the camera.
   const viewR = game && game.viewBy.size ? Math.max(...game.viewBy.values()) : 0;
   const sighted = !!(game && game.sightBy.size);
-  tiles = viewR > 0 || sighted || (!!meta.icons && N <= 64);
+  tiles = viewR > 0 || sighted || (!!(meta.icons || meta.bond_styles) && N <= 64);
   hexTiles = S === 2;
   V = viewR > 0 ? 2 * viewR + 1 : N;
   canvas.style.aspectRatio = S === 2 ? `${N} / ${(N * Math.sqrt(3) / 2).toFixed(2)}` : '1';
@@ -188,6 +188,7 @@ function reset() {
     if (pendingReplay) { game.replay(pendingReplay); me = pendingReplay.events.some(e => e[1] === 'join') ? 0 : null; pendingReplay = null; }
     else me = sel.value ? game.join(sel.value) : null;
   }
+  else if (pendingWorld) { sim.grid().set(pendingWorld); pendingWorld = null; }   // (a saved world without a game)
   $('replay-row').hidden = !game;
   $('chars').hidden = !game;
   buildPads(); markCharacter();
@@ -409,6 +410,43 @@ function detectMoves(placed, now) {
   }
 }
 
+// bond_style/2 (meta.bond_styles): each port of a styled pair draws half a
+// bond, from its cell's centre to the edge it points through, so a bond whose
+// ports agree is one line and a dangling port a stub; where a cell's two
+// ports of the pair turn, the corner is rounded. bondDirs(code): per style,
+// the directions of the code's ports.
+let bondLook = null;
+const bondCache = new Map();
+function prepareBonds(m) {
+  bondCache.clear();
+  const b = m.bond_styles;
+  bondLook = b ? { tagMask: (1n << BigInt(b.tag_bits)) - 1n,
+                   styles: b.styles.map(st => ({ ...st, ports: st.ports.map(p => ({ tag: BigInt(p.tag), mask: BigInt(p.mask), encs: p.encs.map(BigInt) })) })) } : null;
+}
+function bondDirs(code) {
+  let r = bondCache.get(code);
+  if (r) return r;
+  const tag = code & bondLook.tagMask;
+  r = bondLook.styles.map(st => {
+    const dirs = [];
+    for (const p of st.ports) if (p.tag === tag) { const d = p.encs.indexOf(code & p.mask); if (d >= 0) dirs.push(d); }
+    return dirs;
+  });
+  bondCache.set(code, r); return r;
+}
+function drawBonds(code, x, y) {
+  const all = bondDirs(code);
+  for (let k = 0; k < all.length; k++) {
+    const dirs = all[k]; if (!dirs.length) continue;
+    const st = bondLook.styles[k], ends = dirs.map(d => { const [dx, dy] = meta.world.neighbours[d], [sx, sy] = screenVec(dx, dy); return [x + sx * T / 2, y + sy * T / 2]; });
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = st.color; ctx.lineWidth = Math.max(1, st.width * T);
+    ctx.beginPath();
+    if (ends.length === 2) { ctx.moveTo(...ends[0]); ctx.arcTo(x, y, ...ends[1], st.radius * T); ctx.lineTo(...ends[1]); }
+    else for (const e of ends) { ctx.moveTo(x, y); ctx.lineTo(...e); }
+    ctx.stroke(); ctx.restore();
+  }
+}
+
 function drawTiles() {
   const g = sim.grid(), sight = game && me !== null ? game.sightOf(me) : null, now = performance.now();
   const cursorSites = new Set(game && game.cursors ? game.cursors.map(c => c.site) : []);
@@ -468,6 +506,7 @@ function drawTiles() {
     if (dark) { cellPath(px, py); ctx.fillStyle = '#000'; ctx.fill(); continue; }
     ctx.globalAlpha = dim ? 0.35 : 1;
     cellPath(px, py); ctx.fillStyle = css(rgbOf(code)); ctx.fill();
+    if (bondLook) drawBonds(code, px, py);
     const ic = iconFor(code);
     if (ic && !anims.has(i)) drawIcon(ic, px, py);
     ctx.globalAlpha = 1;
@@ -545,11 +584,12 @@ function renderSwatches() {
       if (!p.prolog) { const c = rgbOf(p.code), lum = 0.3 * (c >> 16) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255); b.style.color = lum > 110 ? '#06111c' : '#e6f0fa'; }
     }
     b.title = p.term; b.setAttribute('aria-label', (p.prolog ? 'Tool: ' : 'Brush: ') + p.term);
-    b.onclick = () => { box.current = p; renderSwatches(); };
+    b.onclick = () => { box.current = p; renderSwatches(); if (hooks.picked) hooks.picked(p); };
     $('swatches').appendChild(b);
   });
   $('brushname').textContent = box.current ? box.current.term : '';
-  $('swatches').closest('.panel').hidden = !box.current;   // nothing to paint (an empty palette)
+  const swPanel = $('swatches').closest('.panel, #tools');
+  if (swPanel) swPanel.hidden = !box.current;              // nothing to paint (an empty palette)
   syncToolControls(); renderSupply();
 }
 // The controls show the selected particle's tools and ranges.
@@ -626,6 +666,7 @@ function spray(dt) {
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 canvas.addEventListener('pointerdown', ev => {
   const s = site(ev); if (!s) return;
+  if (hooks.move && hooks.move() && !ev.shiftKey) return;     // (the sandbox's move tool: a touch paints nothing)
   if (ev.shiftKey) {
     if (box.pick(sim.grid()[s[1] * N + s[0]])) renderSwatches();
     return;
@@ -642,7 +683,10 @@ canvas.addEventListener('pointerup', stop);
 canvas.addEventListener('pointercancel', stop);
 
 $('run').onclick = () => {
-  running = !running; $('run').textContent = running ? 'Pause' : 'Run';
+  running = !running;
+  const rb = $('run');
+  if (rb.querySelector('svg')) { rb.classList.toggle('paused', !running); rb.title = running ? 'Pause' : 'Run'; rb.setAttribute('aria-label', rb.title); }   // (the sandbox's icon button)
+  else rb.textContent = running ? 'Pause' : 'Run';
   if (running && game) gameWall = performance.now() - game.k / TICKS * 1000;   // no catch-up after a pause
 };
 
@@ -999,8 +1043,20 @@ export const sandbox = {
   // board is `world` (N x N codes, N the size control's) or a new world.
   // Scripts run in the game's interpreter, without Prolog.
   install(built, world = null) {
-    fast = built; prof = null; useBuild();
+    fast = built; prof = null; usePlay = false; useBuild();
     pendingWorld = world; reset();
+  },
+  // a bundled model from models/index.json (its prebuilt module, and a
+  // game's scripts on the WebAssembly build of SWI-Prolog), with the cells
+  // worldFor(meta) gives on the board, or a new world if it gives null
+  async play(e, worldFor = () => null) {
+    const built = await loadBuild(e.name, '');
+    fast = built; prof = null; usePlay = false; useBuild();
+    if (meta.game) await loadPlay(entrySource(e), e.sourceUrl ? await (await fetch(e.sourceUrl)).text() : undefined);
+    $('initmode').value = meta.init.length ? 'init' : 'uniform';
+    $('pace').value = e.pace || (meta.sweep ? 'time' : 'sweeps');
+    if (e.size) $('size').value = e.size;
+    pendingWorld = worldFor(meta); reset();
   },
   newWorld() { pendingWorld = null; reset(); },
   startCompiler(onReady, onResult) { hooks.ready = onReady; hooks.result = onResult; if (!worker) startWorker(); else if (workerReady) onReady(); },
@@ -1013,6 +1069,8 @@ export const sandbox = {
   stopCompile() { if (worker) { worker.terminate(); endJob(); edStatus('stopped; restarting compiler...'); startWorker(); } },
   get compiling() { return job !== null; },
   set label(f) { hooks.label = f; },
+  set move(f) { hooks.move = f; },               // true: the move tool is on, and the board is not painted
+  set picked(f) { hooks.picked = f; },           // a brush was chosen
   status: edStatus, esc, css, rgbOf,
   rerenderSwatches() { renderSwatches(); },
 };
