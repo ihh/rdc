@@ -424,7 +424,13 @@ r(s(H), X, s(H2), X, 0.01) :-                      % turn left or right
 
 This is `models/runtumble.pl`: with exclusion, persistent swimmers cluster
 (the mean number of occupied neighbours of a swimmer rises from 1.17 under
-random mixing to about 2.2 on the von Neumann lattice). `models/sand.pl`
+random mixing to about 2.2 on the von Neumann lattice). `models/runtumble_mass.pl`
+gives each swimmer a mass of 1, 2 or 3: a heavier swimmer also moves past a
+lighter one, the two exchanging places (`r(s(M, H), s(M2, H2), s(M2, H2),
+s(M, H), R, D) :- M > M2`) at the rates of a move into an empty cell, and
+heavier swimmers are drawn brighter. On a board packed solid with light
+swimmers, which then cannot move, a heavy swimmer still travels through
+them (`tests/test_runtumble_mass.mjs`). `models/sand.pl`
 falls at 3 a unit and slides at 0.5 (`is_down/1`, `is_level/1`), and never
 rises.
 
