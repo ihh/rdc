@@ -199,6 +199,68 @@ slice and a random generator rewound by reference made its trajectories
 depend on how evolution was sliced; inclusive window bounds put boundary
 moves in two blocks; it hashes with MD5.
 
+## Sharing rules and worlds (future)
+
+Players publish rule modules and worlds, and build on one another's. The
+sandbox (`viewer/sandbox.html`, `models/sandbox/`) is a small local version:
+modules declare what they need, the page closes the set, saved worlds keep
+the state each code stands for, and the last build is cached.
+
+**Rules compose by addition.** A model's law is a sum of rates over its
+clauses, so the union of two rule sets adds their generators, and the sum
+is always a well-defined process. Two modules never contradict each other;
+their rates add. Running someone else's rules is also safe: rules have no
+side effects, compile-time enumeration runs under step limits, and tables
+under budgets that fail with an error.
+
+**Modules form a Merkle DAG.** A module's identity is the hash of its
+canonical source together with the identities of the modules it needs, so
+an identity fixes everything the module depends on, and a change anywhere
+below it is a new node. The space of possible modules is unbounded; the
+published ones are a finite part of it. A world uses a set of modules closed
+under "needs" (a down-closed subgraph), and is identified by that set, its
+grid and its seed.
+
+- **Versions** are nodes: editing a module publishes a new identity and
+  leaves the old one in place, so a world keeps running on the versions it
+  was made with. A fork is a new node with the same ancestors.
+- **Player namespaces** give names to identities: `player/module` is a
+  mutable pointer to a hash (like a Git branch), owned by that player and
+  moved only by them. A world refers to hashes, never to names, so moving
+  a name cannot change a world; a world that wants the newest version asks
+  for it.
+- **Canonical representation.** The hash is taken over the clauses as
+  terms, not over the text: read, with variables numbered in order of
+  appearance and layout and comments dropped. Clause order is kept, since
+  the first answer decides `color/2`, `key_latch/2` and other single-valued
+  predicates. A module's declared needs are part of what is hashed, as
+  identities. The compiler's version is not part of a module's identity,
+  but it is part of a build's.
+- **State namespaces.** Each module's states are qualified by its
+  identity, so two modules may both define `ball`. Only an agreed core
+  (empty, wall, the player) is shared, itself a module that the others
+  need. A module controls `cell/1` legality only within its own namespace,
+  so one module cannot make another's states illegal.
+- **Extension points.** A predicate that other modules add clauses to
+  (`core_thing/1`, `poly_kind/1` in the sandbox) changes how rules already
+  in the world behave: photons bounce off something new. That is intended,
+  and such a predicate is a published interface: a module of its own,
+  which both its users and its contributors need.
+- **Grids are stored by state, not code.** Codes change whenever the
+  module set changes (the sandbox's saves already handle this: each save
+  keeps the state each code stands for). A cell whose state the new set
+  lacks takes the default state.
+- **Builds are cached** under the hash of the sorted module identities and
+  the compiler's version, in the store and in the browser, so a popular
+  combination compiles once and then loads in well under a second. Compile
+  cost grows with the number of distinct state shapes in the union (the
+  sandbox's merge time rose steeply past 16), which a shared catalogue
+  will have to watch.
+
+What consistency does not cover is taste: a module whose rules erase
+everything is well-defined. That is for curation (roles, popularity,
+moderation in the store), not proof.
+
 ## What the runtime must guarantee now
 
 So that both forms stay possible without a redesign:
