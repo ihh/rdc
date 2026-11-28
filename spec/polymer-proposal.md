@@ -3,7 +3,8 @@
 Status: implemented through RNA folding: ports, `carry/2` (decided at
 compile time when the body reads a port, else a computed copy through a
 direction table with stretch and legality checked at runtime), the partner
-fix-up with its kind and legality checks, every kernel (a fix-up lists
+fix-up with its kind and legality checks, the repair of a dangling port,
+every kernel (a fix-up lists
 the partner sites it writes for the event-driven kernels to refresh; the
 direct kernel's totals leave out moves that stretch a bond). Tests:
 chains, a membrane, and RNA folding (`models/test/chain.pl`,
@@ -164,7 +165,15 @@ the partner no longer adjacent, makes the reaction impossible: its rate is
 zero in that configuration. That is the polymer constraint, and what
 carnaval does. A model that wants the bond to snap instead uses
 `release/1` in a second clause. Second, a carried port whose partner does
-not point back is repaired to `null`, as the brief asks. Ports that merely
+not point back is repaired to `null`, as the brief asks (implemented:
+the check pass of the fix-up resets the To cell's port through a table of
+each alternative's ports by name, and checks the repaired state against
+`cell/1`). As implemented, the stretch test comes first and reads only the
+pair, unlike the reference definition above: a partner left with a
+dangling port moves as if still bonded, never stretching it, until a move
+finds that nothing points back and resets the port. This keeps stretching
+moves out of every kernel's rates (the direct kernel never draws one), so
+intact chains move without rejected draws. Ports that merely
 pass through are not checked. Checking them would mean reading every
 partner on every event; a model that wants it asks with
 `carry(home:P, home:P)`.

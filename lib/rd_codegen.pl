@@ -191,14 +191,16 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( memberchk(bonds(BondSpec), Opts) -> true ; BondSpec = none ),
     ( memberchk(world(world(_, BondK, BondOffs, _)), Opts) -> true ; BondK = 4, BondOffs = [d(1,0),d(0,1),d(-1,0),d(0,-1)] ),
     nb_setval(rd_bond_offs, BondOffs),
-    (   BondSpec = bonds(layout(BTagW, BMaxP, BAlt, BDesc, BNDesc, BCompat, BLegal), BKinds),
+    (   BondSpec = bonds(layout(BTagW, BMaxP, BAlt, BDesc, BNDesc, BCompat, BLegal, BNames), BKinds, BPairs),
         \+ \+ ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)), member(P, Progs), bond_prog(P) )
     ->  BondFx = true,
         BondA is (End1r + 7) // 8 * 8, length(BAlt, N1), BondD is (BondA + N1 + 7) // 8 * 8,
         length(BDesc, N2), BondC is BondD + N2, length(BCompat, N3), BondL is BondC + N3,
-        length(BLegal, NLegal), BondDirty is (BondL + NLegal + 7) // 8 * 8, End1b is BondDirty + 4 + 4 * 16,
+        length(BLegal, NLegal), BondN is BondL + NLegal, length(BNames, NNames),
+        BondDirty is (BondN + NNames + 7) // 8 * 8, End1b is BondDirty + 4 + 4 * 16,
         nb_setval(rd_dirty_off, BondDirty),
-        BondData = [data(BondA, BAlt), data(BondD, BDesc), data(BondC, BCompat), data(BondL, BLegal)],
+        BondData = [data(BondA, BAlt), data(BondD, BDesc), data(BondC, BCompat), data(BondL, BLegal), data(BondN, BNames)],
+        nb_setval(rd_bond_names, bn(BondN, BPairs)),
         length(BKinds, BNK), BKindOff is BondD + (BNDesc + 1) * (BondK + 2) * 8,
         nb_setval(rd_bond_layout, bl(BondK, BTagW, BMaxP, BondA, BondD, BKindOff, BondC, BNK, BKinds, BondL, NLegal))
     ;   BondFx = false, End1b = End1r, BondData = [], nb_setval(rd_dirty_off, none) ),
@@ -925,7 +927,7 @@ nibbles(Es, P) :- foldl([E, I-P0, I1-P1]>>(P1 is P0 \/ (E << (4 * I)), I1 is I +
 
 % one partner fix-up, its directions already in locals 10 (D0), 20 (Back)
 % and 21 (New; K for null)
-bond_partner(Pass, From, End, Kind, Is) :-
+bond_partner(Pass, From, End, rep(Kind, ToS, P1), Is) :-
     nb_getval(rd_bond_layout, bl(K, TagW, MaxP, AOff, DOff, KindOff, COff, NK, Kinds, LOff, NLegal)), nb_getval(rd_grid_off, GridOff),
     ( From == home -> G = 37 ; G = 38 ),
     ( End == in -> E = 0 ; E = 1 ),
@@ -961,14 +963,33 @@ bond_partner(Pass, From, End, Kind, Is) :-
                           i32_const(YOff), i32_load(0), local_tee(16), i32_const(16), i32_lt_u,
                           if([ local_get(16), i32_const(2), i32_shl, local_get(11), i32_store(YOff4),
                                i32_const(YOff), local_get(16), i32_const(1), i32_add, i32_store(0) ]) ], Act) ),
+    append(Slots, [i32_const(0), local_set(18)], Slots1),
+    % no port points back: no bond, so the port the outcome gave the To cell
+    % (scratch 0 home, 8 neighbour) is reset to null, checked before any
+    % write, and the outcome stays legal or does not happen
+    (   Pass == check
+    ->  nb_getval(rd_bond_names, bn(NOff, Pairs)), length(Pairs, NPairs), nth0(PI, Pairs, P1),
+        ( ToS == home -> Sc = 0 ; Sc = 8 ), ( End == in -> EO = 1 ; EO = 0 ),   % (the carried end: End's opposite)
+        PE is 2 * PI + EO, Row is 2 * NPairs, EncNull is Enc0 + K * 8,
+        Repair = [ i32_const(0), i64_load(Sc), local_tee(19), i32_wrap_i64, i32_const(TagMask), i32_and,
+                   i32_const(Row), i32_mul, i32_const(PE), i32_add, i32_load8_u(NOff), local_tee(18),
+                   if([ local_get(19), local_get(18), i32_const(Stride), i32_mul, i64_load(DOff), i64_const(-1), i64_xor, i64_and,
+                        local_get(18), i32_const(Stride), i32_mul, i64_load(EncNull), i64_or, local_set(19),
+                        local_get(19), i64_const(LegalBits1), i64_ge_u, if([i32_const(0), return]),
+                        local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
+                        local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
+                        i32_eqz, if([i32_const(0), return]),
+                        i32_const(0), local_get(19), i64_store(Sc) ]) ],
+        LegalBits1 is NLegal * 8,
+        Then = [ local_get(18), if(Act, Repair) ]
+    ;   Then = [ local_get(18), if(Act) ] ),
     append([ [ global_get(G), local_tee(9), global_get(1), i32_rem_u, local_set(13),
                local_get(9), global_get(1), i32_div_u, local_set(14) ],
              Nb,
              [ local_get(11), i32_const(3), i32_shl, i64_load(GridOff), local_tee(17),
                i32_wrap_i64, i32_const(TagMask), i32_and, i32_const(Slot2), i32_mul, local_set(16),
                block(Slots1) ],
-             [ local_get(18), if(Act) ] ], Is),
-    append(Slots, [i32_const(0), local_set(18)], Slots1).
+             Then ], Is).
 
 % the outputs (scratch 0 and 8) of an outcome with computed copies must be
 % legal states (cell/1 rules on ports, which tabulation could not check)

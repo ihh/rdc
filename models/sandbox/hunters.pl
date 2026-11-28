@@ -27,7 +27,6 @@ meter(caught, stock(0, 0, 999)).
 show(caught, number(2), 'CAUGHT', top_right).
 
 paint(hunt_hunter, X, Y) :- read(X, Y, empty), random_between(0, 7, D), write(X, Y, hunt(h(D))).
-overwrites(empty, hunt(h(_))).
 
 % a new world: three hunters, away from the middle where the player starts
 begin :-

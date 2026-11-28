@@ -46,7 +46,6 @@ icon(ph(K, _), 'delapouite/plain-circle', [color('#ff8a5c'), scale(0.5)]) :- K \
 
 % painting: a photon with a random heading on each empty cell the brush covers
 paint(ph_photon, X, Y) :- read(X, Y, empty), random_between(0, 7, D), write(X, Y, ph(ray, D)).
-overwrites(empty, ph(ray, _)).
 
 % a new world: a dozen photons, headings at random
 begin :- forall(between(1, 12, _), ( core_spot(1, 1, X, Y) -> random_between(0, 7, D), write(X, Y, ph(ray, D)) ; true )).

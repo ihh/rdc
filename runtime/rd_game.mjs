@@ -566,7 +566,16 @@ export class Game {
           break;
         }
         case 'up': { const t = this.byId.get(ev[1]); if (t) t.down.delete(ev[2]); break; }
-        case 'paint': { const p = this.box && this.box.particles.find(q => q.code === BigInt(ev[2])); if (p) this.box.place(this.sim, ev[1], p); break; }
+        case 'paint': {
+          const p = this.box && this.box.particles.find(q => q.code === BigInt(ev[2]));
+          // (painting over a character's cell ends it, as a death would: its
+          // cursor would otherwise sit on a state no rule of its moves)
+          if (p && this.box.place(this.sim, ev[1], p)) {
+            const t = this.terminals.find(u => u.site === ev[1] && !u.removed);
+            if (t) this.kill(t);
+          }
+          break;
+        }
         case 'tool': {                  // a tool written in Prolog (paint/3)
           if (!this.toolAllowed(ev[3] ?? null, ev[2])) break;
           const W = this.sim.w, x = ev[1] % W, y = Math.floor(ev[1] / W); this.updateMeters();

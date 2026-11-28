@@ -22,6 +22,9 @@ field. This module builds what that needs.
     meet (bond_compatible/2, either way round, or equal kinds when the model
     declares none), a byte per pair of kinds.
   * The legal codes: a bit per code up to the largest legal one (cell/1).
+  * The ports by name: for each alternative, port pair and end, the
+    descriptor of that port (0 if the alternative has none), so that a
+    carried port whose partner does not point back can be reset to null.
 
 A port's field is found by encoding the state with the port set to each
 value in turn: the bits that change are the field. It must be an independent
@@ -37,8 +40,9 @@ moves a bond to a direction its new port cannot hold.
 :- use_module(library(aggregate)).
 
 %!  bond_tables(+Model, +CT, +K, -Spec) is det.
-%   Spec = none (no bond_dir/4), or bonds(Layout, Kinds), Layout =
-%   layout(TagW, MaxP, AltBytes, DescBytes, NDesc, CompatBytes, LegalBytes).
+%   Spec = none (no bond_dir/4), or bonds(Layout, Kinds, Pairs), Layout =
+%   layout(TagW, MaxP, AltBytes, DescBytes, NDesc, CompatBytes, LegalBytes,
+%   NameBytes).
 bond_tables(Model, CT, K, Spec) :-
     model_module(Model, M),
     model_hclauses(Model, hclauses(HCs, _)),
@@ -68,6 +72,13 @@ bond_tables(Model, CT, K, Spec) :-
                       findall(X, ( member(port(_, End, D), Ps), nth1(Id, Descs, D), end_index(End, E), member(X, [Id, E]) ), Xs),
                       length(Xs, NX), Pad is 2 * MaxP - NX, length(Zs, Pad), maplist(=(0), Zs), append(Xs, Zs, Bs) ), AltBss),
         append(AltBss, AltBytes),
+        % each alternative's ports by name: a descriptor id (0: none) per
+        % (tag, pair, end), for the repair of a carried port whose partner
+        % does not point back
+        findall(P, ( member(_-Ps, TPs), member(port(P, _, _), Ps) ), Pairs0), sort(Pairs0, Pairs),
+        findall(Id, ( between(0, NTags, Tg), Tg < NTags, member(P, Pairs), member(End, [in, out]),
+                      ( memberchk(Tg-Ps, TPs), member(port(P1, End1, D), Ps), P1 == P, End1 == End
+                      ->  nth1(Id, Descs, D) ; Id = 0 ) ), NameBytes),
         % descriptors: id 0 unused; then each one's kind byte, after them all
         Stride is (K + 2) * 8, length(Zeros, Stride), maplist(=(0), Zeros),
         findall(Bs, ( member(desc(Mask, Encs, _), Descs), maplist(i64_bytes, [Mask|Encs], Bss), append(Bss, Bs) ), DBss),
@@ -77,7 +88,7 @@ bond_tables(Model, CT, K, Spec) :-
         findall(C, ( member(S, Ss), encode(CT, S, C) ), Cs), max_list(Cs, MaxC),
         NBits is MaxC + 1, NBytes is (NBits + 7) // 8,
         msort(Cs, SCs), legal_bytes(0, NBytes, SCs, LegalBytes),
-        Spec = bonds(layout(TagW, MaxP, AltBytes, DescBytes, NDesc, CompatBytes, LegalBytes), Kinds),
+        Spec = bonds(layout(TagW, MaxP, AltBytes, DescBytes, NDesc, CompatBytes, LegalBytes, NameBytes), Kinds, Pairs),
         _ = NK ).
 
 end_index(in, 0).

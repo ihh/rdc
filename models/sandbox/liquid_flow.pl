@@ -17,7 +17,6 @@ palette(liq(liquid)).
 tool(liq(liquid), spray).
 tool_rate(liq(liquid), 5, 400, 60).
 overwrites(liq(liquid), empty).
-overwrites(empty, liq(liquid)). overwrites(empty, liq(vapour)).
 
 % a new world: three drops of liquid, 3 x 3 and 4 x 4
 begin :-

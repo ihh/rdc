@@ -27,7 +27,6 @@ color(mem(w(_, _)), '#57c26b'). color(mem(p), '#f2c14e').
 
 palette(mem(p)).
 overwrites(mem(p), empty).
-overwrites(empty, mem(p)).
 
 % a new world: two rings round a 4 x 4 interior, three particles in each.
 % The ring runs clockwise round the 6 x 6 square's border: each cell's out

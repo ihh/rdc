@@ -136,5 +136,49 @@ for (const [label, ids, N, secs] of [['default', SM.DEFAULT, 40, 30], ['every mo
   assert.ok(w.game.terminal(w.id).site % 16 === bx % 16 - 1, 'the player is behind it');
   console.log(`the player pushed a box from x=${x + 2} to x=${bx % 16}`);
 }
+// the eraser clears bonded monomers too (not the player), and the chains
+// heal: each partner left pointing at an erased cell resets its port when
+// it next moves (carry repairs a port whose partner does not point back)
+{
+  const b = await build(['polymers']), w = world(b, 32, 5), g = w.sim.grid();
+  for (let k = 0; k < 600; k++) w.game.tick();          // let chains assemble
+  const offs = w.meta.world.neighbours, N = 32, opp = d => (d + 4) % 8;
+  const nbr = (i, d) => ((Math.floor(i / N) + offs[d][1] + N) % N) * N + ((i % N) + offs[d][0] + N) % N;
+  const dangling = () => {
+    let n = 0;
+    for (let i = 0; i < g.length; i++) {
+      const p = ports(w.names.get(g[i])); if (!p) continue;
+      for (const [pair, [pin, pout]] of Object.entries(p)) {
+        if (pout !== null && ports(w.names.get(g[nbr(i, pout)]))?.[pair]?.[0] !== opp(pout)) n++;
+        if (pin !== null && ports(w.names.get(g[nbr(i, pin)]))?.[pair]?.[1] !== opp(pin)) n++;
+      }
+    }
+    return n;
+  };
+  const bonded = [...g].map((c, i) => { const p = ports(w.names.get(c)); return p && p.b[0] !== null && p.b[1] !== null ? i : -1; }).filter(i => i >= 0);
+  assert.ok(bonded.length >= 3, `chains formed (${bonded.length} monomers bonded both ways)`);
+  const erased = bonded.slice(0, 3), empty = w.codeOf.get('empty');
+  for (const i of erased) w.game.paint(i, empty);
+  w.game.tick();
+  const after = dangling();
+  assert.ok(after > 0, `the erasure left dangling ports (${after})`);
+  let k = 0;
+  while (dangling() > 0 && k < 3000) { w.game.tick(); k++; }
+  assert.equal(dangling(), 0, `every dangling port was reset (after ${k} ticks)`);
+  console.log(`the eraser cleared 3 monomers bonded both ways, leaving ${after} dangling ports; all were reset within ${k} ticks`);
+}
+// the eraser clears the player too, which ends it as a death would: its
+// terminal loses its cursor and the game goes on
+{
+  const b = await build(['boxes']), w = world(b, 16, 3), g = w.sim.grid();
+  const site = w.game.terminal(w.id).site;
+  assert.equal(w.names.get(g[site]), 'player', 'the player is where its terminal is');
+  w.game.paint(site, w.codeOf.get('empty'));
+  for (let k = 0; k < 30; k++) w.game.tick();
+  assert.equal(w.names.get(g[site]), 'empty', 'the player\'s cell was erased');
+  assert.ok(w.game.terminal(w.id).site < 0, 'the terminal has no cursor');
+  assert.ok(![...g].some(c => w.names.get(c) === 'player'), 'no player on the board');
+  console.log('the eraser cleared the player, ending it; the game went on');
+}
 fs.rmSync(tmp, { recursive: true });
 console.log('sandbox: ok');

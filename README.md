@@ -248,7 +248,16 @@ draws a move that would stretch a bond; the checks that read the partner's
 cell still reject at runtime (thinning, which is exact). On a chain of 8 on
 a 24 by 24 board the four kernels agree on the event rate (9.65 to 9.70 per
 unit time) and the event-driven ones simulate 30 to 50 times as much time
-per second as uniformization, which spends its attempts on empty cells. The tables are keyed by the fields the reactions actually read. What
+per second as uniformization, which spends its attempts on empty cells.
+
+A port whose partner does not point back is no bond. When a carry finds
+nothing pointing back, the cell that receives the port gets `null`
+instead, so a chain broken from one side (a monomer erased, or a rule that
+drops a bond without telling its partner) heals: each partner resets its
+port the next time it moves. The stretch test reads only the pair, so until
+then the partner moves as if still bonded. `tests/test_bonds.mjs` erases
+the middle of a chain under three kernels and checks that both dangling
+ports are reset within a few sweeps. The tables are keyed by the fields the reactions actually read. What
 tabulation no longer checks is settled at compile time another way, by
 enumeration: for each clause with computed copies, every combination of the
 input fields its outcomes copy (each over the values it takes in legal

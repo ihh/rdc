@@ -40,7 +40,6 @@ palette(dia(go)).
 tool(dia(go), brush).
 tool_radius(dia(go), 0, 0, 0).
 overwrites(dia(go), empty).
-overwrites(empty, dia(go)).
 
 % a new world: three seeds, each with room for its loop
 begin :- forall(between(1, 3, _), ( core_spot(3, 3, X, Y) -> X1 is X + 1, Y1 is Y + 2, write(X1, Y1, dia(go)) ; true )).

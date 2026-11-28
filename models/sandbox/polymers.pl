@@ -39,7 +39,6 @@ color(poly(plain, _, _), '#7fd0ff').
 
 palette(poly(plain, null, null)).
 overwrites(poly(plain, null, null), empty).
-overwrites(empty, poly(_, null, null)).        % only a free monomer: erasing a bonded one would break its partner's bond
 
 % a new world: four chains of five, running east, and a dozen free monomers
 begin :-

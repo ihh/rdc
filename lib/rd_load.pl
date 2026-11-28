@@ -695,7 +695,8 @@ rd_progress(Stage, Done, Total) :-
 % bound to the bond's new direction, the partner's end is redirected to it
 % when the outcome fires (an effect, bondfix/6, which also checks that the
 % partner's pair may meet Pair1's kind and that its new state is legal,
-% else the outcome does not happen), and a bond that would
+% else the outcome does not happen; a partner that does not point back is no
+% bond, and the To cell's port is reset to null instead), and a bond that would
 % stretch makes the outcome impossible: its partner is no longer a
 % neighbour of To, or To's port cannot hold the new direction (no legal
 % state has it there, as when cell/1 allows a port only orthogonal
@@ -751,7 +752,7 @@ carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
             ( TX =:= 0, TY =:= 0 -> ToS = home ; ToS = neighbour ),
             ( End == out -> PEnd = in ; PEnd = out ),
             ( current_predicate(M:bond_type/2), M:bond_type(P1, Kind0) -> Kind = Kind0 ; Kind = P1 ),
-            rd_effect(bondsym(FromS, D0, PEnd, ToS, Dir, Kind))
+            rd_effect(bondsym(FromS, D0, PEnd, ToS, Dir, rep(Kind, ToS, P1)))
         ;   D0 == null
         ->  M:bond_dir(P1, S1, null, End)
         ;   M:offset(D0, d(OX, OY)),
@@ -765,5 +766,6 @@ carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
             WX is -VX, WY is -VY, M:offset(New, d(WX, WY)),     % and will point at To
             ( End == out -> PEnd = in ; PEnd = out ),
             ( current_predicate(M:bond_type/2), M:bond_type(P1, Kind0) -> Kind = Kind0 ; Kind = P1 ),
-            rd_effect(bondfix(FromS, D0, PEnd, Back, New, Kind)) )
+            ( TX =:= 0, TY =:= 0 -> ToS1 = home ; ToS1 = neighbour ),
+            rd_effect(bondfix(FromS, D0, PEnd, Back, New, rep(Kind, ToS1, P1))) )
     ;   true ).

@@ -101,6 +101,44 @@ await run('moore', true);
   }
 }
 
+// A broken bond heals (lib/rd_load.pl carry_end): a monomer in the middle of
+// a chain is erased, leaving its two partners pointing at an empty cell. A
+// dangling port is no bond: when a partner next moves, carry finds no port
+// pointing back and resets its own port to null. Until then the partner
+// moves as if still bonded (the stretch test reads only the pair). Under
+// every kernel, both ports are reset and the chain is two chains, each a
+// doubly linked list.
+for (const kernel of ['uniformized', 'clocked', 'direct']) {
+  const { sim, meta } = await build('moore');
+  const N = 24, L = 8, offs = meta.world.neighbours, dirOf = (dx, dy) => offs.findIndex(([x, y]) => x === dx && y === dy);
+  const opp = d => dirOf(-offs[d][0], -offs[d][1]);
+  const { byName, ports } = states(meta);
+  sim.configure(N, N); sim.seed(13); sim.setKernel(kernel);
+  const g = sim.grid(); g.fill(byName.get('empty'));
+  for (let i = 0; i < L; i++) g[10 * N + 8 + i] = byName.get(`m(${i ? dirOf(-1, 0) : 'null'},${i < L - 1 ? dirOf(1, 0) : 'null'})`);
+  g[10 * N + 11] = byName.get('empty');
+  sim.initClocks();
+  const nbr = (i, d) => ((Math.floor(i / N) + offs[d][1] + N) % N) * N + ((i % N) + offs[d][0] + N) % N;
+  const dangling = cells => {
+    let n = 0;
+    for (let i = 0; i < N * N; i++) {
+      const p = ports.get(cells[i]); if (!p) continue;
+      for (const [end, back] of [['out', 'in'], ['in', 'out']])
+        if (p[end] !== null && ports.get(cells[nbr(i, p[end])])?.[back] !== opp(p[end])) n++;
+    }
+    return n;
+  };
+  assert.equal(dangling([...sim.grid()]), 2, 'two dangling ports after the erasure');
+  let healed = -1;
+  for (let s = 0; s < 400 && healed < 0; s++) { sim.run(N * N); if (dangling([...sim.grid()]) === 0) healed = s; }
+  assert.ok(healed >= 0, `${kernel}: the dangling ports were reset`);
+  const cells = [...sim.grid()], mono = cells.map((c, i) => ports.get(c) ? i : -1).filter(i => i >= 0);
+  assert.equal(mono.length, L - 1, `${kernel}: ${mono.length} monomers`);
+  const heads = mono.filter(i => ports.get(cells[i]).in === null);
+  assert.equal(heads.length, 2, `${kernel}: two chains`);
+  console.log(`bonds (${kernel} kernel): a chain of ${L} with its fourth monomer erased healed into two chains by slice ${healed}: both dangling ports reset to null`);
+}
+
 // A clause that can never happen is rejected, named (lib/rd_bond.pl
 // live_report): on the von Neumann world every step stretches a bond, and
 // this cell/1 allows no monomer without one.

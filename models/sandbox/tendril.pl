@@ -38,7 +38,6 @@ palette(ten(tip(1, null))).
 tool(ten(tip(_, _)), brush).
 tool_radius(ten(tip(_, _)), 0, 0, 0).
 overwrites(ten(tip(1, null)), empty).
-overwrites(empty, ten(tip(_, null))).
 
 % a new world: two tips
 begin :- forall(between(1, 2, _), ( core_spot(1, 1, X, Y) -> write(X, Y, ten(tip(1, null))) ; true )).

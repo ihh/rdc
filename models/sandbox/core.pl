@@ -38,13 +38,15 @@ icon(player, 'delapouite/person', [color('#0d2a30')]).
 % without reading the fields of every state in the world.
 core_thing(wall). core_thing(player).
 
-% painting: walls and empty space; an eraser clears only what it is safe
-% to clear (a module lists its own states with overwrites(empty, S))
+% painting: walls and empty space. The eraser clears anything (with no
+% overwrites/2 clause for empty, it may replace every state): a bond left
+% dangling is repaired by its partner's next move (carry resets a port
+% whose partner does not point back), and erasing the player ends it, as a
+% death would
 palette(wall). palette(empty).
 tool(_, brush).
 tool_radius(_, 0, 4, 1).
 overwrites(wall, empty).
-overwrites(empty, wall).
 
 % --- game layer ---------------------------------------------------------
 

@@ -29,7 +29,6 @@ icon(box(wait(_)), 'delapouite/person', [color('#0d2a30')]).
 
 palette(box(crate)).
 overwrites(box(crate), empty).
-overwrites(empty, box(crate)).
 
 % a new world: six boxes
 begin :- forall(between(1, 6, _), ( core_spot(1, 1, X, Y) -> write(X, Y, box(crate)) ; true )).
