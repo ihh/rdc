@@ -261,6 +261,34 @@ What consistency does not cover is taste: a module whose rules erase
 everything is well-defined. That is for curation (roles, popularity,
 moderation in the store), not proof.
 
+**Every world carries a cost estimate**, in three layers, so that the
+store can label it, a lock holder's device can be checked before it takes
+the lock, agents' budgets can be set, and a combination of modules has a
+predicted cost before anyone runs it.
+
+1. *Worst case.* The uniformized kernel's attempts are a Poisson process
+   at |Λ|·k·M per unit of simulated time, each costing at most the
+   certified τ_max instructions, so at the world's fixed tick length the
+   compute per tick is bounded in expectation, with Poisson tails. The
+   runtime moves to another kernel only when its certified estimate is 1.5
+   times cheaper, so the bound carries over, as far as the certificates
+   match measured costs. Site reactions and clocks add their own certified
+   bounds; rates that read key indicators count them at 1, as the thinning
+   does.
+2. *Expected.* The event rate is the sum over neighbouring pairs of
+   q(a, b): N·k·Σ p_a p_b q(a, b) in mean field, or with neighbour
+   correlations from the pair approximation, which matters for anything
+   that clusters (liquids, polymers). Run forward from the world's own
+   grid (`rdmf`), it gives a cost curve over time rather than one number,
+   and each kernel's cost along it is its rate times its certified cost
+   per attempt or event (the runtime's `kernelCosts()` does the same with
+   a measured event rate). Costs move a lot during a run: on
+   `cavern_tiny` the ratio between kernels went from 40 at the start to
+   1.8 a few time units later.
+3. *Measured.* A published world records what its runs cost, which
+   catches what the estimates miss: structure mean field cannot see, and
+   how hard players push their keys.
+
 ## What the runtime must guarantee now
 
 So that both forms stay possible without a redesign:
