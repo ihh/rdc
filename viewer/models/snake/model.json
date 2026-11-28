@@ -434,14 +434,14 @@
     "width":7
   },
   "certificate": {
-    "attempt_worst_case":570,
+    "attempt_worst_case":576,
     "epoch_gap_extra":972,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":1,
-    "per_attempt_overhead":3409,
+    "per_attempt_overhead":3492,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":3979,
+    "total_worst_case_per_attempt":4068,
     "unit":"wasm instructions executed (static count)"
   },
   "clock_cost": {"fixed":759, "per_tree_level":163, "tree_levels_assumed":8},
@@ -927,7 +927,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction); both approximate (declared clocks, shapes [1000.0], delay cells)"
   },
-  "module_bytes":97366,
+  "module_bytes":97652,
   "plan": {
     "analyser_bound":1600.0,
     "cases":26,

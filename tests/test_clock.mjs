@@ -96,3 +96,27 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   assert.ok(Math.abs(m / em - 1) < 0.01, 'delay then rate: mean');
   assert.ok(Math.abs(v / ev - 1) < 0.15, 'delay then rate: variance');
 }
+
+// 7. a swap moves the clocks with the cells (models/test/swap_clock.pl): the
+// walker w swaps east with q, whose own delay (mean 5) is pending; after the
+// swap q, at the walker's old site, has exactly the pending time it had, and
+// the walker, which moved by firing, has a fresh delay (mean 0.1)
+{
+  const { spawnSync } = await import('node:child_process'), os = await import('node:os'), path = await import('node:path');
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-swapclock-'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/swap_clock.pl', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  const sim = await load(out); fs.rmSync(out, { recursive: true });
+  const { decode } = await import('../runtime/rd_runtime.mjs');
+  const code = t => { for (let c = 0n; c < 4n; c++) { try { if (decode(sim.meta.cell_type, c) === t) return c; } catch {} } };
+  const N = 8, i = 2 * N + 2, j = i + 1;
+  sim.configure(N, N); sim.seed(11); const g = sim.grid(); g.fill(code('empty')); g[i] = code('w'); g[j] = code('q');
+  sim.initClocks();
+  const tq = sim.clockAt(j);
+  let n = 0; while (g[i] !== code('q') && n++ < 10000) sim.run(1);
+  assert.equal(g[j], code('w'), 'the walker moved east');
+  const now = sim.time(), tw = sim.clockAt(j);
+  assert.equal(sim.clockAt(i), tq, `q kept its pending time (${tq.toFixed(4)}) across the swap`);
+  assert.ok(tw > now && tw - now < 0.2, `the walker has a fresh delay (${(tw - now).toFixed(4)} after the swap at ${now.toFixed(4)})`);
+  console.log(`swap moves the clocks: q's pending time ${tq.toFixed(4)} went with it to the walker's old site; the walker restarted (next at +${(tw - now).toFixed(4)})`);
+}

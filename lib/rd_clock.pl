@@ -25,7 +25,10 @@ changed the cell, as A, as B or as a bond partner, or the board was written)
 samples the delay and marks the cell waiting; the event that ends the
 delay arms it and schedules its first attempt; an armed cell attempts at
 its bound with exponential gaps (thinning, exact for the Markov chain), and
-an attempt that changes it starts the next delay. Larger shapes make the
+an attempt that changes it starts the next delay. A swap moves the clocks
+with the cells: the partner takes its pending time and armed state to the
+initiator's site (a fresh delay if its state changed beyond the exchange),
+and the mover, the cell that fired, starts a new delay. Larger shapes make the
 delays more regular (coefficient of variation 1/sqrt(Shape)); neighbours
 changed by the same reaction start their delays together, which gives
 local synchrony.

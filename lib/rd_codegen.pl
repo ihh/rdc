@@ -178,8 +178,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % delay, and the cell is armed when it ends; a byte per cell (0 waiting,
     % 1 armed) the runtime places, its address in an i32 slot
     (   ClockSpec1 = clocks(_, DelCls, _), member(cl(_, DelM, _), DelCls), DelM \== default
-    ->  ASlot is (End1 + 7) // 8 * 8, End1r is ASlot + 8, nb_setval(rd_delay, true)
-    ;   ASlot = 0, End1r = End1, nb_setval(rd_delay, false) ),
+    ->  ASlot is (End1 + 7) // 8 * 8, SwapFlag is ASlot + 4, End1r is ASlot + 8, nb_setval(rd_delay, true),
+        nb_setval(rd_swap_flag, SwapFlag)
+    ;   ASlot = 0, End1r = End1, nb_setval(rd_delay, false), nb_setval(rd_swap_flag, none) ),
     nb_setval(rd_armed_slot, ASlot),
     % bonds: the back-port table and the port descriptors (lib/rd_bond.pl),
     % read by the partner fix-up of an outcome that carries a bond
@@ -1154,7 +1155,10 @@ remove_instrs(Copies, Is) :-
 % each cursor's indicator mask). Locals 3 and 5 hold the two slots + 1.
 swap_instrs(Copies, Is) :-
     (   memberchk(swap, Copies)
-    ->  cur_addr(37, CA), cur_addr(38, CB), nb_getval(rd_pos_off, PO), PO4 is PO - 4,
+    ->  % (declared clocks: the flag word tells the event kernel to move the
+        % clocks too, event_run_body0)
+        ( nb_current(rd_swap_flag, F), F \== none -> SF = [i32_const(F), i32_const(1), i32_store(0)] ; SF = [] ),
+        cur_addr(37, CA), cur_addr(38, CB), nb_getval(rd_pos_off, PO), PO4 is PO - 4,
         (   nb_current(rd_indicators, true)
         ->  kappa_addr(37, KA), kappa_addr(38, KB),
             append([KA, [i32_load(0), local_set(3)], KA, KB, [i32_load(0), i32_store(0)], KB, [local_get(3), i32_store(0)]], KS)
@@ -1163,7 +1167,7 @@ swap_instrs(Copies, Is) :-
                  CA, [local_get(5), i32_store(0)], CB, [local_get(3), i32_store(0)],
                  [ local_get(3), if([local_get(3), i32_const(4), i32_mul, global_get(38), i32_store(PO4)]),
                    local_get(5), if([local_get(5), i32_const(4), i32_mul, global_get(37), i32_store(PO4)]) ],
-                 KS ], Is)
+                 KS, SF ], Is)
     ;   Is = [] ).
 
 fire_enumerate(Copies, Body) :-
@@ -2642,7 +2646,20 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
         append([AA2, [i32_load8_u(0), i32_eqz, local_set(31)]], Wait2),
         append([AA2, [i32_const(1), i32_store8(0)], ARI, [local_get(2), call(15)]], Arm),
         append([GA, [local_get(6), i64_ne], Flag6, [i32_eqz, i32_or, if(RI, ARI)]], RIc),
-        append([ [block(Main)], RIc, [local_get(2), call(15)], [local_get(14), if(RJT)], Partners ], Normal),
+        % a swap (its flag word, set by the outcome's swap effect) moves the
+        % clocks with the cells: the partner's pending time and armed byte go
+        % to i (a fresh delay instead if its state changed beyond the
+        % exchange: local 7 its state before), and the mover, now at j,
+        % starts a new delay
+        nb_getval(rd_swap_flag, SFw), taddr(2, TA2), taddr(4, TA4), armed_addr(4, AA4),
+        append([ [i32_const(SFw), i32_const(0), i32_store(0)],
+                 TA4, [f64_load(0), local_set(17)], AA4, [i32_load8_u(0), local_set(13)],
+                 GA, [local_get(7), i64_eq,
+                      if(Keep, RI), local_get(2), call(15)],
+                 RJ, [local_get(4), call(15)] ], SwapCase),
+        append([TA2, [local_get(17), f64_store(0)], AA2, [local_get(13), i32_store8(0)]], Keep),
+        append([RIc, [local_get(2), call(15)], [local_get(14), if(RJT)]], Tail),
+        append([ [block(Main)], [i32_const(SFw), i32_load(0), if(SwapCase, Tail)], Partners ], Normal),
         append(Gate, [local_get(31), if(Arm, Normal)], Act)
     ;   append([ [block(Main)], RI, [local_get(2), call(15)], [local_get(14), if(RJT)], Partners ], Act) ),
     append([ [ call(14), local_tee(2),

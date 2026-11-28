@@ -453,7 +453,11 @@ and when the delay is over the cell is armed and acts as the Markov chain
 does, at its rates, until its state changes again. Only an actual change
 starts a delay: a rule that leaves a cell's state as it was (the initiator
 of `r(fire, rest, fire, fire)`, or a neighbour copied through) leaves its
-stage alone. A cell's time to its
+stage alone. A `swap` moves the clocks with the cells: the partner takes
+its pending time and armed state to the initiator's old site (a fresh
+delay instead if its state changed beyond the exchange), and the mover,
+the cell that fired, starts a new delay at its new site, so a walker still
+waits one delay per step (`models/test/swap_clock.pl`). A cell's time to its
 next transition is the delay plus an exponential wait at its total rate R,
 so for a cell to keep time with its clock, R should be large against
 1/Mean. The first answer in clause order wins; a state with no clock
