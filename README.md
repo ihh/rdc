@@ -185,6 +185,28 @@ reflection (a ceiling, a side wall, a corner, a lone cell, a flat wall and
 both staircases) and 30 photons in a box with a diagonal mirror over 1,500
 sweeps.
 
+Bresenham line-followers (`models/test/bresenham.pl`, Moore world) add the
+slopes 1:2 and 2:1 by cycling through a program of two single steps.
+`bl(go, A, T)` steps in direction A next, and T (0, 1 or 7 eighths of a
+turn clockwise) leads to the step after; a move becomes
+`bl(go, A + T, -T)`. T = 0 goes straight, and the other two alternate an
+orthogonal and a diagonal step (east, north-east, east, ...), which gives
+8 + 2 * 8 = 24 programs. A bounce reflects the whole program and keeps
+its phase: the blocked step is replaced by its mirror image and taken
+next. Blocked on an orthogonal step, the stepper negates that component of
+both steps at once. Blocked on a diagonal step, it stalls and scans the
+step's two orthogonal components as a photon does: something on one side
+only is a surface along the other, and it negates the component across
+it; something on both or neither reverses both components. Reflections
+keep adjacent directions adjacent, so a bounce stays within the 24
+programs. A staircase reflects a stepper as a flat wall or a corner would,
+where a photon turns through 90 degrees. `tests/test_bresenham.mjs` follows
+each program for 24 moves in open space, checks 15 bounces in all 8
+orientations of the square (120 in all, a slope stepper meeting a wall on
+either step of its cycle among them), and runs 40 steppers in a box with
+bars, a staircase and a lone cell for 1,500 sweeps, in which they are
+conserved, stay out of the walls and take all 24 programs.
+
 A liquid (`models/test/liquid.pl`) is a site reaction with `tally/2`:
 liquid evaporates at a rate proportional to the share of its eight
 neighbours that are not liquid, so a cell inside a drop never does and a
@@ -1532,6 +1554,7 @@ bonds (`bond_style/2`).
 | `tendril` | a tip that grows a polymer by a Markov chain over phases (`spurt.pl`); needs polymers |
 | `birthdeath` | internal insertion and deletion on the polymers (`indel.pl`); needs polymers |
 | `photons` | `ph(Kind, D)`: travel, stall, scan, bounce off anything not empty (`photons.pl`) |
+| `bresenham` | line followers `bl(Kind, A, T)`: straight lines and slopes of 1:2 and 2:1, bouncing off anything not empty by reflecting their step program (`bresenham.pl`) |
 | `hunters` | crawl along a heading, turn, catch the player they face (after `gems.pl`) |
 | `boxes` | crates the player pushes, by impulse and wait (after `pusher.pl`) |
 | `liquid` | evaporation and condensation by `tally/2` (`liquid.pl`) |
@@ -1556,8 +1579,10 @@ module yet; since bonds now run with declared clocks, it could become one.
 
 Keeping the number of distinct state skeletons at 16 or fewer matters: past
 that the dispatch tests only A's tag and table merging took 60 s for every
-module together, against 10 s now. In headless Chrome the default set
-compiles in 7.2 s and every module in 11.4 s. Compiled builds are cached in
+module together. Natively every module together now compiles in 33 s
+(19.5 s before the line followers). In headless Chrome the default set
+compiles in 7.2 s; every module took 11.4 s before the line followers and
+has not been timed since. Compiled builds are cached in
 IndexedDB under a hash of every source the compiler reads, so a returning
 visitor's world is back in under 0.1 s. Save and Load keep named worlds in
 localStorage: module set, size, the grid's codes as base64, and the term each
@@ -1568,11 +1593,23 @@ Recompiling with more modules keeps the world on the board; New world
 rebuilds it. The URL hash names the module set (`#modules=polymers+photons`),
 so a link opens the same rules.
 
+The line followers are the costliest module to compile. Each of their
+bounce reactions makes a case for every skeleton in `core_thing/1`, and
+their turn field is a key the photons' cases do not have: natively, every
+module together compiles in 33 s with them against 19.5 s without (the
+same machine, back to back). The first version took 43 s: its reactions
+called five or six helpers each, and the compiler weighs unfolding every
+helper call, so each reaction now calls two or three. Their state is a
+product of independent fields (kind, step and turn) rather than a joint
+field of the 24 programs, which merges into fewer units: 109 against 172
+for every module, and with core alone 9 against 43, at 1,379 instructions
+per attempt in the worst case against 1,916.
+
 `tests/test_sandbox.mjs` compiles each module with core and its needs, the
 default set and every module together, then plays each world for 20 to 30
 seconds, checking after every half second that every bond is mutual and that
-photons, boxes, hunters, walls and liquid keep their numbers, and that the
-player pushes a box.
+photons, line followers, boxes, hunters, walls and liquid keep their
+numbers, and that the player pushes a box.
 
 ## Pure Prolog simulator
 

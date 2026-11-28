@@ -4,8 +4,8 @@
 // modules' begin/0 clauses in the game's interpreter (no Prolog, as the
 // page runs it) and runs while these hold after every half second:
 //   every bond is mutual (polymers, the builders' ports, membranes)
-//   photons, boxes, hunters, walls, the player and liquid with vapour keep
-//   their numbers
+//   photons, line followers, boxes, hunters, walls, the player and liquid
+//   with vapour keep their numbers
 //   no box is on a wall's cell (walls never move)
 // and the player pushes a box with an arrow key.
 //   node tests/test_sandbox.mjs
@@ -97,7 +97,7 @@ function check(w, where) {
   return count;
 }
 function run(w, label, secs) {
-  const first = check(w, `${label}, start`), steady = ['wall', 'ph', 'box', 'hunt', 'liq', 'player'];
+  const first = check(w, `${label}, start`), steady = ['wall', 'ph', 'bl', 'box', 'hunt', 'liq', 'player'];
   let bonds = 0;
   for (let k = 1; k <= secs * 2; k++) {
     for (let j = 0; j < 30; j++) w.game.tick();
@@ -112,12 +112,12 @@ function run(w, label, secs) {
 for (const [label, ids, N, secs] of [['default', SM.DEFAULT, 40, 30], ['every module', SM.offered(mods).map(m => m.id), 40, 20]]) {
   const b = await build(ids), w = world(b, N, 7);
   for (const id of ids.filter(id => id !== 'core')) {        // each module placed some of its things
-    const f = { polymers: 'poly', diamond: 'dia', tendril: 'ten', photons: 'ph', hunters: 'hunt', boxes: 'box', liquid: 'liq', membrane: 'mem', birthdeath: 'poly' }[id];
+    const f = { polymers: 'poly', diamond: 'dia', tendril: 'ten', photons: 'ph', bresenham: 'bl', hunters: 'hunt', boxes: 'box', liquid: 'liq', membrane: 'mem', birthdeath: 'poly' }[id];
     assert.ok(check(w, label)[f] > 0, `${label}: ${id} placed its things`);
   }
   const r = run(w, label, secs);
   console.log(`${label} (${ids.length} modules, compiled in ${b.seconds.toFixed(1)} s, ${b.meta.states} states): ${secs} s of play on ${N}x${N}, bonds mutual and counts kept; ` +
-              `${r.first.ph || 0} photons, ${r.first.box || 0} boxes, ${r.first.hunt || 0} hunters; monomers ${r.first.poly || 0} -> ${r.last.poly || 0}`);
+              `${r.first.ph || 0} photons, ${r.first.bl || 0} line followers, ${r.first.box || 0} boxes, ${r.first.hunt || 0} hunters; monomers ${r.first.poly || 0} -> ${r.last.poly || 0}`);
 }
 
 // the player pushes a box: a box two cells east of the player moves east

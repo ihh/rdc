@@ -203,6 +203,7 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_rna.mjs
 	node tests/test_polymers.mjs
 	node tests/test_photons.mjs
+	node tests/test_bresenham.mjs
 	node tests/test_liquid.mjs
 	node tests/test_sandbox.mjs
 	$(SWIPL) rdc.pl -- models/test/route.pl out/test_route > /dev/null
