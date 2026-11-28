@@ -289,6 +289,51 @@ predicted cost before anyone runs it.
    catches what the estimates miss: structure mean field cannot see, and
    how hard players push their keys.
 
+## Peer-to-peer content (future)
+
+Most of what the store holds can travel between peers, because it is
+addressed by content. A blob named by its own hash is self-certifying: an
+untrusted peer may serve it, and the receiver checks it by hashing what
+arrives. That covers module sources and their dependency DAG, saved worlds
+and grids, move logs and checkpoints, and trained pets' weights (the
+largest blobs, which gain most). In browsers this is WebRTC data channels,
+in the manner of WebTorrent, with the store kept as a fallback seed so that
+content stays available when no peer has it.
+
+What stays central is what changes or needs one arbiter:
+
+- **Signalling and relays.** WebRTC needs a server to introduce peers, STUN,
+  and TURN relays for peers behind strict NATs; TURN is the one real
+  bandwidth cost.
+- **Names.** `player/module` is a mutable pointer to a hash. A signature by
+  the player's key proves who set it, not that it is the newest: a peer
+  could replay an old signed pointer. Freshness needs a sequence number
+  checked against an authority, which the store provides cheaply, as Git
+  hosts do for branches.
+- **The hosting lock.** Who runs a shared world needs one arbiter. Live play
+  can be peer-to-peer around it: the lock holder relays moves to the other
+  players over WebRTC, and the store grants the lock and keeps checkpoints.
+- **Curation.** The index, popularity, moderation and a blocklist of hashes.
+  Takedown is weaker once content is spread among peers; a curated index
+  still decides what people find.
+
+Two properties of rdc help. Determinism makes auditing cheap: a checkpoint
+names its predecessor, its move list and the hash of the resulting state,
+so any peer can replay from a trusted checkpoint and compare, and a host
+that reports a false outcome is caught by whoever replays it. Compiled
+builds can be verified, at a price: the browser compiler produces the
+native compiler's bytes, so a peer's WebAssembly for a module set can be
+checked by compiling it again, but that takes 7 to 30 s, which defeats the
+fetch. So builds come signed by the store's builder, spot-checked by
+recompiling now and then, or peers exchange only sources and each compiles
+its own. A WebAssembly module runs sandboxed in the browser either way: a
+bad build can misbehave, not escape, and a replay that disagrees exposes
+it.
+
+Peers see one another's IP addresses, so peer-to-peer sharing is opt-in, or
+among friends. Phones, on battery and metered data, mostly download; desktops
+and the store do most of the serving.
+
 ## Pets: one interface for every agent (future)
 
 The system taking shape is a gym that runs on phones: players train
