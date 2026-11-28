@@ -191,9 +191,9 @@ for (const kernel of ['uniformized', 'direct']) {
 
 // Monomers that decay politely (models/test/decay_release.pl): a site
 // reaction that removes a monomer and releases its bonds sets its partners'
-// ports to null in the same event, so no port ever dangles, under every
-// kernel (the release is compiled as a pair reaction with fix-ups).
-for (const kernel of ['uniformized', 'clocked', 'sum', 'direct']) {
+// ports to null in the same event, so no port ever dangles, under the
+// kernels that run site reactions (the site attempt runs the fix-ups).
+for (const kernel of ['uniformized', 'direct']) {
   const { sim, meta } = await build('moore', 'models/test/decay_release.pl');
   const N = 32, L = 20, offs = meta.world.neighbours, dirOf = (dx, dy) => offs.findIndex(([x, y]) => x === dx && y === dy);
   const opp = d => dirOf(-offs[d][0], -offs[d][1]);
@@ -217,6 +217,39 @@ for (const kernel of ['uniformized', 'clocked', 'sum', 'direct']) {
   const want = L * (1 - Math.exp(-0.02 * 50)), sd = Math.sqrt(L * Math.exp(-1) * (1 - Math.exp(-1)));
   assert.ok(Math.abs(decayed - want) < 4 * sd, `${kernel}: ${decayed} of ${L} decayed (${want.toFixed(1)} expected)`);
   console.log(`bonds (${kernel} kernel, polite decay): ${decayed} of ${L} monomers decayed in 50 time units (${want.toFixed(1)} expected); no port dangled in any of 400 slices`);
+}
+
+// Monomers that die when crowded, letting go of their bonds
+// (models/test/crowded_release.pl): one site reaction both counts the
+// neighboring monomers (tally/2) and releases (release/1). A chain folded
+// into a dense block sheds monomers, and no port ever dangles.
+for (const kernel of ['uniformized', 'direct']) {
+  const { sim, meta } = await build('moore', 'models/test/crowded_release.pl');
+  const N = 32, offs = meta.world.neighbours, dirOf = (dx, dy) => offs.findIndex(([x, y]) => x === dx && y === dy);
+  const opp = d => dirOf(-offs[d][0], -offs[d][1]);
+  const { byName, ports } = states(meta);
+  sim.configure(N, N); sim.seed(29); sim.setKernel(kernel);
+  const g = sim.grid(); g.fill(byName.get('empty'));
+  // a serpentine through a 6 by 6 block: row by row, alternating direction
+  const path = []; for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) path.push([13 + (r % 2 ? 5 - c : c), 13 + r]);
+  path.forEach(([x, y], i) => {
+    const dirTo = j => j < 0 || j >= path.length ? 'null' : dirOf(path[j][0] - x, path[j][1] - y);
+    g[y * N + x] = byName.get(`m(${dirTo(i - 1)},${dirTo(i + 1)})`);
+  });
+  sim.initClocks();
+  const nbr = (i, d) => ((Math.floor(i / N) + offs[d][1] + N) % N) * N + ((i % N) + offs[d][0] + N) % N;
+  for (let s = 1; s <= 200; s++) {
+    sim.runUntil(s / 16);
+    const cells = [...sim.grid()];
+    for (let i = 0; i < N * N; i++) {
+      const p = ports.get(cells[i]); if (!p) continue;
+      for (const [end, back] of [['out', 'in'], ['in', 'out']])
+        if (p[end] !== null) assert.equal(ports.get(cells[nbr(i, p[end])])?.[back], opp(p[end]), `${kernel}, slice ${s}: a dangling ${end} port at ${i}`);
+    }
+  }
+  const left = [...sim.grid()].filter(c => ports.get(c)).length;
+  assert.ok(left < path.length, `${kernel}: crowded monomers died (${left} of ${path.length} left)`);
+  console.log(`bonds (${kernel} kernel, crowded release): a chain folded into a 6 by 6 block shed ${path.length - left} of ${path.length} monomers in 12.5 time units; no port dangled`);
 }
 
 // A clause that can never happen is rejected, named (lib/rd_bond.pl

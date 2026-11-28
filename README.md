@@ -123,11 +123,14 @@ A site reaction may also let go of a bond politely: `release(home:P)` (or
 and, in the same event, the partner's port that pointed back. A monomer that
 decays with `m(_, _) => empty @ 0.02 :- release(home:b).` leaves no dangling
 port (`models/test/decay_release.pl`; without the release its partners keep
-dangling ports until they next move). A site reaction that carries or
-releases bonds is compiled as a pair reaction on the bonds in the directions
-its ports do not hold, at rate R / (k - b) on each, b the number of bonded
-directions: the same law, run on every kernel by the pair reactions' bond
-fix-ups, with no partner ever the pair's other cell. It cannot also tally.
+dangling ports until they next move). The fix-ups run in the site attempt:
+an outcome's new state carries the index of its fix-up program, and the
+uniformized and direct kernels (the ones that run site reactions) check the
+partners (kind, legal new state) and write them before writing the cell, or
+let the event go when a check fails. So a site reaction may count and
+release at once: `m(_, _) => empty @ 0.5 :- tally(m(_, _), N), N >= 4,
+release(home:b).` removes a crowded monomer and lets go of its bonds
+(`models/test/crowded_release.pl`).
 
 The arrow forms are surface syntax for the clauses `r(A, C, R)` (a site
 reaction), `r(A, B, C, D, R)` (a pair reaction in every direction) and

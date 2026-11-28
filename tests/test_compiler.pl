@@ -169,7 +169,6 @@ test(arrow_pair_tally)     :- rejects('models/test/reject_arrow_pair_tally.pl', 
 test(arrow_site_carry)     :- rejects('models/test/reject_arrow_site_carry.pl', qualifier_not_allowed).
 test(arrow_pair_release)   :- rejects('models/test/reject_arrow_pair_release.pl', qualifier_not_allowed).
 test(arrow_site_release)   :- rejects('models/test/reject_arrow_site_release_neighbor.pl', qualifier_not_allowed).
-test(arrow_tally_release)  :- rejects('models/test/reject_arrow_site_tally_release.pl', qualifier_not_allowed).
 
 test(unbound_output)      :- rejects('models/test/reject_unbound_output.pl', unbound_output).
 test(illegal_output)      :- rejects('models/test/reject_illegal_output.pl', illegal_output_state).

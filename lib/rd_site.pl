@@ -57,6 +57,7 @@ site_tables(Model, CT, Site) :-
                        site_tables1(Model, CT, Site),
                        set_prolog_flag(float_overflow, F0)).
 site_tables1(Model, CT, Site) :-
+    nb_setval(rd_site_progs, []),
     model_site_clauses(Model, SCs),
     (   SCs == [] -> Site = none
     ;   model_module(Model, M), model_degree(Model, K),
@@ -128,14 +129,15 @@ max_or(X, G, Default, Max) :-
 % distinct answers adding per C, identities and zero rates left out; New,
 % patterns tallied that are not among Pats.
 site_row(Model, M, CT, SCs, S, Pats, Ns, Outs, New) :-
-    findall(C-(RA-Kd)-RC-New1,
+    nb_setval('$rd_tally_seen', []),
+    findall((C-Pg)-(RA-Kd)-RC-New1,
             ( member(sc(H, B, L), SCs), copy_term(H-B, r(A, C, R)-B1), A = S,
               run_bounded(Model,
-                  findall(C-R-New0, ( b_setval('$rd_tally', tally(Pats, Ns, [])), with_effects(M:B1, Es),
-                                      ( Es == [] -> true ; rd_error(site_reaction_with_effects, line(L, Es)) ),
-                                      b_getval('$rd_tally', tally(_, _, New0)) ), As),
+                  findall(C-R-New0-Pg0, ( b_setval('$rd_tally', tally(Pats, Ns, [])), with_effects(M:B1, Es),
+                                          site_program(L, Es, Pg0),
+                                          b_getval('$rd_tally', tally(_, _, New0)) ), As),
                   site(L)),
-              member(C-R0-New1, As),
+              member(C-R0-New1-Pg, As),
               ( ground(C), catch(encode(CT, C, _), _, fail) -> true ; rd_error(site_output_not_a_state, line(L, C)) ),
               % (with bonds, cell/1 may rule out some port values: the
               % output must be legal, not only of the type)
@@ -145,14 +147,28 @@ site_row(Model, M, CT, SCs, S, Pats, Ns, Outs, New) :-
               indicators_at(R0, R, Kd),
               ( lin(R, RA, RC), RA >= 0, RC >= 0 -> true ; rd_error(site_rate_not_a_number, line(L, R0)) ) ),
             Raw0),
-    findall(P, ( member(_-_-_-Nw, Raw0), member(P, Nw) ), New),
+    nb_getval('$rd_tally_seen', Seen),
+    findall(P, ( ( member(_-_-_-Nw, Raw0), member(P, Nw) ) ; member(P, Seen) ), New),
     findall(C-RA-RC-Kd, ( member(C-RA0-RC0-_, Raw0), RA0 = RA-Kd, RC = RC0 ), Raw1), sort(Raw1, Raw),    % one event per distinct answer
-    findall(C, ( member(C-RA-RC-_, Raw), C \== S, ( RA > 0 ; RC > 0 ) ), Cs0), sort(Cs0, Cs),
-    findall(Cf-SA-SC, ( member(C, Cs), findall(RA, member(C-RA-_-_, Raw), RAs), sum_list(RAs, SA),
-                        findall(RC, member(C-_-RC-_, Raw), RCs), sum_list(RCs, SC),
-                        encode(CT, C, Cc),
+    % (an outcome is a new state with the bond fix-ups its proof made, Pg, a
+    % program index, 0 for none: one unchanged state with no fix-ups is no
+    % outcome)
+    findall(C-Pg, ( member((C-Pg)-RA-RC-_, Raw), ( C \== S ; Pg =\= 0 ), ( RA > 0 ; RC > 0 ) ), Cs0), sort(Cs0, Cs),
+    findall(Cf-SA-SC, ( member(C-Pg, Cs), findall(RA, member((C-Pg)-RA-_-_, Raw), RAs), sum_list(RAs, SA),
+                        findall(RC, member((C-Pg)-_-RC-_, Raw), RCs), sum_list(RCs, SC),
+                        encode(CT, C, Cc0), Cc is Cc0 \/ (Pg << 32),
                         % (bit 63: an answer reaching C read a key, and firing processes it)
-                        ( member(C-RA1-RC1-key, Raw), ( RA1 > 0 ; RC1 > 0 ) -> Cf is Cc \/ (1 << 63) ; Cf = Cc ) ), Outs).
+                        ( member((C-Pg)-RA1-RC1-key, Raw), ( RA1 > 0 ; RC1 > 0 ) -> Cf is Cc \/ (1 << 63) ; Cf = Cc ) ), Outs).
+
+% A site outcome's effects: none (program 0), or bond fix-ups (release/1,
+% carry(home:P, home:Q)), given the index of their program in rd_site_progs
+% (1..); any other effect is an error
+site_program(_, [], 0) :- !.
+site_program(L, Es, Pg) :-
+    ( forall(member(E, Es), E = bondfix(_, _, _, _, _, _)) -> true ; rd_error(site_reaction_with_effects, line(L, Es)) ),
+    msort(Es, P),
+    nb_getval(rd_site_progs, Ps0),
+    ( nth1(Pg, Ps0, Q), Q == P -> true ; append(Ps0, [P], Ps1), nb_setval(rd_site_progs, Ps1), length(Ps1, Pg) ).
 
 % A rate with its indicators at the current corner (unknown ones 0), noting
 % the indicators it reads, and whether it read a key

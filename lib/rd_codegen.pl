@@ -188,7 +188,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( memberchk(world(world(_, BondK, BondOffs, _)), Opts) -> true ; BondK = 4, BondOffs = [d(1,0),d(0,1),d(-1,0),d(0,-1)] ),
     nb_setval(rd_bond_offs, BondOffs),
     (   BondSpec = bonds(layout(BTagW, BMaxP, BAlt, BDesc, BNDesc, BCompat, BLegal, BNames), BKinds, BPairs),
-        \+ \+ ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)), member(P, Progs), bond_prog(P) )
+        (   \+ \+ ( member(G, Placed), member(PU, G), arg(1, PU, u(_,_,_,_,Progs,_)), member(P, Progs), bond_prog(P) )
+        ;   nb_current(rd_site_progs, SPs0), SPs0 \== [] )     % (or a site reaction's bond fix-ups, rd_site)
     ->  BondFx = true,
         BondA is (End1r + 7) // 8 * 8, length(BAlt, N1), BondD is (BondA + N1 + 7) // 8 * 8,
         length(BDesc, N2), BondC is BondD + N2, length(BCompat, N3), BondL is BondC + N3,
@@ -234,7 +235,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     dirs_bytes(Offs, DirBytes), dirs_base(DB),
     (   BMode \== none
     ->  basis_attempt_body(BChans, AttemptBody0), basis_enum_body(BChans, EnumBody)
-    ;   dispatch_code(attempt, Dispatch, Placed, [i32_const(0)], AttemptBody0),
+    ;   dispatch_code(attempt, Dispatch, Placed, [i32_const(0)], AttemptBody00),
+        site_fix_entry(SiteFix), append(SiteFix, AttemptBody00, AttemptBody0),
         dispatch_code(enumerate, Dispatch, Placed, [local_get(6)], EnumBody) ),
     nb_setval(rd_dir_tagw, CTTagW), nb_setval(rd_world_degree, K),
     dir_pick_body(DirPlaced, DirPick0),
@@ -1053,6 +1055,43 @@ site_rows_bytes(NCodes, K, NP, NC, Rows, Omax, Bytes) :-
 
 u32_le(X, [B0, B1, B2, B3]) :- B0 is X /\ 255, B1 is (X >> 8) /\ 255, B2 is (X >> 16) /\ 255, B3 is (X >> 24) /\ 255.
 
+% A site reaction's bond fix-ups (release/1, carry(home:P, home:Q): rd_site
+% gives each distinct list an index, stored in bits 32..47 of the outcome's
+% new state). attempt(a, prog, u) with u < 0 runs program prog for the site
+% in global 37, whose new state (a, without the program bits or bit 63) is
+% at scratch 0: the check pass (a partner's kind and new state legal, else
+% 0: the event does not happen) and the write pass, leaving the state at
+% scratch 0, repaired where a partner did not point back; 1 if it went
+% ahead. Nothing when the model has no such fix-ups.
+site_fix_entry(Is) :-
+    (   nb_current(rd_site_progs, Ps), Ps \== [], nb_current(rd_bond_layout, bl(_,_,_,_,_,_,_,_,_,_,_))
+    ->  findall(B, ( member(P, Ps), bondfix_instrs(P, check, C), bondfix_instrs(P, write, W),
+                     append([C, W, [i32_const(1), return]], B) ), Bodies),
+        length(Ps, NP), numlist(1, NP, Ls),
+        switch([local_get(1), i32_wrap_i64, br_table([NP|Ls], NP)], [[i32_const(1), return]|Bodies], Sw),
+        (   nb_getval(rd_dirty_off, DO), DO \== none -> Reset = [i32_const(DO), i32_const(0), i32_store(0)] ; Reset = [] ),
+        append([Reset, Sw, [i32_const(1), return]], Fix),
+        Is = [local_get(2), f64_const(0.0), f64_lt, if(Fix)]
+    ;   Is = [] ).
+
+% site_checked(Load, Write, Is): a site outcome's new state, Load (an i64,
+% maybe with program bits 32..47 and bit 63), written by Write (given the
+% instructions that load the state to write) at the site in local 2: with
+% no program, as it is; with one, through its fix-ups (site_fix_entry),
+% written only if they go ahead. Local 9 is scratch (an i64), and the event
+% count (local 8) is the caller's.
+site_checked(Load, Write, Is) :-
+    (   nb_current(rd_site_progs, Ps), Ps \== []
+    ->  call(Write, [local_get(9), i64_const(-281470681743361), i64_and], Plain),     % (the program bits cleared)
+        call(Write, [i32_const(0), i64_load(0), local_get(9), i64_const(-9223372036854775808), i64_and, i64_or], Fixed),
+        append([ Load, [ local_set(9), local_get(9), i64_const(32), i64_shr_u, i64_const(65535), i64_and, i64_eqz,
+                         if(Plain, [ i32_const(0), local_get(9), i64_const(4294967295), i64_and, i64_store(0),
+                                     local_get(2), global_set(37),
+                                     local_get(9), i64_const(4294967295), i64_and,
+                                     local_get(9), i64_const(32), i64_shr_u, i64_const(65535), i64_and,
+                                     f64_const(-1.0), call(1), if(Fixed) ]) ] ], Is)
+    ;   call(Write, Load, Is) ).
+
 site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
     (   nb_getval(rd_site_layout, sl(BitsOff, RowsOff, K1, Omax)), nb_getval(rd_site, _-P)
     ->  PF is float(P), O16 is Omax * 16,
@@ -1064,8 +1103,10 @@ site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
                                  i32_const(2), i32_shl, i32_load(BitsOff), i32_add, local_set(14) ] ], Is) ), Iss),
         append(Iss, Count),
         findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
-                     site_write(2, GridOff, [local_get(12), i64_load(O8)], Write),
-                     append(Write, [local_get(8), i32_const(1), i32_add, local_set(8), br(1)], Then),
+                     site_checked([local_get(12), i64_load(O8)],
+                                  [L, W]>>( site_write(2, GridOff, L, W0), append(W0, [local_get(8), i32_const(1), i32_add, local_set(8)], W) ),
+                                  Write),
+                     append(Write, [br(1)], Then),
                      E = [ local_get(30), local_get(12), f64_load(O), f64_sub, local_tee(30), f64_const(0.0), f64_lt,
                            if(Then) ] ), Walks),
         append(Walks, Walk),
@@ -3190,9 +3231,13 @@ direct_run_body0(GridOff, Body, StepPlain) :-
              i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ],
     (   nb_getval(rd_site_layout, sl(_, RowsOff, _, Omax))
     ->  findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
+                     site_checked([local_get(12), i64_load(O8)],
+                                  {GridOff}/[L, W]>>append([[local_get(2), i32_const(3), i32_shl], L,
+                                                            [i64_store(GridOff), local_get(8), i32_const(1), i32_add, local_set(8)]], W),
+                                  Store),
+                     append(Store, [br(1)], Then),
                      E = [ local_get(15), local_get(12), f64_load(O), f64_sub, local_tee(15), f64_const(0.0), f64_lt,
-                           if([ local_get(2), i32_const(3), i32_shl, local_get(12), i64_load(O8), i64_store(GridOff),
-                                local_get(8), i32_const(1), i32_add, local_set(8), br(1) ]) ] ), Walks),
+                           if(Then) ] ), Walks),
         append(Walks, Walk),
         PastBonds = [ local_get(3), global_get(3), i32_ge_u,
                       if([ local_get(2), call(43), local_set(12), block(Walk), br(2) ]) ]

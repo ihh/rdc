@@ -163,3 +163,26 @@ for (const [dir, cold] of [[coldDir, true], [hotDir, false]]) {
   console.log(`tally: rate 0.1 + 0.5 G (spike basis): b fraction ${f1.toFixed(3)} at t = 1.5 (expected ${e1.toFixed(3)}), ${f2.toFixed(3)} at t = 2.5 (${e2.toFixed(3)})`);
 }
 console.log('tally: all checks passed');
+
+// --- a tally whose condition needs a count above 0 (models/test/tally_threshold.pl):
+// its pattern is found although the body fails when the count is 0, and an
+// a turns b only with at least four x neighbors
+{
+  const { spawnSync } = await import('node:child_process'), os = await import('node:os'), path = await import('node:path');
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-tally-'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/tally_threshold.pl', out, '--world=moore'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  const { meta, bytes } = await load(out); fs.rmSync(out, { recursive: true });
+  assert.ok(meta.site_reactions, 'the site reaction is compiled');
+  const sim = await instantiate(bytes, meta), A = codeOf(meta, 'a'), B = codeOf(meta, 'b'), X = codeOf(meta, 'x'), O = codeOf(meta, 'o');
+  const N = 16; sim.configure(N, N); sim.seed(3);
+  const g = sim.grid(); g.fill(O);
+  const put = (x, y, xs) => { g[y * N + x] = A; xs.forEach(([dx, dy]) => { g[(y + dy) * N + x + dx] = X; }); };
+  put(3, 3, [[1, 0], [-1, 0], [0, 1], [0, -1]]);            // four x neighbors
+  put(10, 10, [[1, 0], [-1, 0], [0, 1]]);                   // three
+  sim.runUntil(20);
+  assert.equal(sim.grid()[3 * N + 3], B, 'with four x neighbors the a turned b');
+  assert.equal(sim.grid()[10 * N + 10], A, 'with three it stayed a');
+  console.log('tally: a pattern whose body fails at count 0 is still found; four x neighbors turn an a, three do not');
+}
+
