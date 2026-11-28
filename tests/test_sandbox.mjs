@@ -33,13 +33,12 @@ async function build(ids) {
   return { plan, meta, seconds: (Date.now() - t0) / 1000, sim: await instantiate(fs.readFileSync(`${out}/model.wasm`), meta) };
 }
 
-// the header and the plan: dependencies first, variants with bonds
+// the header and the plan: dependencies first
 {
   assert.deepEqual(SM.resolve(mods, ['birthdeath']).map(p => p.id), ['core', 'polymers', 'birthdeath']);
   assert.deepEqual(SM.dependents(mods, 'polymers').sort(), ['birthdeath', 'diamond', 'tendril']);
   assert.equal(SM.resolve(mods, ['liquid']).at(-1).file, `${SM.DIR}/liquid.pl`);
-  assert.equal(SM.resolve(mods, ['liquid', 'membrane']).find(p => p.id === 'liquid').file, `${SM.DIR}/liquid_pair.pl`);
-  assert.ok(!SM.offered(mods).some(m => m.id === 'liquid_pair'));
+  assert.equal(SM.resolve(mods, ['liquid', 'membrane']).find(p => p.id === 'liquid').file, `${SM.DIR}/liquid.pl`);   // (site reactions with bonds)
   for (const id of SM.DEFAULT) assert.ok(mods[id], `default module ${id}`);
 }
 

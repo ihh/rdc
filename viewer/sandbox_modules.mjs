@@ -11,8 +11,7 @@
 //   % needs: ID, ID               modules it builds on (included before it)
 //   % bonds: yes                  it declares bonds (bond_dir/4)
 //   % variant-with-bonds: ID      the file to use instead when any chosen
-//                                 module has bonds (site reactions cannot
-//                                 yet be combined with bonds)
+//                                 module has bonds (none uses it now)
 //   % variant-of: ID              this file stands in for module ID (it is
 //                                 not offered on its own)
 //   % label: TERM = TEXT          the name of a palette entry (a state as

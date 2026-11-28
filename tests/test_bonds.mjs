@@ -139,6 +139,48 @@ for (const kernel of ['uniformized', 'clocked', 'direct']) {
   console.log(`bonds (${kernel} kernel): a chain of ${L} with its fourth monomer erased healed into two chains by slice ${healed}: both dangling ports reset to null`);
 }
 
+// Monomers that decay by a site reaction (models/test/decay_chain.pl): the
+// site reaction cannot reach the partners, which are left pointing at an
+// empty cell. Each such port is reset within a few sweeps, by the partner's
+// next move (or the partner decays too), under the kernels that run site
+// reactions.
+for (const kernel of ['uniformized', 'direct']) {
+  const { sim, meta } = await build('moore', 'models/test/decay_chain.pl');
+  const N = 32, L = 20, offs = meta.world.neighbours, dirOf = (dx, dy) => offs.findIndex(([x, y]) => x === dx && y === dy);
+  const opp = d => dirOf(-offs[d][0], -offs[d][1]);
+  const { byName, ports } = states(meta);
+  sim.configure(N, N); sim.seed(21); sim.setKernel(kernel);
+  const g = sim.grid(); g.fill(byName.get('empty'));
+  for (let i = 0; i < L; i++) g[16 * N + 6 + i] = byName.get(`m(${i ? dirOf(-1, 0) : 'null'},${i < L - 1 ? dirOf(1, 0) : 'null'})`);
+  sim.initClocks();
+  const nbr = (i, d) => ((Math.floor(i / N) + offs[d][1] + N) % N) * N + ((i % N) + offs[d][0] + N) % N;
+  // dangling ports, by the monomer's identity along the chain: the cell is
+  // not stable (it moves), so a port is followed by count only
+  const dangling = cells => {
+    let n = 0;
+    for (let i = 0; i < N * N; i++) {
+      const p = ports.get(cells[i]); if (!p) continue;
+      for (const [end, back] of [['out', 'in'], ['in', 'out']])
+        if (p[end] !== null && ports.get(cells[nbr(i, p[end])])?.[back] !== opp(p[end])) n++;
+    }
+    return n;
+  };
+  // (slices of 1/8 time unit; a spell is a stretch of slices with some port
+  // dangling, so overlapping decays join into one)
+  let seen = 0, longest = 0, run = 0, decayed = 0;
+  for (let s = 1; s <= 400; s++) {
+    sim.runUntil(s / 8);
+    const cells = [...sim.grid()], d = dangling(cells);
+    if (d) { seen++; run++; longest = Math.max(longest, run); } else run = 0;
+    decayed = L - cells.filter(c => ports.get(c)).length;
+  }
+  assert.ok(decayed > 3 && decayed < L, `${kernel}: ${decayed} of ${L} monomers decayed`);
+  assert.ok(seen > 0, `${kernel}: decay left dangling ports`);
+  assert.ok(longest / 8 < 20, `${kernel}: a spell of dangling ports lasted ${longest / 8} time units`);
+  assert.ok(dangling([...sim.grid()]) <= 2, `${kernel}: few dangling ports at the end`);
+  console.log(`bonds (${kernel} kernel, site decay): ${decayed} of ${L} monomers decayed; over 50 time units; some port dangled in ${seen} of 400 slices of 1/8, the longest spell ${longest / 8} time units`);
+}
+
 // A clause that can never happen is rejected, named (lib/rd_bond.pl
 // live_report): on the von Neumann world every step stretches a bond, and
 // this cell/1 allows no monomer without one.

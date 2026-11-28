@@ -16,6 +16,11 @@ reactions have no effects and constant rates, and states have at most 16
 bits; the uniformized kernel runs them (rd_codegen: an attempt whose draw
 falls past the pair bound is a site attempt).
 
+With bonds (bond_dir/4) a site reaction's output must be legal under
+cell/1. A site reaction cannot reach a partner: a port it drops, or a
+monomer it removes, leaves the partner's port dangling, and the partner's
+next carry resets it (lib/rd_load.pl carry_end).
+
 A rate may be linear in a spike time basis, time_basis(Name, T, spike(P)):
 R = A + C G with basis(Name, G). A is an asynchronous rate; C acts at each
 spike, at times n P, on the board as it was just before it: a site whose
@@ -132,6 +137,11 @@ site_row(Model, M, CT, SCs, S, Pats, Ns, Outs, New) :-
                   site(L)),
               member(C-R0-New1, As),
               ( ground(C), catch(encode(CT, C, _), _, fail) -> true ; rd_error(site_output_not_a_state, line(L, C)) ),
+              % (with bonds, cell/1 may rule out some port values: the
+              % output must be legal, not only of the type)
+              ( current_predicate(M:bond_dir/4), \+ \+ M:cell(C) -> true
+              ; current_predicate(M:bond_dir/4) -> rd_error(site_output_illegal, line(L, C))
+              ; true ),
               indicators_at(R0, R, Kd),
               ( lin(R, RA, RC), RA >= 0, RC >= 0 -> true ; rd_error(site_rate_not_a_number, line(L, R0)) ) ),
             Raw0),

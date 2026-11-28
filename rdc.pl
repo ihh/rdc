@@ -83,12 +83,12 @@ compile(Model, Out, Opts) :-
     % (a switching module: the runtime keeps site models to the uniformized
     % and direct kernels)
     % bonds (lib/rd_bond.pl): a partner fix-up lists the sites it writes, and
-    % the event-driven kernels refresh them after the event (for now with pair
-    % reactions only and without declared clocks)
+    % the event-driven kernels refresh them after the event (for now without
+    % declared clocks). A site reaction cannot reach a partner: a port it
+    % drops or rewrites dangles until the partner's next carry resets it
     World = world(_, KDeg, _, _), bond_tables(M, CT, KDeg, BondSpec),
     (   BondSpec == none -> true
     ;   OwnClocks \== none -> rd_error(bonds_with_clocks, 'bonds run without declared clocks (for now)')
-    ;   Async == true -> rd_error(bonds_with_site_reactions, 'bonds run with pair reactions only (for now)')
     ;   true ),
     (   Async == true, ( Kernel == uniformized ; uniformized_only(Opts) ; Thinned == true ) -> ForceClk = false, KOpts = []
     ;   Async == true -> ForceClk = true, KOpts = [kernel(auto)]

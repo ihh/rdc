@@ -1,6 +1,6 @@
-% The parts of the liquid module that do not depend on how evaporation is
-% written (included by liquid.pl and liquid_pair.pl): the states, their
-% diffusion, colours, painting and placement.
+% The parts of the liquid module apart from evaporation and condensation
+% (included by liquid.pl): the states, their diffusion, colours, painting
+% and placement.
 cell(liq(K)) :- member(K, [liquid, vapour]).    % one skeleton, a field for the kind
 core_thing(liq(_)).
 

@@ -257,7 +257,12 @@ drops a bond without telling its partner) heals: each partner resets its
 port the next time it moves. The stretch test reads only the pair, so until
 then the partner moves as if still bonded. `tests/test_bonds.mjs` erases
 the middle of a chain under three kernels and checks that both dangling
-ports are reset within a few sweeps. The tables are keyed by the fields the reactions actually read. What
+ports are reset within a few sweeps. Site reactions run beside bonds on the
+same terms: one cannot reach a partner, so a monomer it removes, or a port
+it drops, leaves the partner dangling until the partner's next move
+(`models/test/decay_chain.pl`, where monomers decay at rate 0.02: 12 of
+20 gone after 50 time units, and no port dangled for more than 5). A site
+reaction's output must be legal under `cell/1`. The tables are keyed by the fields the reactions actually read. What
 tabulation no longer checks is settled at compile time another way, by
 enumeration: for each clause with computed copies, every combination of the
 input fields its outcomes copy (each over the values it takes in legal
@@ -1505,12 +1510,9 @@ monomer it lays, which then drift and bond like any other) and
 and boxes can match "anything but empty" by skeleton without reading every
 state's fields, which kept the photons' tables from growing to 560,000
 rows). Each module's `begin/0` clause scatters a few of its things on empty
-cells of a new world. Site reactions cannot yet be combined with bonds, so
-when a bond module is chosen the page swaps `liquid.pl` for
-`liquid_pair.pl`, which writes the same rates as pair reactions (a liquid
-cell with k neighbours that are not liquid evaporates at kE/8 either way),
-and says so under the module list. The snake is not a module: it needs
-clocks, which bond models do not have.
+cells of a new world. The liquid's evaporation is a site reaction
+(`tally/2`), which runs beside the bond modules. The snake is not a
+module: it needs clocks, which bond models do not have.
 
 Keeping the number of distinct state skeletons at 16 or fewer matters: past
 that the dispatch tests only A's tag and table merging took 60 s for every
