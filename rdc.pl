@@ -67,7 +67,7 @@ compile(Model, Out, Opts) :-
     site_tables(M, CT, Site),
     % Async: site reactions with asynchronous rates; Spike: coefficients on a
     % spike basis, applied to every cell at once at each spike (synchronous)
-    (   Site = site(_, _, _, SRows, _, _, Spike, SInds) -> ( SRows == [] -> Async = false ; Async = true )
+    (   Site = site(_, _, _, SRows, _, _, Spike, SInds, _, _) -> ( SRows == [] -> Async = false ; Async = true )
     ;   Async = false, Spike = none, SInds = [] ),
     % rates that read key and idle indicators (pair or site) keep to the
     % uniformized kernel; rates that depend on time itself, with site

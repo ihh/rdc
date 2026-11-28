@@ -73,10 +73,10 @@ export(File, Out, Opts) :-
     % state's pattern mask (bit j: it matches tallied pattern j)
     infer_cell_type(M, CT), site_tables(M, CT, Site0),
     % (coefficients on a spike basis act synchronously: not in the closure)
-    (   Site0 = site(_, _, _, _, _, _, spike(_, _, _), _) -> Swept = true ; Swept = false ),
-    (   Site0 = site(_, _, _, [], _, _, _, _) -> Site = none ; Site = Site0 ),
+    (   Site0 = site(_, _, _, _, _, _, spike(_, _, _), _, _, _) -> Swept = true ; Swept = false ),
+    (   Site0 = site(_, _, _, [], _, _, _, _, _, _) -> Site = none ; Site = Site0 ),
     (   Site == none -> SiteJ = null
-    ;   Site = site(Pats, _, _, Rows0, _, _, _, SInds),
+    ;   Site = site(Pats, _, _, Rows0, _, _, _, SInds, _, _),
         % with key and idle indicators, the rows at the reference's site, which
         % holds no cursor: idle, no key (and the processed-a-key mark cleared)
         (   SInds == [] -> Rows = Rows0
@@ -87,8 +87,9 @@ export(File, Out, Opts) :-
                         foldl([P, J0-B0, J1-B1]>>( J1 is J0 + 1, ( \+ S \= P -> B1 is B0 \/ (1 << J0) ; B1 = B0 ) ),
                               Pats, 0-0, _-Mask) ), Masks),
         findall(_{a: IA, n: Ns, c: IC, rate: RF},
-                ( member(row(Ac, Ns, Os), Rows), decode(CT, Ac, A), nth0(IA, Cells, A),
-                  member(Cc-R, Os), decode(CT, Cc, C), nth0(IC, Cells, C), RF is float(R) ), SRows),
+                ( nth0(IA, Cells, A), encode(CT, A, Ac), site_class_of(Site, CT, Ac, Cl), Cl > 0,
+                  member(row(Cl, Ns, Os), Rows),
+                  member(W-R, Os), site_outcome(Site, W, Ac, Cc), decode(CT, Cc, C), nth0(IC, Cells, C), RF is float(R) ), SRows),
         length(Pats, NPats),
         SiteJ = _{patterns: NPats, masks: Masks, rows: SRows} ),
     (   Swept == true

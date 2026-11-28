@@ -69,7 +69,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( EpB =:= 0 -> Epochs = mean ; EpB =:= 1 -> Epochs = exact ; Epochs = batch(EpB) ),
     % key and idle indicators in rates (key/2, idle/1): the keys, in order,
     % index the bits of each site's indicator mask
-    ( memberchk(sites(site(_, _, _, _, _, _, _, SIs)), Opts) -> true ; SIs = [] ),
+    ( memberchk(sites(site(_, _, _, _, _, _, _, SIs, _, _)), Opts) -> true ; SIs = [] ),
     findall(K, ( member(E, CEs0), sub_term(X, E), compound(X), X = '$key'(K) ; member(K, SIs), K \== '$idle' ), Ks0), sort(Ks0, KeyNames),
     length(KeyNames, NKeys), ( NKeys =< 15 -> true ; rd_error(too_many_keys_in_rates, KeyNames) ),
     nb_setval(rd_key_names, KeyNames),
@@ -108,9 +108,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % site's, at Ms / k, so the uniformized bound grows by that much; an
     % attempt whose draw falls past the pair bound is a site attempt
     % (rates on a spike basis act at the spikes, in sweep/2: not in the bound)
-    (   memberchk(sites(Site), Opts), Site = site(_, _, _, [], _, _, _, _)
+    (   memberchk(sites(Site), Opts), Site = site(_, _, _, [], _, _, _, _, _, _)
     ->  nb_setval(rd_site, Site-Bound1), ( var(Bound) -> Bound = Bound1 ; true )
-    ;   memberchk(sites(Site), Opts), Site = site(_, SK, _, _, _, SMs, _, _)
+    ;   memberchk(sites(Site), Opts), Site = site(_, SK, _, _, _, SMs, _, _, _, _)
     ->  nb_setval(rd_site, Site-Bound1), Bound is Bound1 + SMs / SK
     ;   nb_setval(rd_site, none), ( var(Bound) -> Bound = Bound1 ; true ) ),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
@@ -202,25 +202,28 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         nb_setval(rd_bond_layout, bl(BondK, BTagW, BMaxP, BondA, BondD, BKindOff, BondC, BNK, BKinds, BondL, NLegal))
     ;   BondFx = false, End1b = End1r, BondData = [], nb_setval(rd_dirty_off, none) ),
     nb_setval(rd_bond_fx, BondFx),
-    % site reactions: an i32 per state code (its increment of a row index:
-    % rd_site), then rows of Omax (f64 rate, i64 new state) per (code, counts)
-    % and, for coefficients on a spike basis, rows of them likewise (sweep/2)
-    (   nb_getval(rd_site, site(SPats, SK1, SIncs, SRows, SOmax, _, SSpike, SInds)-_)
-    ->  CT = ct(SW, _, _), NCodes is 1 << SW, length(SPats, SNP), SK2 is (SK1 + 1) ** SNP,
+    % site reactions: an i32 per neighbour class (its increment of a row
+    % index: rd_site), then rows of Omax (f64 rate, i64 outcome word) per
+    % (site class, counts) and, for coefficients on a spike basis, rows of
+    % them likewise (sweep/2)
+    (   nb_getval(rd_site, site(SPats, SK1, incs(SIncAlts, SIncs), SRows, SOmax, _, SSpike, SInds, classes(SClsAlts, SNCl), SCopies)-_)
+    ->  length(SPats, SNP), SK2 is (SK1 + 1) ** SNP,
         length(SInds, SNI), SNC is 1 << SNI, nb_setval(rd_site_inds, SInds),
-        SiteBits is (End1b + 7) // 8 * 8, SiteRows is (SiteBits + 4 * NCodes + 7) // 8 * 8,
-        findall(B, ( between(0, NCodes, C0), C0 < NCodes, ( memberchk(C0-Inc, SIncs) -> true ; Inc = 0 ),
-                     u32_le(Inc, Bs4), member(B, Bs4) ), SBitBytes),
-        site_rows_bytes(NCodes, SK1, SNP, SNC, SRows, SOmax, SRowBytes), length(SRowBytes, NR1),
+        length(SIncs, NInc),
+        SiteBits is (End1b + 7) // 8 * 8, SiteRows is (SiteBits + 4 * NInc + 7) // 8 * 8,
+        nb_setval(rd_site_classes, sc(SClsAlts, SIncAlts, SiteBits, SCopies, CT)),
+        findall(B, ( member(Inc, SIncs), u32_le(Inc, Bs4), member(B, Bs4) ), SBitBytes),
+        site_rows_bytes(SNCl, SK1, SNP, SNC, SRows, SOmax, SRowBytes), length(SRowBytes, NR1),
         SpikeRows is (SiteRows + NR1 + 7) // 8 * 8,
-        (   SSpike = spike(_, PRows, POmax) -> site_rows_bytes(NCodes, SK1, SNP, SNC, PRows, POmax, PRowBytes)
+        (   SSpike = spike(_, PRows, POmax) -> site_rows_bytes(SNCl, SK1, SNP, SNC, PRows, POmax, PRowBytes)
         ;   PRowBytes = [] ),
         length(PRowBytes, NR2), End is SpikeRows + NR2,
         ( NR1 + NR2 =< 8 << 20 -> true ; rd_error(site_table_over_budget, NR1 + NR2) ),
         ( SRows == [] -> nb_setval(rd_site_layout, none) ; nb_setval(rd_site_layout, sl(SiteBits, SiteRows, SK2, SOmax)) ),
         ( SSpike = spike(_, _, POmax1) -> nb_setval(rd_sweep_layout, sl(SiteBits, SpikeRows, SK2, POmax1)) ; nb_setval(rd_sweep_layout, none) ),
         SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes), data(SpikeRows, PRowBytes)]
-    ;   End = End1b, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []) ),
+    ;   End = End1b, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []),
+        ( nb_current(rd_site_classes, _) -> nb_delete(rd_site_classes) ; true ) ),
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -292,7 +295,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               func([],[i32]), func([],[f64]), func([i64,i32],[i32]),
               func([f64],[f64]), func([i64],[i32]), func([i32],[f64]), func([i32],[]), func([],[]),
               func([i32,f64],[f64]), func([f64],[]), func([f64],[i32]),
-              func([i64,i64],[f64]), func([i32,i32],[i32]) ],
+              func([i64,i64],[f64]), func([i32,i32],[i32]), func([i64,i64],[i64]) ],
     next_instrs(NextBody),
     % (the partner fix-up's locals follow the attempt's own: 9 site, 10
     % direction, 11 partner, 12 shear, 13 x, 14 y, 15 dbase, 16 scratch, 17
@@ -425,7 +428,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     append(Data2, [data(MathOff, MathBytes)], Data3),
     ( SegBytes == [] -> Data4 = Data3 ; append(Data3, [data(SegOff, SegBytes)], Data4) ),
     append([Data4, [data(ZigOff, ZigBytes)], SiteData, BondData], Data),
-    wasm_module_bytes(module(Types, Funcs, mem(Pages), Globals, Exports, Data), Bytes),
+    % the site class functions after the others, and the calls to them numbered
+    with_site_fns(Funcs, Funcs2),
+    wasm_module_bytes(module(Types, Funcs2, mem(Pages), Globals, Exports, Data), Bytes),
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
     (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost0),
         clock_cost_parts(ClockFns0, CFixed, CPerLevel),
@@ -476,7 +481,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     findall(S, ( member(N, GainMeters), atom_string(N, S) ), GainMetersJ),
     ( CursorFx == true -> cursor_slots(NSl), CursorsJ = _{ slots: NSl, pos: PosOff, cur_slot: CurSlot, term_gains: TGainOff } ; CursorsJ = null ),
     ( nb_getval(rd_site_layout, none) -> SiteJ = false ; SiteJ = true ),
-    ( nb_getval(rd_site, site(_, _, _, _, _, _, spike(SwP, _, _), _)-_) -> SweepJ = _{ period: SwP } ; SweepJ = null ),
+    ( nb_getval(rd_site, site(_, _, _, _, _, _, spike(SwP, _, _), _, _, _)-_) -> SweepJ = _{ period: SwP } ; SweepJ = null ),
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
     ( nb_getval(rd_epochs, batch(_)) -> EpochsJ = batch ; nb_getval(rd_epochs, EpochsJ) ),
@@ -1041,12 +1046,13 @@ kappa_addr(G, [i32_const(S), i32_load(0), global_get(G), i32_const(2), i32_shl, 
 % rows of Omax (f64 rate, i64 new state) per (code, counts), padded
 % (with key and idle indicators, NC corners per (code, counts), the corner
 % innermost: a row's counts then end with its corner)
-site_rows_bytes(NCodes, K, NP, NC, Rows, Omax, Bytes) :-
+site_rows_bytes(NCl, K, NP, NC, Rows, Omax, Bytes) :-
     NC1 is NC - 1,
-    findall(Bs, ( between(0, NCodes, C0), C0 < NCodes, length(Ns0, NP),
+    findall((C0-Ns)-Os, member(row(C0, Ns, Os), Rows), KVs), list_to_assoc(KVs, RowA),
+    findall(Bs, ( between(1, NCl, C1), C0 is C1 - 1, length(Ns0, NP),
                   maplist({K}/[N]>>between(0, K, N), Ns0),
                   between(0, NC1, Cn), ( NC > 1 -> append(Ns0, [Cn], NsC) ; NsC = Ns0 ),
-                  ( memberchk(row(C0, NsC, Os), Rows) -> true ; Os = [] ),
+                  ( get_assoc(C0-NsC, RowA, Os) -> true ; Os = [] ),
                   length(Os, NO), Pad is Omax - NO,
                   findall(EB, ( member(Cc-R, Os), ( float(R), R > 1.0e308 -> RF = inf ; RF is float(R) ), f64_bytes(RF, RB), u64_bytes(Cc, CB), append(RB, CB, EB) ), EBs),
                   length(Zs, Pad), maplist([Z]>>( length(Z, 16), maplist(=(0), Z) ), Zs),
@@ -1093,17 +1099,18 @@ site_checked(Load, Write, Is) :-
     ;   call(Write, Load, Is) ).
 
 site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
-    (   nb_getval(rd_site_layout, sl(BitsOff, RowsOff, K1, Omax)), nb_getval(rd_site, _-P)
+    (   nb_getval(rd_site_layout, sl(_, RowsOff, K1, Omax)), nb_getval(rd_site, _-P)
     ->  PF is float(P), O16 is Omax * 16,
         % (unrolled over the k directions, so the certificate's static count is exact)
         nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1,
         findall(Is, ( between(0, Deg1, D),
                       append([ [ i32_const(D), local_set(3) ], NbIs,
-                               [ local_get(14), local_get(4), i32_const(3), i32_shl, i64_load(GridOff), i32_wrap_i64,
-                                 i32_const(2), i32_shl, i32_load(BitsOff), i32_add, local_set(14) ] ], Is) ), Iss),
+                               [ local_get(14), local_get(4), i32_const(3), i32_shl, i64_load(GridOff),
+                                 call(site_fn(inc)), i32_add, local_set(14) ] ], Is) ), Iss),
         append(Iss, Count),
         findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
-                     site_checked([local_get(12), i64_load(O8)],
+                     site_word(O8, GridOff, Word),
+                     site_checked(Word,
                                   [L, W]>>( site_write(2, GridOff, L, W0), append(W0, [local_get(8), i32_const(1), i32_add, local_set(8)], W) ),
                                   Write),
                      append(Write, [br(1)], Then),
@@ -1112,7 +1119,7 @@ site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
         append(Walks, Walk),
         site_corner(2, Corner),
         append([ [ i32_const(0), local_set(14) ], Count, [
-                   local_get(6), i32_wrap_i64, i32_const(K1), i32_mul, local_get(14), i32_add ], Corner, [
+                   local_get(6), call(site_fn(class)), i32_const(K1), i32_mul, local_get(14), i32_add ], Corner, [
                    i32_const(O16), i32_mul, local_set(12),
                    local_get(30), f64_const(PF), f64_sub, global_get(3), f64_convert_i32_u, f64_mul, local_set(30),
                    block(Walk) ] ], Site),
@@ -3048,16 +3055,16 @@ sum_cost(ClockFns, Cost) :-
 site_addr(C, [global_get(36), global_get(10), global_get(3), i32_mul, local_get(C), i32_add,
               i32_const(3), i32_shl, i32_add]).
 site_direct_fns(GridOff, [fn(3, [i32], RowBody), fn(12, [i32], StoreBody)]) :-
-    nb_getval(rd_site_layout, sl(BitsOff, RowsOff, K1, Omax)),
+    nb_getval(rd_site_layout, sl(_, RowsOff, K1, Omax)),
     nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1, O16 is Omax * 16,
     % site_row(c) -> the byte offset of c's row (locals 0 c, 1 count)
     findall(Is, ( between(0, Deg1, D),
                   Is = [ local_get(1), local_get(0), i32_const(D), call(38), i32_const(3), i32_shl,
-                         i64_load(GridOff), i32_wrap_i64, i32_const(2), i32_shl, i32_load(BitsOff), i32_add,
+                         i64_load(GridOff), call(site_fn(inc)), i32_add,
                          local_set(1) ] ), Iss),
     append(Iss, Count),
     append([ [ i32_const(0), local_set(1) ], Count,
-             [ local_get(0), i32_const(3), i32_shl, i64_load(GridOff), i32_wrap_i64, i32_const(K1), i32_mul,
+             [ local_get(0), i32_const(3), i32_shl, i64_load(GridOff), call(site_fn(class)), i32_const(K1), i32_mul,
                local_get(1), i32_add, i32_const(O16), i32_mul ] ], RowBody),
     % site_store(c): c's site rate := its row's total (locals 0 c, 1 row)
     site_addr(0, SA),
@@ -3076,13 +3083,13 @@ site_direct_fns(GridOff, [fn(3, [i32], RowBody), fn(12, [i32], StoreBody)]) :-
 %% 2 cell, 3 direction, 4 neighbour, 5 shear, 6 count, 7 row, 8 total, 9 u,
 %% 10 x, 11 y, 12 13 scratch, 14 the new state.
 sweep_body(GridOff, Body) :-
-    nb_getval(rd_sweep_layout, sl(BitsOff, RowsOff, K1, Omax)),
+    nb_getval(rd_sweep_layout, sl(_, RowsOff, K1, Omax)),
     nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1, O16 is Omax * 16,
     neighbour_code(NbIs),
     findall(Is, ( between(0, Deg1, D),
                   append([ [ i32_const(D), local_set(3) ], NbIs,
-                           [ local_get(6), local_get(4), i32_const(3), i32_shl, i64_load(GridOff), i32_wrap_i64,
-                             i32_const(2), i32_shl, i32_load(BitsOff), i32_add, local_set(6) ] ], Is) ), Iss),
+                           [ local_get(6), local_get(4), i32_const(3), i32_shl, i64_load(GridOff),
+                             call(site_fn(inc)), i32_add, local_set(6) ] ], Is) ), Iss),
     append(Iss, Count),
     findall([local_get(7), f64_load(O), f64_add], ( between(1, Omax, E), O is RowsOff + 16 * (E - 1) ), Adds0),
     append(Adds0, Adds),
@@ -3092,6 +3099,10 @@ sweep_body(GridOff, Body) :-
     append(Walks, Walk),
     site_corner(2, Corner),
     Uniform = [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul ],
+    % (an outcome's open fields copied from the old state, still on the grid)
+    (   nb_current(rd_site_classes, sc(_, _, _, Cps, _)), Cps \== []
+    ->  SweepCopy = [ local_get(14), local_get(2), i32_const(3), i32_shl, i64_load(GridOff), call(site_fn(copy)), local_set(14) ]
+    ;   SweepCopy = [] ),
     append([ Uniform, [ local_get(8), f64_mul, local_set(9), block(Walk) ] ], Choose),
     append([ Uniform, [ f64_const(1.0), f64_const(0.0), local_get(8), f64_sub, call(20), f64_sub,
                         f64_lt, if(Choose) ] ], Maybe),
@@ -3104,10 +3115,11 @@ sweep_body(GridOff, Body) :-
                local_get(2), global_get(1), i32_div_u, local_set(11),
                i32_const(0), local_set(6) ], Count,
              [ local_get(2), i32_const(3), i32_shl, i64_load(GridOff), local_tee(14),
-               i32_wrap_i64, i32_const(K1), i32_mul, local_get(6), i32_add ], Corner, [ i32_const(O16), i32_mul, local_set(7),
+               call(site_fn(class)), i32_const(K1), i32_mul, local_get(6), i32_add ], Corner, [ i32_const(O16), i32_mul, local_set(7),
                f64_const(0.0) ], Adds,
              [ local_tee(8), f64_const(0.0), f64_gt,
-               if([ local_get(8), f64_const(inf), f64_eq, if([block(Sure)], Maybe) ]),
+               if([ local_get(8), f64_const(inf), f64_eq, if([block(Sure)], Maybe) ])
+             ], SweepCopy, [
                local_get(0), local_get(2), i32_const(3), i32_shl, i32_add, local_get(14), i64_store(0),
                local_get(2), i32_const(1), i32_add, local_set(2), br(0) ] ], Pass),
     % (bit 63 of a new state: it processed a key, releasing the site's latches)
@@ -3231,7 +3243,8 @@ direct_run_body0(GridOff, Body, StepPlain) :-
              i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ],
     (   nb_getval(rd_site_layout, sl(_, RowsOff, _, Omax))
     ->  findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
-                     site_checked([local_get(12), i64_load(O8)],
+                     site_word(O8, GridOff, Word),
+                     site_checked(Word,
                                   {GridOff}/[L, W]>>append([[local_get(2), i32_const(3), i32_shl], L,
                                                             [i64_store(GridOff), local_get(8), i32_const(1), i32_add, local_set(8)]], W),
                                   Store),
@@ -3455,3 +3468,80 @@ old_class(OC, OIds, A, Classes, Sh, Mn) :-
     ->  foldl([V*St-_, K0, K1]>>(K1 is K0 + V*St), Ps, 0, Key),
         nth0(Key, OIds, Id), nth0(Id, Classes, cl(Sh, Mn, _))
     ;   Sh = 1.0, Mn = default ).
+
+%% Site classes (rd_site): functions after all the others, called by name
+%% (call(site_fn(F)), numbered when the module is put together):
+%% site_class(code) -> the class of a site's state (0: none), site_inc(code)
+%% -> a neighbour's increment of the row index, and, with copy programs,
+%% site_copy(word, old) -> the outcome word with the open fields copied from
+%% the old state (and the copy bits cleared).
+site_class_fns(Fns) :-
+    (   nb_current(rd_site_classes, sc(ClsAlts, IncAlts, IncOff, Copies, CT))
+    ->  CT = ct(_, TagW, Alts), length(Alts, NA),
+        findall(AI-B, ( nth0(AI, Alts, _),
+                        (   memberchk(ca(AI, Comps, Base, Size), ClsAlts)
+                        ->  site_key(Comps, Key), append(Key, [ local_tee(1), i32_const(Size), i32_ge_u, if([i32_const(0), return]),
+                                                                local_get(1), i32_const(Base), i32_add, return ], B)
+                        ;   B = [i32_const(0), return] ) ), CBs),
+        findall(AI-B, ( member(ca(AI, Comps, Base, Size), IncAlts),
+                        site_key(Comps, Key),
+                        append(Key, [ local_tee(1), i32_const(Size), i32_ge_u, if([i32_const(0), return]),
+                                      local_get(1), i32_const(Base), i32_add, i32_const(2), i32_shl, i32_load(IncOff), return ], B) ), IBs),
+        tag_switch(TagW, NA, CBs, ClassBody),
+        tag_switch(TagW, NA, IBs, IncBody),
+        Fns0 = [ site_fn(class)-fn(10, [i32], ClassBody), site_fn(inc)-fn(10, [i32], IncBody) ],
+        (   Copies == [] -> Fns = Fns0
+        ;   signed64(\ (32767 << 48), Clear),
+            findall(B, ( member(Ops, Copies),
+                         findall(I, ( member(cp(S, D, W), Ops), Mask is (1 << W) - 1,
+                                      I = [ local_get(1), i64_const(S), i64_shr_u, i64_const(Mask), i64_and,
+                                            i64_const(D), i64_shl, i64_or ] ), Is),
+                         append([[local_get(0), i64_const(Clear), i64_and] | Is], B0), append(B0, [return], B) ), CpBodies),
+            length(Copies, NCp), numlist(1, NCp, Ls),
+            switch([local_get(0), i64_const(48), i64_shr_u, i64_const(32767), i64_and, i32_wrap_i64, br_table([0|Ls], 0)],
+                   [[local_get(0), return] | CpBodies], Sw),
+            append(Sw, [local_get(0)], CopyBody),
+            Fns = [ site_fn(copy)-fn(19, [], CopyBody) | Fns0 ] )
+    ;   Fns = [] ).
+
+% the key of a class from the code in local 0 (the components' strides)
+site_key([], [i32_const(0)]) :- !.
+site_key(Comps, KI) :-
+    findall(I, ( member(k(a,O,W,_,St), Comps), Mask is (1 << W) - 1,
+                 ( O =:= 0 -> Sh = [] ; Sh = [i64_const(O), i64_shr_u] ),
+                 ( St =:= 1 -> Mu = [] ; Mu = [i32_const(St), i32_mul] ),
+                 append([[local_get(0)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64], Mu], I) ), [I0|Is]),
+    foldl([X, A0, A]>>append([A0, X, [i32_add]], A), Is, I0, KI).
+
+% a switch on the code's top-level tag (local 0) to the bodies AI-Body, each
+% ending in return; a tag with no body gives 0
+tag_switch(TagW, NA, ABs, Is) :-
+    (   TagW =:= 0 -> ( memberchk(0-B, ABs) -> Is = B ; Is = [i32_const(0)] )
+    ;   TM is (1 << TagW) - 1, Span is 1 << TagW, S1 is Span - 1,
+        findall(B, ( between(0, NA, AI), ( AI < NA, memberchk(AI-B0, ABs) -> B = B0 ; B = [i32_const(0), return] ) ), Bodies),
+        findall(L, ( between(0, S1, I), ( I < NA -> L = I ; L = NA ) ), Labels),
+        switch([local_get(0), i64_const(TM), i64_and, i32_wrap_i64, br_table(Labels, NA)], Bodies, Sw),
+        append(Sw, [i32_const(0)], Is) ).
+
+% the outcome word at RowsOff + O8 in the row at local 12, its open fields
+% copied from the state of the site in local 2
+site_word(O8, GridOff, Is) :-
+    (   nb_current(rd_site_classes, sc(_, _, _, Copies, _)), Copies \== []
+    ->  Is = [ local_get(12), i64_load(O8), local_get(2), i32_const(3), i32_shl, i64_load(GridOff), call(site_fn(copy)) ]
+    ;   Is = [ local_get(12), i64_load(O8) ] ).
+
+% the functions with the site class functions after them, and the calls to
+% those numbered
+with_site_fns(Funcs, Out) :-
+    site_class_fns(SFs), length(Funcs, N0),
+    findall(F-N, ( nth0(I, SFs, F-_), N is N0 + I ), Map),
+    findall(Fn, member(_-Fn, SFs), Fns), append(Funcs, Fns, All),
+    maplist(site_calls_fn(Map), All, Out).
+site_calls_fn(Map, fn(T, L, B0), fn(T, L, B1)) :- site_calls(Map, B0, B1).
+
+% call(site_fn(F)) numbered, given Map: Name-Index
+site_calls(Map, I, J) :-
+    (   I = call(site_fn(F)) -> memberchk(site_fn(F)-N, Map), J = call(N)
+    ;   is_list(I) -> maplist(site_calls(Map), I, J)
+    ;   compound(I), I =.. [Op|As], memberchk(Op, [block, loop, if]) -> maplist(site_calls(Map), As, Bs), J =.. [Op|Bs]
+    ;   J = I ).

@@ -176,17 +176,26 @@ down => up @ R :- tally(up, U), num_dirs(K), beta(B), H is 2 * U - K, R is 1 / (
 ```
 
 A count runs from 0 to k, so the compiler tabulates each site reaction over
-every legal state and every count (`lib/rd_site.pl`). Two kernels run them,
+every site class and every count (`lib/rd_site.pl`). A state's class is its
+top-level alternative and the values of the fields some site reaction for
+that alternative reads (a field its pattern tests, or one its body or rate
+uses); the other fields are left open, and an outcome copies them from the
+old state. `s(a, I, O) => s(g, I, O)` keys on the base and copies the two
+ports, so states of up to 32 bits keep small tables: in
+`models/test/rna_decay.pl` (21-bit states) bases decay with `release` and
+mutate with their ports copied (`tests/test_rna.mjs`). A neighbor's
+increment of the row index is keyed the same way, on the fields the tallied
+patterns test. Two kernels run them,
 and the runtime chooses between them as for other models. The direct kernel
 keeps each cell's site rate (its row's total) beside its bond totals, and
 after an event recomputes it for the changed cells and their neighbors,
 whose counts may have changed; past a cell's bonds, a draw is a site event.
 It pays where most cells have rate 0. The uniformized kernel: each bond's attempts also carry its site's, at Ms / k (Ms the
 largest row total), and a draw past the pair bound is a site attempt, which
-counts the neighbors through a table of increments per state (unrolled, so
+counts the neighbors through a table of increments per neighbor class (unrolled, so
 the certificate counts it: 744 instructions per attempt for Life, 492 for
-Ising) and walks the row for that state and its counts. A model may tally up
-to three patterns (`models/test/tally2.pl` tallies two), so a row is a state
+Ising) and walks the row for that class and its counts. A model may tally up
+to three patterns (`models/test/tally2.pl` tallies two), so a row is a class
 and a count for each. `tests/test_tally.mjs` checks the
 kernel against independent Gillespie simulations of asynchronous Life and of
 the two-pattern model, and Ising ordered at beta 0.7 (magnetization 0.98)
@@ -198,7 +207,7 @@ and a rate linear in the count gives the pair rule's mean field
 (`tests/test_meanfield.py`). The pair approximation does not include them.
 `tests/test_tally.mjs` runs the Gillespie comparisons under both kernels.
 For now site reactions have no effects, constant rates, no clocks or
-direction weights, and states of at most 16 bits, and the clocked and sum
+direction weights, and states of at most 32 bits, and the clocked and sum
 kernels do not run them.
 Synchronous updates use the time-basis notation. A spike basis,
 `time_basis(Name, T, spike(Period))`, is a train of unit spikes at the

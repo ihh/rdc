@@ -156,3 +156,33 @@ console.log(`rna: compiled in ${compileS.toFixed(1)} s (${meta.states.toLocaleSt
   console.log(`rna (replication): compiled in ${compileS.toFixed(1)} s; a template ${tpl} among ${nMono} free monomers over 4,000 sweeps: `
     + `faithful copies formed (the longest ${longest}, ${longest.length} bases; at most ${copies} at once); the longest strand ${longestAny}; at most ${rings} rings at once (a ligation can close a strand)`);
 }
+
+// --- decay and mutation in 21-bit states (models/test/rna_decay.pl): site
+// reactions keyed on the fields they read, the rest copied. A single base
+// decays and releases its bonds; an a mutates to a g, keeping its ports.
+// After every sweep the bonds are checked as above (none dangles), and every
+// strand reads as a piece of the original sequence, with g for some a's.
+for (const kernel of ['uniformized', 'direct']) {
+  ({ meta, sim, compileS } = await build('models/test/rna_decay.pl'));
+  cache = new Map();
+  code = t => { for (let c = 0n; c < 1n << BigInt(meta.state_bits); c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } throw new Error(t); };
+  sim.configure(N, N); sim.seed(7); sim.setKernel(kernel);
+  const g3 = sim.grid(); g3.fill(code('empty'));
+  for (let i = 0; i < L; i++) g3[y0 * N + x0 + i] = code(`s(${seq[i]},${i ? west : 'null'},${i < L - 1 ? east : 'null'})`);
+  const piece = t => [...Array(L - t.length + 1).keys()].some(o => [...t].every((c, i) => c === seq[o + i] || (seq[o + i] === 'a' && c === 'g')));
+  let left = L, mutated = 0, maxStrands = 1;
+  const SW = 400;
+  for (let s = 0; s < SW; s++) {
+    sim.run(N * N);
+    const all = strands([...sim.grid()], s);
+    for (const t of all) assert.ok(t[0] !== 'o' && piece(t), `rna decay (${kernel}), sweep ${s}: ${t} is a piece of ${seq}`);
+    left = all.reduce((a, t) => a + t.length, 0);
+    maxStrands = Math.max(maxStrands, all.length);
+    // (a strand that is no exact piece of the sequence holds a mutated a)
+    mutated = Math.max(mutated, all.filter(t => !seq.includes(t)).length);
+  }
+  assert.ok(left < L && maxStrands > 1, `rna decay (${kernel}): bases decayed (${L - left}) and the strand broke`);
+  assert.ok(mutated > 0, `rna decay (${kernel}): an a mutated to a g on a strand`);
+  console.log(`rna (decay, ${kernel}): compiled in ${compileS.toFixed(1)} s (${meta.state_bits}-bit states); over ${SW} sweeps ${L - left} of ${L} bases decayed, `
+    + `up to ${maxStrands} strands at once, up to ${mutated} strands with a mutated a, and no bond dangled`);
+}

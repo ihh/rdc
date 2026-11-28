@@ -160,7 +160,7 @@
     "pair":"isotropic",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure; both approximate (declared clocks, shapes [12.0], delay cells)"
   },
-  "module_bytes":62814,
+  "module_bytes":62820,
   "plan": {
     "analyser_bound":1.25,
     "cases":5,
