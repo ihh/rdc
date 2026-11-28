@@ -1502,6 +1502,17 @@ it as a game whose one character is your player, steered by the arrow keys
 or the on-screen compass. The modules' painting states make up the brush
 palette.
 
+The world fills the screen, fitted without margins, with everything else
+on top of it: meters as numbers at the top, a tool strip (down the left
+side, or across the top on a narrow screen) whose first tool, Move, is
+chosen at the start and leaves the board alone when touched, so a stray
+touch paints nothing; the brushes after it; Pause and a menu button in the
+top right corner; the key pads at the bottom; and the compiler's status,
+which fades a few seconds after its last news. The menu button slides a
+settings page over from the right, a scrolling list of collapsible
+sections: the world (new world, size), the picker of worlds, games and
+demos, the rule modules, the brush's settings and the saved worlds.
+
 The bundled games and demos of `viewer/models/index.json` load from the
 picker under "Worlds, games and demos", or from a link (`#game=snake`):
 their prebuilt modules and, for a game, its scripts, with no compile. They

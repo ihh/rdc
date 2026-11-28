@@ -1044,6 +1044,7 @@ export const sandbox = {
   // Scripts run in the game's interpreter, without Prolog.
   install(built, world = null) {
     fast = built; prof = null; usePlay = false; useBuild();
+    $('initmode').value = 'init'; $('pace').value = 'sweeps';   // (a bundled model played before may have changed them)
     pendingWorld = world; reset();
   },
   // a bundled model from models/index.json (its prebuilt module, and a

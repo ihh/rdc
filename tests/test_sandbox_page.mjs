@@ -53,12 +53,14 @@ try {
   assert.ok(!(await page.evaluate(() => document.body.classList.contains('config'))), 'installing a world closes the settings');
   // the move tool (the default) paints nothing; a brush paints
   const walls = () => page.evaluate(() => { const V = window.rdcSandbox.viewer; return [...V.sim.grid()].filter(c => V.box.particles.some(p => p.term === 'wall' && p.code === c)).length; });
+  await sleep(500);                       // (the canvas is refitted to the screen on the next frames)
   const r = await page.evaluate(() => { const b = document.getElementById('grid').getBoundingClientRect(); return { x: b.left + b.width * 0.3, y: b.top + b.height * 0.3 }; });
   const w0 = await walls(); await page.mouse.click(r.x, r.y); await sleep(300);
   assert.equal(await walls(), w0, 'the move tool paints nothing');
   await page.evaluate(() => [...document.querySelectorAll('#swatches .swatch')].find(b => b.textContent === 'wall').click());
   await page.mouse.click(r.x, r.y); await sleep(300);
-  assert.ok(await walls() > w0, 'a brush paints');
+  const dbg = await page.evaluate((x, y) => { const V = window.rdcSandbox.viewer, e = document.elementFromPoint(x, y); return JSON.stringify({ at: e && (e.id || e.tagName), cls: document.body.className, cur: V.box.current && V.box.current.term, run: document.getElementById('run').className, cfg: document.body.classList.contains('config'), msg: !document.getElementById('hud-msg').hidden }); }, r.x, r.y);
+  assert.ok(await walls() > w0, `a brush paints (${w0} walls before, ${await walls()} after; ${dbg})`);
   await openConfig();
   await page.select('#game-pick', 'slot:snaketest'); await page.click('#game-play');
   await page.waitForFunction(() => window.rdcSandbox.current && window.rdcSandbox.current.game === 'snake', { timeout: 60000, polling: 250 });
