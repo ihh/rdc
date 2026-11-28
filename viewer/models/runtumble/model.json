@@ -11,7 +11,7 @@
       "id":0,
       "key_components":1,
       "key_fields": ["H" ],
-      "line":12,
+      "line":11,
       "max_row":2,
       "nonempty_rows":4,
       "table_size":4
@@ -150,11 +150,11 @@
     "valid":true
   },
   "colors": [
-    {"clause":1, "keys": [], "line":15, "ma":"1", "rows": [ [0, 726562 ] ], "va":"0"},
+    {"clause":1, "keys": [], "line":13, "ma":"1", "rows": [ [0, 726562 ] ], "va":"0"},
     {
       "clause":2,
       "keys": [ {"off":1, "radix":4, "stride":1, "width":2} ],
-      "line":16,
+      "line":14,
       "ma":"1",
       "rows": [ [0, 16743282 ],  [1, 14922561 ],  [2, 5690589 ],  [3, 10855167 ] ],
       "va":"1"

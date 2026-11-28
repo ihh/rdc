@@ -37,7 +37,7 @@
       "id":2,
       "key_components":0,
       "key_fields": [],
-      "line":28,
+      "line":27,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -50,7 +50,7 @@
       "id":3,
       "key_components":0,
       "key_fields": [],
-      "line":28,
+      "line":27,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -63,7 +63,7 @@
       "id":4,
       "key_components":1,
       "key_fields": ["E" ],
-      "line":33,
+      "line":31,
       "max_row":1,
       "nonempty_rows":31,
       "table_size":32
@@ -76,7 +76,7 @@
       "id":5,
       "key_components":2,
       "key_fields": ["P", "E" ],
-      "line":38,
+      "line":34,
       "max_row":1,
       "nonempty_rows":62,
       "table_size":64
@@ -89,7 +89,7 @@
       "id":6,
       "key_components":1,
       "key_fields": ["E" ],
-      "line":43,
+      "line":38,
       "max_row":1,
       "nonempty_rows":24,
       "table_size":32
@@ -102,7 +102,7 @@
       "id":7,
       "key_components":0,
       "key_fields": [],
-      "line":48,
+      "line":41,
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
@@ -115,7 +115,7 @@
       "id":8,
       "key_components":1,
       "key_fields": ["T" ],
-      "line":51,
+      "line":44,
       "max_row":1,
       "nonempty_rows":8,
       "table_size":8
@@ -128,7 +128,7 @@
       "id":9,
       "key_components":2,
       "key_fields": ["a@3", "b@3" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -141,7 +141,7 @@
       "id":10,
       "key_components":2,
       "key_fields": ["a@3", "b@10" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -154,7 +154,7 @@
       "id":11,
       "key_components":2,
       "key_fields": ["a@10", "b@3" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -167,7 +167,7 @@
       "id":12,
       "key_components":2,
       "key_fields": ["a@10", "b@10" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -180,7 +180,7 @@
       "id":13,
       "key_components":2,
       "key_fields": ["a@6", "b@6" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -193,7 +193,7 @@
       "id":14,
       "key_components":2,
       "key_fields": ["a@6", "b@13" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -206,7 +206,7 @@
       "id":15,
       "key_components":2,
       "key_fields": ["a@13", "b@6" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -219,7 +219,7 @@
       "id":16,
       "key_components":2,
       "key_fields": ["a@13", "b@13" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -232,7 +232,7 @@
       "id":17,
       "key_components":2,
       "key_fields": ["a@9", "b@9" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -245,7 +245,7 @@
       "id":18,
       "key_components":2,
       "key_fields": ["a@9", "b@16" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -258,7 +258,7 @@
       "id":19,
       "key_components":2,
       "key_fields": ["a@16", "b@9" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -271,7 +271,7 @@
       "id":20,
       "key_components":2,
       "key_fields": ["a@16", "b@16" ],
-      "line":55,
+      "line":47,
       "max_row":1,
       "nonempty_rows":28,
       "table_size":64
@@ -498,8 +498,8 @@
   "clock_cost":null,
   "clocks":null,
   "colors": [
-    {"clause":1, "keys": [], "line":63, "ma":"7", "rows": [ [0, 4866104 ] ], "va":"4"},
-    {"clause":2, "keys": [], "line":64, "ma":"7", "rows": [ [0, 8022616 ] ], "va":"2"},
+    {"clause":1, "keys": [], "line":54, "ma":"7", "rows": [ [0, 4866104 ] ], "va":"4"},
+    {"clause":2, "keys": [], "line":55, "ma":"7", "rows": [ [0, 8022616 ] ], "va":"2"},
     {
       "clause":3,
       "keys": [
@@ -507,7 +507,7 @@
 	{"off":6, "radix":8, "stride":8, "width":3},
 	{"off":9, "radix":8, "stride":64, "width":3}
       ],
-      "line":65,
+      "line":56,
       "ma":"7",
       "rows": [
 	[0, 1054240 ],
@@ -1032,7 +1032,7 @@
 	{"off":4, "radix":2, "stride":8, "width":1},
 	{"off":5, "radix":32, "stride":16, "width":5}
       ],
-      "line":66,
+      "line":57,
       "ma":"1",
       "rows": [
 	[0, 9188661 ],
@@ -1663,18 +1663,18 @@
   "tools":null,
   "unfolding": [
     "clause 1 (line 26): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",
-    "clause 2 (line 28): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",
-    "clause 3 (line 33): unfolded rate/2 into 1 branch(es), est. table 64 -> 64",
-    "clause 4.1 (line 38): unfolded rate/2 into 1 branch(es), est. table 96 -> 96",
-    "clause 4 (line 38): unfolded max_energy/1 into 1 branch(es), est. table 96 -> 96",
-    "clause 5 (line 43): unfolded rate/2 into 1 branch(es), est. table 64 -> 64",
-    "clause 6 (line 48): unfolded rate/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 7.1 (line 51): unfolded rate/2 into 1 branch(es), est. table 40 -> 40",
-    "clause 7 (line 51): unfolded full_signal/2 into 1 branch(es), est. table 40 -> 40",
-    "clause 8.3 (line 55): unfolded rate/2 into 1 branch(es), est. table 384 -> 384",
-    "clause 8.2 (line 55): unfolded rate/2 into 1 branch(es), est. table 384 -> 384",
-    "clause 8.1 (line 55): unfolded rate/2 into 1 branch(es), est. table 384 -> 384",
-    "clause 8 (line 55): unfolded diffuse/4 into 3 branch(es), est. table 1,048,704 -> 1,152"
+    "clause 2 (line 27): unfolded rate/2 into 1 branch(es), est. table 66 -> 66",
+    "clause 3 (line 31): unfolded rate/2 into 1 branch(es), est. table 64 -> 64",
+    "clause 4.1 (line 34): unfolded rate/2 into 1 branch(es), est. table 96 -> 96",
+    "clause 4 (line 34): unfolded max_energy/1 into 1 branch(es), est. table 96 -> 96",
+    "clause 5 (line 38): unfolded rate/2 into 1 branch(es), est. table 64 -> 64",
+    "clause 6 (line 41): unfolded rate/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 7.1 (line 44): unfolded rate/2 into 1 branch(es), est. table 40 -> 40",
+    "clause 7 (line 44): unfolded full_signal/2 into 1 branch(es), est. table 40 -> 40",
+    "clause 8.3 (line 47): unfolded rate/2 into 1 branch(es), est. table 384 -> 384",
+    "clause 8.2 (line 47): unfolded rate/2 into 1 branch(es), est. table 384 -> 384",
+    "clause 8.1 (line 47): unfolded rate/2 into 1 branch(es), est. table 384 -> 384",
+    "clause 8 (line 47): unfolded diffuse/4 into 3 branch(es), est. table 1,048,704 -> 1,152"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

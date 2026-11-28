@@ -280,7 +280,11 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     % a level generator is: its answers are drawn afresh at each run, and no
     % table outlives the run
     script_only(Terms, Defined, ScriptOnly),
-    append(Untabled0, ScriptOnly, Untabled1), sort(Untabled1, Untabled2),
+    % nor one only icon/3 reaches: its answers are an icon's layers, drawn in
+    % the order the clauses give them (a table's order depends on the
+    % Prolog version)
+    only_from([icon/3], Terms, Defined, IconOnly),
+    append([Untabled0, ScriptOnly, IconOnly], Untabled1), sort(Untabled1, Untabled2),
     ( memberchk(untabled(true), Options) -> Untabled = Defined ; Untabled = Untabled2 ),
     install_module(M, Other, Defined, Untabled),
     % the predicates that (perhaps through others) read or change the game
@@ -750,10 +754,11 @@ random_goal(random_between/3). random_goal(random_member/2).
 
 % The predicates reached from scripts (begin/0, happen/3, paint/3) and from
 % nothing else: not from reactions, cell/1, display or any other declaration.
-script_only(Terms, Defined, Only) :-
+script_only(Terms, Defined, Only) :- only_from([begin/0, happen/3, paint/3], Terms, Defined, Only).
+% the predicates reached only from Entries (and not themselves entries)
+only_from(Scripts, Terms, Defined, Only) :-
     findall(P-Q, ( member(t(H,B,_,_), Terms), functor(H, F, A), P = F/A,
                    body_call(B, _, Q, _), memberchk(Q, Defined) ), Es0), sort(Es0, Es),
-    Scripts = [begin/0, happen/3, paint/3],
     findall(P, ( member(t(H,_,_,_), Terms), functor(H, F, A), P = F/A, \+ memberchk(P, Scripts),
                  \+ helper_head(P, Terms) ), Others0), sort(Others0, Others),
     reach(Scripts, Es, FromScripts), reach(Others, Es, FromOthers),

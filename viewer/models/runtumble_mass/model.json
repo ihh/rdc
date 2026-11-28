@@ -11,7 +11,7 @@
       "id":0,
       "key_components":1,
       "key_fields": ["H" ],
-      "line":18,
+      "line":16,
       "max_row":2,
       "nonempty_rows":4,
       "table_size":4
@@ -37,7 +37,7 @@
       "id":2,
       "key_components":3,
       "key_fields": ["M", "H", "M2" ],
-      "line":16,
+      "line":15,
       "max_row":1,
       "nonempty_rows":12,
       "table_size":36
@@ -63,7 +63,7 @@
       "id":4,
       "key_components":3,
       "key_fields": ["M", "H", "M2" ],
-      "line":16,
+      "line":15,
       "max_row":1,
       "nonempty_rows":12,
       "table_size":36
@@ -89,7 +89,7 @@
       "id":6,
       "key_components":3,
       "key_fields": ["M", "H", "M2" ],
-      "line":16,
+      "line":15,
       "max_row":1,
       "nonempty_rows":12,
       "table_size":36
@@ -115,7 +115,7 @@
       "id":8,
       "key_components":3,
       "key_fields": ["M", "H", "M2" ],
-      "line":16,
+      "line":15,
       "max_row":1,
       "nonempty_rows":12,
       "table_size":36
@@ -215,14 +215,14 @@
     "valid":true
   },
   "colors": [
-    {"clause":1, "keys": [], "line":21, "ma":"1", "rows": [ [0, 726562 ] ], "va":"0"},
+    {"clause":1, "keys": [], "line":18, "ma":"1", "rows": [ [0, 726562 ] ], "va":"0"},
     {
       "clause":2,
       "keys": [
 	{"off":1, "radix":3, "stride":1, "width":2},
 	{"off":3, "radix":4, "stride":3, "width":2}
       ],
-      "line":22,
+      "line":19,
       "ma":"1",
       "rows": [
 	[0, 6369067 ],
@@ -328,21 +328,21 @@
     "clause 2.1 (line 14): unfolded move_rate/3 into 1 branch(es), est. table 36 -> 36",
     "clause 2.1.1 (line 14): unfolded num_dirs/1 into 1 branch(es), est. table 36 -> 36",
     "clause 2 (line 14): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 3.1 (line 16): unfolded move_rate/3 into 1 branch(es), est. table 68 -> 68",
-    "clause 3.1.1 (line 16): unfolded num_dirs/1 into 1 branch(es), est. table 68 -> 68",
-    "clause 3 (line 16): unfolded direction/1 into 1 branch(es), est. table 68 -> 68",
+    "clause 3.1 (line 15): unfolded move_rate/3 into 1 branch(es), est. table 68 -> 68",
+    "clause 3.1.1 (line 15): unfolded num_dirs/1 into 1 branch(es), est. table 68 -> 68",
+    "clause 3 (line 15): unfolded direction/1 into 1 branch(es), est. table 68 -> 68",
     "clause 2.2 (line 14): unfolded move_rate/3 into 1 branch(es), est. table 36 -> 36",
     "clause 2.2.1 (line 14): unfolded num_dirs/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 3.2 (line 16): unfolded move_rate/3 into 1 branch(es), est. table 68 -> 68",
-    "clause 3.2.1 (line 16): unfolded num_dirs/1 into 1 branch(es), est. table 68 -> 68",
+    "clause 3.2 (line 15): unfolded move_rate/3 into 1 branch(es), est. table 68 -> 68",
+    "clause 3.2.1 (line 15): unfolded num_dirs/1 into 1 branch(es), est. table 68 -> 68",
     "clause 2.3 (line 14): unfolded move_rate/3 into 1 branch(es), est. table 36 -> 36",
     "clause 2.3.1 (line 14): unfolded num_dirs/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 3.3 (line 16): unfolded move_rate/3 into 1 branch(es), est. table 68 -> 68",
-    "clause 3.3.1 (line 16): unfolded num_dirs/1 into 1 branch(es), est. table 68 -> 68",
+    "clause 3.3 (line 15): unfolded move_rate/3 into 1 branch(es), est. table 68 -> 68",
+    "clause 3.3.1 (line 15): unfolded num_dirs/1 into 1 branch(es), est. table 68 -> 68",
     "clause 2.4 (line 14): unfolded move_rate/3 into 1 branch(es), est. table 36 -> 36",
     "clause 2.4.1 (line 14): unfolded num_dirs/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 3.4 (line 16): unfolded move_rate/3 into 1 branch(es), est. table 68 -> 68",
-    "clause 3.4.1 (line 16): unfolded num_dirs/1 into 1 branch(es), est. table 68 -> 68"
+    "clause 3.4 (line 15): unfolded move_rate/3 into 1 branch(es), est. table 68 -> 68",
+    "clause 3.4.1 (line 15): unfolded num_dirs/1 into 1 branch(es), est. table 68 -> 68"
   ],
   "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

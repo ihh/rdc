@@ -1555,6 +1555,34 @@ turn(-90)])`, the art corrected by `turn/1`). Space fires a bolt the way
 you face: `me(D, B, L) + floor => me(D, B1, L) + bolt(D) @ R :- dir(D), B > 0,
 B1 is B - 1, key(space, G), R = 10 * G.`, the bolts carried in your state.
 
+`models/games/pipeline.pl` ports Pipeline, a BBC Micro game, to local
+reactions. The runner collects gems in rooms joined by pipes, on a clock of
+6 steps a second. Arrows step or turn it; g rotates its inventory (2 slots by
+default, `inv_size/1`) with the cell in front, t throws the first object,
+and u uses it. The objects are keys, strength potions (2 crate pushes each,
+worn off by entering a pipe), wrenches that turn a straight pipe, pick-axes
+that break a wall, and buckets that put out a flame; each is used up when
+used, and a thrown wrench, pick-axe or bucket acts on whatever it lands in
+front of. A player in a pipe is `pp(Segment, Traversal, Inventory,
+Heading)` on a faster clock. A straight segment passes the player on, lets
+it out onto floor, or bounces it back. A junction tries left, then right,
+then ahead, then back, a beat for each attempt, and turns only into a
+straight segment aligned with the new heading, so a junction with no way
+out keeps its player for good. Flames move forward and turn left when
+blocked. Traps are local too: an eye in a wall sends a limited number of
+pulses along a wire, a chain of wall cells that each point to the next, and
+a pulse that reaches the gate cell shuts it with bars or opens it again.
+Everything that stays in place is a fixture, `fixed(K)`, and rules that
+look at any neighbor list its kinds in small helpers, so the compiler
+unfolds them into small tables instead of tabulating over all 60,819 state
+codes. The level is one hand-made 24×19 board with 7 gems. Gems are scored
+on contact rather than carried, there is one key color, and there are no
+lives. With 2 slots and 5 object types it compiles to 1,569 states in about
+20 s; 3 slots and 8 object types give 29,331 states in 143 s. The
+original's 16 types with 3 slots would exceed the game layer's 65,536-state
+limit. `tests/test_pipeline.mjs` checks each mechanism and plays the level
+through to the last gem.
+
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On
 hex worlds the viewer draws hexagonal tiles, and sight and icon facing
