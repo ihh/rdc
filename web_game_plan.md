@@ -336,6 +336,29 @@ per decision, and the remembered flag marks only cells seen before. Frames
 stacked over the last few decisions, or a small recurrent layer, would let
 a pet learn what a thing does, not only what it looks like.
 
+The planned form is a convolutional state space model, built from a
+selective SSM ([selectssm](https://github.com/ihh/selectssm): Mamba in JAX
+and in Rust with a WebGPU backend, sharing golden test vectors). The
+convolutional encoder makes a feature map of each frame; a causal
+`SelectiveSSM` runs over time at every cell of the map, the cells as the
+batch with parameters shared; and before each step the state map is
+shifted by the cursor's own move, which the game knows exactly, so the
+memory stays aligned with the view as the pet moves. Acting needs only the
+one-step recurrence, at a cost per decision that does not grow with
+history; training uses the chunked scan, each chunk starting from a stored
+state with a few steps of warm-up. The complex-SSM option (data-dependent
+rotation) suits behaviour with cycles and phases, which a real diagonal
+SSM tracks poorly. The layer would be ported to the trainer's network code
+(`runtime/rd_nn_ref.mjs` and its WebGPU kernels, with the Prolog reference
+`lib/rd_learn_ref.pl`) and checked against selectssm's fixtures, JAX the
+oracle; building the Rust to WASM is the alternative. The SSM state becomes
+part of a pet's saved state and of a world's snapshot.
+
+Selective SSMs across agents rather than across time (arXiv:2410.19382,
+Multi-Agent Mamba) scale linearly with the number of agents, where
+attention scales quadratically: one way for many pets in a world to
+condition on each other.
+
 ## What the runtime must guarantee now
 
 So that both forms stay possible without a redesign:
