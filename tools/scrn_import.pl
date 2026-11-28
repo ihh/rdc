@@ -235,9 +235,9 @@ write_model(S, Base, GridBase, World, Geo, Wrap, W, H, Species, Rules, Colors, C
     forall(member(r(R, Ins, Outs, Text), Rules),
            (   R =:= 0 -> format(S, "% rate 0, omitted: ~w~n", [Text])
            ;   Ins = [A], Outs = [B]
-           ->  format(S, "r(~q, X, ~q, X, R) :- num_dirs(K), R is ~w / K.   % ~w~n", [A, B, R, Text])
+           ->  format(S, "~q + X => ~q + X @ R :- num_dirs(K), R is ~w / K.   % ~w~n", [A, B, R, Text])
            ;   Ins = [A, B], Outs = [C, D],
-               format(S, "r(~q, ~q, ~q, ~q, ~w).   % ~w~n", [A, B, C, D, R, Text]) )),
+               format(S, "~q + ~q => ~q + ~q @ ~w.   % ~w~n", [A, B, C, D, R, Text]) )),
     nl(S),
     forall(member(Sp, Species), ( species_color(Sp, Colors, R, G, B), format(S, "color(~q, rgb(~w, ~w, ~w)).~n", [Sp, R, G, B]) )),
     nl(S),

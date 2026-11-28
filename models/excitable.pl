@@ -7,11 +7,11 @@
 % the clock for the Markov chain, and compare.
 cell(rest). cell(fire). cell(ref(K)) :- between(1, 4, K).
 clock(_, 12, 0.125).
-r(fire, rest, fire, fire, 1.0).              % excite a resting neighbour
-r(fire, X, ref(4), X, 0.25).                 % stop firing
-r(ref(K), X, ref(K1), X, 0.5) :- K > 1, K1 is K - 1.   % recover
-r(ref(1), X, rest, X, 0.5).
-r(rest, X, fire, X, 0.0004).                 % rare spontaneous firing
+fire + rest => fire + fire @ 1.0.              % excite a resting neighbour
+fire + X => ref(4) + X @ 0.25.                 % stop firing
+ref(K) + X => ref(K1) + X @ 0.5 :- K > 1, K1 is K - 1.   % recover
+ref(1) + X => rest + X @ 0.5.
+rest + X => fire + X @ 0.0004.                 % rare spontaneous firing
 color(rest, '#0d1b2a'). color(fire, '#ffd166').
 color(ref(K), C) :- nth1(K, ['#2a9d8f', '#24766c', '#1d5a54', '#163e3b'], C).
 init(rest, 98). init(fire, 2).

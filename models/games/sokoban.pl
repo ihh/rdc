@@ -19,11 +19,11 @@ obj(imp(D)) :- direction(D).                % a box carrying an impulse toward D
 obj(wait(D)) :- direction(D).               % the keeper, waiting to follow toward D
 
 % the impulse moves the box, or fizzles if the cell beyond is occupied
-r(c(G, imp(D)), c(H, none), c(G, none), c(H, box), 50.0, D) :- tile(G), tile(H).
-r(c(G, imp(D)), X, c(G, box), X, 50.0, D) :- tile(G), blocks(X).
+c(G, imp(D)) + c(H, none) => c(G, none) + c(H, box) @ 50.0 :- dir(D), tile(G), tile(H).
+c(G, imp(D)) + X => c(G, box) + X @ 50.0 :- dir(D), tile(G), blocks(X).
 % the keeper follows into the vacated cell, or stays if the box did not move
-r(c(G, wait(D)), c(H, none), c(G, none), c(H, p), 50.0, D) :- tile(G), tile(H), swap.
-r(c(G, wait(D)), X, c(G, p), X, 50.0, D) :- tile(G), settled(X).
+c(G, wait(D)) + c(H, none) => c(G, none) + c(H, p) @ 50.0 :- dir(D), tile(G), tile(H), swap.
+c(G, wait(D)) + X => c(G, p) + X @ 50.0 :- dir(D), tile(G), settled(X).
 
 blocks(void). blocks(wall).
 blocks(c(T, O)) :- tile(T), obj(O), O \== none.
@@ -36,8 +36,8 @@ settled(c(T, box)) :- tile(T).
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 go(c(G, p), c(H, none), c(G, none), c(H, p), _) :- tile(G), tile(H), gain(moves, 1), swap.
 go(c(G, p), c(H, box), c(G, wait(D)), c(H, imp(D)), D) :- tile(G), tile(H), gain(moves, 1), gain(pushes, 1).
-r(A, B, C, E, R, D) :- key_dir(K, D), go(A, B, C, E, D), key(K, G), R = 9 * G.
-r(c(G, p), X, c(G, giveup), X, R) :- tile(G), cell(X), key(r, K), R = 5 * K.
+A + B => C + E @ R :- dir(D), key_dir(K, D), go(A, B, C, E, D), key(K, G), R = 9 * G.
+c(G, p) + X => c(G, giveup) + X @ R :- tile(G), cell(X), key(r, K), R = 5 * K.
 
 color(void, '#0b0e13').
 color(wall, '#59606b').

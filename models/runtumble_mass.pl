@@ -11,12 +11,9 @@ mass(1). mass(2). mass(3).
 % a move's rate: along the heading 30 times as fast as on each other bond
 move_rate(H, D, R) :- num_dirs(K), ( D == H -> R is 30.0 * K / (29 + K) ; R is 1.0 * K / (29 + K) ).
 
-r(s(M, H), empty, empty, s(M, H), R, D) :-             % into an empty neighbour
-    direction(D), move_rate(H, D, R).
-r(s(M, H), s(M2, H2), s(M2, H2), s(M, H), R, D) :-     % past a lighter swimmer
-    M > M2, direction(D), move_rate(H, D, R).
-r(s(M, H), X, s(M, H2), X, 0.01) :-                    % turn left or right (per bond)
-    ( is_next_dir(H, H2) ; is_next_dir(H2, H) ).
+s(M, H) + empty => empty + s(M, H) @ R :- dir(D), direction(D), move_rate(H, D, R).
+s(M, H) + s(M2, H2) => s(M2, H2) + s(M, H) @ R :- dir(D), M > M2, direction(D), move_rate(H, D, R).
+s(M, H) + X => s(M, H2) + X @ 0.01 :- ( is_next_dir(H, H2) ; is_next_dir(H2, H) ).
 
 color(empty, '#0b1622').
 color(s(M, H), rgb(R, G, B)) :-                        % hue by heading, brightness by mass

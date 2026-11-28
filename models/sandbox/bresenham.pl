@@ -45,18 +45,18 @@ bl_off(A, T, Ls, Rs, R, A2, T2) :-
     ;   A2 is (A + 4) mod 8, T2 = T ).
 
 % travel
-r(bl(go, A, T), empty, empty, bl(go, B, T2), V, A) :- bl_speed(V), bl_move(A, T, B, T2).
+bl(go, A, T) + empty => empty + bl(go, B, T2) @ V :- dir(A), bl_speed(V), bl_move(A, T, B, T2).
 % meeting something on an orthogonal step: reflect at once
-r(bl(go, A, T), X, bl(go, A2, T2), X, V, A) :- core_thing(X), bl_speed(V), bl_square(A, T, A2, T2).
+bl(go, A, T) + X => bl(go, A2, T2) + X @ V :- dir(A), core_thing(X), bl_speed(V), bl_square(A, T, A2, T2).
 % meeting something on a diagonal step: stall, and scan both components;
 % o for open (empty), w for anything else
-r(bl(go, A, T), X, bl(stall, A, T), X, V, A) :- core_thing(X), bl_speed(V), bl_diagonal(A).
-r(bl(stall, A, T), empty, bl(open, A, T), empty, S, L) :- bl_scan(S), bl_left(A, L).
-r(bl(stall, A, T), X, bl(seen, A, T), X, S, L) :- core_thing(X), bl_scan(S), bl_left(A, L).
-r(bl(open, A, T), empty, bl(go, A2, T2), empty, S, R) :- bl_scan(S), bl_off(A, T, o, o, R, A2, T2).
-r(bl(open, A, T), X, bl(go, A2, T2), X, S, R) :- core_thing(X), bl_scan(S), bl_off(A, T, o, w, R, A2, T2).
-r(bl(seen, A, T), empty, bl(go, A2, T2), empty, S, R) :- bl_scan(S), bl_off(A, T, w, o, R, A2, T2).
-r(bl(seen, A, T), X, bl(go, A2, T2), X, S, R) :- core_thing(X), bl_scan(S), bl_off(A, T, w, w, R, A2, T2).
+bl(go, A, T) + X => bl(stall, A, T) + X @ V :- dir(A), core_thing(X), bl_speed(V), bl_diagonal(A).
+bl(stall, A, T) + empty => bl(open, A, T) + empty @ S :- dir(L), bl_scan(S), bl_left(A, L).
+bl(stall, A, T) + X => bl(seen, A, T) + X @ S :- dir(L), core_thing(X), bl_scan(S), bl_left(A, L).
+bl(open, A, T) + empty => bl(go, A2, T2) + empty @ S :- dir(R), bl_scan(S), bl_off(A, T, o, o, R, A2, T2).
+bl(open, A, T) + X => bl(go, A2, T2) + X @ S :- dir(R), core_thing(X), bl_scan(S), bl_off(A, T, o, w, R, A2, T2).
+bl(seen, A, T) + empty => bl(go, A2, T2) + empty @ S :- dir(R), bl_scan(S), bl_off(A, T, w, o, R, A2, T2).
+bl(seen, A, T) + X => bl(go, A2, T2) + X @ S :- dir(R), core_thing(X), bl_scan(S), bl_off(A, T, w, w, R, A2, T2).
 
 color(bl(_, _, _), '#0b1018').
 icon(bl(go, _, 0), 'delapouite/plain-circle', [color('#a8e8ff'), scale(0.5)]).            % straight

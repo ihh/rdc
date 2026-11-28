@@ -16,11 +16,11 @@ box_kind(imp(D)) :- core_key_dir(_, D).
 box_kind(wait(D)) :- core_key_dir(_, D).
 core_thing(box(_)).
 
-r(player, box(crate), box(wait(D)), box(imp(D)), R, D) :- core_key_dir(K, D), key(K, G), R = 10 * G.
-r(box(imp(D)), empty, empty, box(crate), 50.0, D).
-r(box(imp(D)), X, box(crate), X, 50.0, D) :- core_thing(X).
-r(box(wait(D)), empty, empty, player, 50.0, D) :- swap.
-r(box(wait(D)), X, player, X, 50.0, D) :- core_thing(X), X \= box(imp(_)).
+player + box(crate) => box(wait(D)) + box(imp(D)) @ R :- dir(D), core_key_dir(K, D), key(K, G), R = 10 * G.
+box(imp(D)) + empty => empty + box(crate) @ 50.0 :- dir(D).
+box(imp(D)) + X => box(crate) + X @ 50.0 :- dir(D), core_thing(X).
+box(wait(D)) + empty => empty + player @ 50.0 :- dir(D), swap.
+box(wait(D)) + X => player + X @ 50.0 :- dir(D), core_thing(X), X \= box(imp(_)).
 
 color(box(crate), '#a0703a'). color(box(imp(_)), '#a0703a'). color(box(wait(_)), '#5fd3e8').
 icon(box(crate), 'delapouite/wooden-crate', [color('#3b2a14')]).

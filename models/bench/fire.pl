@@ -11,10 +11,10 @@ per_cell(f, g, 2.0e-2).        % forest mortality
 per_cell(b, a, 1.0e6).         % burn-out
 per_cell(a, g, 5.0).           % regrowth
 per_cell(g, b, 1.0e-4).        % ignition
-r(X, Y, Z, Y, R) :- cell(Y), per_cell(X, Z, V), R is V / 4.
-r(f, g, f, f, 3.0e-2).         % forest seeds grass
-r(f, a, f, f, 3.0e-2).         % and ash
-r(b, g, b, b, 9.0e6).          % fire spreads into grass
-r(b, f, b, b, 1.11e5).         % and into forest
+X + Y => Z + Y @ R :- cell(Y), per_cell(X, Z, V), R is V / 4.
+f + g => f + f @ 3.0e-2.         % forest seeds grass
+f + a => f + f @ 3.0e-2.         % and ash
+b + g => b + b @ 9.0e6.          % fire spreads into grass
+b + f => b + b @ 1.11e5.         % and into forest
 init(g, 1).
 color(f, '#1f6b34'). color(g, '#c9d77a'). color(b, '#ff7a1a'). color(a, '#4a4a4a').

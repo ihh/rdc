@@ -5,7 +5,7 @@ world(side).
 species(empty, '#0b1622').
 species(sand, '#e7c27d').
 species(stone, '#6b7280').
-r(sand, empty, empty, sand, 3.0, D) :- is_down(D).    % falls fast,
-r(sand, empty, empty, sand, 0.5, D) :- is_level(D).   % slides slowly, never rises
-r(sand, sand, sand, sand, 0.0).
+sand + empty => empty + sand @ 3.0 :- dir(D), is_down(D).    % falls fast,
+sand + empty => empty + sand @ 0.5 :- dir(D), is_level(D).   % slides slowly, never rises
+sand + sand => sand + sand @ 0.0.
 init(empty, 60). init(sand, 30). init(stone, 10).

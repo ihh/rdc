@@ -11,5 +11,5 @@
 % ones grow from the vapour.
 include('liquid_flow.pl').
 
-r(liq(liquid), liq(vapour), R) :- tally(liq(liquid), N), liq_evaporation(E), R is E * (8 - N) / 8.
-r(liq(vapour), liq(liquid), R) :- tally(liq(liquid), N), liq_condensation(C), R is C * N / 8.
+liq(liquid) => liq(vapour) @ R :- tally(liq(liquid), N), liq_evaporation(E), R is E * (8 - N) / 8.
+liq(vapour) => liq(liquid) @ R :- tally(liq(liquid), N), liq_condensation(C), R is C * N / 8.

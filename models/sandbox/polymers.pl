@@ -28,12 +28,10 @@ bond_dir(poly_b, poly(_, I, _), I, in).
 bond_dir(poly_b, poly(_, _, O), O, out).
 
 % drift, carrying both bonds
-r(poly(K, _, _), empty, empty, poly(K, _, _), 1.0, _) :- carry(home:poly_b, neighbour:poly_b).
+poly(K, _, _) + empty => empty + poly(K, _, _) @ 1.0 :- carry(home:poly_b, neighbor:poly_b).
 % a bond forms between facing free ports, and breaks
-r(poly(K1, I1, null), poly(K2, null, O2), poly(K1, I1, D), poly(K2, E, O2), 0.05, D) :-
-    is_opposite(E, D), poly_apart(I1, D), poly_apart(E, O2).
-r(poly(K1, I1, D), poly(K2, E, O2), poly(K1, I1, null), poly(K2, null, O2), 0.01, D) :-
-    is_opposite(E, D).
+poly(K1, I1, null) + poly(K2, null, O2) => poly(K1, I1, D) + poly(K2, E, O2) @ 0.05 :- dir(D), is_opposite(E, D), poly_apart(I1, D), poly_apart(E, O2).
+poly(K1, I1, D) + poly(K2, E, O2) => poly(K1, I1, null) + poly(K2, null, O2) @ 0.01 :- dir(D), is_opposite(E, D).
 
 color(poly(plain, _, _), '#7fd0ff').
 % the bonds, drawn between the monomers' centres (diamonds and tendrils share them)

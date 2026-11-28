@@ -29,16 +29,16 @@ ph_bounce(D, L, R, E) :-
     ;   ph_turn(D, 4, E) ).
 
 % travel, and meeting anything that is not empty
-r(ph(ray, D), empty, empty, ph(ray, D), V, D) :- ph_speed(V).
-r(ph(ray, D), X, ph(stall, D), X, V, D) :- core_thing(X), ph_speed(V).
+ph(ray, D) + empty => empty + ph(ray, D) @ V :- dir(D), ph_speed(V).
+ph(ray, D) + X => ph(stall, D) + X @ V :- dir(D), core_thing(X), ph_speed(V).
 % the scan: the anticlockwise side, then the clockwise side and away; o
 % for open (empty), w for anything else
-r(ph(stall, D), empty, ph(open, D), empty, S, Dir) :- ph_scan(S), ph_sides(D, Dir, _).
-r(ph(stall, D), X, ph(seen, D), X, S, Dir) :- core_thing(X), ph_scan(S), ph_sides(D, Dir, _).
-r(ph(open, D), empty, ph(ray, E), empty, S, Dir) :- ph_scan(S), ph_sides(D, _, Dir), ph_bounce(D, o, o, E).
-r(ph(open, D), X, ph(ray, E), X, S, Dir) :- core_thing(X), ph_scan(S), ph_sides(D, _, Dir), ph_bounce(D, o, w, E).
-r(ph(seen, D), empty, ph(ray, E), empty, S, Dir) :- ph_scan(S), ph_sides(D, _, Dir), ph_bounce(D, w, o, E).
-r(ph(seen, D), X, ph(ray, E), X, S, Dir) :- core_thing(X), ph_scan(S), ph_sides(D, _, Dir), ph_bounce(D, w, w, E).
+ph(stall, D) + empty => ph(open, D) + empty @ S :- dir(Dir), ph_scan(S), ph_sides(D, Dir, _).
+ph(stall, D) + X => ph(seen, D) + X @ S :- dir(Dir), core_thing(X), ph_scan(S), ph_sides(D, Dir, _).
+ph(open, D) + empty => ph(ray, E) + empty @ S :- dir(Dir), ph_scan(S), ph_sides(D, _, Dir), ph_bounce(D, o, o, E).
+ph(open, D) + X => ph(ray, E) + X @ S :- dir(Dir), core_thing(X), ph_scan(S), ph_sides(D, _, Dir), ph_bounce(D, o, w, E).
+ph(seen, D) + empty => ph(ray, E) + empty @ S :- dir(Dir), ph_scan(S), ph_sides(D, _, Dir), ph_bounce(D, w, o, E).
+ph(seen, D) + X => ph(ray, E) + X @ S :- dir(Dir), core_thing(X), ph_scan(S), ph_sides(D, _, Dir), ph_bounce(D, w, w, E).
 
 color(ph(_, _), '#0b1018').
 icon(ph(ray, _), 'delapouite/plain-circle', [color('#fff2a8'), scale(0.5)]).

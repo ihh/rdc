@@ -29,16 +29,14 @@ ground_cover(P) :- plant(P, _), P \== none.
 fauna(none).
 fauna(A) :- animal(A, _), A \== none.
 
-r(c(S1, P, X), c(S2, bare, Y), c(S1, P, X), c(S2, P, Y), R) :- spreads(P, S2, R), soil(S1).
-r(c(S, P, X), B, c(S, bare, X), B, R) :- wilts(P, R), soil(S).
-r(c(_, P, H), c(S2, Q, none), c(rich, bare, H), c(S2, Q, H), R) :- grazes(H, P, R), soil(S2), ground_cover(Q).
-r(c(S1, P, X), c(S2, Q, Y), c(S1, P, X), c(S2, Q, X), R) :-
-    eats(X, Y, R), soil(S1), soil(S2), ground_cover(P), ground_cover(Q).
-r(c(_, P, X), B, c(rich, P, none), B, R) :- dies(X, R), ground_cover(P).
-r(c(_, P, X), c(S2, Q, X), c(rich, P, none), c(S2, Q, X), R) :- crowds(X, R), ground_cover(P), soil(S2), ground_cover(Q).
-r(c(S1, P, X), c(S2, Q, none), c(S1, P, none), c(S2, Q, X), R) :-
-    moves(X, R), soil(S1), soil(S2), ground_cover(P), ground_cover(Q).
-r(c(rich, P, X), B, c(poor, P, X), B, R) :- leaches(R), ground_cover(P), fauna(X).
+c(S1, P, X) + c(S2, bare, Y) => c(S1, P, X) + c(S2, P, Y) @ R :- spreads(P, S2, R), soil(S1).
+c(S, P, X) + B => c(S, bare, X) + B @ R :- wilts(P, R), soil(S).
+c(_, P, H) + c(S2, Q, none) => c(rich, bare, H) + c(S2, Q, H) @ R :- grazes(H, P, R), soil(S2), ground_cover(Q).
+c(S1, P, X) + c(S2, Q, Y) => c(S1, P, X) + c(S2, Q, X) @ R :- eats(X, Y, R), soil(S1), soil(S2), ground_cover(P), ground_cover(Q).
+c(_, P, X) + B => c(rich, P, none) + B @ R :- dies(X, R), ground_cover(P).
+c(_, P, X) + c(S2, Q, X) => c(rich, P, none) + c(S2, Q, X) @ R :- crowds(X, R), ground_cover(P), soil(S2), ground_cover(Q).
+c(S1, P, X) + c(S2, Q, none) => c(S1, P, none) + c(S2, Q, X) @ R :- moves(X, R), soil(S1), soil(S2), ground_cover(P), ground_cover(Q).
+c(rich, P, X) + B => c(poor, P, X) + B @ R :- leaches(R), ground_cover(P), fauna(X).
 
 color(c(poor, bare, none), C) :- bare_color(poor, C).
 color(c(rich, bare, none), C) :- bare_color(rich, C).

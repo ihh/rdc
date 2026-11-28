@@ -24,12 +24,12 @@ ground_cover(P) :- plant(P, _), P \== none.
 fauna(none).
 fauna(A) :- animal(A, _), A \== none.
 
-r(c(P, X), c(bare, Y), c(P, X), c(P, Y), R) :- spreads(P, R).
-r(c(P, X), B, c(bare, X), B, R) :- wilts(P, R).
-r(c(P, H), c(Q, none), c(bare, H), c(Q, H), R) :- grazes(H, P, R), ground_cover(Q).
-r(c(P, X), c(Q, Y), c(P, X), c(Q, X), R) :- eats(X, Y, R), ground_cover(P), ground_cover(Q).
-r(c(P, X), B, c(P, none), B, R) :- dies(X, R).
-r(c(P, X), c(Q, none), c(P, none), c(Q, X), R) :- moves(X, R), ground_cover(P), ground_cover(Q).
+c(P, X) + c(bare, Y) => c(P, X) + c(P, Y) @ R :- spreads(P, R).
+c(P, X) + B => c(bare, X) + B @ R :- wilts(P, R).
+c(P, H) + c(Q, none) => c(bare, H) + c(Q, H) @ R :- grazes(H, P, R), ground_cover(Q).
+c(P, X) + c(Q, Y) => c(P, X) + c(Q, X) @ R :- eats(X, Y, R), ground_cover(P), ground_cover(Q).
+c(P, X) + B => c(P, none) + B @ R :- dies(X, R).
+c(P, X) + c(Q, none) => c(P, none) + c(Q, X) @ R :- moves(X, R), ground_cover(P), ground_cover(Q).
 
 color(c(bare, none), C) :- bare_color(C).
 color(c(P, none), C) :- plant(P, C), P \== none.

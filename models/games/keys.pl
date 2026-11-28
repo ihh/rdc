@@ -90,7 +90,7 @@ step(A, exit, Behind, out(I)) :- walker(A, I, Behind), swap, gain(escaped, 1).
 % arrows at 9 a second; with no one playing, a slow wander that avoids the
 % exit, so only a delver someone plays can escape
 key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
-r(A, B, C, D, R, Dir) :- cell(A), step(A, B, C, D), direction(Dir),
+A + B => C + D @ R :- dir(Dir), cell(A), step(A, B, C, D), direction(Dir),
     ( key_dir(K, Dir), key(K, G), R = 9 * G ; B \== exit, idle(G), R = 0.5 * G ).
 
 % --- drawing -------------------------------------------------------------

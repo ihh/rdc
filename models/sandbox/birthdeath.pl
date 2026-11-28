@@ -17,11 +17,9 @@ poly_kind(bd).
 bd_mortal(plain). bd_mortal(bd).
 
 % insertion after U
-r(poly(K, I, O0), empty, poly(K, I, D), poly(bd, E, _), 0.1, D) :-
-    O0 \== null, is_opposite(E, D), poly_apart(I, D), carry(home:poly_b/out, neighbour:poly_b/out).
+poly(K, I, O0) + empty => poly(K, I, D) + poly(bd, E, _) @ 0.1 :- dir(D), O0 \== null, is_opposite(E, D), poly_apart(I, D), carry(home:poly_b/out, neighbor:poly_b/out).
 % deletion of V, an inner monomer, whose in is bonded to U (the neighbour)
-r(poly(KV, D, O0), poly(K, I, _), empty, poly(K, I, _), 0.4, D) :-
-    bd_mortal(KV), O0 \== null, carry(home:poly_b/out, neighbour:poly_b/out).
+poly(KV, D, O0) + poly(K, I, _) => empty + poly(K, I, _) @ 0.4 :- dir(D), bd_mortal(KV), O0 \== null, carry(home:poly_b/out, neighbor:poly_b/out).
 
 color(poly(bd, _, _), '#f778ba').
 

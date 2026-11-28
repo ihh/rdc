@@ -15,16 +15,16 @@ slow(R0, R) :- R is R0 / 5.             % the world at a fifth of its natural sp
 
 % bolts fly straight, kill the first wolf, and stop at anything else (each
 % on the bond toward its heading); a kill scores 10 for everyone
-r(bolt(D), floor, floor, bolt(D), R, D) :- slow(120, R).
-r(bolt(D), wolf(_), floor, floor, R, D) :- slow(120, R), all_gain(score, 10).
-r(bolt(D), X, floor, X, R, D) :- cell(X), X \= floor, X \= wolf(_), slow(120, R).
+bolt(D) + floor => floor + bolt(D) @ R :- dir(D), slow(120, R).
+bolt(D) + wolf(_) => floor + floor @ R :- dir(D), slow(120, R), all_gain(score, 10).
+bolt(D) + X => floor + X @ R :- dir(D), cell(X), X \= floor, X \= wolf(_), slow(120, R).
 
 % wolves prowl ahead, turn now and then, and bite the player they face; a
 % wolf that bites turns back, and the third bite kills
-r(wolf(D), floor, floor, wolf(D), R, D) :- slow(1.5, R).
-r(wolf(D), X, wolf(E), X, R, D) :- cell(X), direction(E), E \== D, slow(1.6, R).
-r(wolf(D), me(E, B, L), wolf(D1), me(E, B, L1), R, D) :- L > 1, L1 is L - 1, D1 is (D + 2) mod 4, slow(24, R).
-r(wolf(D), me(_, _, 1), wolf(D), dead, R, D) :- slow(24, R), remove(target).
+wolf(D) + floor => floor + wolf(D) @ R :- dir(D), slow(1.5, R).
+wolf(D) + X => wolf(E) + X @ R :- dir(D), cell(X), direction(E), E \== D, slow(1.6, R).
+wolf(D) + me(E, B, L) => wolf(D1) + me(E, B, L1) @ R :- dir(D), L > 1, L1 is L - 1, D1 is (D + 2) mod 4, slow(24, R).
+wolf(D) + me(_, _, 1) => wolf(D) + dead @ R :- dir(D), slow(24, R), remove(target).
 
 % you step toward a held (or tapped) arrow, or turn to face what blocks
 % you; space fires; with no one playing you stand still. A bolt is back
@@ -33,9 +33,9 @@ key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
 go(me(_, B, L), floor, floor, me(D, B, L), D) :- swap.
 go(me(_, B, L), coin, floor, me(D, B, L), D) :- swap, gain(gold, 1).
 go(me(_, B, L), X, me(D, B, L), X, D) :- cell(X), X \== floor, X \== coin.
-r(A, X, C, Y, R, D) :- key_dir(K, D), A = me(_, _, _), cell(A), go(A, X, C, Y, D), key(K, G), R = 6 * G.
-r(me(D, B, L), floor, me(D, B1, L), bolt(D), R, D) :- B > 0, B1 is B - 1, key(space, G), R = 10 * G.
-r(me(D, B, L), X, me(D, B1, L), X, 0.0025) :- cell(X), B < 5, B1 is B + 1, between(1, 3, L).
+A + X => C + Y @ R :- dir(D), key_dir(K, D), A = me(_, _, _), cell(A), go(A, X, C, Y, D), key(K, G), R = 6 * G.
+me(D, B, L) + floor => me(D, B1, L) + bolt(D) @ R :- dir(D), B > 0, B1 is B - 1, key(space, G), R = 10 * G.
+me(D, B, L) + X => me(D, B1, L) + X @ 0.0025 :- cell(X), B < 5, B1 is B + 1, between(1, 3, L).
 
 color(wall, '#4a4440'). color(floor, '#17140f'). color(coin, '#17140f').
 color(me(_, _, _), '#17140f'). color(dead, '#4a1010').

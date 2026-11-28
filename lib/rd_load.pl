@@ -367,6 +367,8 @@ read_all(In, Terms) :-
 %   A => C :- Body.                the rate given by rate(R) in Body
 %   A + B => C + D @ R [:- Body].  a pair reaction, r(A, B, C, D, R), or
 %                                  r(A, B, C, D, R, Dir) when Body has dir(Dir)
+%                                  (r/6 with a direction of its own when Body
+%                                  carries a bond but names no direction)
 %
 % A rate is stated exactly once: @ R, or rate(R) somewhere in the body. A
 % plain Prolog reader rejects every form (an undeclared @, or => and :- at
@@ -395,7 +397,12 @@ reaction(L, Rhs, Body0, Line, (Head :- Body)) :-
     ->  ( Out = (C + D) -> true ; rd_error(reaction_shape, line(Line, 'a pair reaction A + B => C + D needs two states on each side')) ),
         dir_goal(Body2, Line, Dir, Body3),
         check_qualifiers(pair, Body3, Line),
-        ( Dir == none -> Head = r(A, B, C, D, RV) ; Head = r(A, B, C, D, RV, Dir) ),
+        % (no dir: every direction, as r/5; a carry reads the direction
+        % internally, to place the neighbor, so a body with one takes r/6
+        % with a direction of its own, the implicit dir(_))
+        (   Dir \== none -> Head = r(A, B, C, D, RV, Dir)
+        ;   sub_term(X, Body3), nonvar(X), X = carry(_, _) -> Head = r(A, B, C, D, RV, _)
+        ;   Head = r(A, B, C, D, RV) ),
         Body = Body3
     ;   ( Out = (_ + _) -> rd_error(reaction_shape, line(Line, 'a site reaction A => C has one state on each side')) ; true ),
         check_qualifiers(site, Body2, Line),

@@ -4,11 +4,11 @@ cell(S) :- living(S).
 living(red). living(green). living(blue).
 eats(red, green). eats(green, blue). eats(blue, red).
 
-r(A, empty, A, A, 0.35) :- living(A).          % birth
-r(A, empty, empty, A, 1.0) :- living(A).       % diffusion
-r(A, B, A, A, 1.0) :- eats(A, B).              % predation
-r(A, B, empty, B, 0.35) :- living(A), living(B). % crowding
-r(A, B, empty, B, 0.02) :- living(A).          % death (unary written as pair)
+A + empty => A + A @ 0.35 :- living(A).          % birth
+A + empty => empty + A @ 1.0 :- living(A).       % diffusion
+A + B => A + A @ 1.0 :- eats(A, B).              % predation
+A + B => empty + B @ 0.35 :- living(A), living(B). % crowding
+A + B => empty + B @ 0.02 :- living(A).          % death (unary written as pair)
 
 % Display.
 color(empty, '#091827').

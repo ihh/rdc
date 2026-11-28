@@ -13,11 +13,11 @@ hunt_kind(h(D)) :- direction(D).
 hunt_kind(caught).
 core_thing(hunt(_)).
 
-r(hunt(h(D)), empty, empty, hunt(h(D)), 2.0, D).
-r(hunt(h(D)), X, hunt(h(E)), X, 0.3, D) :- direction(E), E \== D.
-r(hunt(h(D)), player, hunt(h(D)), hunt(caught), 16.0, D) :- all_gain(caught, 1).
+hunt(h(D)) + empty => empty + hunt(h(D)) @ 2.0 :- dir(D).
+hunt(h(D)) + X => hunt(h(E)) + X @ 0.3 :- dir(D), direction(E), E \== D.
+hunt(h(D)) + player => hunt(h(D)) + hunt(caught) @ 16.0 :- dir(D), all_gain(caught, 1).
 % back up in three seconds or so (1/24 on each of eight bonds)
-r(hunt(caught), X, player, X, R) :- R is 1 / 24.
+hunt(caught) + X => player + X @ R :- R is 1 / 24.
 
 color(hunt(h(_)), '#e07ae6'). color(hunt(caught), '#7a3a3a').
 icon(hunt(h(D)), 'lorc/ghost', [color('#2a0d2b'), face(D)]).

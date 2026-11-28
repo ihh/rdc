@@ -6,9 +6,9 @@
 % read occupants, plants or scent (the report's autonomy requirement); what is
 % on cave that fills in is lost.
 solid_type(rock). solid_type(fertile).
-r(c(G, none, none, none), c(cave, O, P, S), c(cave, none, none, none), c(cave, O, P, S), open) :- solid_type(G).
-r(c(cave, _, _, _), c(G, none, none, none), c(G, none, none, none), c(G, none, none, none), fill) :- solid_type(G).
-r(c(G, none, none, none), B, c(cave, none, none, none), B, open_defect) :- solid_type(G).
-r(c(cave, _, _, _), B, c(rock, none, none, none), B, fill_defect).
-r(c(rock, none, none, none), B, c(fertile, none, none, none), B, enrich).
-r(c(fertile, none, none, none), B, c(rock, none, none, none), B, deplete).
+c(G, none, none, none) + c(cave, O, P, S) => c(cave, none, none, none) + c(cave, O, P, S) @ open :- solid_type(G).
+c(cave, _, _, _) + c(G, none, none, none) => c(G, none, none, none) + c(G, none, none, none) @ fill :- solid_type(G).
+c(G, none, none, none) + B => c(cave, none, none, none) + B @ open_defect :- solid_type(G).
+c(cave, _, _, _) + B => c(rock, none, none, none) + B @ fill_defect.
+c(rock, none, none, none) + B => c(fertile, none, none, none) + B @ enrich.
+c(fertile, none, none, none) + B => c(rock, none, none, none) + B @ deplete.

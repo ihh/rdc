@@ -27,7 +27,7 @@ init(empty, 1).
 % directions of the Moore world, clockwise from east: 0 east, 2 south,
 % 4 west, 6 north (odd ones are the diagonals)
 core_key_dir(right, 0). core_key_dir(down, 2). core_key_dir(left, 4). core_key_dir(up, 6).
-r(player, empty, empty, player, R, D) :- core_key_dir(K, D), swap, key(K, G), R = 10 * G.
+player + empty => empty + player @ R :- dir(D), core_key_dir(K, D), swap, key(K, G), R = 10 * G.
 
 color(empty, '#0b1018'). color(wall, '#5a534b'). color(player, '#5fd3e8').
 icon(player, 'delapouite/person', [color('#0d2a30')]).

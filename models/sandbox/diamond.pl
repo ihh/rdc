@@ -27,11 +27,9 @@ bond_dir(poly_b, dia(b(_, I)), I, in).
 % the builder's steps (1 south-east, 3 south-west, 5 north-west, 7 north-east)
 dia_step(1, 5). dia_step(2, 7). dia_step(3, 1). dia_step(4, 3).
 
-r(dia(go), empty, dia(parked(D)), dia(b(1, E)), 1.0, D) :- dia_step(1, D), is_opposite(E, D).
-r(dia(b(K, I)), empty, poly(dia, I, D), dia(b(K1, E)), 1.0, D) :-
-    K1 is K + 1, K1 =< 3, dia_step(K1, D), is_opposite(E, D), poly_apart(I, D).
-r(dia(b(3, I)), dia(parked(O)), poly(dia, I, D), poly(dia, E, O), 1.0, D) :-
-    dia_step(4, D), is_opposite(E, D), poly_apart(I, D), poly_apart(E, O).
+dia(go) + empty => dia(parked(D)) + dia(b(1, E)) @ 1.0 :- dir(D), dia_step(1, D), is_opposite(E, D).
+dia(b(K, I)) + empty => poly(dia, I, D) + dia(b(K1, E)) @ 1.0 :- dir(D), K1 is K + 1, K1 =< 3, dia_step(K1, D), is_opposite(E, D), poly_apart(I, D).
+dia(b(3, I)) + dia(parked(O)) => poly(dia, I, D) + poly(dia, E, O) @ 1.0 :- dir(D), dia_step(4, D), is_opposite(E, D), poly_apart(I, D), poly_apart(E, O).
 
 color(dia(go), '#ffd36b'). color(dia(parked(_)), '#ffd36b').
 color(dia(b(_, _)), '#e5534b'). color(poly(dia, _, _), '#c792ea').

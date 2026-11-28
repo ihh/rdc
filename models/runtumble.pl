@@ -6,11 +6,9 @@
 cell(empty).
 cell(s(H)) :- direction(H).
 
-r(s(H), empty, empty, s(H), R, D) :-              % move into an empty neighbour
-    direction(D), num_dirs(K),
+s(H) + empty => empty + s(H) @ R :- dir(D), direction(D), num_dirs(K),
     ( D == H -> R is 30.0 * K / (29 + K) ; R is 1.0 * K / (29 + K) ).
-r(s(H), X, s(H2), X, 0.01) :-                     % turn left or right (per bond)
-    ( is_next_dir(H, H2) ; is_next_dir(H2, H) ).
+s(H) + X => s(H2) + X @ 0.01 :- ( is_next_dir(H, H2) ; is_next_dir(H2, H) ).
 
 color(empty, '#0b1622').
 color(s(H), C) :-                                 % hue by heading, on any degree

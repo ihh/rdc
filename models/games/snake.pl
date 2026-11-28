@@ -84,22 +84,20 @@ step(X, _, dead, X) :- blocks(X), remove(source).
 blocks(X) :- cell(X), X \== empty, X \== apple.
 
 % forward along the heading, unless a side arrow is active
-r(head(H), X, C, Y, R, H) :-
-    step(X, H, C, Y), beat_rate(P),
+head(H) + X => C + Y @ R :- dir(H), step(X, H, C, Y), beat_rate(P),
     side(H, L), side(H, Rt), L < Rt,
     key_dir(KL, L), key(KL, GL), key_dir(KR, Rt), key(KR, GR),
     R = P * (1 - GL) * (1 - GR).
 % a side arrow: turn and step that way
-r(head(H), X, C, Y, R, D) :-
-    side(H, D), key_dir(K, D), step(X, D, C, Y), beat_rate(P), key(K, G), R = P * G.
+head(H) + X => C + Y @ R :- dir(D), side(H, D), key_dir(K, D), step(X, D, C, Y), beat_rate(P), key(K, G), R = P * G.
 
 % --- the tail ------------------------------------------------------------
 
 % contract into the body cell the tail points to, taking over its pointer
 % and any meal it holds
-r(tail(D, 0), body(E, Meal), empty, tail(E, N), P, D) :- beat_rate(P), meals(Meal, N).
+tail(D, 0) + body(E, Meal) => empty + tail(E, N) @ P :- dir(D), beat_rate(P), meals(Meal, N).
 % or digest a meal, standing still for one beat
-r(tail(D, N), X, tail(D, N1), X, P, D) :- N > 0, N1 is N - 1, segment(X), beat_rate(P).
+tail(D, N) + X => tail(D, N1) + X @ P :- dir(D), N > 0, N1 is N - 1, segment(X), beat_rate(P).
 meals(plain, 0).
 meals(fed, 1).
 segment(X) :- cell(X), ( X = body(_, _) ; X = head(_) ).
@@ -107,15 +105,15 @@ segment(X) :- cell(X), ( X = body(_, _) ; X = head(_) ).
 % --- the bolus, the egg and the apples ------------------------------------
 
 % a body cell takes the bolus from the segment it points to
-r(body(E, plain), body(F, fed), body(E, fed), body(F, plain), 6.0, E).
+body(E, plain) + body(F, fed) => body(E, fed) + body(F, plain) @ 6.0 :- dir(E).
 
 % the first arrow hatches the egg into a tail and a head
-r(egg, empty, tail(D, 2), head(D), R, D) :- key_dir(K, D), swap, key(K, G), R = 20 * G.
+egg + empty => tail(D, 2) + head(D) @ R :- dir(D), key_dir(K, D), swap, key(K, G), R = 20 * G.
 
 % an empty cell grows an apple at 0.00015 a second on each of its four
 % bonds, and an apple rots at 0.0125 on each (in twenty seconds on average)
-r(empty, X, apple, X, 0.00015) :- cell(X).
-r(apple, X, empty, X, 0.0125) :- cell(X).
+empty + X => apple + X @ 0.00015 :- cell(X).
+apple + X => empty + X @ 0.0125 :- cell(X).
 
 % head and tail beat in time: a delay of 1/pace seconds before each step
 clock(head(_), 1000, M) :- pace(P), M is 1 / P.

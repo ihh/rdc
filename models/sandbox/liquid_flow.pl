@@ -8,8 +8,8 @@ liq_evaporation(1.0).       % a lone droplet evaporates at this rate
 liq_condensation(16.0).     % a vapour cell among eight liquid neighbours condenses at this rate
 
 % diffusion: liquid seldom, vapour often (swapping with free space)
-r(liq(liquid), empty, empty, liq(liquid), 0.02).
-r(liq(vapour), empty, empty, liq(vapour), 1.0).
+liq(liquid) + empty => empty + liq(liquid) @ 0.02.
+liq(vapour) + empty => empty + liq(vapour) @ 1.0.
 
 color(liq(liquid), '#4f8fe8'). color(liq(vapour), '#1f3a5e').
 

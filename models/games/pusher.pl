@@ -18,19 +18,19 @@ obj(wait(D, B, L)) :- direction(D), between(0, 3, B), between(1, 3, L).   % the 
 
 % the impulse moves the box, or fizzles if the cell beyond is occupied (50 a
 % unit on the bond toward the impulse)
-r(c(G, imp(D)), c(H, none), c(G, none), c(H, box), 50.0, D).
-r(c(G, imp(D)), X, c(G, box), X, 50.0, D) :- blocks(X).
+c(G, imp(D)) + c(H, none) => c(G, none) + c(H, box) @ 50.0 :- dir(D).
+c(G, imp(D)) + X => c(G, box) + X @ 50.0 :- dir(D), blocks(X).
 
 % the player follows into the vacated cell (its cursor with it), or stays if
 % the box did not move
-r(c(G, wait(D, B, L)), c(H, none), c(G, none), c(H, p(B, L)), 50.0, D) :- swap.
-r(c(G, wait(D, B, L)), X, c(G, p(B, L)), X, 50.0, D) :- settled(X).
+c(G, wait(D, B, L)) + c(H, none) => c(G, none) + c(H, p(B, L)) @ 50.0 :- dir(D), swap.
+c(G, wait(D, B, L)) + X => c(G, p(B, L)) + X @ 50.0 :- dir(D), settled(X).
 
 % a wanderer next to the player knocks them down (they get up in two seconds
 % or so), and the third time catches them
-r(c(G, walker), c(H, p(B, L)), c(G, walker), c(H, down(B, L1)), 1.0) :- L > 1, L1 is L - 1.
-r(c(G, walker), c(H, p(_, 1)), c(G, walker), c(H, none), 1.0) :- remove(target).
-r(c(G, down(B, L)), X, c(G, p(B, L)), X, 0.125) :- cell(X).
+c(G, walker) + c(H, p(B, L)) => c(G, walker) + c(H, down(B, L1)) @ 1.0 :- L > 1, L1 is L - 1.
+c(G, walker) + c(H, p(_, 1)) => c(G, walker) + c(H, none) @ 1.0 :- remove(target).
+c(G, down(B, L)) + X => c(G, p(B, L)) + X @ 0.125 :- cell(X).
 
 blocks(wall).
 blocks(c(T, O)) :- tile(T), obj(O), O \== none.
@@ -81,12 +81,12 @@ drop_key(d, 0). drop_key(s, 1). drop_key(a, 2). drop_key(w, 3).
 go(c(G, p(B, L)), c(H, none), c(G, none), c(H, p(B, L)), D) :- tile(G), tile(H), direction(D), gain(moves, 1), swap.
 go(c(G, p(B, L)), c(H, box), c(G, wait(D, B, L)), c(H, imp(D)), D) :- tile(G), tile(H), direction(D), gain(moves, 1).
 drop(c(G, p(B, L)), c(plain, none), c(G, p(B1, L)), c(plain, block)) :- tile(G), B > 0, B1 is B - 1.
-r(A, B, C, D, R, Dir) :- key_dir(K, Dir), go(A, B, C, D, Dir), key(K, G), R = 8 * G.
-r(A, B, C, D, R, Dir) :- drop_key(K, Dir), drop(A, B, C, D), key(K, G), R = 10 * G.
-r(c(G, p(B, L)), X, c(G, p(B1, L)), X, 0.025) :- tile(G), cell(X), B < 3, B1 is B + 1, between(1, 3, L).
+A + B => C + D @ R :- dir(Dir), key_dir(K, Dir), go(A, B, C, D, Dir), key(K, G), R = 8 * G.
+A + B => C + D @ R :- dir(Dir), drop_key(K, Dir), drop(A, B, C, D), key(K, G), R = 10 * G.
+c(G, p(B, L)) + X => c(G, p(B1, L)) + X @ 0.025 :- tile(G), cell(X), B < 3, B1 is B + 1, between(1, 3, L).
 
 % wanderers walk at random
-r(c(G, walker), c(H, none), c(G, none), c(H, walker), 0.5) :- tile(G), tile(H).
+c(G, walker) + c(H, none) => c(G, none) + c(H, walker) @ 0.5 :- tile(G), tile(H).
 
 meter(boxes, count(c(plain, box))).
 meter(moves, stock(0, 0, 99999)).

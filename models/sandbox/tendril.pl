@@ -26,8 +26,7 @@ ten_trans(1, 1, 2.0, ten_a).  ten_trans(1, 2, 0.4, ten_a).
 ten_trans(2, 2, 1.0, ten_b).  ten_trans(2, 3, 0.5, ten_b).
 ten_trans(3, 3, 1.0, ten_c).  ten_trans(3, 1, 0.2, ten_c).  ten_trans(3, done, 0.3, ten_c).
 
-r(ten(tip(P, I)), empty, poly(T, I, D), Next, R, D) :-
-    ten_trans(P, Q, R0, T), R is R0 / 8, is_opposite(E, D), poly_apart(I, D),
+ten(tip(P, I)) + empty => poly(T, I, D) + Next @ R :- dir(D), ten_trans(P, Q, R0, T), R is R0 / 8, is_opposite(E, D), poly_apart(I, D),
     ( Q == done -> Next = poly(ten_end, E, null) ; Next = ten(tip(Q, E)) ).
 
 color(poly(ten_a, _, _), '#f0883e'). color(poly(ten_b, _, _), '#57c26b').
