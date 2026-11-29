@@ -121,6 +121,13 @@ game_json(Model, CT, HCs, J) :-
     per_state(Model, CT, M, HCs, view(_, _), Views),
     per_state(Model, CT, M, HCs, sight(_, _), Sights),
     per_state(Model, CT, M, HCs, remember(_), Remembers),
+    % light(State, Radius, Color): the states that give light (the viewer
+    % lights the tiles around them); ambient_light(Level): how bright an
+    % unlit tile is, 0 dark to 1 full (with lights, 0.3 unless given)
+    per_state(Model, CT, M, HCs, light(_, _, _), Lights),
+    answers(Model, HCs, ambient_light(_), Ambs),
+    (   Ambs = [ambient_light(Amb)|_] -> ( number(Amb), Amb >= 0, Amb =< 1 -> AmbJ = Amb ; rd_error(bad_ambient_light, Amb) )
+    ;   AmbJ = null ),
     % world_size(W, H): the board; blank: the state of a site nothing writes
     answers(Model, HCs, world_size(_, _), WSz),
     (   WSz = [world_size(Wd, Ht)|_]
@@ -162,7 +169,7 @@ game_json(Model, CT, HCs, J) :-
     vm_type(CT, VMType),
     J = _{ begin: Begin, begin_count: BeginCount, begin_vm: BeginVM, vm_type: VMType, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers, drive: Drive, drive_states: DriveStates, rewards: Rewards,
            characters: Characters, observed_meters: Observed, spectators: SpecJ,
-           views: Views, sights: Sights, remember: Remembers, transparent: TranspJ,
+           views: Views, sights: Sights, remember: Remembers, lights: Lights, ambient_light: AmbJ, transparent: TranspJ,
            remove_unresponsive: Unresp, may_be_unresponsive: MayBe, responsive: Responsive, tools_by_state: ToolsBy,
            meters: Meters, show: Shows, size: Size, blank: Blank }.
 
@@ -184,7 +191,10 @@ tools_for(Model, M, HCs, S, TNs) :-
 first_answer(Model, M, Cls, S, Val) :-
     member(H-B, Cls), copy_term(H-B, H1-B1), arg(1, H1, P), \+ S \= P, P = S,
     run_bounded(Model, findall(H1, M:B1, [H2|_]), display), !,
-    ( arg(2, H2, Val) -> true ; Val = true ).
+    (   functor(H2, _, A), A > 2 -> H2 =.. [_, _|Vs], maplist(display_value, Vs, Val)
+    ;   arg(2, H2, Val) -> true
+    ;   Val = true ).
+display_value(V, J) :- ( number(V) -> J = V ; format(string(J), '~w', [V]) ).
 
 % The keys a character plays with (the viewer's buttons): those a rate
 % reads in a reaction clause whose source can be a state of the character's

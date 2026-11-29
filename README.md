@@ -179,7 +179,7 @@ so a model defines them only for that purpose: `cell/1`, `color/2`,
 `init/2`, `clock/2`, `clock/3`, `bond_dir/4`, `bond_type/2`,
 `bond_compatible/2`, `time_basis/3`, `update_hood/6`, `world/1`, `icon/3`,
 and the game layer's declarations (`character/2`, `spawn/3`, `view/2`,
-`sight/2`, `remember/1`, `transparent/1`, `meter/2`, `show/4`,
+`sight/2`, `remember/1`, `transparent/1`, `light/3`, `ambient_light/1`, `meter/2`, `show/4`,
 `tool_for/2`, `may_be_unresponsive/1`, `remove_cursor_if_unresponsive/0`,
 `key_code/2`, `key_latch/2`, `key_repeat/3`, `drive/3`, `reward/2`,
 `policy_value/2`, `learn/2`, `agents/2`, `spectators/1`, `world_size/2`,
@@ -1671,6 +1671,17 @@ heading (`icon(wolf(D), 'lorc/wolf-head', [color('#d9a3ff'), face(D),
 turn(-90)])`, the art corrected by `turn/1`). Space fires a bolt the way
 you face: `me(D, B, L) + floor => me(D, B1, L) + bolt(D) @ R :- dir(D), B > 0,
 B1 is B - 1, key(space, G), R = 10 * G.`, the bolts carried in your state.
+
+Light is a display property too. `light(State, Radius, Color)` makes a
+state give light, and `ambient_light(Level)` (0 dark to 1 full; 0.3 when a
+model declares lights but no level) sets how bright an unlit tile is. The
+viewer lights each tile it draws by the ambient level plus each emitter's
+color, falling off linearly to nothing a cell past the emitter's radius,
+and multiplies the tile and its icons by it (dimmed or tinted below 1,
+brightened above). With `transparent/1` an emitter lights only the cells it
+can see, so walls cast shadows. `Game.lightMap(sites)` gives the factors
+(`models/test/lights.pl`: a white torch, a red lamp and a wall,
+`tests/test_game.mjs`).
 
 `models/games/pipeline.pl` ports Pipeline, a BBC Micro game, to local
 reactions, and adds a second character, a snake (`spec/pipeline-snake.md`).

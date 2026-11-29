@@ -38,6 +38,9 @@ export class Game {
     this.viewBy = new Keyed(g.views);
     this.sightBy = new Keyed(g.sights);
     this.rememberBy = new Keyed(g.remember);
+    // light/3: [radius, color] by state; ambient_light/1 (0.3 with lights, unless given)
+    this.lightBy = new Keyed(g.lights);
+    this.ambient = g.ambient_light ?? (this.lightBy.size ? 0.3 : 1);
     // tool_for/2: state -> the painting tools a terminal on it may use (null: all)
     this.toolsBy = g.tools_by_state ? new Keyed(g.tools_by_state) : null;
     this.transparent = g.transparent && prepareCases(g.transparent);
@@ -633,6 +636,34 @@ export class Game {
     const vis = this.visible(t, R), rem = this.rememberBy.has(s);
     if (rem) { const g = this.sim.grid(); for (const i of vis) t.seen.set(i, g[i]); }
     return { visible: vis, seen: rem ? t.seen : null };
+  }
+
+  // The light reaching each of the given sites (a Set or array): a Map from
+  // site to [r, g, b] factors, ambient plus each emitter's color, falling
+  // off linearly to 0 a cell past its radius; with transparent/1 an emitter
+  // lights only the cells it can see (as sight does). Emitters are searched
+  // over the whole board when it has at most 65,536 cells, else among the
+  // given sites. null when the model declares no light.
+  lightMap(sites) {
+    if (!this.lightBy.size) return null;
+    const g = this.sim.grid(), want = new Set(sites), out = new Map(), a = this.ambient;
+    for (const i of want) out.set(i, [a, a, a]);
+    const rgb = c => { const n = parseInt(String(c).replace('#', ''), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+    const from = g.length <= 65536 ? g.keys() : want;
+    for (const e of from) {
+      const L = this.lightBy.get(g[e]); if (L === undefined) continue;
+      const [R, col] = L, [cr, cg, cb] = rgb(col), Ri = Math.ceil(R);
+      const seen = this.transparent ? (this.hex ? this.visibleHex({ site: e }, Ri) : this.visible({ site: e }, Ri)) : null;
+      for (let dr = -Ri; dr <= Ri; dr++) for (let dq = -Ri; dq <= Ri; dq++) {
+        const [sx, sy] = this.screenVec(dq, dr), d = Math.hypot(sx, sy);
+        if (d > R + 0.5) continue;
+        const t = this.offsetSite(e, dq, dr);
+        if (!want.has(t) || (seen && !seen.has(t))) continue;
+        const k = Math.max(0, 1 - d / (R + 1)), f = out.get(t);
+        f[0] += cr * k; f[1] += cg * k; f[2] += cb * k;
+      }
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------- helpers

@@ -100,6 +100,7 @@
   "format":"rd-wasm-v3",
   "gains": {"meters": [], "offset":11584},
   "game": {
+    "ambient_light":null,
     "begin":true,
     "begin_count":1,
     "begin_vm": [
@@ -125,6 +126,7 @@
     "drive": [],
     "drive_states":null,
     "keys": [ {"code":"t", "delay_ms":0, "key":"t", "latch_ms":250, "repeat_ms":0} ],
+    "lights": {"alts": [], "tag_width":2, "values": []},
     "may_be_unresponsive": {"alts": [], "tag_width":2, "values": []},
     "meters": [],
     "observed_meters": [],

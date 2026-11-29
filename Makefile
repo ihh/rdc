@@ -212,7 +212,8 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_sandbox.mjs
 	$(SWIPL) rdc.pl -- models/test/route.pl out/test_route > /dev/null
 	$(SWIPL) rdc.pl -- models/test/wide_game.pl out/test_wide_game > /dev/null
-	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_hexsight out/test_memory out/test_route out/test_wide_game
+	$(SWIPL) rdc.pl -- models/test/lights.pl out/test_lights > /dev/null
+	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_hexsight out/test_memory out/test_route out/test_wide_game out/test_lights
 	$(SWIPL) rdc.pl -- models/test/inert.pl out/test_inert > /dev/null
 	node tests/test_stop.mjs out/excitable out/ticker out/clocks_mixed out/decay_clock out/test_inert
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)

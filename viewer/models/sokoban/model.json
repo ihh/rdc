@@ -673,6 +673,7 @@
   "format":"rd-wasm-v3",
   "gains": {"meters": ["moves", "pushes" ], "offset":12384},
   "game": {
+    "ambient_light":null,
     "begin":true,
     "begin_count":1,
     "begin_vm": [
@@ -2745,6 +2746,7 @@
       {"code":"ArrowRight", "delay_ms":0, "key":"right", "latch_ms":250, "repeat_ms":0},
       {"code":"ArrowUp", "delay_ms":0, "key":"up", "latch_ms":250, "repeat_ms":0}
     ],
+    "lights": {"alts": [], "tag_width":2, "values": []},
     "may_be_unresponsive": {"alts": [], "tag_width":2, "values": []},
     "meters": [
       {

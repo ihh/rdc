@@ -527,7 +527,10 @@ function drawTiles(view = null) {
     detectMoves(new Map([...placed].filter(([i, p]) => !p[4] && !p[3])), now);
     prevCodes = visibleCodes;
   }
-  // 3. cells, with the icons of cells an animation is arriving in left out
+  // 3. cells, with the icons of cells an animation is arriving in left out;
+  // light/3: each lit cell multiplied by the light reaching it (dimmed or
+  // tinted below 1), and brightened where it is above 1
+  const light = game && game.lightMap ? game.lightMap([...placed].filter(([, p]) => !p[3] && !p[4]).map(([i]) => i)) : null;
   if (!view) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   for (const [i, [px, py, code, dim, dark]] of placed) {
     if (dark) { ctx.globalAlpha = tileAlpha; cellPath(px, py); ctx.fillStyle = '#000'; ctx.fill(); continue; }
@@ -536,6 +539,13 @@ function drawTiles(view = null) {
     if (bondLook) drawBonds(code, px, py);
     const ic = iconFor(code);
     if (ic && (!main || !anims.has(i))) drawIcon(ic, px, py);
+    const f = light && light.get(i);
+    if (f) {
+      const ch = v => Math.round(255 * Math.min(1, v)), up = v => Math.round(160 * Math.min(1, Math.max(0, v - 1)));
+      ctx.globalCompositeOperation = 'multiply'; cellPath(px, py); ctx.fillStyle = `rgb(${ch(f[0])},${ch(f[1])},${ch(f[2])})`; ctx.fill();
+      if (f[0] > 1 || f[1] > 1 || f[2] > 1) { ctx.globalCompositeOperation = 'lighter'; cellPath(px, py); ctx.fillStyle = `rgb(${up(f[0])},${up(f[1])},${up(f[2])})`; ctx.fill(); }
+      ctx.globalCompositeOperation = 'source-over';
+    }
     ctx.globalAlpha = tileAlpha;
     if (cursorSites.has(i)) { cellPath(px, py); ctx.lineWidth = Math.max(2, T / 16); ctx.strokeStyle = '#fff'; ctx.stroke(); }
   }

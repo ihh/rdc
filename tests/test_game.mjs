@@ -48,7 +48,7 @@ const holdUntil = (game, id, key, cond) => {
   game.keyUp(key, id); game.tick();
   return cond();
 };
-const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir, memoryDir, routeDir, wideDir] = process.argv.slice(2);
+const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir, memoryDir, routeDir, wideDir, lightsDir] = process.argv.slice(2);
 // each character's keys (the viewer's buttons): those its kind's rules read,
 // each with its direction (the one it moves the character in, else the one
 // it acts in), whether it moves it, and the rules reading it. gems' explorer
@@ -702,6 +702,22 @@ if (wideDir) {
   assert.match(t1, /^p\(0,3,\d+\)$/, `the player's state counts the coins (${t1})`);
   assert.equal(game.viewOf(me.id), 3, 'its view radius');
   console.log(`wide game: ${meta.states.toLocaleString()} states; three coins collected, ending as ${t1}; view 3, sight tables of ${meta.game.sights.values.length} entries`);
+}
+
+// light/3 and ambient_light/1 (models/test/lights.pl): the light reaching a
+// tile is the ambient level plus each emitter's color, falling off with
+// distance; a wall blocks it (transparent/1)
+if (lightsDir) {
+  const { game, N } = await setup(lightsDir, 1);
+  assert.equal(game.ambient, 0.2, 'ambient_light/1');
+  const site = (x, y) => game.siteAt(x, y), all = [...Array(game.sim.w * game.sim.h).keys()];
+  const L = game.lightMap(all), at = (x, y) => L.get(site(x, y)).map(v => +v.toFixed(3));
+  assert.deepEqual(at(4, 4), [1.2, 1.2, 1.2], 'the torch\'s own cell: ambient + full white');
+  assert.deepEqual(at(5, 4), [0.2 + 2 / 3, 0.2 + 2 / 3, 0.2 + 2 / 3].map(v => +v.toFixed(3)), 'one cell away: 1 - 1/3 of its light');
+  assert.deepEqual(at(1, 1), [0.2, 0.2, 0.2], 'far away: ambient only');
+  assert.deepEqual(at(9, 5), [0.7, 0.2, 0.2], 'beside the red lamp: tinted red');
+  assert.deepEqual(at(7, 4), [0.2, 0.2, 0.2], 'behind the wall from the torch: dark (and out of the lamp\'s reach)');
+  console.log(`lights: torch, lamp and ambient light combine; a wall casts a shadow (${at(5, 4)} beside the torch, ${at(9, 5)} beside the lamp)`);
 }
 
 const failed = games.flatMap(g => g.scriptErrors || []);
