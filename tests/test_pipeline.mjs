@@ -54,7 +54,12 @@
 //   (t) a moving snake stalls at a pipe and bunches; the lone head enters
 //       it, rides it as one cell with its units and its object, comes out
 //       lone at the far end and pays its units out again; junctions turn
-//       it; spikes at a pipe's end kill it.
+//       it; spikes at a pipe's end kill it;
+//   (u) a burning tail burns toward the head a segment a beat (10 ticks)
+//       and kills it; a wet segment stops the fire and is the new tail; a
+//       flame sets a dry tail burning; a wet head survives as a lone head;
+//       a burning snake lights a wooden wall; a full bucket puts out a
+//       burning segment.
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -816,6 +821,83 @@ async function bunch(L, seed, cells) {
   T.ticks(60);
   assert.ok(T.snake.removed, 'spikes at the end of a pipe kill the head in it');
   console.log(`pipeline: only a lone head enters a pipe; it rides it and comes out with its ${z} units, which it pays out again`);
+}
+
+// --- (u) burning snakes and wet firebreaks -------------------------------------------------------------
+// a snake of eight along row 5, its head bunched against a wall at (11,5);
+// its tail set burning
+async function fuse(seed, wetAt) {
+  const S = await setup(seed, { snake: true });
+  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+  S.put(11, 5, 'fixed(wall)');
+  S.lay([[3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [10, 5]], 'hd(bunched,0,0,none,dry)');
+  if (wetAt) S.put(wetAt, 5, 'sn(body(0,wet,plain))');
+  S.put(3, 5, 'sn(burning(0))');
+  const fire = () => { for (let x = 3; x <= 10; x++) if (S.term(S.at(x, 5)) === 'sn(burning(0))') return x; return null; };
+  const moves = [];
+  let last = 3;
+  for (let k = 0; k < 60 * 4; k++) {
+    S.game.tick();
+    const x = fire();
+    if (x !== null && x !== last) { moves.push([x, k]); last = x; }
+  }
+  return { S, moves };
+}
+{
+  const { S, moves } = await fuse(47);
+  assert.deepEqual(moves.map(([x]) => x), [4, 5, 6, 7, 8, 9], `the fire runs along the body toward the head (${moves.map(([x]) => x)})`);
+  const gaps = moves.slice(1).map(([, k], j) => k - moves[j][1]);
+  assert.ok(gaps.every(g => g >= 9 && g <= 12), `a segment a beat, 10 ticks each (${gaps})`);
+  assert.ok(S.snake.removed, 'reaching the head it kills the snake');
+  assert.equal(S.term(S.at(10, 5)), 'fixed(dead)');
+  for (let x = 3; x <= 9; x++) assert.equal(S.term(S.at(x, 5)), 'floor', 'the burnt body is ash, then floor');
+  // a wet segment stops the fire, and is the tail of what is left
+  const w = await fuse(48, 6);
+  assert.deepEqual(w.moves.map(([x]) => x), [4, 5], `the fire stops at the wet segment (${w.moves.map(([x]) => x)})`);
+  assert.ok(!w.S.snake.removed, 'the snake lives');
+  assert.ok(w.S.chain(), 'its pointers still lead from the tail to the head');
+  for (let x = 3; x <= 5; x++) assert.equal(w.S.term(w.S.at(x, 5)), 'floor', 'the burnt part is gone');
+  // (the wet segment was the tail, dry, and the bunched head took it in)
+  assert.match(headOf(w.S), /^hd\(lone,0,\d,none,dry\)$/, `the tail went on into the head (${headOf(w.S)})`);
+  // a flame walks into a two-cell snake's tail, which burns, and the fire
+  // reaches the head (held still by an arrow into a wall); a wet head
+  // survives as a lone head
+  for (const [seed, wet] of [[49, 'dry'], [50, 'wet']]) {
+    const T = await setup(seed, { snake: true });
+    T.arena(); T.place(2, 22, 'me([none,none],0,0)');
+    T.put(10, 8, 'fixed(wall)'); T.put(10, 10, 'fixed(wall)');
+    T.lay([[9, 9], [10, 9]], `hd(moving,0,0,none,${wet})`);
+    T.put(11, 9, 'fixed(wall)');
+    T.put(6, 9, 'm(0)');
+    T.game.keyDown('ArrowUp', T.sid);
+    let burnt = false;
+    for (let k = 0; k < 60 * 6 && !T.snake.removed && !headOf(T).startsWith('hd(lone'); k++) { T.game.tick(); if (T.term(T.at(9, 9)) === 'sn(burning(0))') burnt = true; }
+    T.game.keyUp('ArrowUp', T.sid);
+    assert.ok(burnt, 'the flame set the tail burning');
+    if (wet === 'dry') assert.ok(T.snake.removed, 'and the fire killed the head');
+    else assert.equal(headOf(T), 'hd(lone,0,0,none,dry)', 'a wet head survives, lone and dry');
+  }
+  // a burning segment lights a wooden wall beside it; a full bucket puts a
+  // burning segment out, and it is the tail
+  const U = await setup(51, { snake: true });
+  U.arena(); U.place(2, 22, 'me([none,none],0,0)');
+  U.put(11, 5, 'fixed(wall)'); U.put(5, 4, 'fixed(wood)');
+  U.lay([[3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [10, 5]], 'hd(bunched,0,0,none,dry)');
+  U.put(3, 5, 'sn(burning(0))');
+  let lit = false;
+  for (let k = 0; k < 60 * 3 && !lit; k++) { U.game.tick(); lit = U.term(U.at(5, 4)) === 'fixed(fire(wood))'; }
+  assert.ok(lit, 'the burning snake lit the wooden wall');
+  const V = await setup(52, { snake: true });
+  V.arena(); V.place(5, 6, 'me([water,none],0,3)');
+  V.put(11, 5, 'fixed(wall)');
+  V.lay([[3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [10, 5]], 'hd(bunched,0,0,none,dry)');
+  V.ticks(30);                                              // the runner's clock runs down
+  V.put(5, 5, 'sn(burning(0))'); V.put(3, 5, 'floor'); V.put(4, 5, 'floor');
+  V.game.keyDown('u', V.id); V.game.tick(); V.game.keyUp('u', V.id); V.game.tick();
+  assert.equal(V.term(V.me.site), 'me([bucket,none],0,3)', 'the runner emptied its bucket');
+  assert.equal(V.term(V.at(5, 5)), 'sn(tail(0,0,dry))', 'on the burning segment, now the tail');
+  assert.ok(!V.snake.removed && V.chain(), 'the snake lives, its pointers whole');
+  console.log(`pipeline: a snake burns from the tail toward the head, a segment a beat; a wet segment stops the fire; a wet head survives`);
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

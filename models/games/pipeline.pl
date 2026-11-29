@@ -1,7 +1,8 @@
 % Pipeline: a port of the BBC Micro game to local reactions. Collect every
 % gem in a maze of rooms and pipes. Walking into spikes, a flame or a fire
 % kills you. Flames wander the halls; a flame that walks into you kills you
-% too.
+% too. Two characters can play: the runner of the original, and a snake
+% (spec/pipeline-snake.md).
 %
 % Everything below is a reaction between a cell and one neighbor. No rule
 % reaches further than the two cells it rewrites, and nothing teleports:
@@ -165,6 +166,15 @@
 % for the beat. The snake starts as a lone head holding start_length/1
 % units.
 %
+% A snake burns like a slow fuse. A flame that walks into a dry tail sets it
+% burning, sn(burning(D)). A burning segment burns out after a beat, to ash
+% (fixed(ash)) and then floor, and sets the segment it points to burning,
+% so the fire runs along the body toward the head, a segment a beat. A wet
+% segment stops it there and, dry again, is the tail of what is left. The
+% fire kills the head it reaches, unless the head is wet, which leaves it a
+% lone head. A burning segment lights the flammable fixtures beside it, and
+% a full bucket puts one out, leaving it the tail.
+%
 % --- fixtures, and the size of the tables ------------------------------------
 %
 % Everything that stays where it is until something acts on it (walls,
@@ -177,12 +187,21 @@
 % the call into one case per kind, keyed on the few fields that case reads
 % (it unfolds at most 16 clauses at a time). With the fixtures as one kind,
 % a rule that treats them alike takes one case where it would take twenty.
+% A rule that ignores its neighbor leaves it a free variable, which is one
+% case for every neighbor. A rule whose source state is a variable would
+% make the game layer's per-state tables key on whole states, so the pipe
+% rules are written out once for each rider. The top-level kinds are kept
+% to 16, which keeps the compiled dispatch on both cells' kinds.
 %
 % --- what is left out --------------------------------------------------------
 %
 % Gems are collected by walking into them, as in gems.pl, not carried. A
 % junction never lets the player out onto floor. There is one hand-made
-% level and no lives.
+% level and no lives. The level has none of the matches, buckets, wooden
+% walls, barrels, stone blocks or drains yet; the level generator (the last
+% step of spec/pipeline-snake.md) is to place them. A burning fixture does
+% not light a snake (only a flame walking into its tail does), and a head
+% that rides a pipe comes out dry unless it comes out into a puddle.
 
 world(vn).                                  % directions 0 east, 1 south, 2 west, 3 north (y down)
 
@@ -258,7 +277,7 @@ cell(sn(B)) :- segment_state(B).                       % the rest of a snake
 cell(ph(S, T, Z, O, D)) :- traversal(S, T), stored(Z), slot(O), direction(D).   % a lone head in a pipe
 
 fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
-fixture(dead). fixture(bars). fixture(wood). fixture(drain).
+fixture(dead). fixture(bars). fixture(wood). fixture(drain). fixture(ash).
 fixture(K) :- pushable(K).
 fixture(fire(K)) :- flammable(K).                      % a burning fixture
 fixture(obj(O)) :- object(O).                          % an object lying on the floor
@@ -276,6 +295,7 @@ gait(moving). gait(bunched). gait(lone). gait(fumbled).
 wetness(dry). wetness(wet).
 segment_state(body(D, W, M)) :- direction(D), wetness(W), meal(M).
 segment_state(tail(D, N, W)) :- direction(D), between(0, 1, N), wetness(W).
+segment_state(burning(D)) :- direction(D).
 meal(plain). meal(fed).
 % the snake's stored length: 0 to 2^N one at a time, then 2^(N+1) to
 % 2^(N+K) by doubling
@@ -343,7 +363,7 @@ me(I, 0, F) + fixed(K) => me(I, 0, D) + fixed(K) @ R :- dir(D), F \== D, pushabl
 me(I, P, F) + fixed(K) => me(I, P, D) + fixed(K) @ R :- dir(D), F \== D, solid(K), arrow(D, R).
 me(I, P, F) + X => me(I, P, D) + X @ R :- dir(D), F \== D, harmless(X), arrow(D, R).
 solid(wall). solid(rock). solid(dead). solid(bars). solid(obj(_)). solid(wire(_, _)). solid(eye(_, _, _)).
-solid(wood). solid(drain).
+solid(wood). solid(drain). solid(ash).
 
 lose_pushes(P) :- ( P > 0 -> N is -P, gain(strength, N) ; true ).
 
@@ -381,7 +401,8 @@ in_hand(L, T, [L|T]) :- object(L).
 % used up). A wrench turns a straight pipe, a pick-axe breaks a wall, a full
 % bucket puts out a flame or a fire and is then empty, an empty bucket fills
 % from a puddle or a drain, and a match lights a flammable fixture, or a
-% flame heading F on bare floor.
+% flame heading F on bare floor. A full bucket also puts out a burning
+% snake segment, which is then the snake's tail.
 works(wrench, _, pipe(h), pipe(v), none).
 works(wrench, _, pipe(v), pipe(h), none).
 works(pickaxe, _, fixed(wall), floor, none).
@@ -392,6 +413,7 @@ works(bucket, _, puddle, floor, water).
 works(bucket, _, fixed(drain), fixed(drain), water).
 works(match, _, fixed(K), fixed(fire(K)), none) :- flammable(K).
 works(match, F, floor, m(F), none) :- direction(F).
+works(water, _, sn(burning(D)), sn(tail(D, 0, dry)), bucket) :- direction(D).
 acts_on(O, X) :- works(O, _, X, _, _).
 
 % --- pushing --------------------------------------------------------------------
@@ -411,7 +433,7 @@ imp(K, D) + X => fixed(K) + X @ R :- dir(D), pushable(K), halts(X), fast(R).
 % at most all of it, less the friction
 passes(K, J, Q) :- mass(K, M1), mass(J, M2), friction(Mu), Q is min(1, 2 * M1 / (M1 + M2)) * (1 - Mu).
 immovable(wall). immovable(rock). immovable(gem). immovable(spikes). immovable(dead).
-immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)).
+immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(ash).
 immovable(door(_)). immovable(wire(_, _)). immovable(eye(_, _, _)).
 halts(pipe(_)). halts(imp(_, _)). halts(m(_)). halts(fly(_, _, _)).
 halts(me(_, _, _)). halts(wait(_, _, _)). halts(fumble(_, _, _)). halts(pp(_, _, _, _)).
@@ -499,7 +521,8 @@ m(D) + X => m(D) + fixed(dead) @ R :- dir(D), prey(X), remove(target), flame_bea
 m(D) + X => m(L) + X @ R :- dir(D), blocks_flame(X), left(D, L), flame_beat(R).
 prey(me(_, _, _)). prey(wait(_, _, _)). prey(fumble(_, _, _)). prey(hd(_, _, _, _, _)).
 blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(imp(_, _)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _)).
-blocks_flame(sn(_)). blocks_flame(ph(_, _, _, _, _)).
+blocks_flame(sn(B)) :- fireproof(B). blocks_flame(ph(_, _, _, _, _)).
+fireproof(body(_, _, _)). fireproof(burning(_)).
 
 % --- the snake --------------------------------------------------------------------
 
@@ -595,6 +618,31 @@ hd(lone, F, S, O, W) + X => hd(lone, F, S, none, W) + X @ R :- dir(F), acts_on(O
 hd(lone, F, S, O, W) + X => hd(fumbled, F, S, O, W) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
 hd(fumbled, F, S, O, W) + X => hd(lone, F, S, O, W) + X @ R :- dir(F), fast(R).
 
+% --- burning snakes ---------------------------------------------------------------
+
+% A snake burns like a slow fuse. A flame that walks into a dry tail sets it
+% burning; a wet tail it dries, and turns away. A burning segment burns out
+% after a beat (its clock), to ash and then floor, and sets the segment it
+% points to burning, so the fire runs along the body toward the head, a
+% segment a beat. A wet segment stops it: the fire goes out there, and the
+% segment, dry now, is the tail of what is left. Reaching the head, the fire
+% kills it, unless the head is wet, when it goes out and leaves a lone
+% head. A burning segment also lights the flammable fixtures beside it.
+m(D) + sn(tail(E, _, dry)) => m(D) + sn(burning(E)) @ R :- dir(D), flame_beat(R).
+m(D) + sn(tail(E, N, wet)) => m(L) + sn(tail(E, N, dry)) @ R :- dir(D), left(D, L), flame_beat(R).
+sn(burning(D)) + sn(body(E, dry, _)) => fixed(ash) + sn(burning(E)) @ R :- dir(D), snake_beat(R).
+sn(burning(D)) + sn(body(E, wet, M)) => fixed(ash) + sn(tail(E, N, dry)) @ R :- dir(D), meals(M, N), snake_beat(R).
+sn(burning(D)) + hd(_, _, _, _, dry) => fixed(ash) + fixed(dead) @ R :- dir(D), remove(target), snake_beat(R).
+sn(burning(D)) + hd(_, E, S, O, wet) => fixed(ash) + hd(lone, E, S, O, dry) @ R :- dir(D), snake_beat(R).
+sn(burning(D)) + X => fixed(ash) + X @ R :- dir(D), unburnt(X), snake_beat(R).
+fixed(ash) + X => floor + X @ R :- dir(0), snake_beat(R).
+fixed(K) + sn(burning(D)) => fixed(fire(K)) + sn(burning(D)) @ R :- flammable(K), direction(D), ignite_rate(R).
+% unburnt(X): what a burning segment can point at that does not catch
+unburnt(floor). unburnt(puddle). unburnt(fixed(_)). unburnt(pipe(_)).
+unburnt(imp(_, _)). unburnt(m(_)). unburnt(fly(_, _, _)). unburnt(me(_, _, _)).
+unburnt(wait(_, _, _)). unburnt(fumble(_, _, _)). unburnt(pp(_, _, _, _)). unburnt(ph(_, _, _, _, _)).
+unburnt(sn(tail(_, _, _))). unburnt(sn(burning(_))).
+
 % --- fire -------------------------------------------------------------------------
 
 % a flame or a burning fixture next to a flammable one sets it alight; a
@@ -628,6 +676,8 @@ clock(m(_), 1000, M) :- flame_pace(P), M is 1 / P.
 clock(fixed(fire(_)), 10, M) :- burn_time(M).
 clock(hd(M, _, _, _, _), 1000, T) :- beating(M), snake_pace(P), T is 1 / P.
 clock(sn(tail(_, _, _)), 1000, T) :- snake_pace(P), T is 1 / P.
+clock(sn(burning(_)), 1000, T) :- snake_pace(P), T is 1 / P.
+clock(fixed(ash), 1000, T) :- snake_pace(P), T is 1 / P.
 clock(ph(_, _, _, _, _), 1000, M) :- pipe_pace(P), M is 1 / P.
 beating(moving). beating(bunched). beating(lone).
 
@@ -712,6 +762,8 @@ icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).
 icon(hd(_, _, _, _, wet), 'lorc/drop', [color('#5fb4f0'), scale(0.3), at(-0.3, 0.3)]).
 wet_segment(body(_, wet, _)). wet_segment(tail(_, _, wet)).
+icon(sn(burning(_)), 'lorc/small-fire', [color('#ff8a3d'), scale(0.8)]).
+icon(fixed(ash), 'lorc/burning-embers', [color('#8a7f74'), scale(0.7)]).
 
 % --- game layer -----------------------------------------------------------------
 
