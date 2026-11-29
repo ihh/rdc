@@ -683,7 +683,7 @@ for (const dir of [pusherDir, gemsDir, memoryDir, routeDir]) {
   fs.rmSync(tmp, { recursive: true });
 }
 
-// a game with 262,147 states (models/test/wide_game.pl): the per-state tables
+// a game with 65,539 states (models/test/wide_game.pl): the per-state tables
 // are keyed by the fields they read (view/2 none, sight/2 the coin count),
 // and the interpreter decodes cells as it meets them: count_type/2 over a
 // pattern on a wide state, in the interpreter and checked against Prolog

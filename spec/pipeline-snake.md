@@ -6,6 +6,69 @@ the snake is a chain of cells each pointing to the next segment toward the
 head (as in `models/games/snake.pl`), one-way, with no consistency check
 between neighbors. Parameters: N = 4, K = 2.
 
+## What was built
+
+Steps 1 to 4 of the order of work are in `models/games/pipeline.pl`, with
+a scene for each mechanism in `tests/test_pipeline.mjs` ((m) to (u)). The
+values proposed here are the ones used. Step 5, the level generator, is
+not done, so the hand-made level has none of the new objects or fixtures
+yet; it gained a spawn cell for the snake (`&`).
+
+| step | states | compile |
+|---|---|---|
+| before | 1,569 | 18 s |
+| 1. objects, fire, water, masses, failures | 3,499 | 68 s |
+| 2. the snake on foot | 8,395 | 128 s |
+| 3. the lone head in pipes | 11,435 | 171 s |
+| 4. burning snakes | 11,440 | 175 s |
+
+Most of the compile time goes to merging the tables of the runner's and
+the head's rules against the fixtures (`merge_group` in `lib/rd_units.pl`),
+not to the number of states.
+
+Where the build differs from the design, and why:
+
+- **Payout.** The tail does not wait until S reaches 0: it would need a
+  signal from the head. Each step of a paying-out head lays a fed body
+  cell instead (snake.pl's bolus), and the tail digests it by skipping a
+  beat. The snake still grows to S + 1 cells, over the next 2S beats or
+  so, with no signal from head to tail. A lone head's first step lays the
+  tail and counts as one unit.
+- **Doubling.** An outcome that leaves a cell unchanged is not an event,
+  so "doubles with probability 1/S at each beat" cannot be a choice made
+  at each beat. The bunched head doubles at a rate of 1/(S - 1) beats
+  instead, which with the clock's one-beat delay waits S beats on average,
+  the same mean.
+- **Failures cost the beat** by a change of state: a kept object that fails
+  leaves the runner in `fumble(Inv, Pushes, Face)` and the snake's head in
+  the `fumbled` gait, for an instant, before the clock's delay runs again.
+  An unchanged outcome would not count, and the key would simply be tried
+  again. A thrown object that fails lands unused (or is gone, for a match).
+- **Impulses** were built in step 1. A push that passes its impulse on to
+  the next object leaves the runner where it was, its push not spent.
+- **The snake's head.** A lone head moves only on an arrow (any of the
+  four), so a new snake and one just out of a pipe wait for the player; a
+  moving head steps forward on its own as in snake.pl. Only a lone head
+  throws and uses its object: a moving head is always stepping and a
+  bunched head is counting. A head holding an object treats another object
+  as an obstacle. The snake starts as a lone head holding 3 units.
+- **Wetness.** A head is wet while it stands in a puddle, so a puddle makes
+  one wet segment (the puddle's cell). A head in a pipe has no wet flag; it
+  comes out wet only into a puddle. Fire that reaches a wet head goes out
+  and leaves a lone head.
+- **Fire.** A burning fixture is `fire(K)`, remembering K, so a full bucket
+  leaves the wall or crate as it was. Fixtures light at 6 a second per
+  bond and burn for about 2 seconds (gamma shape 10), so fire spreads along
+  a wooden wall almost surely. Only a flame walking into a snake's dry tail
+  lights it (a burning fixture does not); a flame meeting a wet tail dries
+  it and turns away. A burning snake segment lights flammable fixtures
+  beside it, and a full bucket puts it out, leaving it the tail. A
+  pick-axe also breaks wooden walls.
+- **Water.** A flame goes out in a puddle, taking it. Walking into a puddle,
+  or a crate sliding into one, splashes it away. Drains fill and soak at
+  0.1 a second per bond each, so a drain's floor neighbor holds a puddle
+  about half the time.
+
 ## The snake
 
 A second character beside the runner, with its own spawn, chosen when a
@@ -118,9 +181,9 @@ table size.
 ## Order of work
 
 1. Objects and fire without snakes: matches, flammable walls and crates,
-   full and empty buckets, drains and puddles, stochastic failures.
-2. The snake on foot: steering, stalling, bunching, the object, death.
-3. The lone head in pipes and the release.
-4. Burning snakes and wet firebreaks.
+   full and empty buckets, drains and puddles, stochastic failures. Built.
+2. The snake on foot: steering, stalling, bunching, the object, death. Built.
+3. The lone head in pipes and the release. Built.
+4. Burning snakes and wet firebreaks. Built.
 5. The procedural level generator (stopped earlier; it edits `pipeline.pl`
    too, so it builds on the above).
