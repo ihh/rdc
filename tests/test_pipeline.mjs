@@ -39,27 +39,30 @@
 //   (p) a pick-axe fails 2 times in 10 (kept, the runner fumbles), a wrench
 //       1 in 10 (kept), a match 3 in 10 (used up);
 //   (q) the runner and the snake both join; a lone head steps on an arrow,
-//       laying its tail, and moves on by itself paying out its stored
-//       length, the pointers always leading from the tail to the head; a
-//       side arrow turns it;
-//   (r) a snake that runs into a wall bunches: it cannot move, its tail
+//       laying its tail, and moves on by itself, regrowing to its stored
+//       length plus one, one list from the tail to the head with every bond
+//       mutual after every tick; a side arrow turns it; a tail contracts a
+//       cell a beat, and one holding a unit pauses a beat first; an apple
+//       adds four units and the snake grows four cells;
+//   (r) a snake that runs into a wall stalls: it cannot move, its tail
 //       contracts a cell a beat and its head counts the beats, one a beat
-//       to 16 and then by doubling to 64; ten cells store about 9, forty
-//       store 16, 32 or 64, 150 store 64; the lone head pays the units out
-//       again;
-//   (s) the snake dies running into its body, spikes or a flame (and its
-//       tail contracts into the skull); it picks objects up by stepping on
-//       them (one at a time), throws them and uses them, and a puddle wets
-//       its head, which lays one wet segment;
-//   (t) a moving snake stalls at a pipe and bunches; the lone head enters
-//       it, rides it as one cell with its units and its object, comes out
-//       lone at the far end and pays its units out again; junctions turn
-//       it; spikes at a pipe's end kill it;
-//   (u) a burning tail burns toward the head a segment a beat (10 ticks)
-//       and kills it; a wet segment stops the fire and is the new tail; a
-//       flame sets a dry tail burning; a wet head survives as a lone head;
-//       a burning snake lights a wooden wall; a full bucket puts out a
-//       burning segment.
+//       to 16 and then by doubling to 64, and it is lone exactly when the
+//       tail reaches it; ten cells store about 9, forty store 16, 32 or 64,
+//       150 store 64; the lone head regrows to its units plus one;
+//   (s) the snake dies running into its body (the rest contracts and is
+//       gone), spikes or a flame; a lone head with nothing stored dies; it
+//       picks an object up by stepping on it (one at a time), throws it and
+//       uses it; stepping into a puddle lays a wet segment;
+//   (t) a moving snake stalls at a pipe; the lone head enters it, rides it
+//       as one cell with its units and its object, comes out lone at the
+//       far end and regrows; junctions turn it; spikes at a pipe's end kill
+//       it;
+//   (u) a burning neighbor sets a dry segment alight and the chain splits
+//       there: the part toward the head gains a tail and goes on, the
+//       headless part contracts and burns away, and no port dangles for
+//       more than a beat; a wet segment stops the fire; a lone head next to
+//       a fire dies; a burning segment lights a wooden wall, and a full
+//       bucket puts it out.
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -132,7 +135,9 @@ async function setup(seed = 1, opts = {}) {
   // the snake: a second terminal, joined as the snake character
   const sid = opts.snake ? game.join('snake') : null; if (opts.snake) game.tick();
   const snake = opts.snake ? game.terminal(sid) : null;
+  // (a lone head placed elsewhere leaves floor behind)
   const placeSnake = (x, y, t) => {
+    if (snake.site >= 0 && snake.site !== at(x, y) && !snake.removed && /^(lh|ph)\(/.test(term(snake.site))) { sim.grid()[snake.site] = code('floor'); sim.touch(snake.site); }
     assert.ok(game.applyEffects([['respawn', sid, x, y, Number(code(t))]], sid), 'placed the snake');
     assert.equal(snake.site, at(x, y));
   };
@@ -143,35 +148,79 @@ async function setup(seed = 1, opts = {}) {
     game.keyUp(key, sid); game.tick();
     return cond();
   };
-  // lay a snake along a path of cells from tail to head, the head in state h
-  const lay = (cells, h) => {
-    const dirTo = ([x0, y0], [x1, y1]) => x1 > x0 ? 0 : y1 > y0 ? 1 : x1 < x0 ? 2 : 3;
-    for (let k = 0; k + 1 < cells.length; k++) {
-      const d = dirTo(cells[k], cells[k + 1]);
-      put(cells[k][0], cells[k][1], k === 0 ? `sn(tail(${d},0,dry))` : `sn(body(${d},dry,plain))`);
+  // lay a snake along a path of cells from tail to head, its segments
+  // holding Ls[k] (0 by default) and wet where wet[k]; the head in mode m,
+  // storing S and holding O, its in port pointing back along the path
+  const dirTo = ([x0, y0], [x1, y1]) => x1 > x0 ? 0 : y1 > y0 ? 1 : x1 < x0 ? 2 : 3;
+  const lay = (cells, { m = 'go', S = 0, O = 'none', Ls = [], wet = [] } = {}) => {
+    const n = cells.length;
+    for (let k = 0; k + 1 < n; k++) {
+      const o = dirTo(cells[k], cells[k + 1]), i = k === 0 ? 'null' : (dirTo(cells[k - 1], cells[k]) + 2) % 4;
+      put(cells[k][0], cells[k][1], `sn(${i},${o},${Ls[k] || 0},${wet[k] ? 'wet' : 'dry'})`);
     }
-    const [hx, hy] = cells[cells.length - 1];
-    placeSnake(hx, hy, h);
+    const f = dirTo(cells[n - 2], cells[n - 1]);
+    placeSnake(cells[n - 1][0], cells[n - 1][1], `hd(${(f + 2) % 4},${m},${S},${O})`);
   };
-  // the snake's cells, following the pointers from the tail to the head
-  // (null if they do not lead there)
+  // a snake cell, parsed: a segment's in and out ports, a head's in port
+  // (a lone head has none)
   const OFF = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-  const chain = () => {
-    const g = sim.grid();
-    let tail = -1;
-    for (let i = 0; i < g.length; i++) if (term(i).startsWith('sn(tail(')) { if (tail >= 0) return null; tail = i; }
-    if (tail < 0) return term(snake.site).startsWith('hd(') ? [snake.site] : null;
-    const cells = [tail];
-    for (let i = tail, k = 0; k < g.length; k++) {
-      const t = term(i);
-      if (t.startsWith('hd(')) return cells;
-      const d = Number(t.match(/^sn\((?:tail|body)\((\d)/)?.[1]);
-      if (Number.isNaN(d)) return null;
-      const [x, y] = xy(i); i = at(x + OFF[d][0], y + OFF[d][1]); cells.push(i);
-    }
+  const piece = i => {
+    const t = term(i);
+    let m = t.match(/^sn\((null|\d),(null|\d),(\d),(\w+)\)$/);
+    if (m) return { kind: 'sn', in: m[1] === 'null' ? null : +m[1], out: m[2] === 'null' ? null : +m[2], L: +m[3], wet: m[4] === 'wet' };
+    m = t.match(/^hd\((\d),(\w+),(\d+),(.+)\)$/);
+    if (m) return { kind: 'hd', in: +m[1], out: null, mode: m[2], S: +m[3], O: m[4] };
+    m = t.match(/^lh\((\d),(\w+),(\d+),(.+)\)$/);
+    if (m) return { kind: 'lh', in: null, out: null, mode: m[2], S: +m[3], O: m[4] };
     return null;
   };
-  return { sim, game, N, id, me, at, xy, term, put, arena, place, ticks, tap, hold, W, sid, snake, placeSnake, stap, shold, lay, chain };
+  const step = (i, d) => { const [x, y] = xy(i); return at(x + OFF[d][0], y + OFF[d][1]); };
+  // every port of every snake cell: bonded (its partner points back),
+  // dangling (it points at what burnt or died: fire, a skull, floor or a
+  // puddle) or crossed (at another snake cell that does not point back)
+  const bonds = () => {
+    const g = sim.grid(), out = { dangling: [], crossed: [] };
+    for (let i = 0; i < g.length; i++) {
+      const p = piece(i); if (!p) continue;
+      for (const [end, d] of [['in', p.in], ['out', p.out]]) {
+        if (d === null) continue;
+        const j = step(i, d), q = piece(j), back = (d + 2) % 4;
+        if (q && (end === 'in' ? q.out === back : q.in === back)) continue;
+        (q ? out.crossed : out.dangling).push(`${xy(i)}:${end}->${term(j)}`);
+      }
+    }
+    return out;
+  };
+  // the snake's pieces: each runs from a tail (a segment with in port null,
+  // or a lone head) along its out ports, through mutual bonds, to a head or
+  // to a segment whose out port holds no bond (a headless piece). Null
+  // unless every snake cell lies on one.
+  const pieces = () => {
+    const g = sim.grid(), all = new Set(), list = [];
+    for (let i = 0; i < g.length; i++) if (piece(i)) all.add(i);
+    for (const i of all) {
+      const p = piece(i);
+      if (p.in !== null) continue;
+      const cells = [i];
+      for (let c = i, q = p; q.kind === 'sn' && q.out !== null;) {
+        const j = step(c, q.out), r = piece(j);
+        if (!r || r.in !== (q.out + 2) % 4) break;
+        cells.push(j); c = j; q = r;
+      }
+      list.push({ cells, headed: piece(cells[cells.length - 1]).kind !== 'sn' });
+    }
+    const covered = list.reduce((n, l) => n + l.cells.length, 0);
+    return covered === all.size ? list : null;
+  };
+  // the whole snake as one list from its tail to its head, every bond
+  // mutual (null if it is not)
+  const chain = () => {
+    const ps = pieces();
+    if (!ps || ps.length !== 1 || !ps[0].headed) return null;
+    const b = bonds();
+    return b.dangling.length || b.crossed.length ? null : ps[0].cells;
+  };
+  return { sim, game, N, id, me, at, xy, term, put, arena, place, ticks, tap, hold, W, sid, snake, placeSnake, stap, shold, lay, chain, piece, bonds, pieces };
 }
 
 const t0 = performance.now();
@@ -637,154 +686,216 @@ async function junction(north, south, east, seed) {
   console.log(`pipeline: uses fail at their odds: pick-axe ${rate.pickaxe.toFixed(2)} (0.2), wrench ${rate.wrench.toFixed(2)} (0.1), match ${rate.match.toFixed(2)} (0.3)`);
 }
 
-// --- (q) the snake joins, steps, steers and pays out its length --------------------------------------------
-const snakeCells = S => [...S.sim.grid()].map((c, i) => [i, decode(meta.cell_type, c)]).filter(([, t]) => t.startsWith('sn(') || t.startsWith('hd('));
+// --- (q) the snake joins, steps, steers, contracts and grows -----------------------------------------------
+const snakeCells = S => [...S.sim.grid()].map((c, i) => [i, decode(meta.cell_type, c)]).filter(([, t]) => /^(sn|hd|lh)\(/.test(t));
 const headOf = S => S.term(S.snake.site);
-const stored = t => { const m = t.match(/^hd\(\w+,\d,(\d+),/); assert.ok(m, `a head: ${t}`); return Number(m[1]); };
+// a snake's length once it has settled: the head steps and the tail
+// contracts on the same beat, in either order, so for a moment it is a
+// cell longer or shorter; the length most often seen over the last three
+// beats
+const settled = lens => { const n = {}; for (const l of lens.slice(-30)) n[l] = (n[l] || 0) + 1; return Number(Object.keys(n).reduce((a, b) => n[b] > n[a] ? b : a)); };
+const stored = t => { const m = t.match(/^(?:hd|lh)\(\w+,\w+,(\d+),/); assert.ok(m, `a head: ${t}`); return Number(m[1]); };
+// a check run after every tick: no bond is crossed, every snake cell lies
+// on a piece, and no port dangles for more than a beat (12 ticks)
+const watchBonds = S => {
+  let since = new Map();
+  return () => {
+    const b = S.bonds();
+    assert.deepEqual(b.crossed, [], 'no port points at a snake cell that does not point back');
+    const now = new Map();
+    for (const d of b.dangling) { const k = (since.get(d) || 0) + 1; assert.ok(k <= 12, `a port dangled for more than a beat: ${d}`); now.set(d, k); }
+    since = now;
+    assert.ok(S.pieces(), 'every snake cell lies on a piece');
+  };
+};
 {
   // both characters join the level, at their own spawn cells
   const S = await setup(25, { snake: true });
   assert.equal(S.term(S.me.site), 'me([none,none],0,3)', 'the runner joined');
   assert.deepEqual(S.xy(S.snake.site), [2, 8], 'the snake joined at its spawn cell');
-  assert.equal(headOf(S), 'hd(lone,0,3,none,dry)', 'as a lone head holding three units');
+  assert.equal(headOf(S), 'lh(0,go,3,none)', 'as a lone head holding three units');
   S.ticks(120);
   assert.equal(S.snake.site, S.at(2, 8), 'a lone head waits for an arrow');
-  // the first arrow lays the tail, and the head moves on by itself, paying
-  // out its stored length one fed cell a step, which the tail digests
-  S.arena(); S.place(2, 20, 'me([none,none],0,0)'); S.placeSnake(2, 5, 'hd(lone,0,3,none,dry)');
+  // the first arrow lays the tail, and the head moves on by itself, laying
+  // a segment holding a unit at each step while it has units to spend
+  S.arena(); S.place(2, 20, 'me([none,none],0,0)'); S.placeSnake(2, 5, 'lh(0,go,3,none)');
   S.shold('ArrowRight', () => S.snake.site !== S.at(2, 5), 30);
-  assert.match(headOf(S), /^hd\(moving,0,2,none,dry\)$/, 'it moves, with two units left');
-  assert.equal(S.term(S.at(2, 5)), 'sn(tail(0,0,dry))', 'its old cell is the tail');
+  assert.equal(headOf(S), 'hd(2,go,2,none)', 'it moves, with two units left, its in port pointing back');
+  assert.equal(S.term(S.at(2, 5)), 'sn(null,0,0,dry)', 'its old cell is the tail, its out port pointing at the head');
   const lens = [];
-  S.ticks(120, () => { const c = S.chain(); assert.ok(c, 'the pointers lead from the tail to the head'); lens.push(c.length); });
+  S.ticks(120, () => { const c = S.chain(); assert.ok(c, 'one list from the tail to the head, every bond mutual'); lens.push(c.length); });
   assert.equal(stored(headOf(S)), 0, 'all paid out');
-  assert.equal(lens[lens.length - 1], 4, `three units and the head make four cells (${lens.slice(-1)})`);
-  assert.ok(lens.every(n => n <= 5), `never longer than five (${lens.join('')})`);
+  assert.equal(settled(lens), 4, `three units and the head make four cells (${lens.slice(-20)})`);
+  assert.ok(lens.every(n => n <= 5), `never longer than five, between a step and a contraction (${lens.join("")})`);
   const x0 = S.xy(S.snake.site)[0];
   assert.ok(x0 >= 12 && x0 <= 16, `a step a beat, six a second (${x0})`);
   // a side arrow turns it
-  S.shold('ArrowDown', () => headOf(S).startsWith('hd(moving,1,'), 30);
-  assert.match(headOf(S), /^hd\(moving,1,/, 'down turns it south');
+  S.shold('ArrowDown', () => headOf(S).startsWith('hd(3,'), 30);
+  assert.match(headOf(S), /^hd\(3,go,/, 'down turns it south (its in port points north)');
   const [tx, ty] = S.xy(S.snake.site);
   S.ticks(25);
   assert.deepEqual(S.xy(S.snake.site), [tx, ty + 2], 'and it carries on south, two steps in 2.5 beats');
   assert.equal(S.chain().length, 4, 'four cells still');
-  console.log(`pipeline: both characters join; the snake pays out its stored length and steers`);
+  // a tail contracts a cell a beat; one holding a unit drops it on its
+  // first beat and contracts on the next, and the snake is a cell longer
+  const tailMoves = async (L, seed) => {
+    const T = await setup(seed, { snake: true });
+    T.arena(); T.place(2, 20, 'me([none,none],0,0)');
+    T.lay([[2, 9], [3, 9], [4, 9], [5, 9]], { Ls: [L] });
+    const moves = [], lens = []; let tail = T.at(2, 9);
+    for (let k = 1; k <= 60; k++) { T.game.tick(); const c = T.chain(); assert.ok(c, 'one list'); lens.push(c.length); if (c[0] !== tail) { moves.push(k); tail = c[0]; } }
+    return { moves, len: settled(lens) };
+  };
+  const m0 = await tailMoves(0, 53), m1 = await tailMoves(1, 54);
+  const gaps = ms => ms.slice(1).map((k, j) => k - ms[j]);
+  assert.ok(m0.moves[0] >= 8 && m0.moves[0] <= 13, `a plain tail contracts on its first beat (tick ${m0.moves[0]})`);
+  assert.ok(m1.moves[0] >= 18 && m1.moves[0] <= 24, `a tail holding a unit contracts a beat later (tick ${m1.moves[0]})`);
+  assert.ok([...gaps(m0.moves), ...gaps(m1.moves)].every(g => g >= 9 && g <= 12), `then a cell a beat (${gaps(m0.moves)} / ${gaps(m1.moves)})`);
+  assert.equal(m0.len, 4, 'the plain snake keeps its four cells');
+  assert.equal(m1.len, 5, 'the one whose tail held a unit grew to five');
+  // an apple adds four units, which the snake spends growing four cells
+  const A = await setup(55, { snake: true });
+  A.arena(); A.place(2, 20, 'me([none,none],0,0)');
+  A.put(4, 12, 'fixed(apple)');
+  A.lay([[1, 12], [2, 12], [3, 12]]);
+  let k = 0;
+  for (; k < 60 && A.snake.site !== A.at(4, 12); k++) A.game.tick();
+  assert.equal(headOf(A), 'hd(2,go,4,none)', 'the head ate the apple: four units');
+  const alen = [];
+  A.ticks(150, () => { const c = A.chain(); assert.ok(c, 'one list'); alen.push(c.length); });
+  assert.equal(stored(headOf(A)), 0, 'spent');
+  assert.equal(settled(alen), 7, `three cells and four units make seven (${alen.slice(-20)})`);
+  console.log(`pipeline: both characters join; the snake regrows its stored length, steers, contracts a cell a beat (pausing for a held unit) and grows on apples`);
 }
 
 // --- (r) stalling and bunching ----------------------------------------------------------------------------
 // a straight snake of L cells moving east into a wall stalls; its tail
 // contracts a cell a beat while the head counts the beats into S
-async function bunch(L, seed, cells) {
+async function bunch(L, seed, cells, strict) {
   const S = await setup(seed, { snake: true });
   S.arena(); S.place(2, 22, 'me([none,none],0,0)');
   const path = cells || Array.from({ length: L }, (_, k) => [2 + k, 5]);
   const [hx, hy] = path[path.length - 1], [px, py] = path[path.length - 2];
   const d = hx > px ? 0 : hy > py ? 1 : hx < px ? 2 : 3, off = [[1, 0], [0, 1], [-1, 0], [0, -1]][d];
   S.put(hx + off[0], hy + off[1], 'fixed(wall)');
-  S.lay(path, `hd(moving,${d},0,none,dry)`);
+  S.lay(path);
   const seen = new Set(), sites = new Set();
   let k = 0;
-  for (; k < 60 * 60 && !headOf(S).startsWith('hd(lone,'); k++) {
-    S.game.tick(); assert.ok(!S.snake.removed, 'the snake lives'); seen.add(headOf(S).split(',')[0]); sites.add(S.snake.site);
+  for (; k < 60 * 60 && !headOf(S).startsWith('lh('); k++) {
+    S.game.tick(); assert.ok(!S.snake.removed, 'the snake lives'); seen.add(headOf(S).replace(/^(\w+\(\w+,\w+).*/, '$1')); sites.add(S.snake.site);
+    // lone exactly when the tail reaches the head: until then the snake is
+    // one list from a tail segment to a head with an in port
+    if (strict) { const c = S.chain(); assert.ok(c, 'one list'); assert.ok(headOf(S).startsWith('lh(') ? c.length === 1 : c.length >= 2, `lone exactly when the tail arrives (${headOf(S)}, ${c.length} cells)`); }
     if (k === 30) { S.game.keyDown('ArrowUp', S.sid); }
   }
   S.game.keyUp('ArrowUp', S.sid);
   return { S, k, seen, sites, head: headOf(S) };
 }
 {
-  const r = await bunch(10, 26);
-  assert.match(r.head, /^hd\(lone,0,\d+,none,dry\)$/, `the tail reached the head: ${r.head}`);
-  assert.ok(r.seen.has('hd(bunched'), 'it was bunched');
-  assert.equal(r.sites.size, 1, 'and did not move while bunched, arrows or no arrows');
+  const r = await bunch(10, 26, null, true);
+  assert.match(r.head, /^lh\(0,go,\d+,none\)$/, `the tail reached the head: ${r.head}`);
+  assert.ok(r.seen.has('hd(2,stall'), `it was stalled (${[...r.seen]})`);
+  assert.equal(r.sites.size, 1, 'and did not move while stalled, arrows or no arrows');
   const s10 = stored(r.head);
   assert.ok(s10 >= 8 && s10 <= 10, `ten cells stored as ${s10} units, one a beat`);
   assert.equal(snakeCells(r.S).length, 1, 'a single cell');
-  // the lone head moves off with the arrows, paying the units out
+  // the lone head moves off with the arrows and regrows
   r.S.shold('ArrowDown', () => r.S.snake.site !== r.S.at(11, 5), 30);
   const lens = [];
-  r.S.ticks(160, () => { const c = r.S.chain(); assert.ok(c, 'a chain again'); lens.push(c.length); });
-  assert.ok(headOf(r.S).startsWith('hd(moving,1,0,'), `moving south, all paid out (${headOf(r.S)})`);
-  const last = lens.slice(-10);      // once the tail has digested every fed cell
-  assert.ok(last.every(n => Math.abs(n - (s10 + 1)) <= 1) && last.includes(s10 + 1), `paid out to ${s10} + 1 cells (${last.join(' ')})`);
+  r.S.ticks(160, () => { const c = r.S.chain(); assert.ok(c, 'one list again'); lens.push(c.length); });
+  assert.ok(headOf(r.S).startsWith('hd(3,go,0,'), `moving south, all spent (${headOf(r.S)})`);
+  assert.equal(settled(lens), s10 + 1, `regrew to ${s10} + 1 cells (${lens.slice(-20)})`);
   // past 16 the count doubles: a snake of 40 stores 32 or 64 (usually 32),
   // and one of 150 stores 64, the most
   const zig = n => { const out = []; for (let k = 0; out.length < n; k++) { const y = 2 + 2 * Math.floor(k / 19), x = Math.floor(k / 19) % 2 ? 20 - (k % 19) : 2 + (k % 19); out.push([x, y]); if (k % 19 === 18 && out.length < n) out.push([x, y + 1]); } return out.slice(0, n); };
   const tally = {};
-  for (let t = 0; t < 6; t++) { const q = await bunch(40, 30 + t, zig(40)); assert.ok(q.head.startsWith('hd(lone,'), q.head); const v = stored(q.head); tally[v] = (tally[v] || 0) + 1; }
+  for (let t = 0; t < 6; t++) { const q = await bunch(40, 30 + t, zig(40)); assert.ok(q.head.startsWith('lh('), q.head); const v = stored(q.head); tally[v] = (tally[v] || 0) + 1; }
   assert.ok(Object.keys(tally).every(v => [16, 32, 64].includes(Number(v))), `forty cells store ${JSON.stringify(tally)}`);
   assert.ok((tally[32] || 0) >= 2, `forty cells usually store 32 (${JSON.stringify(tally)})`);
   const big = await bunch(150, 40, zig(150));
   assert.equal(stored(big.head), 64, `150 cells store 64 (${big.head})`);
-  console.log(`pipeline: a stalled snake bunches: 10 cells store ${s10}, 40 store ${JSON.stringify(tally)}, 150 store 64`);
+  console.log(`pipeline: a stalled snake bunches and is lone when its tail arrives: 10 cells store ${s10}, 40 store ${JSON.stringify(tally)}, 150 store 64`);
 }
 
 // --- (s) the snake's death, objects and tools ----------------------------------------------------------------
 {
   const S = await setup(41, { snake: true });
   S.arena(); S.place(2, 22, 'me([none,none],0,0)');
-  // into its own body: a head at (5,6) heading north, its body ahead
-  S.lay([[6, 6], [6, 5], [5, 5], [4, 5], [4, 6], [5, 6]], 'hd(moving,3,0,none,dry)');
-  S.ticks(30);
+  // into its own body: the head at (3,6) faces north, at its second segment
+  S.lay([[2, 5], [3, 5], [4, 5], [5, 5], [5, 6], [5, 7], [4, 7], [3, 7], [3, 6]]);
+  const watch = watchBonds(S);
+  S.ticks(30, watch);
   assert.ok(S.snake.removed, 'running into its own body kills the snake');
-  assert.equal(S.term(S.at(5, 6)), 'fixed(dead)');
-  S.ticks(60 * 3);
-  assert.equal(snakeCells(S).length, 0, 'and the tail contracts into the skull');
+  assert.equal(S.term(S.at(3, 6)), 'fixed(dead)');
+  S.ticks(60 * 2, watch);
+  assert.equal(snakeCells(S).length, 0, 'and the headless rest contracts from its tail until it is gone');
   const T = await setup(42, { snake: true });
   T.arena(); T.place(2, 22, 'me([none,none],0,0)');
-  T.put(10, 5, 'fixed(spikes)'); T.lay([[5, 5], [6, 5], [7, 5]], 'hd(moving,0,0,none,dry)');
+  T.put(10, 5, 'fixed(spikes)'); T.lay([[5, 5], [6, 5], [7, 5]]);
   T.ticks(60 * 2);
   assert.ok(T.snake.removed, 'spikes kill it');
   const U = await setup(43, { snake: true });
   U.arena(); U.place(2, 22, 'me([none,none],0,0)');
-  U.put(3, 5, 'm(0)'); U.placeSnake(7, 5, 'hd(lone,0,0,none,dry)');
+  U.put(3, 5, 'm(0)'); U.placeSnake(7, 5, 'lh(0,go,3,none)');
   U.ticks(60 * 4);
-  assert.ok(U.snake.removed, 'a flame that walks into the head kills it');
-  // a lone head steps onto an object to pick it up, throws it with t, and
-  // lights a wooden wall with a match
-  const V = await setup(44, { snake: true });
+  assert.ok(U.snake.removed, 'a flame kills it');
+  // a lone head with nothing stored dies on its next beat
+  const Z = await setup(56, { snake: true });
+  Z.arena(); Z.place(2, 22, 'me([none,none],0,0)');
+  Z.placeSnake(7, 5, 'lh(0,go,0,none)');
+  Z.ticks(20);
+  assert.ok(Z.snake.removed, 'a lone head with S = 0 dies');
+  assert.equal(Z.term(Z.at(7, 5)), 'fixed(dead)');
+  // a head steps onto an object to pick it up; holding it, it stalls at
+  // another, and bunches into a lone head holding the first
+  let V = await setup(44, { snake: true });
   V.arena(); V.place(2, 22, 'me([none,none],0,0)');
   V.put(6, 5, 'fixed(obj(match))'); V.put(7, 5, 'fixed(obj(wrench))'); V.put(9, 5, 'fixed(wood)');
-  V.placeSnake(5, 5, 'hd(lone,0,0,none,dry)');
-  V.shold('ArrowRight', () => V.snake.site === V.at(6, 5), 30);
-  assert.equal(headOf(V), 'hd(lone,0,0,match,dry)', 'it picked the match up');
-  V.shold('ArrowRight', () => false, 20);
-  assert.equal(V.snake.site, V.at(6, 5), 'holding a match, it cannot take the wrench');
-  V.put(7, 5, 'floor'); V.put(8, 5, 'floor');
-  V.shold('ArrowRight', () => V.snake.site === V.at(8, 5), 60);
+  V.lay([[1, 5], [2, 5], [3, 5], [4, 5], [5, 5]]);
+  for (let k = 0; k < 200 && !headOf(V).startsWith('lh('); k++) V.game.tick();
+  assert.match(headOf(V), /^lh\(0,go,[1-9]\d*,match\)$/, `it picked the match up and bunched (${headOf(V)})`);
+  assert.equal(V.snake.site, V.at(6, 5), 'holding a match, it could not take the wrench');
+  assert.equal(V.term(V.at(7, 5)), 'fixed(obj(wrench))');
+  // it lights a wooden wall with the match
+  V.put(7, 5, 'floor'); V.placeSnake(8, 5, 'lh(0,go,3,match)');
   for (let k = 0; k < 10 && V.term(V.at(9, 5)) === 'fixed(wood)' && headOf(V).includes('match'); k++) V.stap('u');
-  if (V.term(V.at(9, 5)) === 'fixed(wood)') { V.placeSnake(8, 5, 'hd(lone,0,0,match,dry)'); V.stap('u'); if (V.term(V.at(9, 5)) === 'fixed(wood)') { V.placeSnake(8, 5, 'hd(lone,0,0,match,dry)'); V.stap('u'); } }
+  if (V.term(V.at(9, 5)) === 'fixed(wood)') { V.placeSnake(8, 5, 'lh(0,go,3,match)'); V.stap('u'); if (V.term(V.at(9, 5)) === 'fixed(wood)') { V.placeSnake(8, 5, 'lh(0,go,3,match)'); V.stap('u'); } }
   assert.equal(V.term(V.at(9, 5)), 'fixed(fire(wood))', 'the snake lit the wooden wall');
-  assert.equal(headOf(V), 'hd(lone,0,0,none,dry)', 'using its match');
-  V.placeSnake(4, 12, 'hd(lone,0,0,key(red),dry)'); V.stap('t'); V.ticks(20);
+  assert.ok(V.snake.removed || headOf(V) === 'lh(0,go,3,none)', 'using its match');
+  // (next to the fire it lit, the head soon catches it, as any head beside
+  // a fire does; the rest goes on with a new snake)
+  V.ticks(120);
+  assert.ok(V.snake.removed, 'and the fire beside it killed the head');
+  V = await setup(57, { snake: true }); V.arena(); V.place(2, 22, 'me([none,none],0,0)');
+  V.placeSnake(4, 12, 'lh(0,go,3,key(red))'); V.stap('t'); V.ticks(20);
   assert.equal(V.term(V.at(7, 12)), 'fixed(obj(key(red)))', 'it throws its object');
-  // a puddle wets the head, which lays a wet segment
-  V.put(10, 14, 'puddle'); V.placeSnake(8, 14, 'hd(lone,0,4,none,dry)');
-  V.shold('ArrowRight', () => headOf(V).startsWith('hd(moving'), 30);
-  V.ticks(30);
-  const wet = snakeCells(V).filter(([i, t]) => t.includes('wet'));
-  assert.equal(wet.length, 1, `one wet segment (${wet.map(([i, t]) => t)})`);
-  assert.deepEqual(V.xy(wet[0][0]), [10, 14], 'where the puddle was');
+  // stepping into a puddle lays a wet segment, in the cell it steps from
+  V.put(10, 14, 'puddle'); V.placeSnake(8, 14, 'lh(0,go,4,none)');
+  V.shold('ArrowRight', () => headOf(V).startsWith('hd('), 30);
+  for (let k = 0; k < 40 && V.snake.site !== V.at(11, 14); k++) V.game.tick();
+  const wet = snakeCells(V).filter(([, t]) => t.includes('wet'));
+  assert.equal(wet.length, 1, `one wet segment (${wet.map(([, t]) => t)})`);
+  assert.deepEqual(V.xy(wet[0][0]), [9, 14], 'laid by the step into the puddle');
   // a lone head's pick-axe fails 2 times in 10: kept, the head fumbling
   let fails = 0;
   for (let t = 0; t < 60; t++) {
-    V.put(12, 18, 'fixed(wall)'); V.placeSnake(11, 18, 'hd(lone,0,0,pickaxe,dry)'); V.stap('u'); V.ticks(20);
-    if (V.term(V.at(12, 18)) === 'fixed(wall)') { fails++; assert.equal(headOf(V), 'hd(lone,0,0,pickaxe,dry)', 'kept'); }
-    else assert.equal(headOf(V), 'hd(lone,0,0,none,dry)', 'used up');
+    V.put(12, 18, 'fixed(wall)'); V.placeSnake(11, 18, 'lh(0,go,3,pickaxe)'); V.stap('u'); V.ticks(20);
+    if (V.term(V.at(12, 18)) === 'fixed(wall)') { fails++; assert.equal(headOf(V), 'lh(0,go,3,pickaxe)', 'kept'); }
+    else assert.equal(headOf(V), 'lh(0,go,3,none)', 'used up');
   }
   assert.ok(fails >= 3 && fails <= 24, `the snake's pick-axe failed ${fails} times in 60`);
-  console.log('pipeline: the snake dies on its body, spikes and flames; it picks up, throws and uses objects; puddles wet it');
+  console.log('pipeline: the snake dies on its body, spikes, flames and an empty store; it picks up, throws and uses objects; puddles lay wet segments');
 }
 
-// --- (t) the lone head in a pipe, and the release ----------------------------------------------------------
+// --- (t) the lone head in a pipe, and regrowth ----------------------------------------------------------
 {
   const S = await setup(45, { snake: true });
   S.arena(); S.place(2, 22, 'me([none,none],0,0)');
   for (let x = 9; x <= 13; x++) S.put(x, 5, 'pipe(h)');
   // a moving snake of six cannot enter: the pipe stalls it, and it bunches
-  S.lay([[3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5]], 'hd(moving,0,0,match,dry)');
+  S.lay([[3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5]], { O: 'match' });
   let k = 0;
-  for (; k < 600 && !headOf(S).startsWith('hd(lone,'); k++) { S.game.tick(); assert.equal(S.snake.site, S.at(8, 5), 'the head stays outside the pipe'); }
+  for (; k < 600 && !headOf(S).startsWith('lh('); k++) { S.game.tick(); assert.equal(S.snake.site, S.at(8, 5), 'the head stays outside the pipe'); }
   const z = stored(headOf(S));
   assert.ok(z >= 4 && z <= 6, `lone, holding ${z} units`);
   // the lone head goes in, rides the pipe as one cell, and comes out at the
@@ -794,110 +905,97 @@ async function bunch(L, seed, cells) {
   const path = [];
   for (k = 0; k < 300 && headOf(S).startsWith('ph('); k++) { S.game.tick(); const x = S.xy(S.snake.site)[0]; if (path[path.length - 1] !== x) path.push(x); }
   assert.deepEqual(path, [9, 10, 11, 12, 13, 14], `along the pipe and out (${path})`);
-  assert.equal(headOf(S), `hd(lone,0,${z},match,dry)`, 'out on the floor, lone, with its units and its match');
+  assert.equal(headOf(S), `lh(0,go,${z},match)`, 'out on the floor, lone, with its units and its match');
   for (let x = 9; x <= 13; x++) assert.equal(S.term(S.at(x, 5)), 'pipe(h)', 'the pipe is whole again');
   assert.equal(snakeCells(S).length, 1, 'and nothing else of the snake is left behind');
   S.ticks(60);
   assert.equal(S.snake.site, S.at(14, 5), 'it waits for an arrow');
-  // the release: it moves off, laying its tail, and pays the units out
+  // it moves off, laying its tail, and regrows
   S.shold('ArrowDown', () => S.snake.site !== S.at(14, 5), 30);
-  assert.equal(S.term(S.at(14, 5)), 'sn(tail(1,0,dry))', 'the cell it left is the tail');
+  assert.equal(S.term(S.at(14, 5)), 'sn(null,1,0,dry)', 'the cell it left is the tail');
   const lens = [];
-  S.ticks(150, () => { const c = S.chain(); assert.ok(c, 'the pointers lead to the head'); lens.push(c.length); });
-  const last = lens.slice(-10);
-  assert.ok(last.every(n => Math.abs(n - (z + 1)) <= 1) && last.includes(z + 1), `paid out to ${z} + 1 cells (${last.join(' ')})`);
+  S.ticks(150, () => { const c = S.chain(); assert.ok(c, 'one list from the tail to the head'); lens.push(c.length); });
+  assert.equal(settled(lens), z + 1, `regrew to ${z} + 1 cells (${lens.slice(-20)})`);
   // through a junction, and killed by spikes at a pipe's end
   const T = await setup(46, { snake: true });
   T.arena(); T.place(2, 22, 'me([none,none],0,0)');
   T.put(6, 9, 'pipe(h)'); T.put(7, 9, 'pipe(j)'); T.put(7, 10, 'pipe(v)'); T.put(7, 11, 'pipe(v)'); T.put(7, 8, 'fixed(wall)'); T.put(8, 9, 'fixed(wall)');
-  T.placeSnake(5, 9, 'hd(lone,0,2,none,dry)');
+  T.placeSnake(5, 9, 'lh(0,go,2,none)');
   T.shold('ArrowRight', () => headOf(T).startsWith('ph('), 30);
   for (k = 0; k < 300 && headOf(T).startsWith('ph('); k++) T.game.tick();
   assert.deepEqual(T.xy(T.snake.site), [7, 12], 'the junction turned it south and let it out below');
-  assert.equal(headOf(T), 'hd(lone,1,2,none,dry)', 'lone, heading south');
+  assert.equal(headOf(T), 'lh(1,go,2,none)', 'lone, heading south');
   T.put(7, 13, 'floor'); T.put(7, 12, 'floor');
-  T.put(10, 15, 'pipe(h)'); T.put(11, 15, 'fixed(spikes)'); T.placeSnake(9, 15, 'hd(lone,0,2,none,dry)');
+  T.put(10, 15, 'pipe(h)'); T.put(11, 15, 'fixed(spikes)'); T.placeSnake(9, 15, 'lh(0,go,2,none)');
   T.shold('ArrowRight', () => T.snake.removed || headOf(T).startsWith('ph('), 30);
   T.ticks(60);
   assert.ok(T.snake.removed, 'spikes at the end of a pipe kill the head in it');
-  console.log(`pipeline: only a lone head enters a pipe; it rides it and comes out with its ${z} units, which it pays out again`);
+  console.log(`pipeline: only a lone head enters a pipe; it rides it and comes out with its ${z} units, and regrows`);
 }
 
-// --- (u) burning snakes and wet firebreaks -------------------------------------------------------------
-// a snake of eight along row 5, its head bunched against a wall at (11,5);
-// its tail set burning
-async function fuse(seed, wetAt) {
-  const S = await setup(seed, { snake: true });
-  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
-  S.put(11, 5, 'fixed(wall)');
-  S.lay([[3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [10, 5]], 'hd(bunched,0,0,none,dry)');
-  if (wetAt) S.put(wetAt, 5, 'sn(body(0,wet,plain))');
-  S.put(3, 5, 'sn(burning(0))');
-  const fire = () => { for (let x = 3; x <= 10; x++) if (S.term(S.at(x, 5)) === 'sn(burning(0))') return x; return null; };
-  const moves = [];
-  let last = 3;
-  for (let k = 0; k < 60 * 4; k++) {
-    S.game.tick();
-    const x = fire();
-    if (x !== null && x !== last) { moves.push([x, k]); last = x; }
-  }
-  return { S, moves };
-}
+// --- (u) fire splits the chain; wet segments stop it --------------------------------------------------------
 {
-  const { S, moves } = await fuse(47);
-  assert.deepEqual(moves.map(([x]) => x), [4, 5, 6, 7, 8, 9], `the fire runs along the body toward the head (${moves.map(([x]) => x)})`);
-  const gaps = moves.slice(1).map(([, k], j) => k - moves[j][1]);
-  assert.ok(gaps.every(g => g >= 9 && g <= 12), `a segment a beat, 10 ticks each (${gaps})`);
-  assert.ok(S.snake.removed, 'reaching the head it kills the snake');
-  assert.equal(S.term(S.at(10, 5)), 'fixed(dead)');
-  for (let x = 3; x <= 9; x++) assert.equal(S.term(S.at(x, 5)), 'floor', 'the burnt body is ash, then floor');
-  // a wet segment stops the fire, and is the tail of what is left
-  const w = await fuse(48, 6);
-  assert.deepEqual(w.moves.map(([x]) => x), [4, 5], `the fire stops at the wet segment (${w.moves.map(([x]) => x)})`);
-  assert.ok(!w.S.snake.removed, 'the snake lives');
-  assert.ok(w.S.chain(), 'its pointers still lead from the tail to the head');
-  for (let x = 3; x <= 5; x++) assert.equal(w.S.term(w.S.at(x, 5)), 'floor', 'the burnt part is gone');
-  // (the wet segment was the tail, dry, and the bunched head took it in)
-  assert.match(headOf(w.S), /^hd\(lone,0,\d,none,dry\)$/, `the tail went on into the head (${headOf(w.S)})`);
-  // a flame walks into a two-cell snake's tail, which burns, and the fire
-  // reaches the head (held still by an arrow into a wall); a wet head
-  // survives as a lone head
-  for (const [seed, wet] of [[49, 'dry'], [50, 'wet']]) {
+  // a snake of ten moving east along row 9, a fire under its segment at
+  // (6,9): the segment catches, and the chain splits there
+  const S = await setup(47, { snake: true });
+  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+  S.put(6, 10, 'fixed(fire(wood))');
+  S.lay(Array.from({ length: 10 }, (_, k) => [2 + k, 9]));
+  const watch = watchBonds(S);
+  let k = 0;
+  for (; k < 60 && S.term(S.at(6, 9)) !== 'fixed(fire(snake))'; k++) { S.game.tick(); watch(); }
+  assert.equal(S.term(S.at(6, 9)), 'fixed(fire(snake))', `the burning neighbor set the segment alight (tick ${k})`);
+  S.ticks(2, watch);
+  let ps = S.pieces();
+  const headed = ps.find(p => p.headed), headless = ps.filter(p => !p.headed);
+  assert.ok(headed && S.xy(headed.cells[0])[0] >= 7, `the part toward the head has a tail of its own (${S.xy(headed.cells[0])})`);
+  assert.equal(S.piece(headed.cells[0]).in, null, 'whose in port let go');
+  assert.equal(headless.length, 1, 'and the part behind is a headless piece');
+  const front = S.piece(headless[0].cells[headless[0].cells.length - 1]);
+  assert.equal(front.out, null, 'whose front let go of the fire');
+  const n0 = headed.cells.length, x0 = S.xy(S.snake.site)[0];
+  S.ticks(30, watch);
+  assert.ok(!S.snake.removed && S.xy(S.snake.site)[0] >= x0 + 2, 'the head goes on');
+  assert.equal(S.chain() ? S.chain().length : S.pieces().find(p => p.headed).cells.length, n0, `the part with the head keeps its ${n0} cells`);
+  S.ticks(150, watch);
+  ps = S.pieces();
+  assert.ok(ps.length === 1 && ps[0].headed, `the headless piece contracted and burned away (${ps.length} pieces)`);
+  for (let x = 2; x <= 6; x++) assert.ok(['floor', 'fixed(fire(snake))'].includes(S.term(S.at(x, 9))), `nothing of it left at ${x},9 (${S.term(S.at(x, 9))})`);
+  // a wet segment stops the fire: a snake of sixteen along row 5, set alight
+  // at (12,5); the headless part burns back toward its tail, through (11,5)
+  // and (10,5), unless (10,5) is wet
+  const burnBack = async (seed, wet) => {
     const T = await setup(seed, { snake: true });
     T.arena(); T.place(2, 22, 'me([none,none],0,0)');
-    T.put(10, 8, 'fixed(wall)'); T.put(10, 10, 'fixed(wall)');
-    T.lay([[9, 9], [10, 9]], `hd(moving,0,0,none,${wet})`);
-    T.put(11, 9, 'fixed(wall)');
-    T.put(6, 9, 'm(0)');
-    T.game.keyDown('ArrowUp', T.sid);
-    let burnt = false;
-    for (let k = 0; k < 60 * 6 && !T.snake.removed && !headOf(T).startsWith('hd(lone'); k++) { T.game.tick(); if (T.term(T.at(9, 9)) === 'sn(burning(0))') burnt = true; }
-    T.game.keyUp('ArrowUp', T.sid);
-    assert.ok(burnt, 'the flame set the tail burning');
-    if (wet === 'dry') assert.ok(T.snake.removed, 'and the fire killed the head');
-    else assert.equal(headOf(T), 'hd(lone,0,0,none,dry)', 'a wet head survives, lone and dry');
-  }
-  // a burning segment lights a wooden wall beside it; a full bucket puts a
-  // burning segment out, and it is the tail
-  const U = await setup(51, { snake: true });
+    T.lay(Array.from({ length: 16 }, (_, k) => [2 + k, 5]), { wet: wet ? { 8: true } : {} });
+    T.put(12, 5, 'fixed(fire(snake))');
+    const w = watchBonds(T), burnt = new Set();
+    T.ticks(150, () => { w(); for (let x = 2; x <= 11; x++) if (T.term(T.at(x, 5)) === 'fixed(fire(snake))') burnt.add(x); });
+    return { T, burnt };
+  };
+  const dry = await burnBack(48, false), wet = await burnBack(49, true);
+  assert.ok(dry.burnt.has(11) && dry.burnt.has(10), `dry, the fire runs back through 11 and 10 (${[...dry.burnt]})`);
+  assert.ok(!wet.burnt.has(10) && [...wet.burnt].every(x => x > 10), `wet, it stops at 10 (${[...wet.burnt]})`);
+  assert.ok(!wet.T.snake.removed, 'the snake lives');
+  // a lone head next to a fire catches it and dies
+  const U = await setup(50, { snake: true });
   U.arena(); U.place(2, 22, 'me([none,none],0,0)');
-  U.put(11, 5, 'fixed(wall)'); U.put(5, 4, 'fixed(wood)');
-  U.lay([[3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [10, 5]], 'hd(bunched,0,0,none,dry)');
-  U.put(3, 5, 'sn(burning(0))');
+  U.placeSnake(10, 15, 'lh(0,go,3,none)'); U.put(10, 16, 'fixed(fire(wood))');
+  U.ticks(120);
+  assert.ok(U.snake.removed, 'a lone head next to a fire dies');
+  // a burning segment lights a wooden wall beside it; a full bucket puts
+  // it out, leaving floor
+  const V = await setup(51, { snake: true });
+  V.arena(); V.place(5, 7, 'me([water,none],0,3)');
+  V.put(5, 5, 'fixed(fire(snake))'); V.put(5, 4, 'fixed(wood)');
   let lit = false;
-  for (let k = 0; k < 60 * 3 && !lit; k++) { U.game.tick(); lit = U.term(U.at(5, 4)) === 'fixed(fire(wood))'; }
-  assert.ok(lit, 'the burning snake lit the wooden wall');
-  const V = await setup(52, { snake: true });
-  V.arena(); V.place(5, 6, 'me([water,none],0,3)');
-  V.put(11, 5, 'fixed(wall)');
-  V.lay([[3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [10, 5]], 'hd(bunched,0,0,none,dry)');
-  V.ticks(30);                                              // the runner's clock runs down
-  V.put(5, 5, 'sn(burning(0))'); V.put(3, 5, 'floor'); V.put(4, 5, 'floor');
+  for (k = 0; k < 60 * 3 && !lit; k++) { V.game.tick(); lit = V.term(V.at(5, 4)) === 'fixed(fire(wood))'; }
+  assert.ok(lit, 'the burning segment lit the wooden wall');
+  V.put(5, 6, 'fixed(fire(snake))'); V.ticks(30);
   V.game.keyDown('u', V.id); V.game.tick(); V.game.keyUp('u', V.id); V.game.tick();
   assert.equal(V.term(V.me.site), 'me([bucket,none],0,3)', 'the runner emptied its bucket');
-  assert.equal(V.term(V.at(5, 5)), 'sn(tail(0,0,dry))', 'on the burning segment, now the tail');
-  assert.ok(!V.snake.removed && V.chain(), 'the snake lives, its pointers whole');
-  console.log(`pipeline: a snake burns from the tail toward the head, a segment a beat; a wet segment stops the fire; a wet head survives`);
+  assert.equal(V.term(V.at(5, 6)), 'floor', 'on the burning segment, which is floor');
+  console.log(`pipeline: fire splits the snake (the head's part goes on, the rest contracts and burns); a wet segment stops it; fire kills a lone head`);
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

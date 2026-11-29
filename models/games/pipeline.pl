@@ -243,6 +243,7 @@ snake_beat(R) :- snake_pace(P), R is 100 * P.
 bunch_n(4).                                 % stored length counts one a beat up to 2^4 = 16,
 bunch_k(2).                                 % then doubles twice, to 2^6 = 64
 start_length(3).                            % what a new snake has stored
+apple_units(4).                             % what an apple adds to the stored length
 
 % pushing: masses, and the floor's friction
 pushable(barrel). pushable(crate). pushable(block).
@@ -272,14 +273,15 @@ cell(me(I, P, F)) :- inventory(I), pushes(P), direction(F).
 cell(wait(I, P, D)) :- inventory(I), potion_pushes(K), between(1, K, P), direction(D).
 cell(fumble(I, P, F)) :- inventory(I), pushes(P), direction(F).
 cell(pp(S, T, I, D)) :- traversal(S, T), inventory(I), direction(D).
-cell(hd(M, D, S, O, W)) :- gait(M), direction(D), stored(S), slot(O), wetness(W).   % the snake's head
-cell(sn(B)) :- segment_state(B).                       % the rest of a snake
+cell(hd(I, M, S, O)) :- direction(I), tied_mode(M), stored(S), slot(O).   % the snake's head
+cell(lh(F, M, S, O)) :- direction(F), lone_mode(M), stored(S), slot(O).   % a lone head
+cell(sn(I, O, L, W)) :- port(I), port(O), between(0, 1, L), wetness(W).   % a segment of a snake
 cell(ph(S, T, Z, O, D)) :- traversal(S, T), stored(Z), slot(O), direction(D).   % a lone head in a pipe
 
 fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
-fixture(dead). fixture(bars). fixture(wood). fixture(drain). fixture(ash).
+fixture(dead). fixture(bars). fixture(wood). fixture(drain). fixture(apple).
 fixture(K) :- pushable(K).
-fixture(fire(K)) :- flammable(K).                      % a burning fixture
+fixture(fire(K)) :- burns(K).                          % a burning fixture or snake segment
 fixture(obj(O)) :- object(O).                          % an object lying on the floor
 fixture(door(C)) :- key_color(C).
 fixture(wire(D, S)) :- direction(D), pulse(S).
@@ -291,12 +293,15 @@ traversal(j, entered). traversal(j, left_tried). traversal(j, both_tried).
 pulse(off). pulse(on).
 phase(armed). phase(seen). phase(spent).
 pushes(P) :- potion_pushes(K), between(0, K, P).
-gait(moving). gait(bunched). gait(lone). gait(fumbled).
 wetness(dry). wetness(wet).
-segment_state(body(D, W, M)) :- direction(D), wetness(W), meal(M).
-segment_state(tail(D, N, W)) :- direction(D), between(0, 1, N), wetness(W).
-segment_state(burning(D)) :- direction(D).
-meal(plain). meal(fed).
+% a head with a body behind it goes or is stalled; a lone head goes or
+% fumbles
+tied_mode(go). tied_mode(stall).
+lone_mode(go). lone_mode(fumble).
+port(null).
+port(D) :- direction(D).
+tied(D) :- direction(D).                    % a port that holds a bond
+facing(I, F) :- back(F, I).                 % a head faces away from its in port
 % the snake's stored length: 0 to 2^N one at a time, then 2^(N+1) to
 % 2^(N+K) by doubling
 stored(S) :- linear_top(L), between(0, L, S).
@@ -324,10 +329,18 @@ split_last([X, Y|T], [X|F], L) :- split_last([Y|T], F, L).
 take(O, [O|T], I) :- snoc(T, none, I).
 take(O, [X|T], [X|I]) :- X \== O, take(O, T, I).
 
+% the snake's bonds: every segment's in port points at the segment behind
+% it (toward the tail) and its out port at the one ahead (toward the head);
+% the head has only an in port, and a lone head none
+bond_dir(b, sn(I, _, _, _), I, in).
+bond_dir(b, sn(_, O, _, _), O, out).
+bond_dir(b, hd(I, _, _, _), I, in).
+bond_type(b, snake).
+
 % kinds of neighbor, by pattern (see "fixtures" above)
 harmless(imp(_, _)). harmless(fly(_, _, _)).           % moving, but not a flame
 harmless(me(_, _, _)). harmless(wait(_, _, _)). harmless(fumble(_, _, _)). harmless(pp(_, _, _, _)).
-harmless(hd(_, _, _, _, _)). harmless(sn(_)). harmless(ph(_, _, _, _, _)).
+harmless(hd(_, _, _, _)). harmless(lh(_, _, _, _)). harmless(sn(_, _, _, _)). harmless(ph(_, _, _, _, _)).
 lethal(fixed(spikes)). lethal(fixed(fire(_))). lethal(m(_)).   % what kills the player who walks in
 
 % --- directions ---------------------------------------------------------------
@@ -363,7 +376,7 @@ me(I, 0, F) + fixed(K) => me(I, 0, D) + fixed(K) @ R :- dir(D), F \== D, pushabl
 me(I, P, F) + fixed(K) => me(I, P, D) + fixed(K) @ R :- dir(D), F \== D, solid(K), arrow(D, R).
 me(I, P, F) + X => me(I, P, D) + X @ R :- dir(D), F \== D, harmless(X), arrow(D, R).
 solid(wall). solid(rock). solid(dead). solid(bars). solid(obj(_)). solid(wire(_, _)). solid(eye(_, _, _)).
-solid(wood). solid(drain). solid(ash).
+solid(wood). solid(drain). solid(apple).
 
 lose_pushes(P) :- ( P > 0 -> N is -P, gain(strength, N) ; true ).
 
@@ -401,20 +414,20 @@ in_hand(L, T, [L|T]) :- object(L).
 % used up). A wrench turns a straight pipe, a pick-axe breaks a wall, a full
 % bucket puts out a flame or a fire and is then empty, an empty bucket fills
 % from a puddle or a drain, and a match lights a flammable fixture, or a
-% flame heading F on bare floor. A full bucket also puts out a burning
-% snake segment, which is then the snake's tail.
+% flame heading F on bare floor. A burning snake segment put out is floor.
 works(wrench, _, pipe(h), pipe(v), none).
 works(wrench, _, pipe(v), pipe(h), none).
 works(pickaxe, _, fixed(wall), floor, none).
 works(pickaxe, _, fixed(wood), floor, none).
 works(water, _, m(D), floor, bucket) :- direction(D).
-works(water, _, fixed(fire(K)), fixed(K), bucket) :- flammable(K).
+works(water, _, fixed(fire(K)), Y, bucket) :- doused(K, Y).
 works(bucket, _, puddle, floor, water).
 works(bucket, _, fixed(drain), fixed(drain), water).
 works(match, _, fixed(K), fixed(fire(K)), none) :- flammable(K).
 works(match, F, floor, m(F), none) :- direction(F).
-works(water, _, sn(burning(D)), sn(tail(D, 0, dry)), bucket) :- direction(D).
 acts_on(O, X) :- works(O, _, X, _, _).
+doused(K, fixed(K)) :- flammable(K).
+doused(snake, floor).
 
 % --- pushing --------------------------------------------------------------------
 
@@ -433,16 +446,16 @@ imp(K, D) + X => fixed(K) + X @ R :- dir(D), pushable(K), halts(X), fast(R).
 % at most all of it, less the friction
 passes(K, J, Q) :- mass(K, M1), mass(J, M2), friction(Mu), Q is min(1, 2 * M1 / (M1 + M2)) * (1 - Mu).
 immovable(wall). immovable(rock). immovable(gem). immovable(spikes). immovable(dead).
-immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(ash).
+immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(apple).
 immovable(door(_)). immovable(wire(_, _)). immovable(eye(_, _, _)).
 halts(pipe(_)). halts(imp(_, _)). halts(m(_)). halts(fly(_, _, _)).
 halts(me(_, _, _)). halts(wait(_, _, _)). halts(fumble(_, _, _)). halts(pp(_, _, _, _)).
-halts(hd(_, _, _, _, _)). halts(sn(_)). halts(ph(_, _, _, _, _)).
+halts(hd(_, _, _, _)). halts(lh(_, _, _, _)). halts(sn(_, _, _, _)). halts(ph(_, _, _, _, _)).
 wait(I, P, D) + floor => floor + me(I, P1, D) @ R :- dir(D), P1 is P - 1, swap, gain(strength, -1), fast(R).
 wait(I, P, D) + X => me(I, P, D) + X @ R :- dir(D), stays(X), fast(R).
 stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)). stays(puddle).   % occupied, but no impulse
 stays(me(_, _, _)). stays(wait(_, _, _)). stays(fumble(_, _, _)). stays(pp(_, _, _, _)).
-stays(hd(_, _, _, _, _)). stays(sn(_)). stays(ph(_, _, _, _, _)).
+stays(hd(_, _, _, _)). stays(lh(_, _, _, _)). stays(sn(_, _, _, _)). stays(ph(_, _, _, _, _)).
 
 % --- thrown objects -------------------------------------------------------------
 
@@ -467,12 +480,12 @@ straight(h). straight(v).
 % its object. Their rules are the same, written once for each.
 % out(L, D, X, C): carrying L, a rider heading D leaves the pipe into X
 % (floor, a puddle or a gem) as C: the runner on foot with no pushes, or a
-% lone head, wet from a puddle
-out(runner(I), D, X, me(I, 0, D)) :- landing(X, _).
-out(snake(Z, O), D, X, hd(lone, D, Z, O, W)) :- landing(X, W).
-landing(floor, dry).
-landing(puddle, wet).
-landing(fixed(gem), dry) :- gain(gems, 1).
+% lone head
+out(runner(I), D, X, me(I, 0, D)) :- landing(X).
+out(snake(Z, O), D, X, lh(D, go, Z, O)) :- landing(X).
+landing(floor).
+landing(puddle).
+landing(fixed(gem)) :- gain(gems, 1).
 
 % a straight segment: on into any segment, out onto floor, a puddle or a
 % gem, killed by spikes, a flame or a fire, else bounce
@@ -509,7 +522,7 @@ closed(floor, _). closed(puddle, _). closed(fixed(_), _).
 closed(pipe(Q), D) :- direction(D), segment(Q), \+ aligned(Q, D).
 closed(imp(_, _), _). closed(m(_), _). closed(fly(_, _, _), _).
 closed(me(_, _, _), _). closed(wait(_, _, _), _). closed(fumble(_, _, _), _). closed(pp(_, _, _, _), _).
-closed(hd(_, _, _, _, _), _). closed(sn(_), _). closed(ph(_, _, _, _, _), _).
+closed(hd(_, _, _, _), _). closed(lh(_, _, _, _), _). closed(sn(_, _, _, _), _). closed(ph(_, _, _, _, _), _).
 
 % --- flames ---------------------------------------------------------------------
 
@@ -519,37 +532,50 @@ m(D) + floor => floor + m(D) @ R :- dir(D), flame_beat(R).
 m(D) + puddle => floor + floor @ R :- dir(D), flame_beat(R).
 m(D) + X => m(D) + fixed(dead) @ R :- dir(D), prey(X), remove(target), flame_beat(R).
 m(D) + X => m(L) + X @ R :- dir(D), blocks_flame(X), left(D, L), flame_beat(R).
-prey(me(_, _, _)). prey(wait(_, _, _)). prey(fumble(_, _, _)). prey(hd(_, _, _, _, _)).
+prey(me(_, _, _)). prey(wait(_, _, _)). prey(fumble(_, _, _)). prey(hd(_, _, _, _)). prey(lh(_, _, _, _)).
 blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(imp(_, _)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _)).
-blocks_flame(sn(B)) :- fireproof(B). blocks_flame(ph(_, _, _, _, _)).
-fireproof(body(_, _, _)). fireproof(burning(_)).
+blocks_flame(sn(_, _, _, _)). blocks_flame(ph(_, _, _, _, _)).
 
 % --- the snake --------------------------------------------------------------------
 
-% The head is hd(Gait, D, S, O, W): heading D, stored length S, the object
-% O it carries (or none) and W, wet while it stands in a puddle. A moving
-% head steps forward every beat; a side arrow turns it and steps it that
-% way, as in snake.pl. Each step leaves a body cell pointing at the cell it
-% moved into, wet if the head was. While S > 0 the step pays a unit out:
-% the body cell is fed, which the tail digests by skipping a beat, so the
-% snake grows by one.
+% The snake is a polymer, a chain of segments sn(In, Out, L, W) ending in a
+% head hd(In, Mode, S, O), joined by the bonds of the pair b. The head
+% steps into the cell ahead and the cell it leaves becomes a segment, its in
+% port the head's and its out port the step's direction; the head's in port
+% points back at it. The tail, the segment whose in port is null, contracts
+% a cell a beat: it empties its cell and the next segment's in port goes
+% null, so that segment is the tail, or the head is lone, lh(Face, Mode, S,
+% O), with no port at all. Head extending and tail contracting are the
+% slithering-snake move (reptation).
+%
+% A step with stored length S > 0 lays a segment with L = 1 and takes a
+% unit from S. A tail with L = 1 spends its beat dropping to L = 0, so each
+% such segment holds the tail back a beat and the snake grows a cell. In
+% the doubling range S halves with chance 2/S a step instead, so the units
+% laid average S.
 
-% enter(X, O, O2, W2): a head holding O steps into X and holds O2, wet or
-% dry: floor, a puddle, a gem (scored), an object (picked up by an empty
-% head) or a door (opened by its key, used up)
-enter(floor, O, O, dry).
-enter(puddle, O, O, wet).
-enter(fixed(gem), O, O, dry) :- gain(gems, 1).
-enter(fixed(obj(P)), none, P, dry) :- object(P).
-enter(fixed(door(C)), key(C), none, dry).
+% enter(X, O, O2, W, A): a head holding O steps into X and holds O2, the
+% segment it lays wet or dry, and eats A units: floor, a puddle (which wets
+% the segment laid as the head steps in), a gem (scored), an apple, an
+% object (picked up by an empty head) or a door (opened by its key, used up)
+enter(floor, O, O, dry, 0).
+enter(puddle, O, O, wet, 0).
+enter(fixed(gem), O, O, dry, 0) :- gain(gems, 1).
+enter(fixed(apple), O, O, dry, A) :- apple_units(A).
+enter(fixed(obj(P)), none, P, dry, 0) :- object(P).
+enter(fixed(door(C)), key(C), none, dry, 0).
 
-% payout(S, S2, Meal, Q): a step pays out one unit of the stored length S,
-% leaving S2, with chance Q; in the doubling range S halves with chance 2/S
-% a unit, so the units paid out average S
-payout(0, 0, plain, 1).
-payout(S, S1, fed, 1) :- linear_top(L), between(1, L, S), S1 is S - 1.
-payout(S, H, fed, Q) :- doubled(S), H is S // 2, Q is 2 / S.
-payout(S, S, fed, Q) :- doubled(S), Q is 1 - 2 / S.
+% eat(A, S, S2): A units added to S, at most 2^N; past it nothing is added
+eat(0, S, S).
+eat(A, S, S2) :- A > 0, linear_top(L), S =< L, S2 is min(L, S + A).
+eat(A, S, S) :- A > 0, doubled(S).
+
+% payout(S, S2, L, Q): a step lays a segment holding L, leaving S2 of the
+% stored length S, with chance Q
+payout(0, 0, 0, 1).
+payout(S, S1, 1, 1) :- linear_top(T), between(1, T, S), S1 is S - 1.
+payout(S, H, 1, Q) :- doubled(S), H is S // 2, Q is 2 / S.
+payout(S, S, 1, Q) :- doubled(S), Q is 1 - 2 / S.
 
 % the rates: ahead/3 steps forward, held back while a side arrow is held;
 % steer/3 follows an arrow
@@ -559,24 +585,26 @@ ahead(H, Q, R) :- snake_beat(B), is_next_dir(H, A), is_next_dir(C, H),
     key_dir(KA, A), key(KA, GA), key_dir(KC, C), key(KC, GC), BQ is B * Q, R = BQ * (1 - GA) * (1 - GC).
 steer(D, Q, R) :- snake_beat(B), key_dir(K, D), key(K, G), BQ is B * Q, R = BQ * G.
 
-hd(moving, H, S, O, W) + X => sn(body(H, W, M)) + hd(moving, H, S2, O2, W2) @ R :-
-    dir(H), enter(X, O, O2, W2), payout(S, S2, M, Q), swap, ahead(H, Q, R).
-hd(moving, H, S, O, W) + X => sn(body(D, W, M)) + hd(moving, D, S2, O2, W2) @ R :-
-    dir(D), side(H, D), enter(X, O, O2, W2), payout(S, S2, M, Q), swap, steer(D, Q, R).
+% A head with a body behind it, hd(In, Mode, S, O), faces away from its in
+% port. It steps forward every beat; a side arrow turns it and steps it
+% that way, as in snake.pl.
+hd(I, go, S, O) + X => sn(I, H, L, W) + hd(B, go, S3, O2) @ R :-
+    facing(I, H), dir(H), enter(X, O, O2, W, A), payout(S, S2, L, Q), eat(A, S2, S3), back(H, B), swap, ahead(H, Q, R).
+hd(I, go, S, O) + X => sn(I, D, L, W) + hd(B, go, S3, O2) @ R :-
+    facing(I, H), dir(D), side(H, D), enter(X, O, O2, W, A), payout(S, S2, L, Q), eat(A, S2, S3), back(D, B), swap, steer(D, Q, R).
 % its own body, another snake, spikes, a flame or a fire kill it
-hd(moving, H, _, _, _) + X => fixed(dead) + X @ R :- dir(H), kills_snake(X), remove(source), ahead(H, 1, R).
-hd(moving, H, _, _, _) + X => fixed(dead) + X @ R :- dir(D), side(H, D), kills_snake(X), remove(source), steer(D, 1, R).
-kills_snake(sn(_)). kills_snake(hd(_, _, _, _, _)).
+hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(H), kills_snake(X), remove(source), ahead(H, 1, R).
+hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), kills_snake(X), remove(source), steer(D, 1, R).
+kills_snake(sn(_, _, _, _)). kills_snake(hd(_, _, _, _)). kills_snake(lh(_, _, _, _)).
 kills_snake(fixed(spikes)). kills_snake(fixed(fire(_))). kills_snake(m(_)).
 
-% Anything else ahead stalls it: the head is bunched and cannot move until
-% the tail has contracted into it. The tail keeps contracting a cell a
-% beat, and the head counts the beats into S: one a beat up to 2^N, then
-% doubling at 1/(S - 1) of the beat rate (S beats on average, the clock's
-% delay included), up to 2^(N+K).
-hd(moving, H, S, O, W) + X => hd(bunched, H, S, O, W) + X @ R :- dir(H), stalls(X, O), ahead(H, 1, R).
-hd(bunched, H, S, O, W) + X => hd(bunched, H, S1, O, W) + X @ R :- dir(H), linear_top(L), S < L, S1 is S + 1, snake_beat(R).
-hd(bunched, H, S, O, W) + X => hd(bunched, H, S2, O, W) + X @ R :- dir(H), doubled(S2), S is S2 // 2, snake_pace(P), R is P / (S - 1).
+% Anything else ahead stalls it. A stalled head stays put while the tail
+% contracts a cell a beat, and counts the beats into S: one a beat up to
+% 2^N, then doubling at 1/(S - 1) of the beat rate (S beats on average, the
+% clock's delay included), up to 2^(N+K).
+hd(I, go, S, O) + X => hd(I, stall, S, O) + X @ R :- facing(I, H), dir(H), stalls(X, O), ahead(H, 1, R).
+hd(I, stall, S, O) + X => hd(I, stall, S1, O) + X @ R :- dir(I), linear_top(L), S < L, S1 is S + 1, snake_beat(R).
+hd(I, stall, S, O) + X => hd(I, stall, S2, O) + X @ R :- dir(I), doubled(S2), S is S2 // 2, snake_pace(P), R is P / (S - 1).
 % stalls(X, O): what stops a head holding O
 stalls(fixed(K), _) :- snake_wall(K).
 stalls(fixed(obj(P)), O) :- object(P), object(O).
@@ -584,73 +612,71 @@ stalls(fixed(door(C)), O) :- slot(O), O \== key(C).
 stalls(pipe(_), _). stalls(imp(_, _), _). stalls(fly(_, _, _), _).
 stalls(me(_, _, _), _). stalls(wait(_, _, _), _). stalls(fumble(_, _, _), _). stalls(pp(_, _, _, _), _).
 stalls(ph(_, _, _, _, _), _).
-snake_wall(K) :- solid(K), K \= obj(_).
+snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain).
+snake_wall(wire(_, _)). snake_wall(eye(_, _, _)).
 snake_wall(K) :- pushable(K).
 
-% The tail contracts into the body cell it points to, taking its pointer and
-% its wetness, and a meal to digest if the cell was fed; a tail with a meal
-% stays a beat instead. It contracts into a bunched head, which is then a
-% lone head, and into a skull. A tail whose head has gone just goes.
-sn(tail(D, 0, _)) + sn(body(E, W, M)) => floor + sn(tail(E, N, W)) @ R :- dir(D), meals(M, N), snake_beat(R).
-sn(tail(D, 1, W)) + X => sn(tail(D, 0, W)) + X @ R :- dir(D), snake_beat(R).
-sn(tail(D, 0, _)) + hd(bunched, E, S, O, W) => floor + hd(lone, E, S, O, W) @ R :- dir(D), snake_beat(R).
-sn(tail(D, 0, _)) + X => floor + X @ R :- dir(D), headless(X), snake_beat(R).
-meals(plain, 0).
-meals(fed, 1).
-headless(fixed(dead)). headless(floor). headless(puddle).
+% The tail, on its beat: with L = 0 it contracts into the segment its out
+% port points at, which becomes the tail, or into a stalled head, which
+% becomes lone; with L = 1 it drops to L = 0. A tail whose out port is
+% null, or points at what has burnt or died, goes. (A moving head and its
+% tail keep the same beat, so a tail just behind a moving head waits for
+% the head's step, which puts a segment between them; contracting into the
+% moving head would leave a lone head that waits for an arrow.)
+sn(null, D, 0, _) + sn(E, O, L, W) => floor + sn(null, O, L, W) @ R :- dir(D), back(D, E), snake_beat(R).
+sn(null, D, 0, _) + hd(E, stall, S, O) => floor + lh(F, go, S, O) @ R :- dir(D), back(D, E), facing(E, F), snake_beat(R).
+sn(null, O, 1, W) + X => sn(null, O, 0, W) + X @ R :- dir(0), snake_beat(R).
+sn(null, null, 0, _) + X => floor + X @ R :- dir(0), snake_beat(R).
+sn(null, D, 0, _) + X => floor + X @ R :- dir(D), broken(X), snake_beat(R).
+% broken(X): what a port can be left pointing at when its partner burns or
+% dies
+broken(fixed(fire(_))). broken(fixed(dead)). broken(floor). broken(puddle).
 
-% A lone head is a snake of one cell. It steps the way of any arrow (into
-% a pipe too, see below); when
-% it holds a stored length, the cell it leaves becomes the tail and it is a
-% moving head that pays the rest out. Blocked, it turns to face the way.
-% It throws its object with t and uses it with u, as the runner does.
-hd(lone, _, S, O, W) + X => C + Y @ R :- dir(D), enter(X, O, O2, W2), lone_step(S, D, W, O2, W2, C, Y, Q), swap, steer(D, Q, R).
-lone_step(0, D, _, O, W, floor, hd(lone, D, 0, O, W), 1).
-lone_step(S, D, W, O, W2, sn(tail(D, 0, W)), hd(moving, D, S2, O, W2), Q) :- S > 0, payout(S, S2, _, Q).
-hd(lone, _, _, _, _) + X => fixed(dead) + X @ R :- dir(D), kills_snake(X), remove(source), steer(D, 1, R).
-hd(lone, F, S, O, W) + X => hd(lone, D, S, O, W) + X @ R :- dir(D), F \== D, stalls(X, O), \+ way_in(X, D), steer(D, 1, R).
+% A port left pointing at a burnt or dead partner lets go (on the head's
+% beat, for the head). A segment whose in port lets go is a tail; one whose
+% out port lets go is the front of a headless piece, which contracts from
+% its tail until it is gone. A head whose in port lets go is lone.
+sn(I, O, L, W) + X => sn(null, O, L, W) + X @ R :- tied(I), dir(I), broken(X), snake_beat(R).
+sn(I, O, L, W) + X => sn(I, null, L, W) + X @ R :- tied(O), dir(O), broken(X), snake_beat(R).
+hd(I, _, S, O) + X => lh(F, go, S, O) + X @ R :- dir(I), broken(X), facing(I, F), snake_beat(R).
+
+% A lone head, lh(Face, Mode, S, O), is a snake of one cell. It steps the
+% way of any arrow (into a pipe too, see below), laying the tail behind
+% it, which costs a unit of S, and is a head with a body again. With S = 0
+% it dies on its next beat. Blocked, it turns to face the way. It throws
+% its object with t and uses it with u, as the runner does.
+lh(_, go, S, O) + X => sn(null, D, 0, W) + hd(B, go, S3, O2) @ R :-
+    dir(D), S > 0, enter(X, O, O2, W, A), payout(S, S2, _, Q), eat(A, S2, S3), back(D, B), swap, steer(D, Q, R).
+lh(_, go, 0, _) + X => fixed(dead) + X @ R :- dir(0), remove(source), snake_beat(R).
+lh(_, go, _, _) + X => fixed(dead) + X @ R :- dir(D), kills_snake(X), remove(source), steer(D, 1, R).
+lh(F, go, S, O) + X => lh(D, go, S, O) + X @ R :- dir(D), F \== D, stalls(X, O), \+ way_in(X, D), steer(D, 1, R).
 % only a lone head enters a pipe, along a straight segment's axis or into a
 % junction from any side, and rides it as one cell (see "pipes")
-hd(lone, _, S, O, _) + pipe(Q) => floor + ph(Q, entered, S, O, D) @ R :- dir(D), enters(Q, D), swap, steer(D, 1, R).
+lh(_, go, S, O) + pipe(Q) => floor + ph(Q, entered, S, O, D) @ R :- dir(D), enters(Q, D), swap, steer(D, 1, R).
 way_in(pipe(Q), D) :- enters(Q, D).
-hd(lone, F, S, O, W) + floor => hd(lone, F, S, none, W) + fly(O, F, N) @ R :- dir(F), object(O), throw_range(N), pressed(throw, R).
-hd(lone, F, S, O, W) + X => hd(lone, F, S, L, W) + Y @ R :- dir(F), works(O, F, X, Y, L), odds(O, Q), pressed(use, Q, R).
-hd(lone, F, S, O, W) + X => hd(lone, F, S, none, W) + X @ R :- dir(F), acts_on(O, X), failed(O, none), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
-hd(lone, F, S, O, W) + X => hd(fumbled, F, S, O, W) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
-hd(fumbled, F, S, O, W) + X => hd(lone, F, S, O, W) + X @ R :- dir(F), fast(R).
-
-% --- burning snakes ---------------------------------------------------------------
-
-% A snake burns like a slow fuse. A flame that walks into a dry tail sets it
-% burning; a wet tail it dries, and turns away. A burning segment burns out
-% after a beat (its clock), to ash and then floor, and sets the segment it
-% points to burning, so the fire runs along the body toward the head, a
-% segment a beat. A wet segment stops it: the fire goes out there, and the
-% segment, dry now, is the tail of what is left. Reaching the head, the fire
-% kills it, unless the head is wet, when it goes out and leaves a lone
-% head. A burning segment also lights the flammable fixtures beside it.
-m(D) + sn(tail(E, _, dry)) => m(D) + sn(burning(E)) @ R :- dir(D), flame_beat(R).
-m(D) + sn(tail(E, N, wet)) => m(L) + sn(tail(E, N, dry)) @ R :- dir(D), left(D, L), flame_beat(R).
-sn(burning(D)) + sn(body(E, dry, _)) => fixed(ash) + sn(burning(E)) @ R :- dir(D), snake_beat(R).
-sn(burning(D)) + sn(body(E, wet, M)) => fixed(ash) + sn(tail(E, N, dry)) @ R :- dir(D), meals(M, N), snake_beat(R).
-sn(burning(D)) + hd(_, _, _, _, dry) => fixed(ash) + fixed(dead) @ R :- dir(D), remove(target), snake_beat(R).
-sn(burning(D)) + hd(_, E, S, O, wet) => fixed(ash) + hd(lone, E, S, O, dry) @ R :- dir(D), snake_beat(R).
-sn(burning(D)) + X => fixed(ash) + X @ R :- dir(D), unburnt(X), snake_beat(R).
-fixed(ash) + X => floor + X @ R :- dir(0), snake_beat(R).
-fixed(K) + sn(burning(D)) => fixed(fire(K)) + sn(burning(D)) @ R :- flammable(K), direction(D), ignite_rate(R).
-% unburnt(X): what a burning segment can point at that does not catch
-unburnt(floor). unburnt(puddle). unburnt(fixed(_)). unburnt(pipe(_)).
-unburnt(imp(_, _)). unburnt(m(_)). unburnt(fly(_, _, _)). unburnt(me(_, _, _)).
-unburnt(wait(_, _, _)). unburnt(fumble(_, _, _)). unburnt(pp(_, _, _, _)). unburnt(ph(_, _, _, _, _)).
-unburnt(sn(tail(_, _, _))). unburnt(sn(burning(_))).
+lh(F, go, S, O) + floor => lh(F, go, S, none) + fly(O, F, N) @ R :- dir(F), object(O), throw_range(N), pressed(throw, R).
+lh(F, go, S, O) + X => lh(F, go, S, L) + Y @ R :- dir(F), works(O, F, X, Y, L), odds(O, Q), pressed(use, Q, R).
+lh(F, go, S, O) + X => lh(F, go, S, none) + X @ R :- dir(F), acts_on(O, X), failed(O, none), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
+lh(F, go, S, O) + X => lh(F, fumble, S, O) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
+lh(F, fumble, S, O) + X => lh(F, go, S, O) + X @ R :- dir(F), fast(R).
 
 % --- fire -------------------------------------------------------------------------
 
-% a flame or a burning fixture next to a flammable one sets it alight; a
-% burning fixture burns out to floor once its clock (burn_time/1) is up
-fixed(K) + m(D) => fixed(fire(K)) + m(D) @ R :- flammable(K), direction(D), ignite_rate(R).
-fixed(K) + fixed(fire(J)) => fixed(fire(K)) + fixed(fire(J)) @ R :- flammable(K), flammable(J), ignite_rate(R).
-fixed(fire(K)) + X => floor + X @ R :- dir(0), flammable(K), beat(R).
+% Fire is the same for fixtures and snakes. A flame or a burning neighbor
+% sets a flammable fixture or a dry snake segment alight, at ignite_rate/1
+% per burning neighbor; a burning cell is fire(K), K what burns, and burns
+% out to floor once its clock (burn_time/1) is up. A segment that catches
+% fire leaves its partners' ports pointing at the fire, and they let go (see
+% "the snake"), so the chain splits there. A wet segment does not burn. A
+% head next to a fire catches it and dies.
+fixed(K) + X => fixed(fire(K)) + X @ R :- flammable(K), igniter(X), ignite_rate(R).
+sn(_, _, _, dry) + X => fixed(fire(snake)) + X @ R :- igniter(X), ignite_rate(R).
+hd(_, _, _, _) + X => fixed(dead) + X @ R :- igniter(X), remove(source), ignite_rate(R).
+lh(_, _, _, _) + X => fixed(dead) + X @ R :- igniter(X), remove(source), ignite_rate(R).
+fixed(fire(K)) + X => floor + X @ R :- dir(0), burns(K), beat(R).
+igniter(m(_)). igniter(fixed(fire(_))).
+burns(K) :- flammable(K).
+burns(snake).
 
 % --- water --------------------------------------------------------------------------
 
@@ -675,12 +701,10 @@ clock(me(_, _, _), 1000, M) :- pace(P), M is 1 / P.
 clock(pp(_, _, _, _), 1000, M) :- pipe_pace(P), M is 1 / P.
 clock(m(_), 1000, M) :- flame_pace(P), M is 1 / P.
 clock(fixed(fire(_)), 10, M) :- burn_time(M).
-clock(hd(M, _, _, _, _), 1000, T) :- beating(M), snake_pace(P), T is 1 / P.
-clock(sn(tail(_, _, _)), 1000, T) :- snake_pace(P), T is 1 / P.
-clock(sn(burning(_)), 1000, T) :- snake_pace(P), T is 1 / P.
-clock(fixed(ash), 1000, T) :- snake_pace(P), T is 1 / P.
+clock(hd(_, _, _, _), 1000, T) :- snake_pace(P), T is 1 / P.
+clock(lh(_, go, _, _), 1000, T) :- snake_pace(P), T is 1 / P.
+clock(sn(null, _, _, _), 1000, T) :- snake_pace(P), T is 1 / P.   % the tail
 clock(ph(_, _, _, _, _), 1000, M) :- pipe_pace(P), M is 1 / P.
-beating(moving). beating(bunched). beating(lone).
 
 % --- drawing --------------------------------------------------------------------
 
@@ -706,7 +730,7 @@ color(fixed(wood), '#4d3420'). color(fixed(fire(_)), '#5a2a10').
 color(fixed(drain), '#4a4440'). color(puddle, '#1d3448').
 color(pipe(_), '#1d2a33'). color(pp(_, _, _, _), '#1d2a33'). color(ph(_, _, _, _, _), '#1d2a33').
 color(fixed(dead), '#4a1010').
-color(sn(_), '#24502a'). color(hd(_, _, _, _, _), '#24502a').
+color(sn(_, _, _, _), '#24502a'). color(hd(_, _, _, _), '#24502a'). color(lh(_, _, _, _), '#24502a').
 color(_, '#17140f').
 
 pipe_hue('#7fa8c4').
@@ -752,28 +776,32 @@ icon(fumble(_, _, _), 'delapouite/person', [color('#c0a0ff')]).
 icon(me(I, _, _), Ic, [color(H), scale(0.35), at(X, Y)]) :- nth1(K, I, O), item_icon(O, Ic, H), slot_at(K, X, Y).
 icon(fixed(dead), 'lorc/dread-skull', [color('#ff8080')]).
 % the snake's head points down in its art: turn/1 turns it to face up
-snake_hue(moving, '#b8f07a'). snake_hue(bunched, '#e0d070'). snake_hue(lone, '#8ff0c0'). snake_hue(fumbled, '#c0a0ff').
-icon(hd(M, D, _, _, _), 'delapouite/snake-tongue', [color(H), face(D), turn(180)]) :- snake_hue(M, H).
-icon(hd(_, _, _, O, _), Ic, [color(H), scale(0.35), at(0.3, 0.3)]) :- item_icon(O, Ic, H).
-icon(sn(body(_, _, plain)), 'delapouite/plain-circle', [color('#8fd16a'), scale(0.6)]).
-icon(sn(body(_, _, fed)), 'delapouite/plain-circle', [color('#c8f08a'), scale(0.75)]).
-icon(sn(tail(_, _, _)), 'delapouite/plain-circle', [color('#8fd16a'), scale(0.35)]).
-icon(sn(B), 'lorc/drop', [color('#5fb4f0'), scale(0.3)]) :- wet_segment(B).
+head_hue(go, '#b8f07a'). head_hue(stall, '#e0d070').
+lone_hue(go, '#8ff0c0'). lone_hue(fumble, '#c0a0ff').
+icon(hd(I, M, _, _), 'delapouite/snake-tongue', [color(H), face(F), turn(180)]) :- facing(I, F), head_hue(M, H).
+icon(lh(F, M, _, _), 'delapouite/snake-tongue', [color(H), face(F), turn(180)]) :- lone_hue(M, H).
+icon(hd(_, _, _, O), Ic, [color(H), scale(0.35), at(0.3, 0.3)]) :- item_icon(O, Ic, H).
+icon(lh(_, _, _, O), Ic, [color(H), scale(0.35), at(0.3, 0.3)]) :- item_icon(O, Ic, H).
+% a segment: the tail small, one holding a unit larger and paler; a drop
+% on a wet one
+segment_look(null, _, '#8fd16a', 0.35).
+segment_look(D, 0, '#8fd16a', 0.5) :- direction(D).
+segment_look(D, 1, '#c8f08a', 0.7) :- direction(D).
+icon(sn(I, _, L, _), 'delapouite/plain-circle', [color(C), scale(Sc)]) :- segment_look(I, L, C, Sc).
+icon(sn(_, _, _, wet), 'lorc/drop', [color('#5fb4f0'), scale(0.3)]).
+bond_style(b, [color('#8fd16a'), width(0.3), radius(0.3)]).
 icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).
-icon(hd(_, _, _, _, wet), 'lorc/drop', [color('#5fb4f0'), scale(0.3), at(-0.3, 0.3)]).
-wet_segment(body(_, wet, _)). wet_segment(tail(_, _, wet)).
-icon(sn(burning(_)), 'lorc/small-fire', [color('#ff8a3d'), scale(0.8)]).
-icon(fixed(ash), 'lorc/burning-embers', [color('#8a7f74'), scale(0.7)]).
+icon(fixed(apple), 'lorc/shiny-apple', [color('#e5484d')]).
 
 % --- game layer -----------------------------------------------------------------
 
 character(runner, me(I, 0, 3)) :- empty_inventory(I).
-character(snake, hd(lone, 0, S, none, dry)) :- start_length(S).
+character(snake, lh(0, go, S, none)) :- start_length(S).
 spawn(runner, X, Y) :- rows(Rows), find_in_rows(Rows, '@', X, Y).
 spawn(snake, X, Y) :- rows(Rows), find_in_rows(Rows, '&', X, Y).
 view(me(_, _, _), 9). view(pp(_, _, _, _), 9). view(wait(_, _, _), 9). view(fumble(_, _, _), 9).
-view(hd(_, _, _, _, _), 9). view(ph(_, _, _, _, _), 9).
+view(hd(_, _, _, _), 9). view(lh(_, _, _, _), 9). view(ph(_, _, _, _, _), 9).
 
 meter(gems, stock(0, 0, 999)).
 meter(left, count(fixed(gem))).
@@ -813,7 +841,7 @@ rows(['RRRRRRRRRRRRRRRRRRRRRRRR',
       'R       #       ## *   R',
       'R  b xp # x  *  ##     R',
       'R a     #   M   ####|##R',
-      'R &     #       ####|##R',
+      'R &   o #       ####|##R',
       'R###=###########RRRR|##R',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
@@ -830,6 +858,7 @@ legend(' ', floor).
 legend('@', floor).                     % where the runner starts
 legend('&', floor).                     % where the snake starts
 legend('*', fixed(gem)).
+legend(o, fixed(apple)).
 legend(x, fixed(spikes)).
 legend('B', fixed(crate)).
 legend(p, fixed(obj(potion))).
