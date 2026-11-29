@@ -27,6 +27,7 @@ yet; it gained a spawn cell for the snake (`&`) and an apple.
 | the Moore world | 9,131 | 164 s |
 | projectiles | 9,259 | 234 s |
 | the bow and the quiver | 11,157 | 255 s |
+| directed walls | 12,389 | 332 s |
 
 Most of the compile time goes to merging the tables of the runner's and
 the head's rules against the fixtures (`merge_group` in `lib/rd_units.pl`),
@@ -362,6 +363,60 @@ shots within four standard deviations, a flame put out.
 |---|---|---|---|---|
 | before | 9,259 | 1,804 | 759,208 | 234 s |
 | after | 11,157 | 1,820 | 803,176 | 255 s |
+
+## Directed castle walls (built)
+
+A wall segment that carries its outward normal, `fixed(dw(Kind, N))`, N
+any of the 8 directions, Kind `outer` or `inner`: 16 fixtures. The old
+undirected wall tiles stay. Everything treats a directed wall as a wall
+(the runner turns to face it, riders bounce, impulses stop, flames turn
+left), except projectiles and moving snake heads, which reflect off it.
+
+**One read.** A mover heading X that meets a directed wall reflects in that
+single pair reaction, from the wall's normal alone, with no stall and no
+looks. If X meets the wall against its normal (more than a quarter turn
+from N, so the dot product is negative) the reflection is specular, in the
+mirror at right angles to N: X goes to 2N + 4 - X (mod 8). Head on (X = N
++ 4) that reverses it, and off a diagonal face an orthogonal heading turns
+a quarter. A heading along or away from N (a mover meeting the wall from
+behind, or grazing it) reverses. A line follower reflects its whole program
+in the same mirror, which reverses its turn, so a 1:2 line comes off as a
+1:2 line; along the normal it reverses both steps.
+
+**The snake.** A head with a body cannot turn in place: it faces away from
+its in port. Meeting a directed wall ahead, it takes the reflected heading
+as a mode, `veer(left)` or `veer(right)`, and on its next beat steps that
+way (laying a segment as any step does); a reflection straight back stalls
+it, as an ordinary wall does. A veer into something that stalls the snake
+stalls it, into something that kills it kills it. A lone head treats a
+directed wall as a wall: it turns to face it.
+
+**Look.** Stone, with a small arrowhead at the edge its normal points
+through. Orthogonal pieces are brick walls; an outer wall's diagonal piece
+is a round stone (a circle, the convex buttress) and an inner wall's a
+square turned to stand on a corner (pointed, the concave corner), simple
+shapes rather than game-icons, which have no quarter-round tiles.
+
+Checked by (y): rays and line followers (straight and on a slope) off all
+8 normals, three headings against each and one grazing (96 reflections),
+none stalling; a snake heading east veers south off a wall facing
+south-west and north off one facing north-west, and stalls head on.
+
+| | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| before | 11,157 | 1,820 | 803,176 | 255 s |
+| after | 12,389 | 1,952 | 993,456 | 332 s |
+
+Deviations:
+
+- **Two head modes for the snake.** The bounce had to be one reaction
+  between the head and the wall, which cannot move the head sideways (the
+  cell it would step into is a third cell). The head records the side and
+  steps on its next beat; the modes and the 16 walls add 1,232 states.
+- **Cost.** The head's modes double the states of a head with a body, and
+  the head's rules are among the most expensive to merge against the
+  fixtures: compile time rose from 255 s to 332 s, and the worst case per
+  attempt from 8,927 to 10,974 instructions.
 
 ## Fire
 

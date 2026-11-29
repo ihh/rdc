@@ -1802,7 +1802,18 @@ bow and a quiver are objects: a runner holding both fires an arrow with f
 the way it faces, and one arrow in ten uses up the quiver (two reactions
 at the key's rate times 0.9 and 0.1). An arrow puts out a flame it flies
 into. The snake cannot carry either, which keeps its states as they were:
-11,157 states, 1,820 cases, 803,176 table bytes, about 255 s.
+11,157 states, 1,820 cases, 803,176 table bytes, about 255 s. Directed
+castle walls, `fixed(dw(Kind, N))`, carry their outward normal N, any of
+the 8 directions, in two kinds that differ in their look (an outer wall's
+diagonal pieces are round buttresses, an inner wall's pointed corners). A
+projectile or a moving snake head that meets one reflects in that one pair
+reaction, with no stall and no looks: a heading X against the normal goes
+to 2N + 4 - X (mod 8), the mirror at right angles to N, so head on it
+reverses, and one along the normal reverses. A line follower's program is
+mirrored whole, its turn negated. A snake head veers left or right on its
+next step (two more head modes) or, sent back, stalls. With them Pipeline
+has 12,389 states, 1,952 cases and 993,456 table bytes, compiled in
+about 332 s.
 `tests/test_pipeline.mjs` checks each mechanism (the impulse and failure
 odds over hundreds of trials, bunching against its counts, the snake's
 bonds after every tick, the chain splitting where it burns) and plays the

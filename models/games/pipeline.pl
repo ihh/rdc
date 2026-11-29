@@ -222,6 +222,15 @@
 % at two cells (a line follower blocked on an orthogonal step reflects at
 % once), put out a flame they fly into, and wait beside a player.
 %
+% --- directed walls ----------------------------------------------------------
+%
+% A castle wall, fixed(dw(Kind, N)), carries its outward normal N, any of
+% the 8 directions; outer and inner walls differ only in how their diagonal
+% pieces are drawn (rounded and pointed). A projectile or a moving snake
+% head that meets one reflects off it in that single pair reaction, from
+% the normal, with no stall and no looks; the old undirected walls stay as
+% they were.
+%
 % --- fixtures, and the size of the tables ------------------------------------
 %
 % Everything that stays where it is until something acts on it (walls,
@@ -247,8 +256,9 @@
 % Gems are collected by walking into them, as in gems.pl, not carried. A
 % junction never lets the player out onto floor. There is one hand-made
 % level and no lives. The level has none of the matches, buckets, wooden
-% walls, barrels, stone blocks or drains yet; the level generator (the last
-% step of spec/pipeline-snake.md) is to place them. Apples are placed in
+% walls, barrels, stone blocks, drains, bows, quivers or directed walls
+% yet; the level generator (the last step of spec/pipeline-snake.md) is to
+% place them. Apples are placed in
 % the level, not grown.
 
 world(moore).                               % directions clockwise from east: 0 east, 1 south-east, 2 south, ...
@@ -355,6 +365,7 @@ cell(pj(K, M, A, T)) :- pj_kind(K), pj_mode(M), direction(A), pj_turn(K, T).   %
 fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
 fixture(dead). fixture(bars). fixture(wood). fixture(drain). fixture(apple).
 fixture(K) :- debris(K).                               % the death throes: doom(N), burst, frag
+fixture(dw(K, N)) :- wall_kind(K), direction(N).       % a directed castle wall, outward normal N
 fixture(K) :- pushable(K).
 fixture(fire(K)) :- burns(K).                          % a burning fixture or snake segment
 fixture(obj(O)) :- object(O).                          % an object lying on the floor
@@ -367,6 +378,7 @@ traversal(h, entered). traversal(v, entered).
 traversal(j, entered). traversal(j, left_tried). traversal(j, both_tried).
 pulse(off). pulse(on).
 pj_kind(ray). pj_kind(bres).
+wall_kind(outer). wall_kind(inner).
 pj_mode(go). pj_mode(stall). pj_mode(open). pj_mode(seen).
 pj_turn(ray, 0).
 pj_turn(bres, T) :- member(T, [0, 1, 7]).
@@ -376,9 +388,9 @@ wetness(dry). wetness(wet). wetness(burning).
 debris(doom(N)) :- between(0, 5, N).
 debris(burst).
 debris(frag).
-% a head with a body behind it goes or is stalled; a lone head goes or
-% fumbles
-tied_mode(go). tied_mode(stall).
+% a head with a body behind it goes, is stalled, or veers left or right on
+% its next step (bounced off a directed wall); a lone head goes or fumbles
+tied_mode(go). tied_mode(stall). tied_mode(veer(left)). tied_mode(veer(right)).
 lone_mode(go). lone_mode(fumble).
 port(null).
 port(D) :- orth(D).
@@ -466,6 +478,7 @@ me(I, P, F) + X => me(I, P, D) + X @ R :- dir(D), F \== D, harmless(X), arrow(D,
 solid(wall). solid(rock). solid(dead). solid(bars). solid(obj(_)). solid(wire(_, _)). solid(eye(_, _, _)).
 solid(wood). solid(drain). solid(apple).
 solid(K) :- debris(K).
+solid(dw(_, _)).
 
 lose_pushes(P) :- ( P > 0 -> N is -P, gain(strength, N) ; true ).
 
@@ -545,6 +558,7 @@ immovable(wall). immovable(rock). immovable(gem). immovable(spikes). immovable(d
 immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(apple).
 immovable(door(_)). immovable(wire(_, _)). immovable(eye(_, _, _)).
 immovable(K) :- debris(K).
+immovable(dw(_, _)).
 halts(pipe(_)). halts(imp(_, _)). halts(m(_)). halts(fly(_, _, _)).
 halts(me(_, _, _)). halts(wait(_, _, _)). halts(fumble(_, _, _)). halts(pp(_, _, _, _)).
 halts(hd(_, _, _, _)). halts(lh(_, _, _, _)). halts(sn(_, _, _, _)). halts(ph(_, _, _, _, _)).
@@ -698,6 +712,21 @@ hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), 
 kills_snake(sn(_, _, _, _)). kills_snake(hd(_, _, _, _)). kills_snake(lh(_, _, _, _)).
 kills_snake(fixed(spikes)). kills_snake(fixed(fire(_))). kills_snake(m(_)).
 
+% A directed wall ahead bounces it (see "directed walls"): the reflected
+% heading is to its left or right, and it veers that way on its next step,
+% or straight back, and it stalls.
+hd(I, go, S, O) + fixed(dw(K, N)) => hd(I, M, S, O) + fixed(dw(K, N)) @ R :- facing(I, H), dir(H), bounced(N, H, M), ahead(H, 1, R).
+bounced(N, H, veer(left)) :- reflect(N, H, D), left(H, D).
+bounced(N, H, veer(right)) :- reflect(N, H, D), right(H, D).
+bounced(N, H, stall) :- reflect(N, H, D), back(H, D).
+hd(I, veer(V), S, O) + X => sn(I, D, L, W) + hd(B, go, S3, O2) @ R :-
+    facing(I, H), veers(V, H, D), dir(D), enter(X, O, O2, W, A), payout(S, S2, L, Q), eat(A, S2, S3), back(D, B), swap, snake_beat(SB), R is SB * Q.
+hd(I, veer(V), _, _) + X => fixed(dead) + X @ R :- facing(I, H), veers(V, H, D), dir(D), kills_snake(X), remove(source), snake_beat(R).
+hd(I, veer(V), S, O) + X => hd(I, stall, S, O) + X @ R :- facing(I, H), veers(V, H, D), dir(D), stalls(X, O), snake_beat(R).
+hd(I, veer(V), S, O) + fixed(dw(K, N)) => hd(I, stall, S, O) + fixed(dw(K, N)) @ R :- facing(I, H), veers(V, H, D), dir(D), snake_beat(R).
+veers(left, H, D) :- left(H, D).
+veers(right, H, D) :- right(H, D).
+
 % Anything else ahead stalls it. A stalled head stays put while the tail
 % contracts a cell a beat, and counts the beats into S: one a beat up to
 % 2^N, then doubling at 1/(S - 1) of the beat rate (S beats on average, the
@@ -771,6 +800,7 @@ lh(_, go, S, O) + X => sn(null, D, 0, W) + hd(B, go, S3, O2) @ R :-
 lh(_, go, 0, _) + X => fixed(dead) + X @ R :- dir(0), remove(source), snake_beat(R).
 lh(_, go, _, _) + X => fixed(dead) + X @ R :- dir(D), kills_snake(X), remove(source), steer(D, 1, R).
 lh(F, go, S, O) + X => lh(D, go, S, O) + X @ R :- dir(D), F \== D, stalls(X, O), \+ way_in(X, D), steer(D, 1, R).
+lh(F, go, S, O) + fixed(dw(K, N)) => lh(D, go, S, O) + fixed(dw(K, N)) @ R :- dir(D), F \== D, steer(D, 1, R).
 % only a lone head enters a pipe, along a straight segment's axis or into a
 % junction from any side, and rides it as one cell (see "pipes")
 lh(_, go, S, O) + pipe(Q) => floor + ph(Q, entered, S, O, D) @ R :- dir(D), enters(Q, D), swap, steer(D, 1, R).
@@ -864,6 +894,9 @@ pj(bres, open, A, T) + floor => pj(bres, go, A2, T2) + floor @ S :- dir(R), bres
 pj(bres, open, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_wall(X), bres_off(A, T, o, w, R, A2, T2), pj_scan(S).
 pj(bres, seen, A, T) + floor => pj(bres, go, A2, T2) + floor @ S :- dir(R), bres_off(A, T, w, o, R, A2, T2), pj_scan(S).
 pj(bres, seen, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_wall(X), bres_off(A, T, w, w, R, A2, T2), pj_scan(S).
+% a directed wall reflects a projectile in one reaction (see "directed walls")
+pj(ray, go, A, 0) + fixed(dw(K, N)) => pj(ray, go, A2, 0) + fixed(dw(K, N)) @ V :- dir(A), reflect(N, A, A2), pj_speed(V).
+pj(bres, go, A, T) + fixed(dw(K, N)) => pj(bres, go, A2, T2) + fixed(dw(K, N)) @ V :- dir(A), reflect_program(N, A, T, A2, T2), pj_speed(V).
 pj(_, _, _, _) => floor @ R :- pj_decay(R).
 % pj_wall(X): what a projectile bounces off, and what a stalled one sees
 % as an obstacle: fixtures, puddles, pipes, snake segments and other
@@ -871,8 +904,14 @@ pj(_, _, _, _) => floor @ R :- pj_decay(R).
 % a flame it is not flying into) it waits, until the cell clears or it
 % falls to the floor. (Listing every kind would cost about 15 cases per
 % rule and direction instead of 5.)
-pj_wall(fixed(_)). pj_wall(puddle). pj_wall(pipe(_)). pj_wall(sn(_, _, _, _)). pj_wall(pj(_, _, _, _)).
+pj_wall(fixed(K)) :- undirected(K). pj_wall(puddle). pj_wall(pipe(_)). pj_wall(sn(_, _, _, _)). pj_wall(pj(_, _, _, _)).
 turn8(D, K, E) :- direction(D), E is (D + K) mod 8.
+% the fixtures without a direction (all but dw/2)
+undirected(wall). undirected(rock). undirected(gem). undirected(spikes). undirected(dead).
+undirected(bars). undirected(wood). undirected(drain). undirected(apple). undirected(fire(_)).
+undirected(obj(_)). undirected(door(_)). undirected(wire(_, _)). undirected(eye(_, _, _)).
+undirected(K) :- pushable(K).
+undirected(K) :- debris(K).
 diagonal(A) :- direction(A), A mod 2 =:= 1.
 % a ray's two looks: anticlockwise and clockwise of A
 ray_sides(A, L, R) :- diagonal(A), turn8(A, -1, L), turn8(A, 1, R).
@@ -894,6 +933,31 @@ bres_off(A, T, w, o, R, A2, T2) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R)
 bres_off(A, T, o, w, R, A2, T2) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 6, A2), T2 is (8 - T) mod 8.
 bres_off(A, T, w, w, R, A2, T) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 4, A2).
 bres_off(A, T, o, o, R, A2, T) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 4, A2).
+
+% --- directed walls -----------------------------------------------------------------
+%
+% A castle wall, fixed(dw(Kind, N)), carries its outward normal N, one of
+% the 8 directions; Kind is outer (a diagonal piece is drawn as a rounded,
+% convex buttress) or inner (a diagonal piece is a sharp, concave corner).
+% The kinds differ only in their look. Everything treats a directed wall as
+% a wall, but a projectile or a moving snake head that meets one reflects
+% off it in that one pair reaction, reading the normal, with no stall and
+% no looks. A heading X that meets the wall against its normal (more than
+% a quarter turn from N, so X . N < 0) is reflected specularly, in the
+% mirror at right angles to N: X goes to 2N + 4 - X (mod 8), so head on it
+% reverses. A heading that meets it along or away from the normal (from
+% behind, or grazing it) reverses. A line follower reflects its whole
+% program in the same mirror (a mirror reverses the turn), or reverses it.
+% A snake head bounced to its left or right veers that way on its next
+% step (veer(left), veer(right)); one sent back stalls.
+reflect(N, X, Y) :- against(N, X), Y is (2 * N + 4 - X) mod 8.
+reflect(N, X, Y) :- along(N, X), turn8(X, 4, Y).
+reflect_program(N, A, T, A2, T2) :- against(N, A), pj_turn(bres, T), A2 is (2 * N + 4 - A) mod 8, T2 is (8 - T) mod 8.
+reflect_program(N, A, T, A2, T) :- along(N, A), pj_turn(bres, T), turn8(A, 4, A2).
+% the eighths of a turn between two directions, 0 to 4
+apart(N, X, K) :- direction(N), direction(X), K0 is (X - N) mod 8, K is min(K0, 8 - K0).
+against(N, X) :- apart(N, X, K), K >= 3.
+along(N, X) :- apart(N, X, K), K =< 2.
 
 % --- eyes and wires -------------------------------------------------------------
 
@@ -944,6 +1008,7 @@ color(fixed(wood), '#4d3420'). color(fixed(fire(_)), '#5a2a10').
 color(fixed(drain), '#4a4440'). color(puddle, '#1d3448').
 color(pipe(_), '#1d2a33'). color(pp(_, _, _, _), '#1d2a33'). color(ph(_, _, _, _, _), '#1d2a33').
 color(fixed(dead), '#4a1010').
+color(fixed(dw(_, _)), '#2a2622').
 % a doomed cell flickers bright red and near black, phase by phase
 color(fixed(doom(N)), '#ff2a1a') :- N mod 2 =:= 0.
 color(fixed(doom(_)), '#140404').
@@ -995,7 +1060,7 @@ icon(fumble(_, _, _), 'delapouite/person', [color('#c0a0ff')]).
 icon(me(I, _, _), Ic, [color(H), scale(0.35), at(X, Y)]) :- nth1(K, I, O), item_icon(O, Ic, H), slot_at(K, X, Y).
 icon(fixed(dead), 'lorc/dread-skull', [color('#ff8080')]).
 % the snake's head points down in its art: turn/1 turns it to face up
-head_hue(go, '#b8f07a'). head_hue(stall, '#e0d070').
+head_hue(go, '#b8f07a'). head_hue(stall, '#e0d070'). head_hue(veer(_), '#b8f07a').
 lone_hue(go, '#8ff0c0'). lone_hue(fumble, '#c0a0ff').
 icon(hd(I, M, _, _), 'delapouite/snake-tongue', [color(H), face(F), turn(180)]) :- facing(I, F), head_hue(M, H).
 icon(lh(F, M, _, _), 'delapouite/snake-tongue', [color(H), face(F), turn(180)]) :- lone_hue(M, H).
@@ -1015,6 +1080,14 @@ bond_style(b, [color('#8fd16a'), width(0.3), radius(0.3)]).
 icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).
 icon(fixed(apple), 'lorc/shiny-apple', [color('#e5484d')]).
+% a directed wall: stone, with a small arrowhead at the edge its normal
+% points through; an orthogonal piece a brick wall, an outer diagonal piece
+% a round buttress, an inner diagonal piece a pointed one (a square turned
+% to stand on its corner)
+icon(fixed(dw(_, N)), 'delapouite/brick-wall', [color('#8a8070')]) :- orth(N).
+icon(fixed(dw(outer, N)), 'delapouite/plain-circle', [color('#8a8070'), scale(0.95)]) :- diagonal(N).
+icon(fixed(dw(inner, N)), 'delapouite/plain-square', [color('#8a8070'), scale(0.68), turn(45)]) :- diagonal(N).
+icon(fixed(dw(_, N)), Ic, Opts) :- pointer(N, '#e8dcc0', Ic, Opts).
 % a projectile: a ball, pointing the way it goes; a line follower on a
 % slope is green
 pj_hue(ray, _, '#ffe08a').

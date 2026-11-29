@@ -75,7 +75,11 @@
 //       a hundred of them live 2 s on average (decay at 0.5 a second);
 //   (x) f fires an arrow only with both a bow and a quiver in hand, onto
 //       the cell in front, the way the runner faces; one arrow in ten uses
-//       up the quiver (400 shots); an arrow puts out a flame.
+//       up the quiver (400 shots); an arrow puts out a flame;
+//   (y) directed walls: rays and line followers reflect off all 8 normals in
+//       one reaction (specularly against the normal, reversed along it, a
+//       line follower's program mirrored whole); a snake heading east
+//       veers south or north off diagonal faces and stalls head on.
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -1125,17 +1129,17 @@ const bounce = (S, x, y, t) => {
   for (let tries = 0; tries < 20; tries++) {
     const tr = follow(S, x, y, t, 120);
     let prev = tr[0];
-    for (const [i, u] of tr.slice(1)) {
-      const p = pjOf(u);
+    for (const [n, [i, u]] of tr.slice(1).entries()) {
+      const p = pjOf(u), before = tr.slice(0, n + 2);
       if (p.mode === 'go') {
         const moved = i !== prev[0], q = pjOf(prev[1]);
-        if (p.kind === 'ray' && p.A !== p0.A) return { A: p.A, T: p.T, stalled: tr.some(([, w]) => pjOf(w).mode !== 'go') };
+        if (p.kind === 'ray' && p.A !== p0.A) return { A: p.A, T: p.T, stalled: before.some(([, w]) => pjOf(w).mode !== 'go') };
         if (p.kind === 'bres') {
           // the program expected from the cell before, had it just moved
           const A1 = (q.A + q.T) % 8, T1 = (8 - q.T) % 8;
           if (!(moved && q.mode === 'go' && p.A === A1 && p.T === T1)) {
             const back = moved ? { A: (p.A + p.T) % 8, T: (8 - p.T) % 8 } : { A: p.A, T: p.T };
-            return { ...back, stalled: tr.some(([, w]) => pjOf(w).mode !== 'go') };
+            return { ...back, stalled: before.some(([, w]) => pjOf(w).mode !== 'go') };
           }
         }
       }
@@ -1247,6 +1251,56 @@ const bounce = (S, x, y, t) => {
   assert.ok(![...T.sim.grid()].some(c => decode(meta.cell_type, c).startsWith('m(')), 'the arrow put out the flame');
   assert.equal(projectiles(T).length, 0, 'and is gone too');
   console.log(`pipeline: the bow fires only with a quiver; the quiver was used up by ${f.toFixed(3)} of ${shots} arrows (0.1); an arrow puts out a flame`);
+}
+
+// --- (y) directed walls ------------------------------------------------------------------------------------------
+// dw(Kind, N): a wall with outward normal N. A projectile meeting it
+// against the normal reflects in the mirror at right angles to N, heading
+// X going to 2N + 4 - X; one meeting it along the normal reverses; a line
+// follower's program is mirrored whole (its turn negated) or reversed
+{
+  const S = await setup(65);
+  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+  const mirror = (N, X) => ((2 * N + 4 - X) % 8 + 8) % 8;
+  const apart = (N, X) => { const k = ((X - N) % 8 + 8) % 8; return Math.min(k, 8 - k); };
+  let n = 0;
+  for (let N = 0; N < 8; N++) {
+    const kind = N % 2 ? (N % 4 === 1 ? 'outer' : 'inner') : 'outer';
+    for (const X of [(N + 3) % 8, (N + 4) % 8, (N + 5) % 8, (N + 2) % 8]) {
+      const want = apart(N, X) >= 3 ? mirror(N, X) : (X + 4) % 8;
+      for (const [k, T] of [['ray', 0], ['bres', 0], ['bres', 1]]) {
+        for (let y = 9; y <= 15; y++) for (let x = 9; x <= 15; x++) S.put(x, y, 'floor');
+        S.put(12, 12, `fixed(dw(${kind},${N}))`);
+        const b = bounce(S, 12 - OFF8[X][0], 12 - OFF8[X][1], `pj(${k},go,${X},${T})`);
+        const wantT = k === 'ray' ? 0 : apart(N, X) >= 3 ? (8 - T) % 8 : T;
+        assert.deepEqual({ A: b.A, T: b.T }, { A: want, T: wantT }, `pj(${k},go,${X},${T}) off dw(${kind},${N})`);
+        assert.equal(b.stalled, false, `pj(${k},go,${X},${T}) off dw(${kind},${N}) in one reaction, no stall`);
+        n++;
+      }
+    }
+  }
+  console.log(`pipeline: ${n} reflections off directed walls, all 8 normals, rays and line followers, none stalling`);
+  // a snake bounces off a directed wall: heading east into a wall whose
+  // normal points south-west it veers south, north-west north; head on it
+  // stalls
+  const snakeBounce = async (N, seed) => {
+    const T = await setup(seed, { snake: true });
+    T.arena(); T.place(2, 22, 'me([none,none],0,0)');
+    T.put(11, 9, `fixed(dw(outer,${N}))`);
+    T.lay(row(4, 10, 9));
+    const modes = new Set(), sites = [];
+    for (let k = 0; k < 40; k++) { T.game.tick(); const t = T.term(T.snake.site); modes.add(t.replace(/^hd\(\d+,(\w+(\(\w+\))?).*/, '$1')); sites.push(T.xy(T.snake.site)); }
+    return { T, modes, at: T.xy(T.snake.site), head: T.term(T.snake.site) };
+  };
+  const sw = await snakeBounce(3, 66);
+  assert.ok(sw.modes.has('veer(right)'), `heading east, off a wall facing south-west, it veers right (${[...sw.modes]})`);
+  assert.ok(!sw.T.snake.removed && sw.at[0] === 10 && sw.at[1] > 10, `and goes south (${sw.at}, ${sw.head})`);
+  assert.ok(sw.T.chain(), 'one list from the tail to the head');
+  const nw = await snakeBounce(5, 67);
+  assert.ok(nw.modes.has('veer(left)') && nw.at[0] === 10 && nw.at[1] < 8, `off a wall facing north-west it goes north (${nw.at}, ${[...nw.modes]})`);
+  const w = await snakeBounce(4, 68);
+  assert.ok(w.modes.has('stall') && w.T.snake.site === w.T.at(10, 9), `head on into a wall facing west it stalls (${w.head})`);
+  console.log('pipeline: a snake veers off a directed wall, right or left as the reflection says, and stalls head on');
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
