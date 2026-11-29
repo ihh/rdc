@@ -37,7 +37,20 @@
 //       p = min(1, 2 m1/(m1 + m2)) (1 - mu), measured over 400 trials per
 //       pair of masses; a push that passes on leaves the runner its pushes;
 //   (p) a pick-axe fails 2 times in 10 (kept, the runner fumbles), a wrench
-//       1 in 10 (kept), a match 3 in 10 (used up).
+//       1 in 10 (kept), a match 3 in 10 (used up);
+//   (q) the runner and the snake both join; a lone head steps on an arrow,
+//       laying its tail, and moves on by itself paying out its stored
+//       length, the pointers always leading from the tail to the head; a
+//       side arrow turns it;
+//   (r) a snake that runs into a wall bunches: it cannot move, its tail
+//       contracts a cell a beat and its head counts the beats, one a beat
+//       to 16 and then by doubling to 64; ten cells store about 9, forty
+//       store 16, 32 or 64, 150 store 64; the lone head pays the units out
+//       again;
+//   (s) the snake dies running into its body, spikes or a flame (and its
+//       tail contracts into the skull); it picks objects up by stepping on
+//       them (one at a time), throws them and uses them, and a puddle wets
+//       its head, which lays one wet segment.
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -75,7 +88,7 @@ for (const [t, c] of codesOf(meta.cell_type)) if (!t.includes('?') && !CODES.has
 const code = t => { if (!CODES.has(t)) throw new Error('no state ' + t); return CODES.get(t); };
 const ARROWS = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];          // directions 0..3
 
-async function setup(seed = 1) {
+async function setup(seed = 1, opts = {}) {
   const sim = await instantiate(wasm, meta);
   const game = new Game(sim, meta, null, rdc.play);
   const N = game.levelSize(); sim.configure(N, N); sim.seed(seed); game.seed = seed; game.start();
@@ -107,7 +120,49 @@ async function setup(seed = 1) {
     game.keyUp(key, id); game.tick();
     return cond();
   };
-  return { sim, game, N, id, me, at, xy, term, put, arena, place, ticks, tap, hold, W };
+  // the snake: a second terminal, joined as the snake character
+  const sid = opts.snake ? game.join('snake') : null; if (opts.snake) game.tick();
+  const snake = opts.snake ? game.terminal(sid) : null;
+  const placeSnake = (x, y, t) => {
+    assert.ok(game.applyEffects([['respawn', sid, x, y, Number(code(t))]], sid), 'placed the snake');
+    assert.equal(snake.site, at(x, y));
+  };
+  const stap = (key) => { game.keyDown(key, sid); game.tick(); game.keyUp(key, sid); ticks(20); };
+  const shold = (key, cond, max = 120) => {
+    game.keyDown(key, sid);
+    let k = 0; for (; k < max && !cond(); k++) game.tick();
+    game.keyUp(key, sid); game.tick();
+    return cond();
+  };
+  // lay a snake along a path of cells from tail to head, the head in state h
+  const lay = (cells, h) => {
+    const dirTo = ([x0, y0], [x1, y1]) => x1 > x0 ? 0 : y1 > y0 ? 1 : x1 < x0 ? 2 : 3;
+    for (let k = 0; k + 1 < cells.length; k++) {
+      const d = dirTo(cells[k], cells[k + 1]);
+      put(cells[k][0], cells[k][1], k === 0 ? `sn(tail(${d},0,dry))` : `sn(body(${d},dry,plain))`);
+    }
+    const [hx, hy] = cells[cells.length - 1];
+    placeSnake(hx, hy, h);
+  };
+  // the snake's cells, following the pointers from the tail to the head
+  // (null if they do not lead there)
+  const OFF = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  const chain = () => {
+    const g = sim.grid();
+    let tail = -1;
+    for (let i = 0; i < g.length; i++) if (term(i).startsWith('sn(tail(')) { if (tail >= 0) return null; tail = i; }
+    if (tail < 0) return term(snake.site).startsWith('hd(') ? [snake.site] : null;
+    const cells = [tail];
+    for (let i = tail, k = 0; k < g.length; k++) {
+      const t = term(i);
+      if (t.startsWith('hd(')) return cells;
+      const d = Number(t.match(/^sn\((?:tail|body)\((\d)/)?.[1]);
+      if (Number.isNaN(d)) return null;
+      const [x, y] = xy(i); i = at(x + OFF[d][0], y + OFF[d][1]); cells.push(i);
+    }
+    return null;
+  };
+  return { sim, game, N, id, me, at, xy, term, put, arena, place, ticks, tap, hold, W, sid, snake, placeSnake, stap, shold, lay, chain };
 }
 
 const t0 = performance.now();
@@ -571,6 +626,145 @@ async function junction(north, south, east, seed) {
   rate.match = fails / trials;
   assert.ok(Math.abs(rate.match - 0.3) < 4 * Math.sqrt(0.21 / trials), `match failed ${rate.match}`);
   console.log(`pipeline: uses fail at their odds: pick-axe ${rate.pickaxe.toFixed(2)} (0.2), wrench ${rate.wrench.toFixed(2)} (0.1), match ${rate.match.toFixed(2)} (0.3)`);
+}
+
+// --- (q) the snake joins, steps, steers and pays out its length --------------------------------------------
+const snakeCells = S => [...S.sim.grid()].map((c, i) => [i, decode(meta.cell_type, c)]).filter(([, t]) => t.startsWith('sn(') || t.startsWith('hd('));
+const headOf = S => S.term(S.snake.site);
+const stored = t => { const m = t.match(/^hd\(\w+,\d,(\d+),/); assert.ok(m, `a head: ${t}`); return Number(m[1]); };
+{
+  // both characters join the level, at their own spawn cells
+  const S = await setup(25, { snake: true });
+  assert.equal(S.term(S.me.site), 'me([none,none],0,3)', 'the runner joined');
+  assert.deepEqual(S.xy(S.snake.site), [2, 8], 'the snake joined at its spawn cell');
+  assert.equal(headOf(S), 'hd(lone,0,3,none,dry)', 'as a lone head holding three units');
+  S.ticks(120);
+  assert.equal(S.snake.site, S.at(2, 8), 'a lone head waits for an arrow');
+  // the first arrow lays the tail, and the head moves on by itself, paying
+  // out its stored length one fed cell a step, which the tail digests
+  S.arena(); S.place(2, 20, 'me([none,none],0,0)'); S.placeSnake(2, 5, 'hd(lone,0,3,none,dry)');
+  S.shold('ArrowRight', () => S.snake.site !== S.at(2, 5), 30);
+  assert.match(headOf(S), /^hd\(moving,0,2,none,dry\)$/, 'it moves, with two units left');
+  assert.equal(S.term(S.at(2, 5)), 'sn(tail(0,0,dry))', 'its old cell is the tail');
+  const lens = [];
+  S.ticks(120, () => { const c = S.chain(); assert.ok(c, 'the pointers lead from the tail to the head'); lens.push(c.length); });
+  assert.equal(stored(headOf(S)), 0, 'all paid out');
+  assert.equal(lens[lens.length - 1], 4, `three units and the head make four cells (${lens.slice(-1)})`);
+  assert.ok(lens.every(n => n <= 5), `never longer than five (${lens.join('')})`);
+  const x0 = S.xy(S.snake.site)[0];
+  assert.ok(x0 >= 12 && x0 <= 16, `a step a beat, six a second (${x0})`);
+  // a side arrow turns it
+  S.shold('ArrowDown', () => headOf(S).startsWith('hd(moving,1,'), 30);
+  assert.match(headOf(S), /^hd\(moving,1,/, 'down turns it south');
+  const [tx, ty] = S.xy(S.snake.site);
+  S.ticks(25);
+  assert.deepEqual(S.xy(S.snake.site), [tx, ty + 2], 'and it carries on south, two steps in 2.5 beats');
+  assert.equal(S.chain().length, 4, 'four cells still');
+  console.log(`pipeline: both characters join; the snake pays out its stored length and steers`);
+}
+
+// --- (r) stalling and bunching ----------------------------------------------------------------------------
+// a straight snake of L cells moving east into a wall stalls; its tail
+// contracts a cell a beat while the head counts the beats into S
+async function bunch(L, seed, cells) {
+  const S = await setup(seed, { snake: true });
+  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+  const path = cells || Array.from({ length: L }, (_, k) => [2 + k, 5]);
+  const [hx, hy] = path[path.length - 1], [px, py] = path[path.length - 2];
+  const d = hx > px ? 0 : hy > py ? 1 : hx < px ? 2 : 3, off = [[1, 0], [0, 1], [-1, 0], [0, -1]][d];
+  S.put(hx + off[0], hy + off[1], 'fixed(wall)');
+  S.lay(path, `hd(moving,${d},0,none,dry)`);
+  const seen = new Set(), sites = new Set();
+  let k = 0;
+  for (; k < 60 * 60 && !headOf(S).startsWith('hd(lone,'); k++) {
+    S.game.tick(); assert.ok(!S.snake.removed, 'the snake lives'); seen.add(headOf(S).split(',')[0]); sites.add(S.snake.site);
+    if (k === 30) { S.game.keyDown('ArrowUp', S.sid); }
+  }
+  S.game.keyUp('ArrowUp', S.sid);
+  return { S, k, seen, sites, head: headOf(S) };
+}
+{
+  const r = await bunch(10, 26);
+  assert.match(r.head, /^hd\(lone,0,\d+,none,dry\)$/, `the tail reached the head: ${r.head}`);
+  assert.ok(r.seen.has('hd(bunched'), 'it was bunched');
+  assert.equal(r.sites.size, 1, 'and did not move while bunched, arrows or no arrows');
+  const s10 = stored(r.head);
+  assert.ok(s10 >= 8 && s10 <= 10, `ten cells stored as ${s10} units, one a beat`);
+  assert.equal(snakeCells(r.S).length, 1, 'a single cell');
+  // the lone head moves off with the arrows, paying the units out
+  r.S.shold('ArrowDown', () => r.S.snake.site !== r.S.at(11, 5), 30);
+  const lens = [];
+  r.S.ticks(160, () => { const c = r.S.chain(); assert.ok(c, 'a chain again'); lens.push(c.length); });
+  assert.ok(headOf(r.S).startsWith('hd(moving,1,0,'), `moving south, all paid out (${headOf(r.S)})`);
+  const last = lens.slice(-10);      // once the tail has digested every fed cell
+  assert.ok(last.every(n => Math.abs(n - (s10 + 1)) <= 1) && last.includes(s10 + 1), `paid out to ${s10} + 1 cells (${last.join(' ')})`);
+  // past 16 the count doubles: a snake of 40 stores 32 or 64 (usually 32),
+  // and one of 150 stores 64, the most
+  const zig = n => { const out = []; for (let k = 0; out.length < n; k++) { const y = 2 + 2 * Math.floor(k / 19), x = Math.floor(k / 19) % 2 ? 20 - (k % 19) : 2 + (k % 19); out.push([x, y]); if (k % 19 === 18 && out.length < n) out.push([x, y + 1]); } return out.slice(0, n); };
+  const tally = {};
+  for (let t = 0; t < 6; t++) { const q = await bunch(40, 30 + t, zig(40)); assert.ok(q.head.startsWith('hd(lone,'), q.head); const v = stored(q.head); tally[v] = (tally[v] || 0) + 1; }
+  assert.ok(Object.keys(tally).every(v => [16, 32, 64].includes(Number(v))), `forty cells store ${JSON.stringify(tally)}`);
+  assert.ok((tally[32] || 0) >= 2, `forty cells usually store 32 (${JSON.stringify(tally)})`);
+  const big = await bunch(150, 40, zig(150));
+  assert.equal(stored(big.head), 64, `150 cells store 64 (${big.head})`);
+  console.log(`pipeline: a stalled snake bunches: 10 cells store ${s10}, 40 store ${JSON.stringify(tally)}, 150 store 64`);
+}
+
+// --- (s) the snake's death, objects and tools ----------------------------------------------------------------
+{
+  const S = await setup(41, { snake: true });
+  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+  // into its own body: a head at (5,6) heading north, its body ahead
+  S.lay([[6, 6], [6, 5], [5, 5], [4, 5], [4, 6], [5, 6]], 'hd(moving,3,0,none,dry)');
+  S.ticks(30);
+  assert.ok(S.snake.removed, 'running into its own body kills the snake');
+  assert.equal(S.term(S.at(5, 6)), 'fixed(dead)');
+  S.ticks(60 * 3);
+  assert.equal(snakeCells(S).length, 0, 'and the tail contracts into the skull');
+  const T = await setup(42, { snake: true });
+  T.arena(); T.place(2, 22, 'me([none,none],0,0)');
+  T.put(10, 5, 'fixed(spikes)'); T.lay([[5, 5], [6, 5], [7, 5]], 'hd(moving,0,0,none,dry)');
+  T.ticks(60 * 2);
+  assert.ok(T.snake.removed, 'spikes kill it');
+  const U = await setup(43, { snake: true });
+  U.arena(); U.place(2, 22, 'me([none,none],0,0)');
+  U.put(3, 5, 'm(0)'); U.placeSnake(7, 5, 'hd(lone,0,0,none,dry)');
+  U.ticks(60 * 4);
+  assert.ok(U.snake.removed, 'a flame that walks into the head kills it');
+  // a lone head steps onto an object to pick it up, throws it with t, and
+  // lights a wooden wall with a match
+  const V = await setup(44, { snake: true });
+  V.arena(); V.place(2, 22, 'me([none,none],0,0)');
+  V.put(6, 5, 'fixed(obj(match))'); V.put(7, 5, 'fixed(obj(wrench))'); V.put(9, 5, 'fixed(wood)');
+  V.placeSnake(5, 5, 'hd(lone,0,0,none,dry)');
+  V.shold('ArrowRight', () => V.snake.site === V.at(6, 5), 30);
+  assert.equal(headOf(V), 'hd(lone,0,0,match,dry)', 'it picked the match up');
+  V.shold('ArrowRight', () => false, 20);
+  assert.equal(V.snake.site, V.at(6, 5), 'holding a match, it cannot take the wrench');
+  V.put(7, 5, 'floor'); V.put(8, 5, 'floor');
+  V.shold('ArrowRight', () => V.snake.site === V.at(8, 5), 60);
+  for (let k = 0; k < 10 && V.term(V.at(9, 5)) === 'fixed(wood)' && headOf(V).includes('match'); k++) V.stap('u');
+  if (V.term(V.at(9, 5)) === 'fixed(wood)') { V.placeSnake(8, 5, 'hd(lone,0,0,match,dry)'); V.stap('u'); if (V.term(V.at(9, 5)) === 'fixed(wood)') { V.placeSnake(8, 5, 'hd(lone,0,0,match,dry)'); V.stap('u'); } }
+  assert.equal(V.term(V.at(9, 5)), 'fixed(fire(wood))', 'the snake lit the wooden wall');
+  assert.equal(headOf(V), 'hd(lone,0,0,none,dry)', 'using its match');
+  V.placeSnake(4, 12, 'hd(lone,0,0,key(red),dry)'); V.stap('t'); V.ticks(20);
+  assert.equal(V.term(V.at(7, 12)), 'fixed(obj(key(red)))', 'it throws its object');
+  // a puddle wets the head, which lays a wet segment
+  V.put(10, 14, 'puddle'); V.placeSnake(8, 14, 'hd(lone,0,4,none,dry)');
+  V.shold('ArrowRight', () => headOf(V).startsWith('hd(moving'), 30);
+  V.ticks(30);
+  const wet = snakeCells(V).filter(([i, t]) => t.includes('wet'));
+  assert.equal(wet.length, 1, `one wet segment (${wet.map(([i, t]) => t)})`);
+  assert.deepEqual(V.xy(wet[0][0]), [10, 14], 'where the puddle was');
+  // a lone head's pick-axe fails 2 times in 10: kept, the head fumbling
+  let fails = 0;
+  for (let t = 0; t < 60; t++) {
+    V.put(12, 18, 'fixed(wall)'); V.placeSnake(11, 18, 'hd(lone,0,0,pickaxe,dry)'); V.stap('u'); V.ticks(20);
+    if (V.term(V.at(12, 18)) === 'fixed(wall)') { fails++; assert.equal(headOf(V), 'hd(lone,0,0,pickaxe,dry)', 'kept'); }
+    else assert.equal(headOf(V), 'hd(lone,0,0,none,dry)', 'used up');
+  }
+  assert.ok(fails >= 3 && fails <= 24, `the snake's pick-axe failed ${fails} times in 60`);
+  console.log('pipeline: the snake dies on its body, spikes and flames; it picks up, throws and uses objects; puddles wet it');
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
