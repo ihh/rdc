@@ -50,7 +50,11 @@
 //   (s) the snake dies running into its body, spikes or a flame (and its
 //       tail contracts into the skull); it picks objects up by stepping on
 //       them (one at a time), throws them and uses them, and a puddle wets
-//       its head, which lays one wet segment.
+//       its head, which lays one wet segment;
+//   (t) a moving snake stalls at a pipe and bunches; the lone head enters
+//       it, rides it as one cell with its units and its object, comes out
+//       lone at the far end and pays its units out again; junctions turn
+//       it; spikes at a pipe's end kill it.
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -765,6 +769,53 @@ async function bunch(L, seed, cells) {
   }
   assert.ok(fails >= 3 && fails <= 24, `the snake's pick-axe failed ${fails} times in 60`);
   console.log('pipeline: the snake dies on its body, spikes and flames; it picks up, throws and uses objects; puddles wet it');
+}
+
+// --- (t) the lone head in a pipe, and the release ----------------------------------------------------------
+{
+  const S = await setup(45, { snake: true });
+  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+  for (let x = 9; x <= 13; x++) S.put(x, 5, 'pipe(h)');
+  // a moving snake of six cannot enter: the pipe stalls it, and it bunches
+  S.lay([[3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5]], 'hd(moving,0,0,match,dry)');
+  let k = 0;
+  for (; k < 600 && !headOf(S).startsWith('hd(lone,'); k++) { S.game.tick(); assert.equal(S.snake.site, S.at(8, 5), 'the head stays outside the pipe'); }
+  const z = stored(headOf(S));
+  assert.ok(z >= 4 && z <= 6, `lone, holding ${z} units`);
+  // the lone head goes in, rides the pipe as one cell, and comes out at the
+  // far end, still lone, with its units and its match
+  S.shold('ArrowRight', () => headOf(S).startsWith('ph('), 30);
+  assert.equal(headOf(S), `ph(h,entered,${z},match,0)`, 'in the pipe');
+  const path = [];
+  for (k = 0; k < 300 && headOf(S).startsWith('ph('); k++) { S.game.tick(); const x = S.xy(S.snake.site)[0]; if (path[path.length - 1] !== x) path.push(x); }
+  assert.deepEqual(path, [9, 10, 11, 12, 13, 14], `along the pipe and out (${path})`);
+  assert.equal(headOf(S), `hd(lone,0,${z},match,dry)`, 'out on the floor, lone, with its units and its match');
+  for (let x = 9; x <= 13; x++) assert.equal(S.term(S.at(x, 5)), 'pipe(h)', 'the pipe is whole again');
+  assert.equal(snakeCells(S).length, 1, 'and nothing else of the snake is left behind');
+  S.ticks(60);
+  assert.equal(S.snake.site, S.at(14, 5), 'it waits for an arrow');
+  // the release: it moves off, laying its tail, and pays the units out
+  S.shold('ArrowDown', () => S.snake.site !== S.at(14, 5), 30);
+  assert.equal(S.term(S.at(14, 5)), 'sn(tail(1,0,dry))', 'the cell it left is the tail');
+  const lens = [];
+  S.ticks(150, () => { const c = S.chain(); assert.ok(c, 'the pointers lead to the head'); lens.push(c.length); });
+  const last = lens.slice(-10);
+  assert.ok(last.every(n => Math.abs(n - (z + 1)) <= 1) && last.includes(z + 1), `paid out to ${z} + 1 cells (${last.join(' ')})`);
+  // through a junction, and killed by spikes at a pipe's end
+  const T = await setup(46, { snake: true });
+  T.arena(); T.place(2, 22, 'me([none,none],0,0)');
+  T.put(6, 9, 'pipe(h)'); T.put(7, 9, 'pipe(j)'); T.put(7, 10, 'pipe(v)'); T.put(7, 11, 'pipe(v)'); T.put(7, 8, 'fixed(wall)'); T.put(8, 9, 'fixed(wall)');
+  T.placeSnake(5, 9, 'hd(lone,0,2,none,dry)');
+  T.shold('ArrowRight', () => headOf(T).startsWith('ph('), 30);
+  for (k = 0; k < 300 && headOf(T).startsWith('ph('); k++) T.game.tick();
+  assert.deepEqual(T.xy(T.snake.site), [7, 12], 'the junction turned it south and let it out below');
+  assert.equal(headOf(T), 'hd(lone,1,2,none,dry)', 'lone, heading south');
+  T.put(7, 13, 'floor'); T.put(7, 12, 'floor');
+  T.put(10, 15, 'pipe(h)'); T.put(11, 15, 'fixed(spikes)'); T.placeSnake(9, 15, 'hd(lone,0,2,none,dry)');
+  T.shold('ArrowRight', () => T.snake.removed || headOf(T).startsWith('ph('), 30);
+  T.ticks(60);
+  assert.ok(T.snake.removed, 'spikes at the end of a pipe kill the head in it');
+  console.log(`pipeline: only a lone head enters a pipe; it rides it and comes out with its ${z} units, which it pays out again`);
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
