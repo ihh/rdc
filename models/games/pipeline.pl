@@ -9,6 +9,14 @@
 % pipes do the transporting, wires carry the traps' signals, and the
 % player's inventory travels in the player's own state.
 %
+% The board is the Moore world, 8 neighbors, directions clockwise from east
+% (0 east, 2 south, 4 west, 6 north; the odd ones diagonal). Everything
+% but the projectiles keeps to the four orthogonal directions, as in the
+% original: headings and ports hold only those (orth/1), and a rule that
+% names no direction of its own says dir(D), orth(D). The compiler keeps
+% such a rule as one case for the four directions, and leaves the clauses
+% that cannot fire on a diagonal out of the diagonal directions' analysis.
+%
 % --- the player ------------------------------------------------------------
 %
 % On foot the player is me(Inv, Pushes, Face). Inv is a list of
@@ -17,7 +25,8 @@
 % moved or tried to move. The player runs on a clock of pace/1 beats a
 % second and acts at most once a beat: the arrows step (or turn the player
 % to face whatever blocks the way), g rotates the inventory with the cell in
-% front, t throws the first object forward, u uses it.
+% front, t throws the first object forward, u uses it, and f fires an
+% arrow.
 %
 % g (get/drop) takes the cell in front and the slots as one list, the cell
 % first, and rotates it by one: the object in front (none for bare floor)
@@ -28,7 +37,8 @@
 % first slot, ready to throw or use.
 %
 % The objects are keys (one per color), strength potions, wrenches,
-% pick-axes, full and empty buckets, and matches, object/1 below. A potion
+% pick-axes, full and empty buckets, matches, bows and quivers, object/1
+% below. A potion
 % gives potion_pushes/1 crate pushes; the count is kept low because every
 % value multiplies the player's states, so the level offers several
 % potions instead. A wrench turns a straight pipe segment in front from
@@ -40,6 +50,14 @@
 % u: a door opens when you walk into it holding its key (in any slot), and
 % the key is used up. Wrenches, pick-axes and matches are used up when they
 % work; buckets are kept.
+%
+% A runner holding a bow and a quiver (in any slots) fires an arrow with f:
+% a projectile (see "projectiles") flies from the cell in front, straight
+% the way the runner faces. One arrow in ten (quiver_wear/1) uses up the
+% quiver. An arrow puts out a flame it flies into; Pipeline has no other
+% creature for it to kill, so against anything else it bounces or waits,
+% and falls to the floor within a couple of seconds. The snake's mouth
+% takes neither bow nor quiver (mouth/1).
 %
 % Some uses fail. odds/2 gives the chance a use works: a match fails 3 times
 % in 10 and is used up all the same, a pick-axe 2 in 10 and a wrench 1 in
@@ -117,13 +135,13 @@
 % it moves forward while it can, and turns left when something blocks it.
 % It kills a player it moves into, and goes out in a puddle.
 %
-% Wooden walls, crates, barrels and dry snake segments burn. A flame or a
-% burning cell next to one sets it alight, at a rate proportional to the
-% number of burning neighbors, as fire(K) for a burning K; it burns for
-% burn_time/1 seconds or so (its clock, gamma shape 10), lighting its
-% neighbors, and burns out to floor, which opens a way through. A full
-% bucket puts it out and leaves the fixture as it was (a snake segment
-% leaves floor).
+% Wooden walls, crates and barrels burn. A flame or a burning cell next to
+% one sets it alight, at a rate proportional to the number of burning
+% neighbors, as fire(K) for a burning K; it burns for burn_time/1 seconds
+% or so (its clock, gamma shape 10), lighting its neighbors, and burns out
+% to floor, which opens a way through. A full bucket puts it out and leaves
+% the fixture as it was. Dry snake segments catch too, but burn as live
+% segments (see "the snake").
 %
 % A puddle is water on the floor. Walking into one splashes it away. A
 % drain is a wall cell that soaks up the puddles next to it and puts new
@@ -136,7 +154,7 @@
 % sn(In, Out, L, W) joined by bonds (bond_dir/4), each segment's in port
 % pointing at the one behind it and its out port at the one ahead, so the
 % two ports of a bond point at each other and the viewer draws the chain.
-% L is a stored unit (0 or 1) and W says whether the segment is wet. The
+% L is a stored unit (0 or 1) and W is dry, wet or burning. The
 % front of the chain is the head, hd(In, Mode, S, O), its in port pointing
 % back at the last segment (it faces the other way), Mode go or stall, S
 % its stored length and O the one object it carries. A lone head, with no
@@ -173,18 +191,53 @@
 % for the beat. The snake starts as a lone head holding start_length/1
 % units.
 %
-% A dry segment catches fire like any flammable cell, releasing its bonds
-% (release(home)), so its partners' ports become null at once (the head's
-% on its next beat): the part toward the head gains
-% a tail and goes on, and the part behind is headless and contracts from
-% its tail until it is gone (fire usually runs back through it as well). A
-% head next to a fire catches it and dies.
+% A dry segment next to a flame, a fire or a burning segment catches fire
+% and is a burning segment, still bonded, with its ports and its unit. It
+% sets its dry neighbors burning, so the burning runs along the body and
+% across coils and lights flammable fixtures. Against a wet segment it goes
+% dry (the wet one stays wet, and never catches). On its own it goes out at
+% burn_out/1 a second, and flares into real fire, fixed(fire(snake)), at
+% flare/1 a second, releasing its bonds (release(home)), so its partners'
+% ports become null at once (the head's on its next beat): the part toward
+% the head gains a tail and goes on, and the part behind is headless. A
+% head next to a fire or a burning segment dies.
+%
+% Death throes, after the nematode game's: a head that dies leaves a skull,
+% fixed(dead), and keeps its bonds. A segment whose out port points at the
+% skull or at a doomed cell becomes doomed, fixed(doom(0)), at
+% doom_rate/1, about 60 a second, so the doom ripples from the skull down
+% to the tail; so does a segment whose out port is null, the front of a
+% headless piece. A doomed cell flickers red and black through doom(0) to
+% doom(5) on a fast clock (doom_phase/1, 0.04 s a phase), bursts, throws a
+% few fragments onto the floor around it and becomes a fragment itself.
+% Fragments wander at about 12 cells a second and fade at 2.5 a second.
+%
+% --- projectiles -------------------------------------------------------------
+%
+% A projectile, pj(Kind, Mode, A, T), flies over the floor along any of the
+% 8 directions and falls to the floor at pj_decay/1 a second. A ray is a
+% photon (models/test/photons.pl), a bres a line follower with a program of
+% two steps (models/test/bresenham.pl, slopes 1:2 and 2:1 as well as
+% straight). Both bounce off walls the photon's way, stalling and looking
+% at two cells (a line follower blocked on an orthogonal step reflects at
+% once), put out a flame they fly into, and wait beside a player.
+%
+% --- directed walls ----------------------------------------------------------
+%
+% A castle wall, fixed(dw(Kind, N)), carries its outward normal N, any of
+% the 8 directions; outer and inner walls differ only in how their diagonal
+% pieces are drawn (rounded and pointed). A projectile or a moving snake
+% head that meets one reflects off it in that single pair reaction, from
+% the normal, with no stall and no looks; the old undirected walls stay as
+% they were.
 %
 % --- fixtures, and the size of the tables ------------------------------------
 %
 % Everything that stays where it is until something acts on it (walls,
 % gems, spikes, crates, doors, objects lying on the floor, eyes, wires,
-% drains and burning fixtures) is a fixture, fixed(K). The grouping is for
+% drains and burning fixtures) is a fixture, fixed(K), and so is the
+% debris of the death throes, whose fragments wander but block like a
+% wall. The grouping is for
 % the compiler. A rule that looks at whatever is next to it would otherwise
 % be tabulated over every neighbor state, and the player's states run into
 % the thousands. Such rules call helpers like harmless/1 below instead, which
@@ -203,11 +256,17 @@
 % Gems are collected by walking into them, as in gems.pl, not carried. A
 % junction never lets the player out onto floor. There is one hand-made
 % level and no lives. The level has none of the matches, buckets, wooden
-% walls, barrels, stone blocks or drains yet; the level generator (the last
-% step of spec/pipeline-snake.md) is to place them. Apples are placed in
+% walls, barrels, stone blocks, drains, bows, quivers or directed walls
+% yet; the level generator (the last step of spec/pipeline-snake.md) is to
+% place them. Apples are placed in
 % the level, not grown.
 
-world(vn).                                  % directions 0 east, 1 south, 2 west, 3 north (y down)
+world(moore).                               % directions clockwise from east: 0 east, 1 south-east, 2 south, ...
+% Everything but the projectiles keeps to the four orthogonal directions,
+% 0 east, 2 south, 4 west and 6 north (y down): their states hold only
+% those, and every rule that names no direction of its own acts only along
+% them, dir(D), orth(D).
+orth(D) :- is_orthogonal(D).
 
 % --- parameters -------------------------------------------------------------
 
@@ -220,9 +279,12 @@ object(pickaxe).
 object(water).                              % a full bucket
 object(bucket).                             % an empty one
 object(match).
+object(bow).
+object(quiver).
 potion_pushes(2).                           % crate pushes a potion gives
 eye_pulses(2).                              % the most pulses an eye can hold
 throw_range(3).                             % cells a thrown object can fly
+quiver_wear(0.1).                           % the chance that an arrow fired uses up the quiver
 
 pace(6).                                    % the player's steps a second
 pipe_pace(10).                              % cells a second in a pipe
@@ -238,6 +300,9 @@ fast(30).                                   % impulses, pulses and flights: no c
 flammable(wood). flammable(crate). flammable(barrel).
 ignite_rate(6.0).                           % a flame or a fire lighting a flammable neighbor, per bond
 burn_time(2.0).                             % mean seconds a fixture burns
+burn_out(0.5).                              % a burning snake segment going out (back to dry), a second
+flare(0.3).                                 % a burning segment flaring into real fire, a second
+quench_rate(6.0).                           % a burning segment drying against a wet one, per bond
 drain_fill(0.1).                            % a drain putting a puddle on a floor neighbor, per bond
 drain_soak(0.1).                            % a drain soaking up a neighboring puddle, per bond
 
@@ -248,6 +313,20 @@ bunch_n(4).                                 % stored length counts one a beat up
 bunch_k(2).                                 % then doubles twice, to 2^6 = 64
 start_length(3).                            % what a new snake has stored
 apple_units(4).                             % what an apple adds to the stored length
+
+% the death throes
+doom_rate(60).                              % a segment behind a skull or a doomed cell becoming doomed
+doom_phase(0.04).                           % seconds a doomed cell spends in each of its six phases
+doom_beat(R) :- doom_phase(T), R is 100 / T.
+throw_frag(30).                             % a burst throwing a fragment onto a floor neighbor, per bond
+burst_end(40).                              % a burst becoming a fragment itself
+frag_step(3).                               % a fragment's random walk, per bond (12 a second in the open)
+frag_decay(2.5).                            % a fragment fading to floor
+
+% projectiles
+pj_speed(12).                               % a projectile's steps a second
+pj_scan(60).                                % each of a stalled projectile's two looks, a second
+pj_decay(0.5).                              % a projectile falling to the floor, a second (2 s of flight on average)
 
 % pushing: masses, and the floor's friction
 pushable(barrel). pushable(crate). pushable(block).
@@ -270,41 +349,52 @@ cell(floor).
 cell(puddle).                                          % water on the floor
 cell(fixed(K)) :- fixture(K).
 cell(pipe(S)) :- segment(S).
-cell(imp(K, D)) :- pushable(K), direction(D).          % a crate, barrel or block pushed toward D
-cell(m(D)) :- direction(D).                            % a flame heading D
-cell(fly(O, D, N)) :- object(O), direction(D), throw_range(K), between(1, K, N).
-cell(me(I, P, F)) :- inventory(I), pushes(P), direction(F).
-cell(wait(I, P, D)) :- inventory(I), potion_pushes(K), between(1, K, P), direction(D).
-cell(fumble(I, P, F)) :- inventory(I), pushes(P), direction(F).
-cell(pp(S, T, I, D)) :- traversal(S, T), inventory(I), direction(D).
-cell(hd(I, M, S, O)) :- direction(I), tied_mode(M), stored(S), slot(O).   % the snake's head
-cell(lh(F, M, S, O)) :- direction(F), lone_mode(M), stored(S), slot(O).   % a lone head
+cell(imp(K, D)) :- pushable(K), orth(D).          % a crate, barrel or block pushed toward D
+cell(m(D)) :- orth(D).                            % a flame heading D
+cell(fly(O, D, N)) :- object(O), orth(D), throw_range(K), between(1, K, N).
+cell(me(I, P, F)) :- inventory(I), pushes(P), orth(F).
+cell(wait(I, P, D)) :- inventory(I), potion_pushes(K), between(1, K, P), orth(D).
+cell(fumble(I, P, F)) :- inventory(I), pushes(P), orth(F).
+cell(pp(S, T, I, D)) :- traversal(S, T), inventory(I), orth(D).
+cell(hd(I, M, S, O)) :- orth(I), tied_mode(M), stored(S), mouth(O).   % the snake's head
+cell(lh(F, M, S, O)) :- orth(F), lone_mode(M), stored(S), mouth(O).   % a lone head
 cell(sn(I, O, L, W)) :- port(I), port(O), between(0, 1, L), wetness(W).   % a segment of a snake
-cell(ph(S, T, Z, O, D)) :- traversal(S, T), stored(Z), slot(O), direction(D).   % a lone head in a pipe
+cell(ph(S, T, Z, O, D)) :- traversal(S, T), stored(Z), mouth(O), orth(D).   % a lone head in a pipe
+cell(pj(K, M, A, T)) :- pj_kind(K), pj_mode(M), direction(A), pj_turn(K, T).   % a projectile, in any of the 8 directions
 
 fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
 fixture(dead). fixture(bars). fixture(wood). fixture(drain). fixture(apple).
+fixture(K) :- debris(K).                               % the death throes: doom(N), burst, frag
+fixture(dw(K, N)) :- wall_kind(K), direction(N).       % a directed castle wall, outward normal N
 fixture(K) :- pushable(K).
 fixture(fire(K)) :- burns(K).                          % a burning fixture or snake segment
 fixture(obj(O)) :- object(O).                          % an object lying on the floor
 fixture(door(C)) :- key_color(C).
-fixture(wire(D, S)) :- direction(D), pulse(S).
-fixture(eye(D, N, Ph)) :- direction(D), eye_pulses(K), between(0, K, N), phase(Ph).
+fixture(wire(D, S)) :- orth(D), pulse(S).
+fixture(eye(D, N, Ph)) :- orth(D), eye_pulses(K), between(0, K, N), phase(Ph).
 
 segment(h). segment(v). segment(j).
 traversal(h, entered). traversal(v, entered).
 traversal(j, entered). traversal(j, left_tried). traversal(j, both_tried).
 pulse(off). pulse(on).
+pj_kind(ray). pj_kind(bres).
+wall_kind(outer). wall_kind(inner).
+pj_mode(go). pj_mode(stall). pj_mode(open). pj_mode(seen).
+pj_turn(ray, 0).
+pj_turn(bres, T) :- member(T, [0, 1, 7]).
 phase(armed). phase(seen). phase(spent).
 pushes(P) :- potion_pushes(K), between(0, K, P).
-wetness(dry). wetness(wet).
-% a head with a body behind it goes or is stalled; a lone head goes or
-% fumbles
-tied_mode(go). tied_mode(stall).
+wetness(dry). wetness(wet). wetness(burning).
+debris(doom(N)) :- between(0, 5, N).
+debris(burst).
+debris(frag).
+% a head with a body behind it goes, is stalled, or veers left or right on
+% its next step (bounced off a directed wall); a lone head goes or fumbles
+tied_mode(go). tied_mode(stall). tied_mode(veer(left)). tied_mode(veer(right)).
 lone_mode(go). lone_mode(fumble).
 port(null).
-port(D) :- direction(D).
-tied(D) :- direction(D).                    % a port that holds a bond
+port(D) :- orth(D).
+tied(D) :- orth(D).                    % a port that holds a bond
 facing(I, F) :- back(F, I).                 % a head faces away from its in port
 % the snake's stored length: 0 to 2^N one at a time, then 2^(N+1) to
 % 2^(N+K) by doubling
@@ -319,6 +409,11 @@ slots(0, []).
 slots(K, [S|T]) :- K > 0, slot(S), K1 is K - 1, slots(K1, T).
 slot(none).
 slot(O) :- object(O).
+% what a snake can hold in its mouth: anything but the bow and the quiver,
+% which it has no use for (and which would multiply its states)
+archery(bow). archery(quiver).
+mouth(none).
+mouth(O) :- object(O), \+ archery(O).
 empty_inventory(I) :- inv_size(K), nones(K, I).
 nones(0, []).
 nones(K, [none|T]) :- K > 0, K1 is K - 1, nones(K1, T).
@@ -345,20 +440,21 @@ bond_type(b, snake).
 harmless(imp(_, _)). harmless(fly(_, _, _)).           % moving, but not a flame
 harmless(me(_, _, _)). harmless(wait(_, _, _)). harmless(fumble(_, _, _)). harmless(pp(_, _, _, _)).
 harmless(hd(_, _, _, _)). harmless(lh(_, _, _, _)). harmless(sn(_, _, _, _)). harmless(ph(_, _, _, _, _)).
+harmless(pj(_, _, _, _)).
 lethal(fixed(spikes)). lethal(fixed(fire(_))). lethal(m(_)).   % what kills the player who walks in
 
 % --- directions ---------------------------------------------------------------
 
-key_dir(right, 0). key_dir(down, 1). key_dir(left, 2). key_dir(up, 3).
-left(D, L) :- is_next_dir(L, D).            % directions run clockwise
-right(D, R) :- is_next_dir(D, R).
+key_dir(right, 0). key_dir(down, 2). key_dir(left, 4). key_dir(up, 6).
+left(D, L) :- orth(D), L is (D + 6) mod 8.   % a quarter turn anticlockwise (directions run clockwise)
+right(D, R) :- orth(D), R is (D + 2) mod 8.
 back(D, B) :- is_opposite(B, D).
-horizontal(0). horizontal(2).
-vertical(1). vertical(3).
+horizontal(0). horizontal(4).
+vertical(2). vertical(6).
 aligned(h, D) :- horizontal(D).
 aligned(v, D) :- vertical(D).
 enters(S, D) :- aligned(S, D).              % from floor: along a straight segment's axis
-enters(j, D) :- direction(D).               % or into a junction from any side
+enters(j, D) :- orth(D).               % or into a junction from any side
 
 % --- walking ------------------------------------------------------------------
 
@@ -381,13 +477,15 @@ me(I, P, F) + fixed(K) => me(I, P, D) + fixed(K) @ R :- dir(D), F \== D, solid(K
 me(I, P, F) + X => me(I, P, D) + X @ R :- dir(D), F \== D, harmless(X), arrow(D, R).
 solid(wall). solid(rock). solid(dead). solid(bars). solid(obj(_)). solid(wire(_, _)). solid(eye(_, _, _)).
 solid(wood). solid(drain). solid(apple).
+solid(K) :- debris(K).
+solid(dw(_, _)).
 
 lose_pushes(P) :- ( P > 0 -> N is -P, gain(strength, N) ; true ).
 
 % --- the inventory: get/drop, throw, use ----------------------------------------
 
-key_code(get, g). key_code(throw, t). key_code(use, u).
-key_repeat(get, inf, inf). key_repeat(throw, inf, inf). key_repeat(use, inf, inf).
+key_code(get, g). key_code(throw, t). key_code(use, u). key_code(fire, f).
+key_repeat(get, inf, inf). key_repeat(throw, inf, inf). key_repeat(use, inf, inf). key_repeat(fire, inf, inf).
 pressed(K, R) :- beat(B), key(K, G), R = B * G.
 % the key's rate times the chance Q of one outcome
 pressed(K, Q, R) :- beat(B), key(K, G), BQ is B * Q, R = BQ * G.
@@ -409,6 +507,13 @@ me([O|T], P, F) + X => me(I2, P, F) + Y @ R :- dir(F), works(O, F, X, Y, L), in_
 me([O|T], P, F) + X => me(I2, P, F) + X @ R :- dir(F), acts_on(O, X), failed(O, none), snoc(T, none, I2), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
 me([O|T], P, F) + X => fumble([O|T], P, F) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
 fumble(I, P, F) + X => me(I, P, F) + X @ R :- dir(F), fast(R).
+
+% f: with a bow and a quiver in the inventory (any slots), fire an arrow
+% onto the floor in front, a projectile flying the way the runner faces
+% (see "projectiles"). One arrow in ten uses up the quiver (quiver_wear/1).
+me(I, P, F) + floor => me(I, P, F) + pj(ray, go, F, 0) @ R :- dir(F), armed(I), quiver_wear(Q), Q1 is 1 - Q, pressed(fire, Q1, R).
+me(I, P, F) + floor => me(I2, P, F) + pj(ray, go, F, 0) @ R :- dir(F), armed(I), take(quiver, I, I2), quiver_wear(Q), pressed(fire, Q, R).
+armed(I) :- member(bow, I), member(quiver, I).
 % what is left in the first slot after a use: the object it became, or the
 % next object moved up when it was used up
 in_hand(none, T, I) :- snoc(T, none, I).
@@ -423,12 +528,12 @@ works(wrench, _, pipe(h), pipe(v), none).
 works(wrench, _, pipe(v), pipe(h), none).
 works(pickaxe, _, fixed(wall), floor, none).
 works(pickaxe, _, fixed(wood), floor, none).
-works(water, _, m(D), floor, bucket) :- direction(D).
+works(water, _, m(D), floor, bucket) :- orth(D).
 works(water, _, fixed(fire(K)), Y, bucket) :- doused(K, Y).
 works(bucket, _, puddle, floor, water).
 works(bucket, _, fixed(drain), fixed(drain), water).
 works(match, _, fixed(K), fixed(fire(K)), none) :- flammable(K).
-works(match, F, floor, m(F), none) :- direction(F).
+works(match, F, floor, m(F), none) :- orth(F).
 acts_on(O, X) :- works(O, _, X, _, _).
 doused(K, fixed(K)) :- flammable(K).
 doused(snake, floor).
@@ -452,14 +557,18 @@ passes(K, J, Q) :- mass(K, M1), mass(J, M2), friction(Mu), Q is min(1, 2 * M1 / 
 immovable(wall). immovable(rock). immovable(gem). immovable(spikes). immovable(dead).
 immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(apple).
 immovable(door(_)). immovable(wire(_, _)). immovable(eye(_, _, _)).
+immovable(K) :- debris(K).
+immovable(dw(_, _)).
 halts(pipe(_)). halts(imp(_, _)). halts(m(_)). halts(fly(_, _, _)).
 halts(me(_, _, _)). halts(wait(_, _, _)). halts(fumble(_, _, _)). halts(pp(_, _, _, _)).
 halts(hd(_, _, _, _)). halts(lh(_, _, _, _)). halts(sn(_, _, _, _)). halts(ph(_, _, _, _, _)).
+halts(pj(_, _, _, _)).
 wait(I, P, D) + floor => floor + me(I, P1, D) @ R :- dir(D), P1 is P - 1, swap, gain(strength, -1), fast(R).
 wait(I, P, D) + X => me(I, P, D) + X @ R :- dir(D), stays(X), fast(R).
 stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)). stays(puddle).   % occupied, but no impulse
 stays(me(_, _, _)). stays(wait(_, _, _)). stays(fumble(_, _, _)). stays(pp(_, _, _, _)).
 stays(hd(_, _, _, _)). stays(lh(_, _, _, _)). stays(sn(_, _, _, _)). stays(ph(_, _, _, _, _)).
+stays(pj(_, _, _, _)).
 
 % --- thrown objects -------------------------------------------------------------
 
@@ -523,10 +632,11 @@ ph(j, both_tried, Z, O, D) + pipe(Q) => pipe(j) + ph(Q, entered, Z, O, D) @ R :-
 ph(j, both_tried, Z, O, D) + X => ph(j, both_tried, Z, O, B) + X @ R :- dir(D), closed(X, D), back(D, B), pipe_beat(R).
 % closed(X, D): a junction cannot leave toward D into X
 closed(floor, _). closed(puddle, _). closed(fixed(_), _).
-closed(pipe(Q), D) :- direction(D), segment(Q), \+ aligned(Q, D).
+closed(pipe(Q), D) :- orth(D), segment(Q), \+ aligned(Q, D).
 closed(imp(_, _), _). closed(m(_), _). closed(fly(_, _, _), _).
 closed(me(_, _, _), _). closed(wait(_, _, _), _). closed(fumble(_, _, _), _). closed(pp(_, _, _, _), _).
 closed(hd(_, _, _, _), _). closed(lh(_, _, _, _), _). closed(sn(_, _, _, _), _). closed(ph(_, _, _, _, _), _).
+closed(pj(_, _, _, _), _).
 
 % --- flames ---------------------------------------------------------------------
 
@@ -538,7 +648,7 @@ m(D) + X => m(D) + fixed(dead) @ R :- dir(D), prey(X), remove(target), flame_bea
 m(D) + X => m(L) + X @ R :- dir(D), blocks_flame(X), left(D, L), flame_beat(R).
 prey(me(_, _, _)). prey(wait(_, _, _)). prey(fumble(_, _, _)). prey(hd(_, _, _, _)). prey(lh(_, _, _, _)).
 blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(imp(_, _)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _)).
-blocks_flame(sn(_, _, _, _)). blocks_flame(ph(_, _, _, _, _)).
+blocks_flame(sn(_, _, _, _)). blocks_flame(ph(_, _, _, _, _)). blocks_flame(pj(_, _, _, _)).
 
 % --- the snake --------------------------------------------------------------------
 
@@ -566,7 +676,7 @@ enter(floor, O, O, dry, 0).
 enter(puddle, O, O, wet, 0).
 enter(fixed(gem), O, O, dry, 0) :- gain(gems, 1).
 enter(fixed(apple), O, O, dry, A) :- apple_units(A).
-enter(fixed(obj(P)), none, P, dry, 0) :- object(P).
+enter(fixed(obj(P)), none, P, dry, 0) :- mouth(P), P \== none.
 enter(fixed(door(C)), key(C), none, dry, 0).
 
 % eat(A, S, S2): A units added to S, at most 2^N; past it nothing is added
@@ -583,9 +693,9 @@ payout(S, S, 1, Q) :- doubled(S), Q is 1 - 2 / S.
 
 % the rates: ahead/3 steps forward, held back while a side arrow is held;
 % steer/3 follows an arrow
-side(H, D) :- is_next_dir(H, D).
-side(H, D) :- is_next_dir(D, H).
-ahead(H, Q, R) :- snake_beat(B), is_next_dir(H, A), is_next_dir(C, H),
+side(H, D) :- right(H, D).
+side(H, D) :- left(H, D).
+ahead(H, Q, R) :- snake_beat(B), right(H, A), left(H, C),
     key_dir(KA, A), key(KA, GA), key_dir(KC, C), key(KC, GC), BQ is B * Q, R = BQ * (1 - GA) * (1 - GC).
 steer(D, Q, R) :- snake_beat(B), key_dir(K, D), key(K, G), BQ is B * Q, R = BQ * G.
 
@@ -597,10 +707,25 @@ hd(I, go, S, O) + X => sn(I, H, L, W) + hd(B, go, S3, O2) @ R :-
 hd(I, go, S, O) + X => sn(I, D, L, W) + hd(B, go, S3, O2) @ R :-
     facing(I, H), dir(D), side(H, D), enter(X, O, O2, W, A), payout(S, S2, L, Q), eat(A, S2, S3), back(D, B), swap, steer(D, Q, R).
 % its own body, another snake, spikes, a flame or a fire kill it
-hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(H), kills_snake(X), remove(source), release(home), ahead(H, 1, R).
-hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), kills_snake(X), remove(source), release(home), steer(D, 1, R).
+hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(H), kills_snake(X), remove(source), ahead(H, 1, R).
+hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), kills_snake(X), remove(source), steer(D, 1, R).
 kills_snake(sn(_, _, _, _)). kills_snake(hd(_, _, _, _)). kills_snake(lh(_, _, _, _)).
 kills_snake(fixed(spikes)). kills_snake(fixed(fire(_))). kills_snake(m(_)).
+
+% A directed wall ahead bounces it (see "directed walls"): the reflected
+% heading is to its left or right, and it veers that way on its next step,
+% or straight back, and it stalls.
+hd(I, go, S, O) + fixed(dw(K, N)) => hd(I, M, S, O) + fixed(dw(K, N)) @ R :- facing(I, H), dir(H), bounced(N, H, M), ahead(H, 1, R).
+bounced(N, H, veer(left)) :- reflect(N, H, D), left(H, D).
+bounced(N, H, veer(right)) :- reflect(N, H, D), right(H, D).
+bounced(N, H, stall) :- reflect(N, H, D), back(H, D).
+hd(I, veer(V), S, O) + X => sn(I, D, L, W) + hd(B, go, S3, O2) @ R :-
+    facing(I, H), veers(V, H, D), dir(D), enter(X, O, O2, W, A), payout(S, S2, L, Q), eat(A, S2, S3), back(D, B), swap, snake_beat(SB), R is SB * Q.
+hd(I, veer(V), _, _) + X => fixed(dead) + X @ R :- facing(I, H), veers(V, H, D), dir(D), kills_snake(X), remove(source), snake_beat(R).
+hd(I, veer(V), S, O) + X => hd(I, stall, S, O) + X @ R :- facing(I, H), veers(V, H, D), dir(D), stalls(X, O), snake_beat(R).
+hd(I, veer(V), S, O) + fixed(dw(K, N)) => hd(I, stall, S, O) + fixed(dw(K, N)) @ R :- facing(I, H), veers(V, H, D), dir(D), snake_beat(R).
+veers(left, H, D) :- left(H, D).
+veers(right, H, D) :- right(H, D).
 
 % Anything else ahead stalls it. A stalled head stays put while the tail
 % contracts a cell a beat, and counts the beats into S: one a beat up to
@@ -611,39 +736,59 @@ hd(I, stall, S, O) + X => hd(I, stall, S1, O) + X @ R :- dir(I), linear_top(L), 
 hd(I, stall, S, O) + X => hd(I, stall, S2, O) + X @ R :- dir(I), doubled(S2), S is S2 // 2, snake_pace(P), R is P / (S - 1).
 % stalls(X, O): what stops a head holding O
 stalls(fixed(K), _) :- snake_wall(K).
-stalls(fixed(obj(P)), O) :- object(P), object(O).
-stalls(fixed(door(C)), O) :- slot(O), O \== key(C).
+stalls(fixed(obj(P)), O) :- object(P), mouth(O), O \== none.
+stalls(fixed(obj(P)), none) :- archery(P).
+stalls(fixed(door(C)), O) :- mouth(O), O \== key(C).
 stalls(pipe(_), _). stalls(imp(_, _), _). stalls(fly(_, _, _), _).
 stalls(me(_, _, _), _). stalls(wait(_, _, _), _). stalls(fumble(_, _, _), _). stalls(pp(_, _, _, _), _).
-stalls(ph(_, _, _, _, _), _).
+stalls(ph(_, _, _, _, _), _). stalls(pj(_, _, _, _), _).
 snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain).
 snake_wall(wire(_, _)). snake_wall(eye(_, _, _)).
 snake_wall(K) :- pushable(K).
+snake_wall(K) :- debris(K).
 
 % The tail, on its beat: with L = 0 it contracts into the segment its out
 % port points at, which becomes the tail, or into a stalled head, which
-% becomes lone; with L = 1 it drops to L = 0. A tail whose out port is
-% null, or points at what has burnt or died, goes. (A moving head and its
-% tail keep the same beat, so a tail just behind a moving head waits for
-% the head's step, which puts a segment between them; contracting into the
+% becomes lone; with L = 1 it drops to L = 0. (A moving head and its tail
+% keep the same beat, so a tail just behind a moving head waits for the
+% head's step, which puts a segment between them; contracting into the
 % moving head would leave a lone head that waits for an arrow.)
 sn(null, D, 0, _) + sn(E, O, L, W) => floor + sn(null, O, L, W) @ R :- dir(D), back(D, E), snake_beat(R).
 sn(null, D, 0, _) + hd(E, stall, S, O) => floor + lh(F, go, S, O) @ R :- dir(D), back(D, E), facing(E, F), snake_beat(R).
 sn(null, O, 1, W) + X => sn(null, O, 0, W) + X @ R :- dir(0), snake_beat(R).
-sn(null, null, 0, _) + X => floor + X @ R :- dir(0), snake_beat(R).
-sn(null, D, 0, _) + X => floor + X @ R :- dir(D), broken(X), snake_beat(R).
-% broken(X): what a port can be left pointing at when its partner burns or
-% dies
-broken(fixed(fire(_))). broken(fixed(dead)). broken(floor). broken(puddle).
 
-% A segment that burns, or a head that dies, releases its bonds as it goes
+% A segment that flares into fire releases its bonds as it goes
 % (release(home)): the ports pointing at it become null in the same event,
 % so the part toward the head gains a tail at once and the part behind it
-% has a front with a null out port, a headless piece that contracts from
-% its tail until it is gone. The release is best effort, and a head is
-% left pointing at the fire (a head with a null in port is not a head but
-% a lone head, lh, another state): it lets go on its next beat and is lone.
+% has a front with a null out port, a headless piece, which goes through
+% the death throes below. The release is best effort, and a head is left
+% pointing at the fire (a head with a null in port is not a head but a
+% lone head, lh, another state): it lets go on its next beat and is lone.
 hd(I, _, S, O) + X => lh(F, go, S, O) + X @ R :- dir(I), broken(X), facing(I, F), snake_beat(R).
+% broken(X): what a port can be left pointing at when its partner burns,
+% dies or goes
+broken(fixed(fire(_))). broken(fixed(dead)). broken(floor). broken(puddle).
+
+% The death throes. A head that dies leaves a skull, fixed(dead), and keeps
+% its bonds. A segment whose out port points at the skull, at a doomed
+% cell, or at anything else its partner may have left (gone/1), becomes
+% doomed, fixed(doom(0)), at doom_rate/1: body segments have no clock, so
+% the pulse runs down the neck to the tail at about 60 cells a second. A
+% segment whose out port is null, the front of a headless piece, is doomed
+% too, so a piece without a head goes the same way. A doomed cell steps
+% through doom(0) to doom(5) on a fast clock, flickering red and black
+% (color/2), and becomes a burst, which throws fragments onto the floor
+% next to it and becomes a fragment itself. Fragments wander and fade.
+sn(_, O, _, _) + X => fixed(doom(0)) + X @ R :- dir(O), gone(X), doom_rate(R).
+sn(_, null, _, _) + X => fixed(doom(0)) + X @ R :- dir(0), doom_rate(R).
+fixed(doom(N)) + X => fixed(doom(N1)) + X @ R :- dir(0), N < 5, N1 is N + 1, doom_beat(R).
+fixed(doom(5)) + X => fixed(burst) + X @ R :- dir(0), doom_beat(R).
+fixed(burst) + floor => fixed(burst) + fixed(frag) @ R :- dir(Dn), orth(Dn), throw_frag(R).
+fixed(burst) + X => fixed(frag) + X @ R :- dir(0), burst_end(R).
+fixed(frag) + floor => floor + fixed(frag) @ R :- dir(Dn), orth(Dn), frag_step(R).
+fixed(frag) + X => floor + X @ R :- dir(0), frag_decay(R).
+gone(fixed(dead)). gone(fixed(doom(_))). gone(fixed(burst)). gone(fixed(frag)).
+gone(fixed(fire(_))). gone(floor). gone(puddle).
 
 % A lone head, lh(Face, Mode, S, O), is a snake of one cell. It steps the
 % way of any arrow (into a pipe too, see below), laying the tail behind
@@ -655,6 +800,7 @@ lh(_, go, S, O) + X => sn(null, D, 0, W) + hd(B, go, S3, O2) @ R :-
 lh(_, go, 0, _) + X => fixed(dead) + X @ R :- dir(0), remove(source), snake_beat(R).
 lh(_, go, _, _) + X => fixed(dead) + X @ R :- dir(D), kills_snake(X), remove(source), steer(D, 1, R).
 lh(F, go, S, O) + X => lh(D, go, S, O) + X @ R :- dir(D), F \== D, stalls(X, O), \+ way_in(X, D), steer(D, 1, R).
+lh(F, go, S, O) + fixed(dw(K, N)) => lh(D, go, S, O) + fixed(dw(K, N)) @ R :- dir(D), F \== D, steer(D, 1, R).
 % only a lone head enters a pipe, along a straight segment's axis or into a
 % junction from any side, and rides it as one cell (see "pipes")
 lh(_, go, S, O) + pipe(Q) => floor + ph(Q, entered, S, O, D) @ R :- dir(D), enters(Q, D), swap, steer(D, 1, R).
@@ -667,35 +813,160 @@ lh(F, fumble, S, O) + X => lh(F, go, S, O) + X @ R :- dir(F), fast(R).
 
 % --- fire -------------------------------------------------------------------------
 
-% Fire is the same for fixtures and snakes. A flame or a burning neighbor
-% sets a flammable fixture or a dry snake segment alight, at ignite_rate/1
-% per burning neighbor; a burning cell is fire(K), K what burns, and burns
-% out to floor once its clock (burn_time/1) is up. A segment that catches
-% fire releases its bonds (see "the snake"), so the chain splits there. A wet segment does not burn. A
-% head next to a fire catches it and dies.
-fixed(K) + X => fixed(fire(K)) + X @ R :- flammable(K), igniter(X), ignite_rate(R).
-sn(_, _, _, dry) + X => fixed(fire(snake)) + X @ R :- igniter(X), release(home), ignite_rate(R).
-hd(_, _, _, _) + X => fixed(dead) + X @ R :- igniter(X), remove(source), release(home), ignite_rate(R).
-lh(_, _, _, _) + X => fixed(dead) + X @ R :- igniter(X), remove(source), ignite_rate(R).
+% A flame, a fire or a burning snake segment next to a flammable fixture
+% sets it alight, at ignite_rate/1 per burning neighbor; a burning fixture
+% is fire(K), K what burns, and burns out to floor once its clock
+% (burn_time/1) is up. A dry snake segment catches the same way but stays
+% a live segment, with its ports and its unit: sn(In, Out, L, burning). It
+% lights its own dry neighbors (along the body, across a coil, a wooden
+% wall), dries out against a wet segment (which stays wet), goes out by
+% itself at burn_out/1 a second, and flares into real fire,
+% fixed(fire(snake)), at flare/1 a second, releasing its bonds, which
+% splits the snake there (see "the snake"). A wet segment does not catch.
+% A head next to a fire or a burning segment dies, leaving a skull.
+fixed(K) + X => fixed(fire(K)) + X @ R :- dir(Dn), orth(Dn), flammable(K), igniter(X), ignite_rate(R).
+sn(I, O, L, dry) + X => sn(I, O, L, burning) + X @ R :- dir(Dn), orth(Dn), igniter(X), ignite_rate(R).
+sn(I, O, L, burning) + X => sn(I, O, L, dry) + X @ R :- dir(Dn), orth(Dn), wet_segment(X), quench_rate(R).
+% (one cell changes, so these two are site reactions: the flare's release
+% then reaches every partner, where a pair reaction's could not reach its
+% other cell)
+sn(I, O, L, burning) => sn(I, O, L, dry) @ R :- burn_out(R).
+sn(_, _, _, burning) => fixed(fire(snake)) @ R :- release(home), flare(R).
+hd(_, _, _, _) + X => fixed(dead) + X @ R :- dir(Dn), orth(Dn), igniter(X), remove(source), ignite_rate(R).
+% (a head keeps its clock busy, so a burning segment, which has none, also
+% kills the head next to it from its side)
+sn(I, O, L, burning) + X => sn(I, O, L, burning) + fixed(dead) @ R :- dir(Dn), orth(Dn), snake_head(X), remove(target), ignite_rate(R).
+lh(_, _, _, _) + X => fixed(dead) + X @ R :- dir(Dn), orth(Dn), igniter(X), remove(source), ignite_rate(R).
 fixed(fire(K)) + X => floor + X @ R :- dir(0), burns(K), beat(R).
-igniter(m(_)). igniter(fixed(fire(_))).
+igniter(m(_)). igniter(fixed(fire(_))). igniter(sn(_, _, _, burning)).
+wet_segment(sn(_, _, _, wet)).
+snake_head(hd(_, _, _, _)). snake_head(lh(_, _, _, _)).
 burns(K) :- flammable(K).
 burns(snake).
 
 % --- water --------------------------------------------------------------------------
 
 % a drain puts puddles down on the floor next to it and soaks them up again
-fixed(drain) + floor => fixed(drain) + puddle @ R :- drain_fill(R).
-fixed(drain) + puddle => fixed(drain) + floor @ R :- drain_soak(R).
+fixed(drain) + floor => fixed(drain) + puddle @ R :- dir(Dn), orth(Dn), drain_fill(R).
+fixed(drain) + puddle => fixed(drain) + floor @ R :- dir(Dn), orth(Dn), drain_soak(R).
+
+% --- projectiles ------------------------------------------------------------------
+%
+% A projectile, pj(Kind, Mode, A, T), flies over the floor in a straight
+% line and falls to the floor at pj_decay/1 a second. It is the one thing
+% in Pipeline that moves along all 8 directions. It puts out a flame it
+% flies into (both are gone), bounces off walls and the other things
+% pj_wall/1 lists, and waits beside anything else. There are two kinds.
+%
+% ray: a photon (models/test/photons.pl). It steps in its direction A.
+% Meeting an obstacle it stalls, and looks at the two cells beside the
+% blocked direction with two pair reactions (A -/+ 1 for a diagonal
+% heading, its orthogonal components; A -/+ 2 for an orthogonal one),
+% first the anticlockwise one (open or seen), then the clockwise one, which
+% sends it off: an obstacle on one side only turns it two directions away
+% from that side, on both sides or neither it reverses.
+%
+% bres: a line follower (models/test/bresenham.pl) with a program of two
+% steps, A and A + T, T 0, 1 or 7 eighths of a turn: T = 0 is straight,
+% and the others alternate an orthogonal and a diagonal step, slopes 1:2
+% and 2:1, 24 programs in all. A move takes the next step and negates T.
+% Blocked on an orthogonal step it reflects the whole program at once in
+% the surface square to that step; blocked on a diagonal step it stalls and
+% looks at the step's two orthogonal components as a ray does: one side
+% only is a flat surface along the other, and it negates the component
+% across it; both or neither reverse both components. A staircase reflects
+% it as a flat wall or a corner would.
+pj(ray, go, A, 0) + floor => floor + pj(ray, go, A, 0) @ V :- dir(A), pj_speed(V).
+pj(K, go, A, T) + m(_) => floor + floor @ V :- dir(A), pj_turn(K, T), pj_speed(V).
+pj(ray, go, A, 0) + X => pj(ray, stall, A, 0) + X @ V :- dir(A), pj_wall(X), pj_speed(V).
+pj(ray, stall, A, 0) + floor => pj(ray, open, A, 0) + floor @ S :- dir(L), ray_sides(A, L, _), pj_scan(S).
+pj(ray, stall, A, 0) + X => pj(ray, seen, A, 0) + X @ S :- dir(L), ray_sides(A, L, _), pj_wall(X), pj_scan(S).
+pj(ray, open, A, 0) + floor => pj(ray, go, E, 0) + floor @ S :- dir(R), ray_sides(A, _, R), ray_bounce(A, o, o, E), pj_scan(S).
+pj(ray, open, A, 0) + X => pj(ray, go, E, 0) + X @ S :- dir(R), ray_sides(A, _, R), pj_wall(X), ray_bounce(A, o, w, E), pj_scan(S).
+pj(ray, seen, A, 0) + floor => pj(ray, go, E, 0) + floor @ S :- dir(R), ray_sides(A, _, R), ray_bounce(A, w, o, E), pj_scan(S).
+pj(ray, seen, A, 0) + X => pj(ray, go, E, 0) + X @ S :- dir(R), ray_sides(A, _, R), pj_wall(X), ray_bounce(A, w, w, E), pj_scan(S).
+pj(bres, go, A, T) + floor => floor + pj(bres, go, B, T2) @ V :- dir(A), bres_move(A, T, B, T2), pj_speed(V).
+pj(bres, go, A, T) + X => pj(bres, go, A2, T2) + X @ V :- dir(A), pj_wall(X), bres_square(A, T, A2, T2), pj_speed(V).
+pj(bres, go, A, T) + X => pj(bres, stall, A, T) + X @ V :- dir(A), pj_wall(X), diagonal(A), pj_turn(bres, T), pj_speed(V).
+pj(bres, stall, A, T) + floor => pj(bres, open, A, T) + floor @ S :- dir(L), bres_left(A, L), pj_turn(bres, T), pj_scan(S).
+pj(bres, stall, A, T) + X => pj(bres, seen, A, T) + X @ S :- dir(L), bres_left(A, L), pj_turn(bres, T), pj_wall(X), pj_scan(S).
+pj(bres, open, A, T) + floor => pj(bres, go, A2, T2) + floor @ S :- dir(R), bres_off(A, T, o, o, R, A2, T2), pj_scan(S).
+pj(bres, open, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_wall(X), bres_off(A, T, o, w, R, A2, T2), pj_scan(S).
+pj(bres, seen, A, T) + floor => pj(bres, go, A2, T2) + floor @ S :- dir(R), bres_off(A, T, w, o, R, A2, T2), pj_scan(S).
+pj(bres, seen, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_wall(X), bres_off(A, T, w, w, R, A2, T2), pj_scan(S).
+% a directed wall reflects a projectile in one reaction (see "directed walls")
+pj(ray, go, A, 0) + fixed(dw(K, N)) => pj(ray, go, A2, 0) + fixed(dw(K, N)) @ V :- dir(A), reflect(N, A, A2), pj_speed(V).
+pj(bres, go, A, T) + fixed(dw(K, N)) => pj(bres, go, A2, T2) + fixed(dw(K, N)) @ V :- dir(A), reflect_program(N, A, T, A2, T2), pj_speed(V).
+pj(_, _, _, _) => floor @ R :- pj_decay(R).
+% pj_wall(X): what a projectile bounces off, and what a stalled one sees
+% as an obstacle: fixtures, puddles, pipes, snake segments and other
+% projectiles. Next to anything else that is not floor (a player, a head,
+% a flame it is not flying into) it waits, until the cell clears or it
+% falls to the floor. (Listing every kind would cost about 15 cases per
+% rule and direction instead of 5.)
+pj_wall(fixed(K)) :- undirected(K). pj_wall(puddle). pj_wall(pipe(_)). pj_wall(sn(_, _, _, _)). pj_wall(pj(_, _, _, _)).
+turn8(D, K, E) :- direction(D), E is (D + K) mod 8.
+% the fixtures without a direction (all but dw/2)
+undirected(wall). undirected(rock). undirected(gem). undirected(spikes). undirected(dead).
+undirected(bars). undirected(wood). undirected(drain). undirected(apple). undirected(fire(_)).
+undirected(obj(_)). undirected(door(_)). undirected(wire(_, _)). undirected(eye(_, _, _)).
+undirected(K) :- pushable(K).
+undirected(K) :- debris(K).
+diagonal(A) :- direction(A), A mod 2 =:= 1.
+% a ray's two looks: anticlockwise and clockwise of A
+ray_sides(A, L, R) :- diagonal(A), turn8(A, -1, L), turn8(A, 1, R).
+ray_sides(A, L, R) :- orth(A), turn8(A, -2, L), turn8(A, 2, R).
+ray_bounce(A, w, o, E) :- turn8(A, 2, E).
+ray_bounce(A, o, w, E) :- turn8(A, -2, E).
+ray_bounce(A, w, w, E) :- turn8(A, 4, E).
+ray_bounce(A, o, o, E) :- turn8(A, 4, E).
+% a line follower's move: the next step, and the turn negated
+bres_move(A, T, B, T2) :- direction(A), pj_turn(bres, T), turn8(A, T, B), T2 is (8 - T) mod 8.
+% an orthogonal step A blocked: reflect in the surface square to it
+bres_square(A, T, A2, T2) :- orth(A), pj_turn(bres, T), turn8(A, 4, A2), T2 is (8 - T) mod 8.
+% the first look: the anticlockwise component L of the blocked diagonal step A
+bres_left(A, L) :- diagonal(A), turn8(A, -1, L).
+% the second look, at the clockwise component R, the first having found
+% Ls and the second Rs (w an obstacle, o open): a surface along R (an
+% obstacle at L only) takes A to A + 2; along L, to A - 2; else a reversal
+bres_off(A, T, w, o, R, A2, T2) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 2, A2), T2 is (8 - T) mod 8.
+bres_off(A, T, o, w, R, A2, T2) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 6, A2), T2 is (8 - T) mod 8.
+bres_off(A, T, w, w, R, A2, T) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 4, A2).
+bres_off(A, T, o, o, R, A2, T) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 4, A2).
+
+% --- directed walls -----------------------------------------------------------------
+%
+% A castle wall, fixed(dw(Kind, N)), carries its outward normal N, one of
+% the 8 directions; Kind is outer (a diagonal piece is drawn as a rounded,
+% convex buttress) or inner (a diagonal piece is a sharp, concave corner).
+% The kinds differ only in their look. Everything treats a directed wall as
+% a wall, but a projectile or a moving snake head that meets one reflects
+% off it in that one pair reaction, reading the normal, with no stall and
+% no looks. A heading X that meets the wall against its normal (more than
+% a quarter turn from N, so X . N < 0) is reflected specularly, in the
+% mirror at right angles to N: X goes to 2N + 4 - X (mod 8), so head on it
+% reverses. A heading that meets it along or away from the normal (from
+% behind, or grazing it) reverses. A line follower reflects its whole
+% program in the same mirror (a mirror reverses the turn), or reverses it.
+% A snake head bounced to its left or right veers that way on its next
+% step (veer(left), veer(right)); one sent back stalls.
+reflect(N, X, Y) :- against(N, X), Y is (2 * N + 4 - X) mod 8.
+reflect(N, X, Y) :- along(N, X), turn8(X, 4, Y).
+reflect_program(N, A, T, A2, T2) :- against(N, A), pj_turn(bres, T), A2 is (2 * N + 4 - A) mod 8, T2 is (8 - T) mod 8.
+reflect_program(N, A, T, A2, T) :- along(N, A), pj_turn(bres, T), turn8(A, 4, A2).
+% the eighths of a turn between two directions, 0 to 4
+apart(N, X, K) :- direction(N), direction(X), K0 is (X - N) mod 8, K is min(K0, 8 - K0).
+against(N, X) :- apart(N, X, K), K >= 3.
+along(N, X) :- apart(N, X, K), K =< 2.
 
 % --- eyes and wires -------------------------------------------------------------
 
-fixed(eye(D, N, armed)) + me(I, P, F) => fixed(eye(D, N, seen)) + me(I, P, F) @ R :- N > 0, fast(R).
-fixed(eye(D, N, armed)) + wait(I, P, E) => fixed(eye(D, N, seen)) + wait(I, P, E) @ R :- N > 0, fast(R).
+fixed(eye(D, N, armed)) + me(I, P, F) => fixed(eye(D, N, seen)) + me(I, P, F) @ R :- dir(Dn), orth(Dn), N > 0, fast(R).
+fixed(eye(D, N, armed)) + wait(I, P, E) => fixed(eye(D, N, seen)) + wait(I, P, E) @ R :- dir(Dn), orth(Dn), N > 0, fast(R).
 fixed(eye(D, N, seen)) + fixed(wire(E, off)) => fixed(eye(D, N1, spent)) + fixed(wire(E, on)) @ R :-
-    dir(D), direction(E), N > 0, N1 is N - 1, fast(R).
-fixed(eye(D, N, spent)) + floor => fixed(eye(D, N, armed)) + floor @ R :- direction(D), N > 0, fast(R).
-fixed(wire(D, on)) + fixed(wire(E, off)) => fixed(wire(D, off)) + fixed(wire(E, on)) @ R :- dir(D), direction(E), fast(R).
+    dir(D), orth(E), N > 0, N1 is N - 1, fast(R).
+fixed(eye(D, N, spent)) + floor => fixed(eye(D, N, armed)) + floor @ R :- dir(Dn), orth(Dn), orth(D), N > 0, fast(R).
+fixed(wire(D, on)) + fixed(wire(E, off)) => fixed(wire(D, off)) + fixed(wire(E, on)) @ R :- dir(D), orth(E), fast(R).
 fixed(wire(D, on)) + floor => fixed(wire(D, off)) + fixed(bars) @ R :- dir(D), fast(R).
 fixed(wire(D, on)) + fixed(bars) => fixed(wire(D, off)) + floor @ R :- dir(D), fast(R).
 
@@ -708,6 +979,7 @@ clock(fixed(fire(_)), 10, M) :- burn_time(M).
 clock(hd(_, _, _, _), 1000, T) :- snake_pace(P), T is 1 / P.
 clock(lh(_, go, _, _), 1000, T) :- snake_pace(P), T is 1 / P.
 clock(sn(null, _, _, _), 1000, T) :- snake_pace(P), T is 1 / P.   % the tail
+clock(fixed(doom(_)), 10, T) :- doom_phase(T).
 clock(ph(_, _, _, _, _), 1000, M) :- pipe_pace(P), M is 1 / P.
 
 % --- drawing --------------------------------------------------------------------
@@ -720,6 +992,8 @@ item_icon(pickaxe, 'lorc/mining', '#d9a066').
 item_icon(water, 'delapouite/full-wood-bucket', '#5fb4f0').
 item_icon(bucket, 'delapouite/empty-wood-bucket', '#b08a5a').
 item_icon(match, 'lorc/match-tip', '#f2a65a').
+item_icon(bow, 'lorc/pocket-bow', '#d9b26a').
+item_icon(quiver, 'delapouite/quiver', '#b0773f').
 heavy_icon(barrel, 'delapouite/barrel', '#b0773f').
 heavy_icon(crate, 'delapouite/wooden-crate', '#a0703a').
 heavy_icon(block, 'lorc/stone-block', '#a8a39a').
@@ -734,6 +1008,11 @@ color(fixed(wood), '#4d3420'). color(fixed(fire(_)), '#5a2a10').
 color(fixed(drain), '#4a4440'). color(puddle, '#1d3448').
 color(pipe(_), '#1d2a33'). color(pp(_, _, _, _), '#1d2a33'). color(ph(_, _, _, _, _), '#1d2a33').
 color(fixed(dead), '#4a1010').
+color(fixed(dw(_, _)), '#2a2622').
+% a doomed cell flickers bright red and near black, phase by phase
+color(fixed(doom(N)), '#ff2a1a') :- N mod 2 =:= 0.
+color(fixed(doom(_)), '#140404').
+color(fixed(burst), '#ff6a3a').
 color(sn(_, _, _, _), '#24502a'). color(hd(_, _, _, _), '#24502a'). color(lh(_, _, _, _), '#24502a').
 color(_, '#17140f').
 
@@ -746,7 +1025,8 @@ pipe_icon(S, Opts) :- pipe_squares(S, L), member(DX-DY, L), square(DX, DY, Opts)
 % a small arrowhead at the edge a mover faces (the art points down and right,
 % 135 degrees clockwise from up: turn/1 turns it back)
 pointer(D, C, 'lorc/arrowhead', [color(C), scale(0.25), at(X, Y), face(D), turn(-135)]) :- edge(D, X, Y).
-edge(0, 0.4, 0). edge(1, 0, 0.4). edge(2, -0.4, 0). edge(3, 0, -0.4).
+edge(0, 0.4, 0). edge(2, 0, 0.4). edge(4, -0.4, 0). edge(6, 0, -0.4).
+edge(1, 0.3, 0.3). edge(3, -0.3, 0.3). edge(5, -0.3, -0.3). edge(7, 0.3, -0.3).
 slot_at(1, -0.3, 0.3). slot_at(2, 0.3, 0.3). slot_at(3, 0.3, -0.3).
 
 icon(fixed(wall), 'delapouite/brick-wall', [color('#7d756c')]).
@@ -780,7 +1060,7 @@ icon(fumble(_, _, _), 'delapouite/person', [color('#c0a0ff')]).
 icon(me(I, _, _), Ic, [color(H), scale(0.35), at(X, Y)]) :- nth1(K, I, O), item_icon(O, Ic, H), slot_at(K, X, Y).
 icon(fixed(dead), 'lorc/dread-skull', [color('#ff8080')]).
 % the snake's head points down in its art: turn/1 turns it to face up
-head_hue(go, '#b8f07a'). head_hue(stall, '#e0d070').
+head_hue(go, '#b8f07a'). head_hue(stall, '#e0d070'). head_hue(veer(_), '#b8f07a').
 lone_hue(go, '#8ff0c0'). lone_hue(fumble, '#c0a0ff').
 icon(hd(I, M, _, _), 'delapouite/snake-tongue', [color(H), face(F), turn(180)]) :- facing(I, F), head_hue(M, H).
 icon(lh(F, M, _, _), 'delapouite/snake-tongue', [color(H), face(F), turn(180)]) :- lone_hue(M, H).
@@ -789,18 +1069,37 @@ icon(lh(_, _, _, O), Ic, [color(H), scale(0.35), at(0.3, 0.3)]) :- item_icon(O, 
 % a segment: the tail small, one holding a unit larger and paler; a drop
 % on a wet one
 segment_look(null, _, '#8fd16a', 0.35).
-segment_look(D, 0, '#8fd16a', 0.5) :- direction(D).
-segment_look(D, 1, '#c8f08a', 0.7) :- direction(D).
+segment_look(D, 0, '#8fd16a', 0.5) :- orth(D).
+segment_look(D, 1, '#c8f08a', 0.7) :- orth(D).
 icon(sn(I, _, L, _), 'delapouite/plain-circle', [color(C), scale(Sc)]) :- segment_look(I, L, C, Sc).
 icon(sn(_, _, _, wet), 'lorc/drop', [color('#5fb4f0'), scale(0.3)]).
+icon(sn(_, _, _, burning), 'lorc/small-fire', [color('#ff8a3d'), scale(0.6)]).
+icon(fixed(burst), 'lorc/explosion-rays', [color('#ffd27f'), scale(0.8)]).
+icon(fixed(frag), 'delapouite/plain-square', [color('#ff5a3a'), scale(0.25)]).
 bond_style(b, [color('#8fd16a'), width(0.3), radius(0.3)]).
 icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).
 icon(fixed(apple), 'lorc/shiny-apple', [color('#e5484d')]).
+% a directed wall: stone, with a small arrowhead at the edge its normal
+% points through; an orthogonal piece a brick wall, an outer diagonal piece
+% a round buttress, an inner diagonal piece a pointed one (a square turned
+% to stand on its corner)
+icon(fixed(dw(_, N)), 'delapouite/brick-wall', [color('#8a8070')]) :- orth(N).
+icon(fixed(dw(outer, N)), 'delapouite/plain-circle', [color('#8a8070'), scale(0.95)]) :- diagonal(N).
+icon(fixed(dw(inner, N)), 'delapouite/plain-square', [color('#8a8070'), scale(0.68), turn(45)]) :- diagonal(N).
+icon(fixed(dw(_, N)), Ic, Opts) :- pointer(N, '#e8dcc0', Ic, Opts).
+% a projectile: a ball, pointing the way it goes; a line follower on a
+% slope is green
+pj_hue(ray, _, '#ffe08a').
+pj_hue(bres, 0, '#ffe08a').
+pj_hue(bres, T, '#8fe3a0') :- T > 0.
+icon(pj(K, M, _, T), 'delapouite/plain-circle', [color(C), scale(0.3)]) :- M == go, pj_hue(K, T, C).
+icon(pj(_, M, _, _), 'delapouite/plain-circle', [color('#ff8a5c'), scale(0.3)]) :- M \== go.
+icon(pj(_, _, A, _), Ic, Opts) :- pointer(A, '#ffe08a', Ic, Opts).
 
 % --- game layer -----------------------------------------------------------------
 
-character(runner, me(I, 0, 3)) :- empty_inventory(I).
+character(runner, me(I, 0, 6)) :- empty_inventory(I).
 character(snake, lh(0, go, S, none)) :- start_length(S).
 spawn(runner, X, Y) :- rows(Rows), find_in_rows(Rows, '@', X, Y).
 spawn(snake, X, Y) :- rows(Rows), find_in_rows(Rows, '&', X, Y).
@@ -875,6 +1174,6 @@ legend('M', m(0)).
 legend('=', pipe(h)).
 legend('|', pipe(v)).
 legend('+', pipe(j)).
-legend('<', fixed(wire(2, off))).
-legend(v, fixed(wire(1, off))).
-legend('E', fixed(eye(2, 1, armed))).
+legend('<', fixed(wire(4, off))).
+legend(v, fixed(wire(2, off))).
+legend('E', fixed(eye(4, 1, armed))).

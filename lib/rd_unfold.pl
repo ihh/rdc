@@ -35,10 +35,38 @@ non-recursive helpers are unfolded, to a bounded depth.
 model_ir(M, CT, Opts, IR, Log) :-
     (   model_dir_rclauses(M, Rs)
     ->  length(Rs, K), K1 is K - 1,
-        findall(IRd-Logd, ( between(0, K1, D), rd_progress(reactions, D, K), model_direction(M, D, Md), clauses_ir(Md, CT, Opts, IRd, Logd) ), Ps),
+        findall(IRd-Logd, ( between(0, K1, D), rd_progress(reactions, D, K), model_direction(M, D, Md0),
+                            prune_direction(Md0, Md), clauses_ir(Md, CT, Opts, IRd, Logd) ), Ps),
         pairs_keys_values(Ps, IRs, Logs), append(Logs, Log0), list_to_set(Log0, Log),
         merge_direction_irs(IRs, IR)
     ;   clauses_ir(M, CT, Opts, IR, Log) ).
+% A direction's clauses without those that cannot fire in it: a clause
+% one of whose states, with the direction bound (a heading field that
+% dir/1 names, say), matches no legal state, or whose body calls a helper
+% that fails whatever the inputs (orth(1), once dir(D), orth(D) has bound
+% D: a call none of whose variables occurs in the input states or an
+% earlier goal), is
+% left out before it is unfolded and analyzed. It has no outcomes there, so
+% nothing changes but the time: a model on the Moore world whose rules keep
+% to the four orthogonal directions pays little for the other four. Each
+% test is a bounded search; one that runs out of budget keeps the clause.
+prune_direction(model(Mod, RD0, C, Opts, H), model(Mod, RD, C, Opts, H)) :-
+    Md = model(Mod, RD0, C, Opts, H),
+    model_hclauses(Md, hclauses(HCs, _)),
+    include(can_fire(Mod, HCs), RD0, RD).
+can_fire(Mod, HCs, rc(_, Head, Body, _, _)) :-
+    Head =.. [_, A, B, C, D|_],
+    legal_pattern(Mod, A), legal_pattern(Mod, B), legal_pattern(Mod, C), legal_pattern(Mod, D),
+    conj_list(Body, Gs),
+    \+ ( append(Before, [G|_], Gs), nonvar(G), callable(G), functor(G, F, N),
+         functor(T, F, N), memberchk(hc(T, _, _), HCs),
+         term_variables(G, Vs), term_variables(t(A, B, Before), Seen),
+         \+ ( member(V, Vs), member(W, Seen), V == W ),
+         \+ bounded_true(Mod, G) ).
+legal_pattern(Mod, X) :- ( var(X) -> true ; bounded_true(Mod, cell(X)) ).
+% G succeeds, or its search runs out of budget (or fails to run)
+bounded_true(Mod, G) :- catch(call_with_inference_limit(\+ \+ Mod:G, 200000, _), _, true).
+
 clauses_ir(M, CT, Opts, IR, Log) :-
     ( memberchk(unfold(false), Opts) -> model_rclauses(M, RCs), Log = []
     ; unfold_reactions(M, [], CT, RCs, Log) ),

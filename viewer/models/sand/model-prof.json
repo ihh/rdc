@@ -28,22 +28,9 @@
       "max_row":1,
       "nonempty_rows":1,
       "table_size":1
-    },
-    {
-      "clause":"3.2",
-      "copies":0,
-      "demoted": [],
-      "head":"r(sand,empty,empty,sand,0.5)",
-      "id":2,
-      "key_components":0,
-      "key_fields": [],
-      "line":9,
-      "max_row":1,
-      "nonempty_rows":1,
-      "table_size":1
     }
   ],
-  "cases":3,
+  "cases":2,
   "cell_type": {
     "alts": [
       {"fields": [], "skeleton":"empty"},
@@ -83,7 +70,7 @@
   "grid_offset":24968,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
-    {"comps": [ ["b@61:3 8->3" ] ], "origins": [ [0, 1, 2 ] ], "unit_sizes": [3 ], "units":1}
+    {"comps": [ ["b@61:3 8->3" ] ], "origins": [ [0, 1 ] ], "unit_sizes": [3 ], "units":1}
   ],
   "icons":null,
   "indicators":null,
@@ -106,7 +93,7 @@
   "module_bytes":12172,
   "plan": {
     "analyser_bound":3.0,
-    "cases":3,
+    "cases":2,
     "dispatch":"ab",
     "group_bound":3.0,
     "groups":2,
@@ -127,10 +114,8 @@
   "time_rates": [],
   "tools":null,
   "unfolding": [
-    "clause 2 (line 8): unfolded is_down/1 into 0 branch(es), est. table 33 -> 0",
     "clause 3 (line 9): unfolded is_level/1 into 1 branch(es), est. table 33 -> 33",
-    "clause 2 (line 8): unfolded is_down/1 into 1 branch(es), est. table 33 -> 33",
-    "clause 3 (line 9): unfolded is_level/1 into 0 branch(es), est. table 33 -> 0"
+    "clause 2 (line 8): unfolded is_down/1 into 1 branch(es), est. table 33 -> 33"
   ],
   "world": {"degree":4, "name":"side", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
 }

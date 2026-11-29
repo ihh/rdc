@@ -23,6 +23,11 @@ yet; it gained a spawn cell for the snake (`&`) and an apple.
 | 3. the lone head in pipes | 11,435 | 171 s |
 | 4. burning snakes | 11,440 | 175 s |
 | the snake as a polymer (replacing 2 to 4) | 9,073 | 155 s |
+| burning segments and death throes | 9,131 | 130 s |
+| the Moore world | 9,131 | 164 s |
+| projectiles | 9,259 | 234 s |
+| the bow and the quiver | 11,157 | 255 s |
+| directed walls | 12,389 | 332 s |
 
 Most of the compile time goes to merging the tables of the runner's and
 the head's rules against the fixtures (`merge_group` in `lib/rd_units.pl`),
@@ -158,6 +163,260 @@ Where the build differs from the design, and why:
   toward the head, a wet head surviving as a lone head) is gone: fire
   spreads at the generic rate in every direction, and a wet segment simply
   does not burn.
+
+## Burning segments and death throes (built)
+
+Decided with the user after the polymer was built; in
+`models/games/pipeline.pl`, checked by (u) and (v) in
+`tests/test_pipeline.mjs`.
+
+**Burning.** A segment's W is dry, wet or burning. A burning segment is
+still a live bonded segment, with its ports and its unit. A flame, a fire
+or a burning segment next to a dry segment sets it burning at
+`ignite_rate/1` (6 a second per neighbor), so burning runs along the body,
+across coils and to flammable fixtures. A burning segment next to a wet
+one goes dry at `quench_rate/1` (6 a second per wet neighbor); the wet one
+stays wet and never catches. A burning segment goes out by itself
+(`burn_out/1`, 0.5 a second) and flares into real fire,
+`fixed(fire(snake))`, releasing its bonds (`flare/1`, 0.3 a second), which
+splits the snake as before. A head next to a fire or a burning segment
+dies.
+
+**Death throes**, modeled on the nematode game (on death every cell
+flickers red and black for half a second, then bursts into fragments that
+fly outward and slow). A head that dies leaves a skull, `fixed(dead)`, and
+keeps its bonds. A segment whose out port points at the skull or at a
+doomed cell becomes doomed, `fixed(doom(0))`, at `doom_rate/1` (60 a
+second); body segments have no clock, so the doom runs down the neck
+quickly (a twelve-cell snake in about 0.2 s). A segment whose out port is
+null (the front of a headless piece, behind a fire) is doomed the same way,
+and so is one with both ports null, so a tail with no head also does the
+throes. A doomed cell steps through `doom(0)` to `doom(5)` on a clock of
+0.04 s a phase, drawn bright red and near black in turn (`color/2`), then
+becomes a burst, which throws fragments onto its floor neighbors (30 a
+second per bond) and becomes a fragment itself (40 a second), so a burst
+throws two or three. Fragments walk at random (12 a second in the open) and
+fade to floor at 2.5 a second. The rules that turned a stranded tail into
+floor are gone: the doom replaces them.
+
+| | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| before | 9,073 | 1,557 | 604,380 | 154 s |
+| after | 9,131 | 1,496 | 637,208 | 130 s |
+
+Where the build differs from the design, and why:
+
+- **The flare and going out are site reactions.** A release from a pair
+  reaction cannot reach the pair's other cell, and a single-cell change
+  written as a pair reaction (`dir(0)`) has a segment's east neighbor as
+  its other cell, which is often a partner: the flare left that partner
+  bonded to a fire. As site reactions (`sn(_, _, _, burning) =>
+  fixed(fire(snake)) @ R :- release(home)`) the release reaches every
+  partner. The other one-cell changes (the doom's phases, a burst ending,
+  a fragment fading) stay pair reactions with `dir(0)`: a site reaction
+  adds the largest site rate to every cell's attempts on the clocked
+  kernel, and the doom's phases run at 2,500 a second, which made the
+  whole game several times slower.
+- **A burning segment also kills the head from its side.** A head keeps
+  its clock busy (a stalled head counts every beat), and a clocked cell
+  acts only once armed, so a head beside a burning segment seldom took the
+  initiative to die. The burning segment, which has no clock, removes the
+  head next to it (`remove(target)`) at the ignition rate. A head beside a
+  plain fire still catches it only when armed, as before.
+- **A bug in releases.** A head's in port holds only directions, so it
+  cannot be released to null, and the release was meant to leave it alone.
+  The compiler encoded the missing null as the field's value in the first
+  legal state (direction 0), so a flare next to a head turned the head
+  around. Such a null is now encoded as invalid and the head keeps its
+  port (`lib/rd_bond.pl`).
+- **Fragments are fixtures**, `fixed(frag)`, as are doomed cells and
+  bursts: the top-level kinds stay at 15, leaving one for the projectiles.
+  A fragment blocks the runner and the snake like a wall while it lasts.
+
+## The Moore world (built)
+
+Pipeline moves to `world(moore)` so that projectiles (the next section)
+can fly along all 8 directions. Everything else behaves as before, along
+the four orthogonal directions: the runner, pipes, flames, the snake,
+impulses, traps, fire and water. Headings and ports hold only orthogonal
+directions (`orth/1`, from the world's `is_orthogonal/1`), now numbered 0
+east, 2 south, 4 west and 6 north; a quarter turn is two steps of the
+8-direction circle; and every rule that named no direction (an `r/5`
+clause, which would act on all 8 bonds) says `dir(D), orth(D)`.
+
+Two changes to the compiler keep the cost down:
+
+- **Cases for a set of directions** (`merge_direction_irs`,
+  `lib/rd_analyze.pl`). A case that comes out the same in every direction
+  was kept once; any other was copied into each direction's list with a
+  test on the three direction bits. Now a case that comes out the same in
+  a set of directions that some of those bits pick out is kept once,
+  testing just those bits: `dir(D), orth(D)` is one case testing d's
+  lowest bit. Cases are matched by their source clause, since unfolding
+  `orth(D)` takes a different fact, and so a different branch number, in
+  each direction.
+- **Pruning a direction's clauses** (`prune_direction`,
+  `lib/rd_unfold.pl`). Before a direction's clauses are unfolded and
+  analyzed, a clause is left out when one of its four states, with the
+  direction bound, matches no legal state (`me(I, P, 1)`), or when its body
+  calls a helper that fails whatever the inputs (`orth(1)`, or
+  `arrow(1, R)`). Each test is a bounded search that keeps the clause if it
+  runs out. The output is the same; each diagonal direction takes about
+  2 s instead of 11.
+
+| | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| von Neumann (step 1) | 9,131 | 1,496 | 637,208 | 130 s |
+| Moore, rules unchanged but restricted | 9,131 | 1,580 | 635,552 | 203 s |
+| with both compiler changes | 9,131 | 1,496 | 633,560 | 164 s |
+
+The in-browser compiler builds the same bytes (about 170 s under Node).
+The machine was shared with another compile during these measurements, so
+the times are a little high.
+
+Deviations: the tests now name directions as 0, 2, 4 and 6, and two of
+their bounds were loosened by a unit (a snake of ten stores 7 to 10 units,
+of six 3 to 6), since the beat on which a head stalls is not counted and
+the new random streams showed the low end.
+
+## Projectiles (built)
+
+A class of flying projectiles, `pj(Kind, Mode, A, T)`, the 16th top-level
+kind, and the only states that use all 8 directions. Kind is `ray` or
+`bres`, Mode `go`, `stall`, `open` or `seen`, A the step taken next and T
+the turn to the step after (0 for a ray; 0, 1 or 7 eighths for a line
+follower): 128 legal states.
+
+- **Rays** are 1-step Moore walkers, as `models/test/photons.pl`: a ray
+  steps along A; blocked, it stalls and looks at the two cells beside the
+  blocked direction (A -/+ 1 for a diagonal heading, A -/+ 2 for an
+  orthogonal one), anticlockwise first. An obstacle on one side only turns
+  it two directions away from that side; on both sides or neither it
+  reverses.
+- **Line followers** are the 2-step Bresenham walkers of
+  `models/test/bresenham.pl`, all 24 programs: a move takes step A and
+  becomes (A + T, -T). Blocked on an orthogonal step, the whole program is
+  reflected at once in the surface square to that step; blocked on a
+  diagonal step, it stalls and looks at the step's two components, and a
+  surface along one negates the component across it, a corner or a tip
+  reverses both. A staircase is treated as a flat wall or a corner, as the
+  user allowed.
+- **Speed and life.** Both fly at `pj_speed/1` (12 steps a second; a look
+  takes 1/60 s) and fall to the floor at `pj_decay/1` (0.5 a second), a
+  site reaction from any of their states, so a flight lasts 2 s and about
+  24 cells on average.
+- **What they hit.** A projectile that flies into a flame puts it out, and
+  both are gone (the arrows of the next section use this). Fixtures,
+  puddles, pipes, snake segments and other projectiles are obstacles to
+  bounce off.
+
+Checked by (w): a ray and line followers on slopes 1:2 and 2:1 fly as
+their programs say, cell by cell; six bounces off the arena's rock (a ray
+off a ceiling, head on into a side wall, into a corner; a line follower
+off a side wall on its orthogonal step, off a ceiling on its diagonal step,
+into a corner); 81 projectiles live 1.82 s on average against 2 s.
+
+| | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| before | 9,131 | 1,496 | 633,560 | 164 s |
+| after | 9,259 | 1,804 | 759,208 | 234 s |
+
+Deviations:
+
+- **Players and flames are not obstacles.** Listing every kind of
+  neighbor as an obstacle cost 2,188 cases and 291 s, since each rule
+  that looks at an obstacle is tabulated for each of the 8 directions. With
+  five kinds (fixtures, puddles, pipes, snake segments, projectiles) it
+  costs 1,804 and 234 s. Next to anything else, a player or a snake head
+  say, a projectile simply waits until the cell clears or it falls.
+- **The test cannot see a stall.** A stall and its two looks often pass
+  within one 1/60 s tick, so (w) checks the heading a projectile leaves
+  with, not that it stalled.
+
+## The bow and the quiver (built)
+
+`bow` and `quiver` are objects. A runner holding both, in any slots, fires
+an arrow with f: a ray, `pj(ray, go, F, 0)`, put on the floor cell in
+front and flying straight the way the runner faces (the runner faces only
+orthogonal directions, so arrows fly straight; a line follower would fly
+the same way). Each arrow uses up the quiver with chance 0.1
+(`quiver_wear/1`): the shot is two reactions, at the key's rate times 0.9
+(the quiver kept) and 0.1 (taken out of the inventory). The key latches on
+the press and does not repeat, so a press is one arrow.
+
+**What an arrow does.** Pipeline has no wolf or monster; its creatures are
+flames. An arrow that flies into a flame puts it out, and the arrow is
+gone too. Against walls and other obstacles it bounces as any projectile
+does, next to a player or a head it waits, and it falls to the floor
+within a couple of seconds. It does not hurt the runner or the snake.
+
+**The snake's mouth.** A snake has no use for a bow or a quiver, and
+letting it carry them would add a fifth to its head and pipe-rider states.
+`mouth/1` lists what it can hold (anything but those two); a head with an
+empty mouth that meets a bow or a quiver stalls, as at any obstacle.
+
+Checked by (x): no arrow without both objects (four inventories), an arrow
+in front flying straight up the column, the quiver used up by 0.1 of 400
+shots within four standard deviations, a flame put out.
+
+| | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| before | 9,259 | 1,804 | 759,208 | 234 s |
+| after | 11,157 | 1,820 | 803,176 | 255 s |
+
+## Directed castle walls (built)
+
+A wall segment that carries its outward normal, `fixed(dw(Kind, N))`, N
+any of the 8 directions, Kind `outer` or `inner`: 16 fixtures. The old
+undirected wall tiles stay. Everything treats a directed wall as a wall
+(the runner turns to face it, riders bounce, impulses stop, flames turn
+left), except projectiles and moving snake heads, which reflect off it.
+
+**One read.** A mover heading X that meets a directed wall reflects in that
+single pair reaction, from the wall's normal alone, with no stall and no
+looks. If X meets the wall against its normal (more than a quarter turn
+from N, so the dot product is negative) the reflection is specular, in the
+mirror at right angles to N: X goes to 2N + 4 - X (mod 8). Head on (X = N
++ 4) that reverses it, and off a diagonal face an orthogonal heading turns
+a quarter. A heading along or away from N (a mover meeting the wall from
+behind, or grazing it) reverses. A line follower reflects its whole program
+in the same mirror, which reverses its turn, so a 1:2 line comes off as a
+1:2 line; along the normal it reverses both steps.
+
+**The snake.** A head with a body cannot turn in place: it faces away from
+its in port. Meeting a directed wall ahead, it takes the reflected heading
+as a mode, `veer(left)` or `veer(right)`, and on its next beat steps that
+way (laying a segment as any step does); a reflection straight back stalls
+it, as an ordinary wall does. A veer into something that stalls the snake
+stalls it, into something that kills it kills it. A lone head treats a
+directed wall as a wall: it turns to face it.
+
+**Look.** Stone, with a small arrowhead at the edge its normal points
+through. Orthogonal pieces are brick walls; an outer wall's diagonal piece
+is a round stone (a circle, the convex buttress) and an inner wall's a
+square turned to stand on a corner (pointed, the concave corner), simple
+shapes rather than game-icons, which have no quarter-round tiles.
+
+Checked by (y): rays and line followers (straight and on a slope) off all
+8 normals, three headings against each and one grazing (96 reflections),
+none stalling; a snake heading east veers south off a wall facing
+south-west and north off one facing north-west, and stalls head on.
+
+| | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| before | 11,157 | 1,820 | 803,176 | 255 s |
+| after | 12,389 | 1,952 | 993,456 | 332 s |
+
+Deviations:
+
+- **Two head modes for the snake.** The bounce had to be one reaction
+  between the head and the wall, which cannot move the head sideways (the
+  cell it would step into is a third cell). The head records the side and
+  steps on its next beat; the modes and the 16 walls add 1,232 states.
+- **Cost.** The head's modes double the states of a head with a body, and
+  the head's rules are among the most expensive to merge against the
+  fixtures: compile time rose from 255 s to 332 s, and the worst case per
+  attempt from 8,927 to 10,974 instructions.
 
 ## Fire
 
