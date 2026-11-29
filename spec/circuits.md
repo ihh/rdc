@@ -6,8 +6,9 @@ lamps, assembled into a half adder, an SR latch, a ring oscillator, XOR from
 four NANDs, a perceptron, a trainable perceptron and a feedforward net of
 three perceptrons. The files:
 
-- `models/circuits/elements.pl`: the elements and their reactions (no game
-  layer), compilable on its own;
+- `models/lib/circuit_elements.pl`: the elements and their reactions (no
+  game layer), compilable on its own, kept under `models/lib/` as a library
+  so that the browser-compiler check does not compile it a second time;
 - `models/circuits/circuits.pl`: the demonstration board, laid out by
   `begin/0`, with an engineer who flips switches and three painting tools;
   it is in the viewer catalogue ("Circuits");
@@ -165,9 +166,17 @@ every logic element together.
   interpreter), and the game runs that program, so an edit to the layout
   shows only after the model is recompiled, even though the test loads the
   Prolog source as well.
+- The browser compiler's instance keeps the memory of every model it has
+  compiled, and `tests/test_web_compiler.mjs --all` compiles a quarter of
+  the models in each instance. With the elements as a model of their own
+  and `circuits.pl` both in that list, a batch holding one of them and
+  `pipeline.pl` ran out of stack on the next small model, with 4 batches
+  and with 5. With the elements under `models/lib/` (included, not
+  compiled alone) the check passes in its 4 batches. The board compiles in
+  about 74 s in the browser build.
 - The bond tables index a state's ports by pair and end, one port each,
-  so a gate's second input is pair x and a transistor's control pair c. Nothing in the
-  compiler checks that the pairs of a bond's two ends agree unless a
+  so a gate's second input is pair x and a transistor's control pair c.
+  Nothing in the compiler checks that the pairs of a bond's two ends agree unless a
   reaction carries or releases it, which these circuits never do.
 
 ## Perceptrons and neural nets

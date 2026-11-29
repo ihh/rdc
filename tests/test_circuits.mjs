@@ -38,7 +38,7 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const cdir = path.join(root, 'viewer/compiler');
 const sources = JSON.parse(fs.readFileSync(path.join(cdir, 'sources.json'), 'utf8'));
-for (const f of ['models/circuits/elements.pl', 'models/circuits/circuits.pl'])
+for (const f of ['models/lib/circuit_elements.pl', 'models/circuits/circuits.pl'])
   sources[f] = fs.readFileSync(path.join(root, f), 'utf8');
 const rdc = await require(path.join(cdir, 'rdc_core.js')).create({
   SWIPL: require(path.join(cdir, 'swipl/swipl-web.js')), sources, locateFile: f => path.join(cdir, 'swipl', f) });

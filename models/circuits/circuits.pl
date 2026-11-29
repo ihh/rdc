@@ -1,7 +1,8 @@
 % Circuits: pseudo-digital logic built from polymers (spec/circuits.md).
-% The elements and the two reactions that move signals are in
-% elements.pl; this file lays out a demonstration board and adds the game
-% layer: an engineer who walks the board and flips switches with space, and
+% The elements and the reactions that move signals are in
+% models/lib/circuit_elements.pl; this file lays out a demonstration board
+% and adds the game layer: an engineer who walks the board and flips
+% switches with space, and
 % painting tools that flip switches and change a perceptron's weights (flip,
 % raise and lower, used with radius 0, one cell a click).
 %
@@ -19,11 +20,11 @@
 %     by a switch, and a soma that lights its lamp when the sum is at least
 %     0; with weights 1, 1, 1 and bias -2 it computes the majority of its
 %     three inputs; beside it a trainable perceptron, whose soma also takes
-%     a target from a switch and teaches its synapses (elements.pl,
+%     a target from a switch and teaches its synapses (circuit_elements.pl,
 %     "learning"), and XOR built from four NANDs;
 %   a feedforward net of three perceptrons computing XOR.
 
-include('elements.pl').
+include('../lib/circuit_elements.pl').
 
 init(empty, 1).
 world_size(40, 40).

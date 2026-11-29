@@ -2,7 +2,7 @@
 % a monomer whose ports (bond_dir/4) join it to its neighbors in a directed
 % chain: an out port points at the next cell downstream and that cell's in
 % port points back. A signal is a level held in each cell, 0 (low) or 1
-% (high). It moves by one pair reaction: a cell takes the value its upstream
+% (high). It moves by pair reactions: a cell takes the value its upstream
 % partner sends through the bond, at rate hop. A wire cell that differs from
 % its upstream partner is the front of an edge, so rising and falling edges
 % both travel downstream one hop at a time, and never upstream, since only
