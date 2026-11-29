@@ -1579,33 +1579,80 @@ you face: `me(D, B, L) + floor => me(D, B1, L) + bolt(D) @ R :- dir(D), B > 0,
 B1 is B - 1, key(space, G), R = 10 * G.`, the bolts carried in your state.
 
 `models/games/pipeline.pl` ports Pipeline, a BBC Micro game, to local
-reactions. The runner collects gems in rooms joined by pipes, on a clock of
-6 steps a second. Arrows step or turn it; g rotates its inventory (2 slots by
+reactions, and adds a second character, a snake (`spec/pipeline-snake.md`).
+The runner collects gems in rooms joined by pipes, on a clock of 6 steps a
+second. Arrows step or turn it; g rotates its inventory (2 slots by
 default, `inv_size/1`) with the cell in front, t throws the first object,
-and u uses it. The objects are keys, strength potions (2 crate pushes each,
-worn off by entering a pipe), wrenches that turn a straight pipe, pick-axes
-that break a wall, and buckets that put out a flame; each is used up when
-used, and a thrown wrench, pick-axe or bucket acts on whatever it lands in
-front of. A player in a pipe is `pp(Segment, Traversal, Inventory,
-Heading)` on a faster clock. A straight segment passes the player on, lets
-it out onto floor, or bounces it back. A junction tries left, then right,
-then ahead, then back, a beat for each attempt, and turns only into a
-straight segment aligned with the new heading, so a junction with no way
-out keeps its player for good. Flames move forward and turn left when
-blocked. Traps are local too: an eye in a wall sends a limited number of
-pulses along a wire, a chain of wall cells that each point to the next, and
-a pulse that reaches the gate cell shuts it with bars or opens it again.
+and u uses it. The objects are keys, strength potions (2 crate pushes
+each, worn off by entering a pipe), wrenches that turn a straight pipe,
+pick-axes that break a wall, full buckets that put out a flame or a fire
+and are then empty, empty buckets that fill at a puddle or a drain, and
+matches that light a flammable fixture or start a flame on bare floor.
+Wrenches, pick-axes and matches are used up when they work, and a thrown
+object acts on whatever it lands in front of. Uses fail with `odds/2`: a
+match 3 times in 10 (used up all the same), a pick-axe 2 in 10 and a
+wrench 1 in 10 (both kept). The two outcomes are two reactions at the
+key's rate times each chance. A kept object that fails leaves the runner
+in a fumbling state for a moment, because an outcome that changes nothing
+is not an event and would not cost the beat. Wooden walls, crates and
+barrels burn: a flame or a fire next to one lights it, and it burns out to
+floor after about two seconds (its own clock), lighting its flammable
+neighbors and opening a way through. Drains are wall cells that put
+puddles down on the floor beside them and soak them up again; a flame goes
+out in a puddle. Barrels, crates and stone blocks weigh 1, 2 and 4, and an
+impulse that meets another pushable object passes on to it with chance
+p = min(1, 2 m1/(m1 + m2)) (1 - mu), mu = 0.1, as two reactions at rates
+r p and r (1 - p): a crate moves a barrel 9 times in 10, a barrel moves a
+stone block 9 times in 25.
+
+A player in a pipe is `pp(Segment, Traversal, Inventory, Heading)` on a
+faster clock. A straight segment passes the player on, lets it out onto
+floor, or bounces it back. A junction tries left, then right, then ahead,
+then back, a beat for each attempt, and turns only into a straight segment
+aligned with the new heading, so a junction with no way out keeps its
+player for good. Flames move forward and turn left when blocked. Traps are
+local too: an eye in a wall sends a limited number of pulses along a wire,
+a chain of wall cells that each point to the next, and a pulse that
+reaches the gate cell shuts it with bars or opens it again.
+
+The snake is built as in `snake.pl`, a one-way chain of cells each
+pointing to the next segment toward the head, its head and tail on clocks
+of the same pace. Its head, `hd(Gait, D, S, O, W)`, carries one object O,
+a stored length S and a wet flag W. A moving head steps forward on its own
+and turns with the side arrows; it picks an object up by stepping onto it,
+scores gems and opens doors. Its body, spikes, a flame or a fire kill it;
+anything else stalls it. A stalled head is bunched: it stays put while the
+tail contracts a cell a beat, and counts the beats into S, one a beat up
+to 16 and then by doubling (an approximate counter) up to 64, so S tracks
+the length absorbed with no signal from tail to head. When the tail
+reaches the head the snake is a lone head holding S. A lone head steps on
+any arrow, rides pipes as a single cell, `ph(Segment, Traversal, S, O,
+Heading)`, and pays S out when it moves on: each step lays a fed body cell
+that the tail digests by skipping a beat, so the snake grows back to S + 1
+cells without the tail being told anything. Only a lone head throws and
+uses its object. A snake burns like a slow fuse: a flame that walks into a
+dry tail sets it burning, and the fire runs along the pointers toward the
+head a segment a beat, leaving ash, then floor. A head that stood in a
+puddle lays a wet segment, which stops the fire and becomes the tail of
+what is left. The snake joins as its own character, `character(snake,
+hd(lone, 0, 3, none, dry))`, spawned at the level's `&`.
+
 Everything that stays in place is a fixture, `fixed(K)`, and rules that
 look at any neighbor list its kinds in small helpers, so the compiler
-unfolds them into small tables instead of tabulating over all 60,819 state
-codes. The level is one hand-made 24×19 board with 7 gems. Gems are scored
+unfolds them into small tables instead of tabulating over all the state
+codes; a rule that ignores its neighbor leaves it a free variable, one
+case for every neighbor. A rule whose source state is a variable (a rule
+written once for both riders, say) would make the game layer's per-state
+tables key on whole states, so the pipe rules are written once for each
+rider. The level is one hand-made 24×19 board with 7 gems. Gems are scored
 on contact rather than carried, there is one key color, and there are no
-lives. With 2 slots and 5 object types it compiles to 1,569 states in about
-20 s; 3 slots and 8 object types give 29,331 states in 143 s. The
-original's 16 types with 3 slots would give over 65,536 states, which the
-game layer no longer caps, though compile time grows with the reactions'
-tables. `tests/test_pipeline.mjs` checks each mechanism and plays the level
-through to the last gem.
+lives. Before the snake and the new objects it compiled to 1,569 states in
+about 20 s; with 7 object types, fire, water and the snake it compiles to
+11,440 states in about 175 s, most of it spent merging the tables of the
+runner's and the head's rules against the fixtures (`lib/rd_units.pl`).
+`tests/test_pipeline.mjs` checks each mechanism (the impulse and failure
+odds over hundreds of trials, bunching against its counts, the fire
+against the beat) and plays the level through to the last gem.
 
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On

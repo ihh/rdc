@@ -5,7 +5,7 @@
  {"name":"sokoban","title":"Game: Sokoban (generated levels; arrows push, R gives up)","source":"models/games/sokoban.pl"},
  {"name":"keys","title":"Game: Keys (a generated dungeon; one key at a time)","source":"models/games/keys.pl"},
  {"name":"snake","title":"Game: Snake (arrows steer; eat apples)","source":"models/games/snake.pl"},
- {"name":"pipeline","title":"Game: Pipeline (arrows move; g gets/drops, t throws, u uses)","source":"models/games/pipeline.pl"},
+ {"name":"pipeline","title":"Game: Pipeline (a runner or a snake; arrows move; g gets/drops, t throws, u uses)","source":"models/games/pipeline.pl"},
  {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},
  {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},
  {"name":"sand","title":"Falling sand (side-view world)","profile":true},

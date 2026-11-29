@@ -551,7 +551,8 @@ payout(S, S1, fed, 1) :- linear_top(L), between(1, L, S), S1 is S - 1.
 payout(S, H, fed, Q) :- doubled(S), H is S // 2, Q is 2 / S.
 payout(S, S, fed, Q) :- doubled(S), Q is 1 - 2 / S.
 
-% the rates: forward unless a side arrow is held, a side arrow, an arrow
+% the rates: ahead/3 steps forward, held back while a side arrow is held;
+% steer/3 follows an arrow
 side(H, D) :- is_next_dir(H, D).
 side(H, D) :- is_next_dir(D, H).
 ahead(H, Q, R) :- snake_beat(B), is_next_dir(H, A), is_next_dir(C, H),
