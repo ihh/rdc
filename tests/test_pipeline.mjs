@@ -491,7 +491,7 @@ async function junction(north, south, east, seed) {
   // and, sparingly, the objects and fixtures added since the original
   for (const t of ['fixed(lamp)', 'fixed(drain)', 'puddle', 'fixed(wood)', 'fixed(barrel)', 'fixed(crate)', 'fixed(block)',
                    'fixed(obj(bow))', 'fixed(obj(quiver))', 'fixed(obj(match))', 'fixed(obj(bucket))', 'fixed(obj(water))',
-                   'fixed(dw(outer,4))', 'fixed(dw(inner,5))', 'fixed(apple)'])
+                   'fixed(dw(outer,4))', 'fixed(dw(inner,5))', 'fixed(apple)', 'fixed(vent(fumes))'])
     assert.ok(g.includes(t), `the level has ${t}`);
   assert.equal(S.term(S.me.site), 'me([none,none],0,6)', 'the runner starts with empty hands');
   S.ticks(600);
@@ -525,7 +525,7 @@ async function junction(north, south, east, seed) {
       if (cx === x && cy === y) break;
       OFF.forEach(([dx, dy], d) => {
         const nx = cx + dx, ny = cy + dy, i = at(nx, ny);
-        if (!prev.has(i) && ['floor', 'fixed(gem)'].includes(term(i))) { prev.set(i, [at(cx, cy), d]); q.push([nx, ny]); }
+        if (!prev.has(i) && (['floor', 'fixed(gem)'].includes(term(i)) || /^gas\((?!plasma)/.test(term(i)))) { prev.set(i, [at(cx, cy), d]); q.push([nx, ny]); }
       });
     }
     assert.ok(prev.has(at(x, y)), `a path to ${x},${y}`);
@@ -686,7 +686,7 @@ async function junction(north, south, east, seed) {
   for (let t = 0; t < trials; t++) {
     S.put(6, 9, 'fixed(wall)'); S.place(5, 9, 'me([pickaxe,none],0,0)');
     S.game.keyDown('u', S.id); S.game.tick(); S.game.keyUp('u', S.id);
-    let saw = false; for (let k = 0; k < 40; k++) { S.game.tick(); if (S.term(S.me.site).startsWith('fumble(')) saw = true; }
+    let saw = false; for (let k = 0; k < 40; k++) { S.game.tick(); if (S.term(S.me.site).startsWith('busy(fumble,')) saw = true; }
     if (S.term(S.at(6, 9)) === 'fixed(wall)') { fails++; assert.equal(S.term(S.me.site), 'me([pickaxe,none],0,0)', `a failed pick-axe is kept (${t} ${S.term(S.me.site)} ${S.xy(S.me.site)})`); if (saw) fumbled++; }
     else assert.equal(S.term(S.me.site), 'me([none,none],0,0)', 'a pick-axe that works is used up');
   }
@@ -832,13 +832,14 @@ async function bunch(L, seed, cells, strict) {
   r.S.ticks(160, () => { const c = r.S.chain(); assert.ok(c, 'one list again'); lens.push(c.length); });
   assert.ok(headOf(r.S).startsWith('hd(6,go,0,'), `moving south, all spent (${headOf(r.S)})`);
   assert.equal(settled(lens), s10 + 1, `regrew to ${s10} + 1 cells (${lens.slice(-20)})`);
-  // past 16 the count doubles: a snake of 40 stores 32 or 64 (usually 32),
+  // past 16 the count doubles: a snake of 40 stores 32 or 64 (an
+  // approximate counter; 16 runs see both),
   // and one of 150 stores 64, the most
   const zig = n => { const out = []; for (let k = 0; out.length < n; k++) { const y = 2 + 2 * Math.floor(k / 19), x = Math.floor(k / 19) % 2 ? 20 - (k % 19) : 2 + (k % 19); out.push([x, y]); if (k % 19 === 18 && out.length < n) out.push([x, y + 1]); } return out.slice(0, n); };
   const tally = {};
-  for (let t = 0; t < 6; t++) { const q = await bunch(40, 30 + t, zig(40)); assert.ok(q.head.startsWith('lh('), q.head); const v = stored(q.head); tally[v] = (tally[v] || 0) + 1; }
+  for (let t = 0; t < 16; t++) { const q = await bunch(40, 30 + t, zig(40)); assert.ok(q.head.startsWith('lh('), q.head); const v = stored(q.head); tally[v] = (tally[v] || 0) + 1; }
   assert.ok(Object.keys(tally).every(v => [16, 32, 64].includes(Number(v))), `forty cells store ${JSON.stringify(tally)}`);
-  assert.ok((tally[32] || 0) >= 2, `forty cells usually store 32 (${JSON.stringify(tally)})`);
+  assert.ok((tally[32] || 0) >= 1 && (tally[64] || 0) >= 1, `forty cells store 32 or 64 (${JSON.stringify(tally)})`);
   const big = await bunch(150, 40, zig(150));
   assert.equal(stored(big.head), 64, `150 cells store 64 (${big.head})`);
   console.log(`pipeline: a stalled snake bunches and is lone when its tail arrives: 10 cells store ${s10}, 40 store ${JSON.stringify(tally)}, 150 store 64`);
@@ -1095,7 +1096,9 @@ const row = (x0, x1, y) => Array.from({ length: x1 - x0 + 1 }, (_, k) => [x0 + k
   assert.equal(S.term(S.at(14, 9)), 'fixed(dead)', 'but its skull');
   // a doomed cell steps through its six phases (drawn red and black in
   // turn) before it bursts
-  assert.deepEqual(phases, ['fixed(doom(0))', 'fixed(doom(1))', 'fixed(doom(2))', 'fixed(doom(3))', 'fixed(doom(4))', 'fixed(doom(5))', 'fixed(burst)'], `the phases at 10,9 (${phases})`);
+  // (a burst lasts 1/40 s on average, so a tick of 1/60 s often misses it)
+  assert.deepEqual(phases.filter(t => t !== 'fixed(burst)'), ['fixed(doom(0))', 'fixed(doom(1))', 'fixed(doom(2))', 'fixed(doom(3))', 'fixed(doom(4))', 'fixed(doom(5))'], `the phases at 10,9 (${phases})`);
+  assert.ok(phases.indexOf('fixed(burst)') < 0 || phases.indexOf('fixed(burst)') === 6, 'and the burst after them');
   // a headless piece does the throes too: a fire in the middle of a snake
   // (its bonds released as by the flare) leaves the part behind it headless
   const T = await setup(59, { snake: true });
@@ -1357,6 +1360,170 @@ const bounce = (S, x, y, t) => {
   assert.ok(l1 - l0 > 0.01 && l1 / l0 < 1.15, `the lamp flickers slightly (${l0.toFixed(2)} to ${l1.toFixed(2)})`);
   assert.ok(f1 / f0 > 1.5 && m1 / m0 > 1.5, `fire and flames flicker hard (${f0.toFixed(2)} to ${f1.toFixed(2)}, ${m0.toFixed(2)} to ${m1.toFixed(2)})`);
   console.log(`pipeline: ambient ${a}; a lamp, fire, flames, the snake and walls give light; the lamp flickers ${l0.toFixed(2)} to ${l1.toFixed(2)}, fire ${f0.toFixed(2)} to ${f1.toFixed(2)}`);
+}
+
+// --- (aa) gases ------------------------------------------------------------------------------------------
+// gas(K): a random walk onto floor, births onto floor and deaths, at the
+// rates gaseous/5 gives; kinds in passes_gas/1 swap with other gases;
+// everything passes through or scatters a gas; fumes catch fire and become
+// plasma, which lights wood and kills; vents puff gas; a flame going out in
+// a puddle leaves steam
+const GAS = { steam: [3, 13, 8, 0.02], 'poison(dense)': [1.1, 5, 1.5, 0.2], 'poison(light)': [3, 13.5, 8, 0.05], fumes: [2, 9, 4, 0.08], plasma: [3, 20, 10, 0.01] };
+const gasCells = S => [...S.sim.grid()].map((c, i) => [i, decode(meta.cell_type, c)]).filter(([, t]) => t.startsWith('gas('));
+{
+  const S = await setup(80);
+  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+  // in a pocket with no floor around it, a particle can only die: its
+  // lifetime is exponential with mean 1 / Death
+  const report = [];
+  for (const k of ['steam', 'poison(dense)', 'fumes', 'plasma']) {
+    const [b, d, m] = GAS[k];
+    S.put(10, 10, 'fixed(wall)'); S.put(12, 10, 'fixed(wall)'); S.put(11, 9, 'fixed(wall)'); S.put(11, 11, 'fixed(wall)');
+    let sum = 0; const n = 150;
+    for (let t = 0; t < n; t++) {
+      S.put(11, 10, `gas(${k})`);
+      let j = 0; for (; j < 2000 && S.term(S.at(11, 10)) !== 'floor'; j++) S.game.tick();
+      sum += j / 60;
+    }
+    const mean = sum / n, sd = (1 / d) / Math.sqrt(n);
+    assert.ok(Math.abs(mean - 1 / d) < 4 * sd + 1 / 60, `${k} in a pocket lives ${mean.toFixed(3)} s (1/${d})`);
+    // with one floor neighbor, the first thing to happen is a birth with
+    // chance b / (b + m + d), a step with m / (b + m + d)
+    S.put(12, 10, 'floor');
+    let births = 0, steps = 0, deaths = 0; const trials = 300;
+    for (let t = 0; t < trials; t++) {
+      S.put(11, 10, `gas(${k})`); S.put(12, 10, 'floor');
+      for (let j = 0; j < 600; j++) {
+        S.game.tick();
+        const a = S.term(S.at(11, 10)), c = S.term(S.at(12, 10));
+        if (a.startsWith('gas(') && c.startsWith('gas(')) { births++; break; }
+        if (a === 'floor' && c.startsWith('gas(')) { steps++; break; }
+        if (a === 'floor' && c === 'floor') { deaths++; break; }
+      }
+    }
+    const pb = b / (b + m + d), fb = births / trials;
+    assert.ok(Math.abs(fb - pb) < 4 * Math.sqrt(pb * (1 - pb) / trials) + 0.03, `${k}: a birth first ${fb.toFixed(3)} of the time (${pb.toFixed(3)})`);
+    S.put(12, 10, 'fixed(wall)');
+    report.push(`${k} lives ${mean.toFixed(2)} s (${(1 / d).toFixed(2)}), births first ${fb.toFixed(2)} (${pb.toFixed(2)})`);
+  }
+  console.log(`pipeline: gases: ${report.join('; ')}`);
+  // a cloud in the open billows and dies away
+  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+  for (let y = 9; y <= 11; y++) for (let x = 9; x <= 11; x++) S.put(x, y, 'gas(poison(dense))');
+  const sizes = []; S.ticks(60 * 6, () => sizes.push(gasCells(S).length));
+  const peak = Math.max(...sizes);
+  assert.ok(sizes.slice(0, 60).some((n, k) => k && n !== sizes[k - 1]), 'the cloud changes from tick to tick');
+  assert.equal(sizes[sizes.length - 1], 0, `and dies away (${sizes.filter((_, k) => k % 30 === 0).join(' ')})`);
+  // passing: steam seeps past dense poison, at 8 min(1, 0.02 / 0.2) = 0.8
+  // a second, against deaths at 13 + 5, so the swap comes first 0.8 / 18.8
+  // of the time
+  const T = await setup(81);
+  T.arena(); T.place(2, 22, 'me([none,none],0,0)');
+  let swapped = { steam: 0, dense: 0 };
+  for (let t = 0; t < 400; t++) {
+    for (let x = 9; x <= 13; x++) for (let y = 8; y <= 12; y++) T.put(x, y, 'fixed(wall)');
+    T.put(10, 10, 'gas(steam)'); T.put(11, 10, 'gas(poison(dense))'); T.put(12, 10, 'fixed(wall)');
+    for (let j = 0; j < 120; j++) {
+      T.game.tick();
+      const a = T.term(T.at(10, 10)), b = T.term(T.at(11, 10));
+      if (a === 'gas(poison(dense))' && b === 'gas(steam)') { swapped.steam++; break; }
+      if (!a.startsWith('gas(') || !b.startsWith('gas(')) break;
+    }
+  }
+  const ps = 0.8 / 18.8;
+  assert.ok(Math.abs(swapped.steam / 400 - ps) < 4 * Math.sqrt(ps * (1 - ps) / 400) + 0.01, `steam seeps past dense poison first ${swapped.steam} of 400 times (${(400 * ps).toFixed(0)})`);
+  T.arena(); T.place(2, 22, 'me([none,none],0,0)');
+  // between two dense poison particles nothing swaps: put one of each
+  // non-passing kind side by side in a sealed pocket and watch
+  let swaps = 0;
+  for (let t = 0; t < 100; t++) {
+    for (let x = 9; x <= 13; x++) for (let y = 8; y <= 12; y++) T.put(x, y, 'fixed(wall)');
+    T.put(10, 10, 'gas(fumes)'); T.put(11, 10, 'gas(poison(dense))');
+    for (let j = 0; j < 60; j++) {
+      T.game.tick();
+      const a = T.term(T.at(10, 10)), b = T.term(T.at(11, 10));
+      if (a === 'gas(poison(dense))' && b === 'gas(fumes)') { swaps++; break; }
+      if (!a.startsWith('gas(') || !b.startsWith('gas(')) break;
+    }
+  }
+  assert.equal(swaps, 0, 'fumes and dense poison keep apart');
+  console.log(`pipeline: a cloud of dense poison peaks at ${peak} and dies away; steam seeps past dense poison (${swapped.steam} of 400), fumes and dense poison keep apart`);
+}
+{
+  // everything passes through or scatters gas
+  const S = await setup(82);
+  S.arena();
+  for (let x = 6; x <= 12; x++) for (let y = 3; y <= 15; y++) S.put(x, y, 'fixed(wall)');
+  const fill = (y, x0, x1, k = 'poison(dense)') => { for (let x = x0; x <= x1; x++) S.put(x, y, `gas(${k})`); };
+  // the runner walks through a gas, which takes the cell it left
+  fill(9, 7, 11); S.place(6, 9, 'me([none,none],0,0)'); S.put(12, 9, 'floor');
+  S.hold('ArrowRight', () => S.me.site === S.at(9, 9), 60);
+  assert.equal(S.me.site, S.at(9, 9), `the runner walks into a gas (${S.term(S.at(7, 9))} ${S.term(S.at(8, 9))})`);
+  // a pushed crate slides into gas
+  S.place(6, 5, 'me([none,none],2,0)'); S.put(7, 5, 'fixed(crate)'); fill(5, 8, 11);
+  S.hold('ArrowRight', () => S.term(S.at(8, 5)) === 'fixed(crate)', 60);
+  assert.equal(S.term(S.at(8, 5)), 'fixed(crate)', 'a crate slides into gas');
+  // a thrown key flies through gas its full range
+  S.place(6, 7, 'me([key(red),none],0,0)'); fill(7, 7, 11);
+  S.tap('t'); S.ticks(10);
+  assert.equal(S.term(S.at(9, 7)), 'fixed(obj(key(red)))', `a thrown object flies through gas (${[7, 8, 9, 10].map(x => S.term(S.at(x, 7)))})`);
+  // an arrow flies through gas
+  S.place(6, 11, 'me([bow,quiver],0,0)'); fill(11, 7, 11, 'steam');
+  for (let y = 10; y <= 12; y++) S.put(12, y, 'fixed(wall)');
+  let reached = false;
+  S.game.keyDown('f', S.id); S.game.tick(); S.game.keyUp('f', S.id);
+  for (let k = 0; k < 30 && !reached; k++) { S.game.tick(); if (/^pj\(/.test(S.term(S.at(10, 11))) || /^pj\(/.test(S.term(S.at(11, 11)))) reached = true; }
+  assert.ok(reached, 'an arrow flies through steam');
+  // a snake's head goes through gas, which scatters
+  const T = await setup(83, { snake: true });
+  T.arena(); T.place(2, 22, 'me([none,none],0,0)');
+  for (let x = 10; x <= 14; x++) T.put(x, 9, 'gas(poison(dense))');
+  T.lay(row(6, 9, 9));
+  T.ticks(60);
+  assert.ok(T.xy(T.snake.site)[0] >= 13 && !T.snake.removed, `the head moves through gas (${T.xy(T.snake.site)})`);
+  // a flame walks through an inert gas, and goes out in a puddle as steam
+  const U = await setup(84);
+  U.arena(); U.place(2, 22, 'me([none,none],0,0)');
+  U.put(5, 9, 'm(0)'); for (let x = 6; x <= 8; x++) U.put(x, 9, 'gas(poison(dense))'); U.put(11, 9, 'puddle'); U.put(12, 9, 'fixed(wall)');
+  let steam = false;
+  U.ticks(60 * 5, () => { if (U.term(U.at(10, 9)).startsWith('gas(steam)') || gasCells(U).some(([, t]) => t === 'gas(steam)')) steam = true; });
+  assert.ok(!U.sim.grid().some(c => decode(meta.cell_type, c).startsWith('m(')), 'the flame went through and out in the puddle');
+  assert.ok(steam, 'leaving a puff of steam');
+  console.log('pipeline: the runner, a pushed crate, a thrown object, an arrow, a snake and a flame all pass through gas');
+}
+{
+  // fumes catch fire from a fire and burn as plasma, which spreads through
+  // the cloud, lights a wooden wall, and is gone within a second or two
+  // (a cloud sometimes thins out before it catches: the scene is played
+  // again, up to six times)
+  const S = await setup(85);
+  let wood = false, plasma = 0, tries = 0;
+  for (; tries < 6 && !(wood && plasma >= 6); tries++) {
+    S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+    for (let x = 4; x <= 10; x++) { S.put(x, 8, 'fixed(wall)'); S.put(x, 12, 'fixed(wall)'); }
+    for (let y = 8; y <= 12; y++) S.put(11, y, 'fixed(wood)');
+    for (let y = 9; y <= 11; y++) for (let x = 6; x <= 10; x++) S.put(x, y, 'gas(fumes)');
+    for (let y = 9; y <= 11; y++) S.put(5, y, 'fixed(fire(wood))');
+    wood = false; const burnt = new Set();
+    S.ticks(60 * 3, () => { for (const [i, t] of gasCells(S)) if (t === 'gas(plasma)') burnt.add(i); for (let y = 8; y <= 12; y++) if (S.term(S.at(11, y)).startsWith('fixed(fire(')) wood = true; });
+    plasma = burnt.size;
+  }
+  assert.ok(plasma >= 6, `the fumes went up as plasma (${plasma} cells burned)`);
+  assert.ok(wood, 'plasma lit the wooden wall');
+  S.ticks(60 * 3);
+  assert.equal(gasCells(S).filter(([, t]) => t === 'gas(plasma)').length, 0, 'and burned out');
+  // walking into plasma kills; a snake head next to plasma dies
+  const T = await setup(86);
+  T.arena(); T.put(6, 9, 'gas(plasma)'); T.put(7, 9, 'fixed(wall)'); T.put(6, 8, 'fixed(wall)'); T.put(6, 10, 'fixed(wall)');
+  T.place(5, 9, 'me([none,none],0,0)');
+  T.game.keyDown('ArrowRight', T.id); for (let k = 0; k < 60 && !T.me.removed; k++) { T.put(6, 9, 'gas(plasma)'); T.game.tick(); } T.game.keyUp('ArrowRight', T.id);
+  assert.ok(T.me.removed, 'walking into plasma kills');
+  // a vent puffs gas onto its floor neighbors
+  const U = await setup(87);
+  U.arena(); U.place(2, 22, 'me([none,none],0,0)'); U.put(10, 10, 'fixed(vent(poison(light)))');
+  let seen = 0; U.ticks(60 * 10, () => { if (gasCells(U).some(([, t]) => t === 'gas(poison(light))')) seen++; });
+  assert.ok(seen > 60, `a vent puffs gas (${seen} of 600 ticks with gas about)`);
+  console.log(`pipeline: fumes burn as plasma (${plasma} cells), which lights wood and burns out; plasma kills; vents puff gas`);
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

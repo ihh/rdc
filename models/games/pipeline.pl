@@ -63,7 +63,7 @@
 % in 10 and is used up all the same, a pick-axe 2 in 10 and a wrench 1 in
 % 10, both kept. The two outcomes are two reactions at the key's rate times
 % each chance. A kept object that fails leaves the player fumbling,
-% fumble(Inv, Pushes, Face), which turns back into me at once; the change
+% busy(fumble, Inv, Pushes, Face), which turns back into me at once; the change
 % of state is what makes a failure cost the beat, since an outcome that
 % changed nothing would not count as an event at all.
 %
@@ -304,6 +304,21 @@ quench_rate(6.0).                           % a burning segment drying against a
 drain_fill(0.1).                            % a drain putting a puddle on a floor neighbor, per bond
 drain_soak(0.1).                            % a drain soaking up a neighboring puddle, per bond
 
+% gases (see "gases"): gaseous(Kind, Birth, Death, Diffuse, Mass), rates a
+% second (birth and diffusion per floor neighbor), and the kinds that pass
+% through other gases (passes_gas/1)
+gaseous(steam, 3, 13, 8, 0.02).             % water vapor
+gaseous(poison(dense), 1.1, 5, 1.5, 0.2).   % a heavy poison gas that lingers
+gaseous(poison(light), 3, 13.5, 8, 0.05).   % a light one that spreads and thins fast
+gaseous(fumes, 2, 9, 4, 0.08).              % flammable fumes
+gaseous(plasma, 3, 20, 10, 0.01).           % burning gas: hot, brief
+passes_gas(steam). passes_gas(poison(light)). passes_gas(plasma).
+flammable_gas(fumes).
+vented(fumes). vented(poison(dense)). vented(poison(light)).
+vent_rate(0.5).                             % a vent puffing gas onto a floor neighbor, per bond
+boil_rate(1.0).                             % a fire boiling a neighboring puddle into steam, per bond
+gas_ignite(40.0).                           % flammable gas catching from a burning neighbor, per bond (fast, so a cloud goes up at once)
+
 % the snake
 snake_pace(6).                              % the snake's steps a second
 snake_beat(R) :- snake_pace(P), R is 100 * P.
@@ -351,8 +366,10 @@ cell(imp(K, D)) :- pushable(K), orth(D).          % a crate, barrel or block pus
 cell(m(D)) :- orth(D).                            % a flame heading D
 cell(fly(O, D, N)) :- object(O), orth(D), throw_range(K), between(1, K, N).
 cell(me(I, P, F)) :- inventory(I), pushes(P), orth(F).
-cell(wait(I, P, D)) :- inventory(I), potion_pushes(K), between(1, K, P), orth(D).
-cell(fumble(I, P, F)) :- inventory(I), pushes(P), orth(F).
+% a runner between beats: waiting for a push to go through, or fumbling a
+% use that failed (one top-level kind, its mode a field)
+cell(busy(M, I, P, F)) :- busy_mode(M), inventory(I), pushes(P), orth(F).
+cell(gas(K)) :- gaseous(K, _, _, _, _).                % a particle of gas
 cell(pp(S, T, I, D)) :- traversal(S, T), inventory(I), orth(D).
 cell(hd(I, M, S, O)) :- orth(I), tied_mode(M), stored(S), mouth(O).   % the snake's head
 cell(lh(F, M, S, O)) :- orth(F), lone_mode(M), stored(S), mouth(O).   % a lone head
@@ -364,6 +381,7 @@ fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
 fixture(dead). fixture(bars). fixture(wood). fixture(drain). fixture(apple).
 fixture(lamp).                                         % a lamp: a fixed light
 fixture(K) :- debris(K).                               % the death throes: doom(N), burst, frag
+fixture(vent(K)) :- vented(K).                         % a crack in the rock puffing out gas K
 fixture(dw(K, N)) :- wall_kind(K), direction(N).       % a directed castle wall, outward normal N
 fixture(K) :- pushable(K).
 fixture(fire(K)) :- burns(K).                          % a burning fixture or snake segment
@@ -383,6 +401,7 @@ pj_turn(ray, 0).
 pj_turn(bres, T) :- member(T, [0, 1, 7]).
 phase(armed). phase(seen). phase(spent).
 pushes(P) :- potion_pushes(K), between(0, K, P).
+busy_mode(push). busy_mode(fumble).
 wetness(dry). wetness(wet). wetness(burning).
 debris(doom(N)) :- between(0, 5, N).
 debris(burst).
@@ -437,10 +456,10 @@ bond_type(b, snake).
 
 % kinds of neighbor, by pattern (see "fixtures" above)
 harmless(imp(_, _)). harmless(fly(_, _, _)).           % moving, but not a flame
-harmless(me(_, _, _)). harmless(wait(_, _, _)). harmless(fumble(_, _, _)). harmless(pp(_, _, _, _)).
+harmless(me(_, _, _)). harmless(busy(_, _, _, _)). harmless(pp(_, _, _, _)).
 harmless(hd(_, _, _, _)). harmless(lh(_, _, _, _)). harmless(sn(_, _, _, _)). harmless(ph(_, _, _, _, _)).
 harmless(pj(_, _, _, _)).
-lethal(fixed(spikes)). lethal(fixed(fire(_))). lethal(m(_)).   % what kills the player who walks in
+lethal(fixed(spikes)). lethal(fixed(fire(_))). lethal(m(_)). lethal(gas(plasma)).   % what kills the player who walks in
 
 % --- directions ---------------------------------------------------------------
 
@@ -463,10 +482,11 @@ arrow(D, R) :- key_dir(K, D), beat(B), key(K, G), R = B * G.
 
 me(I, P, _) + floor => floor + me(I, P, D) @ R :- dir(D), swap, arrow(D, R).
 me(I, P, _) + puddle => floor + me(I, P, D) @ R :- dir(D), swap, arrow(D, R).
+me(I, P, _) + gas(K) => gas(K) + me(I, P, D) @ R :- dir(D), thin(K), swap, arrow(D, R).   % through a gas, which takes the cell left
 me(I, P, _) + fixed(gem) => floor + me(I, P, D) @ R :- dir(D), swap, gain(gems, 1), arrow(D, R).
 me(I, P, _) + pipe(S) => floor + pp(S, entered, I, D) @ R :- dir(D), enters(S, D), swap, lose_pushes(P), arrow(D, R).
 me(I, P, _) + fixed(door(C)) => floor + me(I2, P, D) @ R :- dir(D), take(key(C), I, I2), swap, arrow(D, R).
-me(I, P, _) + fixed(K) => wait(I, P, D) + imp(K, D) @ R :- dir(D), pushable(K), P > 0, arrow(D, R).
+me(I, P, _) + fixed(K) => busy(push, I, P, D) + imp(K, D) @ R :- dir(D), pushable(K), P > 0, arrow(D, R).
 me(_, _, _) + X => fixed(dead) + X @ R :- dir(D), lethal(X), remove(source), arrow(D, R).
 % blocked: turn to face the obstacle
 me(I, P, F) + pipe(S) => me(I, P, D) + pipe(S) @ R :- dir(D), F \== D, \+ enters(S, D), arrow(D, R).
@@ -477,6 +497,7 @@ me(I, P, F) + X => me(I, P, D) + X @ R :- dir(D), F \== D, harmless(X), arrow(D,
 solid(wall). solid(rock). solid(dead). solid(bars). solid(obj(_)). solid(wire(_, _)). solid(eye(_, _, _)).
 solid(wood). solid(drain). solid(apple). solid(lamp).
 solid(K) :- debris(K).
+solid(vent(_)).
 solid(dw(_, _)).
 
 lose_pushes(P) :- ( P > 0 -> N is -P, gain(strength, N) ; true ).
@@ -496,7 +517,7 @@ lying(floor, none).
 lying(fixed(obj(O)), O) :- object(O).
 
 % t: the first object flies off from the cell in front
-me([O|T], P, F) + floor => me(I2, P, F) + fly(O, F, N) @ R :- dir(F), object(O), snoc(T, none, I2), throw_range(N), pressed(throw, R).
+me([O|T], P, F) + X => me(I2, P, F) + fly(O, F, N) @ R :- dir(F), open(X), object(O), snoc(T, none, I2), throw_range(N), pressed(throw, R).
 
 % u: drink the potion in the first slot, or use the first object on the cell
 % in front. A use works with the object's odds/2; a failure is used up or
@@ -504,14 +525,14 @@ me([O|T], P, F) + floor => me(I2, P, F) + fly(O, F, N) @ R :- dir(F), object(O),
 me([potion|T], P, F) + X => me(I2, P2, F) + X @ R :- dir(F), snoc(T, none, I2), potion_pushes(P2), N is P2 - P, gain(strength, N), pressed(use, R).
 me([O|T], P, F) + X => me(I2, P, F) + Y @ R :- dir(F), works(O, F, X, Y, L), in_hand(L, T, I2), odds(O, Q), pressed(use, Q, R).
 me([O|T], P, F) + X => me(I2, P, F) + X @ R :- dir(F), acts_on(O, X), failed(O, none), snoc(T, none, I2), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
-me([O|T], P, F) + X => fumble([O|T], P, F) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
-fumble(I, P, F) + X => me(I, P, F) + X @ R :- dir(F), fast(R).
+me([O|T], P, F) + X => busy(fumble, [O|T], P, F) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
+busy(fumble, I, P, F) + X => me(I, P, F) + X @ R :- dir(F), fast(R).
 
 % f: with a bow and a quiver in the inventory (any slots), fire an arrow
 % onto the floor in front, a projectile flying the way the runner faces
 % (see "projectiles"). One arrow in ten uses up the quiver (quiver_wear/1).
-me(I, P, F) + floor => me(I, P, F) + pj(ray, go, F, 0) @ R :- dir(F), armed(I), quiver_wear(Q), Q1 is 1 - Q, pressed(fire, Q1, R).
-me(I, P, F) + floor => me(I2, P, F) + pj(ray, go, F, 0) @ R :- dir(F), armed(I), take(quiver, I, I2), quiver_wear(Q), pressed(fire, Q, R).
+me(I, P, F) + X => me(I, P, F) + pj(ray, go, F, 0) @ R :- dir(F), open(X), armed(I), quiver_wear(Q), Q1 is 1 - Q, pressed(fire, Q1, R).
+me(I, P, F) + X => me(I2, P, F) + pj(ray, go, F, 0) @ R :- dir(F), open(X), armed(I), take(quiver, I, I2), quiver_wear(Q), pressed(fire, Q, R).
 armed(I) :- member(bow, I), member(quiver, I).
 % what is left in the first slot after a use: the object it became, or the
 % next object moved up when it was used up
@@ -544,8 +565,7 @@ doused(snake, floor).
 % pushable object ahead takes the impulse on with chance passes/3, and with
 % the rest of the chance it fizzles. Anything else stops it. The player
 % follows into the gap (one push spent), or stays.
-imp(K, D) + floor => floor + fixed(K) @ R :- dir(D), fast(R).
-imp(K, D) + puddle => floor + fixed(K) @ R :- dir(D), fast(R).
+imp(K, D) + X => floor + fixed(K) @ R :- dir(D), slides(X), fast(R).
 imp(K, D) + fixed(J) => fixed(K) + imp(J, D) @ R :- dir(D), passes(K, J, Q), fast(F), R is F * Q.
 imp(K, D) + fixed(J) => fixed(K) + fixed(J) @ R :- dir(D), passes(K, J, Q), fast(F), R is F * (1 - Q).
 imp(K, D) + fixed(J) => fixed(K) + fixed(J) @ R :- dir(D), pushable(K), immovable(J), fast(R).
@@ -557,15 +577,16 @@ immovable(wall). immovable(rock). immovable(gem). immovable(spikes). immovable(d
 immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(apple). immovable(lamp).
 immovable(door(_)). immovable(wire(_, _)). immovable(eye(_, _, _)).
 immovable(K) :- debris(K).
+immovable(vent(_)).
 immovable(dw(_, _)).
 halts(pipe(_)). halts(imp(_, _)). halts(m(_)). halts(fly(_, _, _)).
-halts(me(_, _, _)). halts(wait(_, _, _)). halts(fumble(_, _, _)). halts(pp(_, _, _, _)).
+halts(me(_, _, _)). halts(busy(_, _, _, _)). halts(pp(_, _, _, _)).
 halts(hd(_, _, _, _)). halts(lh(_, _, _, _)). halts(sn(_, _, _, _)). halts(ph(_, _, _, _, _)).
 halts(pj(_, _, _, _)).
-wait(I, P, D) + floor => floor + me(I, P1, D) @ R :- dir(D), P1 is P - 1, swap, gain(strength, -1), fast(R).
-wait(I, P, D) + X => me(I, P, D) + X @ R :- dir(D), stays(X), fast(R).
-stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)). stays(puddle).   % occupied, but no impulse
-stays(me(_, _, _)). stays(wait(_, _, _)). stays(fumble(_, _, _)). stays(pp(_, _, _, _)).
+busy(push, I, P, D) + X => X + me(I, P1, D) @ R :- dir(D), open(X), P > 0, P1 is P - 1, swap, gain(strength, -1), fast(R).
+busy(push, I, P, D) + X => me(I, P, D) + X @ R :- dir(D), stays(X), fast(R).
+stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)). stays(puddle). stays(gas(plasma)).   % occupied, but no impulse
+stays(me(_, _, _)). stays(busy(_, _, _, _)). stays(pp(_, _, _, _)).
 stays(hd(_, _, _, _)). stays(lh(_, _, _, _)). stays(sn(_, _, _, _)). stays(ph(_, _, _, _, _)).
 stays(pj(_, _, _, _)).
 
@@ -575,13 +596,13 @@ stays(pj(_, _, _, _)).
 % before an obstacle; an object that lands before something it acts on is
 % used on it, with its odds: it works and is gone or lies there as what it
 % became, or it fails and is gone or lies there unchanged
-fly(O, D, N) + floor => floor + fly(O, D, N1) @ R :- dir(D), N > 1, N1 is N - 1, fast(R).
-fly(O, D, 1) + floor => fixed(obj(O)) + floor @ R :- dir(D), fast(R).
+fly(O, D, N) + X => floor + fly(O, D, N1) @ R :- dir(D), open(X), N > 1, N1 is N - 1, fast(R).
+fly(O, D, 1) + X => fixed(obj(O)) + X @ R :- dir(D), open(X), fast(R).
 fly(O, D, _) + X => Z + Y @ R :- dir(D), still(X), works(O, D, X, Y, L), lying(Z, L), odds(O, Q), fast(F), R is F * Q.
 fly(O, D, _) + X => Z + X @ R :- dir(D), still(X), acts_on(O, X), failed(O, L), lying(Z, L), odds(O, Q), fast(F), R is F * (1 - Q).
 fly(O, D, _) + X => fixed(obj(O)) + X @ R :- dir(D), still(X), \+ acts_on(O, X), fast(R).
 fly(O, D, _) + X => fixed(obj(O)) + X @ R :- dir(D), harmless(X), fast(R).
-still(fixed(_)). still(pipe(_)). still(m(_)). still(puddle).   % what an object can act on, and the rest of its kinds
+still(fixed(_)). still(pipe(_)). still(m(_)). still(puddle). still(gas(plasma)).   % what an object can act on, and the rest of its kinds
 
 % --- pipes ----------------------------------------------------------------------
 
@@ -597,6 +618,7 @@ out(runner(I), D, X, me(I, 0, D)) :- landing(X).
 out(snake(Z, O), D, X, lh(D, go, Z, O)) :- landing(X).
 landing(floor).
 landing(puddle).
+landing(gas(K)) :- thin(K).
 landing(fixed(gem)) :- gain(gems, 1).
 
 % a straight segment: on into any segment, out onto floor, a puddle or a
@@ -630,10 +652,10 @@ ph(j, left_tried, Z, O, D) + X => ph(j, both_tried, Z, O, D) + X @ R :- dir(Rt),
 ph(j, both_tried, Z, O, D) + pipe(Q) => pipe(j) + ph(Q, entered, Z, O, D) @ R :- dir(D), aligned(Q, D), swap, pipe_beat(R).
 ph(j, both_tried, Z, O, D) + X => ph(j, both_tried, Z, O, B) + X @ R :- dir(D), closed(X, D), back(D, B), pipe_beat(R).
 % closed(X, D): a junction cannot leave toward D into X
-closed(floor, _). closed(puddle, _). closed(fixed(_), _).
+closed(floor, _). closed(puddle, _). closed(fixed(_), _). closed(gas(_), _).
 closed(pipe(Q), D) :- orth(D), segment(Q), \+ aligned(Q, D).
 closed(imp(_, _), _). closed(m(_), _). closed(fly(_, _, _), _).
-closed(me(_, _, _), _). closed(wait(_, _, _), _). closed(fumble(_, _, _), _). closed(pp(_, _, _, _), _).
+closed(me(_, _, _), _). closed(busy(_, _, _, _), _). closed(pp(_, _, _, _), _).
 closed(hd(_, _, _, _), _). closed(lh(_, _, _, _), _). closed(sn(_, _, _, _), _). closed(ph(_, _, _, _, _), _).
 closed(pj(_, _, _, _), _).
 
@@ -642,12 +664,15 @@ closed(pj(_, _, _, _), _).
 % a flame walks on over floor, goes out in a puddle (soaking it up), kills a
 % player it walks into, and turns left at anything else
 m(D) + floor => floor + m(D) @ R :- dir(D), flame_beat(R).
-m(D) + puddle => floor + floor @ R :- dir(D), flame_beat(R).
+m(D) + puddle => gas(steam) + floor @ R :- dir(D), flame_beat(R).      % (a puff of steam where it was)
+m(D) + gas(K) => floor + m(D) @ R :- dir(D), inert(K), flame_beat(R).
 m(D) + X => m(D) + fixed(dead) @ R :- dir(D), prey(X), remove(target), flame_beat(R).
 m(D) + X => m(L) + X @ R :- dir(D), blocks_flame(X), left(D, L), flame_beat(R).
-prey(me(_, _, _)). prey(wait(_, _, _)). prey(fumble(_, _, _)). prey(hd(_, _, _, _)). prey(lh(_, _, _, _)).
+prey(me(_, _, _)). prey(busy(_, _, _, _)). prey(hd(_, _, _, _)). prey(lh(_, _, _, _)).
 blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(imp(_, _)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _)).
 blocks_flame(sn(_, _, _, _)). blocks_flame(ph(_, _, _, _, _)). blocks_flame(pj(_, _, _, _)).
+blocks_flame(gas(K)) :- flammable_gas(K).   % (the fumes catch, from their side)
+blocks_flame(gas(plasma)).
 
 % --- the snake --------------------------------------------------------------------
 
@@ -672,6 +697,7 @@ blocks_flame(sn(_, _, _, _)). blocks_flame(ph(_, _, _, _, _)). blocks_flame(pj(_
 % the segment laid as the head steps in), a gem (scored), an apple, an
 % object (picked up by an empty head) or a door (opened by its key, used up)
 enter(floor, O, O, dry, 0).
+enter(gas(K), O, O, dry, 0) :- thin(K).
 enter(puddle, O, O, wet, 0).
 enter(fixed(gem), O, O, dry, 0) :- gain(gems, 1).
 enter(fixed(apple), O, O, dry, A) :- apple_units(A).
@@ -709,7 +735,7 @@ hd(I, go, S, O) + X => sn(I, D, L, W) + hd(B, go, S3, O2) @ R :-
 hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(H), kills_snake(X), remove(source), ahead(H, 1, R).
 hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), kills_snake(X), remove(source), steer(D, 1, R).
 kills_snake(sn(_, _, _, _)). kills_snake(hd(_, _, _, _)). kills_snake(lh(_, _, _, _)).
-kills_snake(fixed(spikes)). kills_snake(fixed(fire(_))). kills_snake(m(_)).
+kills_snake(fixed(spikes)). kills_snake(fixed(fire(_))). kills_snake(m(_)). kills_snake(gas(plasma)).
 
 % A directed wall ahead bounces it (see "directed walls"): the reflected
 % heading is to its left or right, and it veers that way on its next step,
@@ -739,12 +765,13 @@ stalls(fixed(obj(P)), O) :- object(P), mouth(O), O \== none.
 stalls(fixed(obj(P)), none) :- archery(P).
 stalls(fixed(door(C)), O) :- mouth(O), O \== key(C).
 stalls(pipe(_), _). stalls(imp(_, _), _). stalls(fly(_, _, _), _).
-stalls(me(_, _, _), _). stalls(wait(_, _, _), _). stalls(fumble(_, _, _), _). stalls(pp(_, _, _, _), _).
+stalls(me(_, _, _), _). stalls(busy(_, _, _, _), _). stalls(pp(_, _, _, _), _).
 stalls(ph(_, _, _, _, _), _). stalls(pj(_, _, _, _), _).
 snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain). snake_wall(lamp).
 snake_wall(wire(_, _)). snake_wall(eye(_, _, _)).
 snake_wall(K) :- pushable(K).
 snake_wall(K) :- debris(K).
+snake_wall(vent(_)).
 
 % The tail, on its beat: with L = 0 it contracts into the segment its out
 % port points at, which becomes the tail, or into a stalled head, which
@@ -766,7 +793,7 @@ sn(null, O, 1, W) + X => sn(null, O, 0, W) + X @ R :- dir(0), snake_beat(R).
 hd(I, _, S, O) + X => lh(F, go, S, O) + X @ R :- dir(I), broken(X), facing(I, F), snake_beat(R).
 % broken(X): what a port can be left pointing at when its partner burns,
 % dies or goes
-broken(fixed(fire(_))). broken(fixed(dead)). broken(floor). broken(puddle).
+broken(fixed(fire(_))). broken(fixed(dead)). broken(floor). broken(puddle). broken(gas(_)).
 
 % The death throes. A head that dies leaves a skull, fixed(dead), and keeps
 % its bonds. A segment whose out port points at the skull, at a doomed
@@ -787,7 +814,7 @@ fixed(burst) + X => fixed(frag) + X @ R :- dir(0), burst_end(R).
 fixed(frag) + floor => floor + fixed(frag) @ R :- dir(Dn), orth(Dn), frag_step(R).
 fixed(frag) + X => floor + X @ R :- dir(0), frag_decay(R).
 gone(fixed(dead)). gone(fixed(doom(_))). gone(fixed(burst)). gone(fixed(frag)).
-gone(fixed(fire(_))). gone(floor). gone(puddle).
+gone(fixed(fire(_))). gone(floor). gone(puddle). gone(gas(_)).
 
 % A lone head, lh(Face, Mode, S, O), is a snake of one cell. It steps the
 % way of any arrow (into a pipe too, see below), laying the tail behind
@@ -837,7 +864,7 @@ hd(_, _, _, _) + X => fixed(dead) + X @ R :- dir(Dn), orth(Dn), igniter(X), remo
 sn(I, O, L, burning) + X => sn(I, O, L, burning) + fixed(dead) @ R :- dir(Dn), orth(Dn), snake_head(X), remove(target), ignite_rate(R).
 lh(_, _, _, _) + X => fixed(dead) + X @ R :- dir(Dn), orth(Dn), igniter(X), remove(source), ignite_rate(R).
 fixed(fire(K)) + X => floor + X @ R :- dir(0), burns(K), beat(R).
-igniter(m(_)). igniter(fixed(fire(_))). igniter(sn(_, _, _, burning)).
+igniter(m(_)). igniter(fixed(fire(_))). igniter(sn(_, _, _, burning)). igniter(gas(plasma)).
 wet_segment(sn(_, _, _, wet)).
 snake_head(hd(_, _, _, _)). snake_head(lh(_, _, _, _)).
 burns(K) :- flammable(K).
@@ -848,6 +875,50 @@ burns(snake).
 % a drain puts puddles down on the floor next to it and soaks them up again
 fixed(drain) + floor => fixed(drain) + puddle @ R :- dir(Dn), orth(Dn), drain_fill(R).
 fixed(drain) + puddle => fixed(drain) + floor @ R :- dir(Dn), orth(Dn), drain_soak(R).
+% a fire boils a puddle next to it into steam
+puddle + fixed(fire(K)) => gas(steam) + fixed(fire(K)) @ R :- dir(Dn), orth(Dn), boil_rate(R).
+
+% --- gases ----------------------------------------------------------------------------
+%
+% A gas particle, gas(K), is the lightest thing on the board. Each kind
+% says, in gaseous(K, Birth, Death, Diffuse, Mass), how it lives: it takes
+% a random walk onto floor neighbors at Diffuse per bond, puts a copy of
+% itself onto a floor neighbor at Birth per bond, and vanishes at Death.
+% Death outweighs four births, so a puff is a subcritical birth-death
+% process: it billows, flickering in and out at its edge, and dies away,
+% faster where it is crowded (a particle hemmed in by its own cloud has no
+% floor to spawn into). A kind in passes_gas/1 also swaps places with a
+% particle of another kind, at Diffuse times min(1, M1 / M2), so heavy
+% gases push through light ones and light ones seep slowly past heavy
+% ones; the rest keep apart.
+%
+% Anything can pass through or break up a gas: the runner swaps places
+% with it (open/1 and thin/1 below), a sliding crate, a thrown object, a
+% projectile, a snake's head and a flame that is not set alight scatter it
+% (the cell they leave is bare floor). Steam comes from a flame going out
+% in a puddle and from a fire boiling a puddle next to it. Vents,
+% fixed(vent(K)), cracks in the rock, puff gas K onto their floor
+% neighbors. Flammable fumes next to a flame, a fire, a burning segment or
+% plasma catch and become plasma, gas(plasma): a hot, brief burning gas
+% that lights what is next to it (so a cloud of fumes goes up all at
+% once), kills the runner or a snake that walks into it, and kills a head
+% next to it as fire does.
+gas(K) + floor => floor + gas(K) @ R :- dir(Dn), orth(Dn), gaseous(K, _, _, R, _).
+gas(K) + floor => gas(K) + gas(K) @ R :- dir(Dn), orth(Dn), gaseous(K, R, _, _, _).
+gas(K) + X => floor + X @ R :- dir(0), gaseous(K, _, R, _, _).
+gas(K) + gas(J) => gas(J) + gas(K) @ R :- dir(Dn), orth(Dn), passes_gas(K), gaseous(J, _, _, _, M2), J \== K,
+    gaseous(K, _, _, D, M1), R is D * min(1, M1 / M2).
+gas(K) + X => gas(plasma) + X @ R :- dir(Dn), orth(Dn), flammable_gas(K), igniter(X), gas_ignite(R).
+fixed(K) + gas(plasma) => fixed(fire(K)) + gas(plasma) @ R :- dir(Dn), orth(Dn), flammable(K), gas_ignite(R).   % (plasma lights fixtures as fast)
+fixed(vent(K)) + floor => fixed(vent(K)) + gas(K) @ R :- dir(Dn), orth(Dn), vent_rate(R).
+% what a walker, a thrown object or a fired arrow passes into: bare floor, or
+% a gas it can go through (thin/1: anything but plasma)
+open(floor).
+open(gas(K)) :- thin(K).
+thin(K) :- gaseous(K, _, _, _, _), K \== plasma.
+inert(K) :- thin(K), \+ flammable_gas(K).
+% what a pushed object slides into, splashing or scattering it
+slides(floor). slides(puddle). slides(gas(_)).
 
 % --- projectiles ------------------------------------------------------------------
 %
@@ -876,6 +947,7 @@ fixed(drain) + puddle => fixed(drain) + floor @ R :- dir(Dn), orth(Dn), drain_so
 % across it; both or neither reverse both components. A staircase reflects
 % it as a flat wall or a corner would.
 pj(ray, go, A, 0) + floor => floor + pj(ray, go, A, 0) @ V :- dir(A), pj_speed(V).
+pj(ray, go, A, 0) + gas(_) => floor + pj(ray, go, A, 0) @ V :- dir(A), pj_speed(V).   % (through gas, which it scatters)
 pj(K, go, A, T) + m(_) => floor + floor @ V :- dir(A), pj_turn(K, T), pj_speed(V).
 pj(ray, go, A, 0) + X => pj(ray, stall, A, 0) + X @ V :- dir(A), pj_wall(X), pj_speed(V).
 pj(ray, stall, A, 0) + floor => pj(ray, open, A, 0) + floor @ S :- dir(L), ray_sides(A, L, _), pj_scan(S).
@@ -885,6 +957,7 @@ pj(ray, open, A, 0) + X => pj(ray, go, E, 0) + X @ S :- dir(R), ray_sides(A, _, 
 pj(ray, seen, A, 0) + floor => pj(ray, go, E, 0) + floor @ S :- dir(R), ray_sides(A, _, R), ray_bounce(A, w, o, E), pj_scan(S).
 pj(ray, seen, A, 0) + X => pj(ray, go, E, 0) + X @ S :- dir(R), ray_sides(A, _, R), pj_wall(X), ray_bounce(A, w, w, E), pj_scan(S).
 pj(bres, go, A, T) + floor => floor + pj(bres, go, B, T2) @ V :- dir(A), bres_move(A, T, B, T2), pj_speed(V).
+pj(bres, go, A, T) + gas(_) => floor + pj(bres, go, B, T2) @ V :- dir(A), bres_move(A, T, B, T2), pj_speed(V).
 pj(bres, go, A, T) + X => pj(bres, go, A2, T2) + X @ V :- dir(A), pj_wall(X), bres_square(A, T, A2, T2), pj_speed(V).
 pj(bres, go, A, T) + X => pj(bres, stall, A, T) + X @ V :- dir(A), pj_wall(X), diagonal(A), pj_turn(bres, T), pj_speed(V).
 pj(bres, stall, A, T) + floor => pj(bres, open, A, T) + floor @ S :- dir(L), bres_left(A, L), pj_turn(bres, T), pj_scan(S).
@@ -911,6 +984,7 @@ undirected(bars). undirected(wood). undirected(drain). undirected(apple). undire
 undirected(obj(_)). undirected(door(_)). undirected(wire(_, _)). undirected(eye(_, _, _)).
 undirected(K) :- pushable(K).
 undirected(K) :- debris(K).
+undirected(vent(_)).
 diagonal(A) :- direction(A), A mod 2 =:= 1.
 % a ray's two looks: anticlockwise and clockwise of A
 ray_sides(A, L, R) :- diagonal(A), turn8(A, -1, L), turn8(A, 1, R).
@@ -961,7 +1035,7 @@ along(N, X) :- apart(N, X, K), K =< 2.
 % --- eyes and wires -------------------------------------------------------------
 
 fixed(eye(D, N, armed)) + me(I, P, F) => fixed(eye(D, N, seen)) + me(I, P, F) @ R :- dir(Dn), orth(Dn), N > 0, fast(R).
-fixed(eye(D, N, armed)) + wait(I, P, E) => fixed(eye(D, N, seen)) + wait(I, P, E) @ R :- dir(Dn), orth(Dn), N > 0, fast(R).
+fixed(eye(D, N, armed)) + busy(push, I, P, E) => fixed(eye(D, N, seen)) + busy(push, I, P, E) @ R :- dir(Dn), orth(Dn), N > 0, fast(R).
 fixed(eye(D, N, seen)) + fixed(wire(E, off)) => fixed(eye(D, N1, spent)) + fixed(wire(E, on)) @ R :-
     dir(D), orth(E), N > 0, N1 is N - 1, fast(R).
 fixed(eye(D, N, spent)) + floor => fixed(eye(D, N, armed)) + floor @ R :- dir(Dn), orth(Dn), orth(D), N > 0, fast(R).
@@ -1054,8 +1128,8 @@ icon(m(_), 'lorc/fire-bowl', [color('#ff8a3d')]).
 icon(m(D), Ic, Opts) :- pointer(D, '#ffd27f', Ic, Opts).
 icon(me(_, _, _), 'delapouite/person', [color('#7fe0ff')]).
 icon(me(_, _, F), Ic, Opts) :- pointer(F, '#7fe0ff', Ic, Opts).
-icon(wait(_, _, _), 'delapouite/person', [color('#7fe0ff')]).
-icon(fumble(_, _, _), 'delapouite/person', [color('#c0a0ff')]).
+icon(busy(push, _, _, _), 'delapouite/person', [color('#7fe0ff')]).
+icon(busy(fumble, _, _, _), 'delapouite/person', [color('#c0a0ff')]).
 icon(me(I, _, _), Ic, [color(H), scale(0.35), at(X, Y)]) :- nth1(K, I, O), item_icon(O, Ic, H), slot_at(K, X, Y).
 icon(fixed(dead), 'lorc/dread-skull', [color('#ff8080')]).
 % the snake's head points down in its art: turn/1 turns it to face up
@@ -1080,6 +1154,14 @@ icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).
 icon(fixed(apple), 'lorc/shiny-apple', [color('#e5484d')]).
 icon(fixed(lamp), 'lorc/lantern-flame', [color('#ffd27f')]).
+gas_icon(steam, 'delapouite/steam', '#c8d8e0').
+gas_icon(poison(dense), 'lorc/poison-gas', '#6a9a2a').
+gas_icon(poison(light), 'lorc/poison-gas', '#b8e070').
+gas_icon(fumes, 'lorc/fluffy-cloud', '#c09060').
+gas_icon(plasma, 'lorc/fire-zone', '#ffb040').
+icon(gas(K), Ic, [color(H), scale(0.8)]) :- gas_icon(K, Ic, H).
+icon(fixed(vent(_)), 'delapouite/brick-wall', [color('#7d756c')]).
+icon(fixed(vent(K)), 'lorc/vortex', [color(H), scale(0.6)]) :- gas_icon(K, _, H).
 % a directed wall: stone, with a small arrowhead at the edge its normal
 % points through; an orthogonal piece a brick wall, an outer diagonal piece
 % a round buttress, an inner diagonal piece a pointed one (a square turned
@@ -1110,6 +1192,7 @@ ambient_light(0.25).
 light(fixed(lamp), 3, '#ffd890', flicker(0.06, 0.6)).
 light(fixed(fire(_)), 3, '#ff4a20', flicker(0.45, 0.15)).
 light(m(_), 3, '#ff5a20', flicker(0.45, 0.15)).
+light(gas(plasma), 2, '#ff9a30', flicker(0.6, 0.08)).
 light(sn(_, _, _, burning), 2, '#ff5a20', flicker(0.45, 0.15)).
 light(sn(_, _, _, _), 1, '#4a6a9a').
 light(hd(_, _, _, _), 2, '#b8d0ff').
@@ -1124,7 +1207,7 @@ character(runner, me(I, 0, 6)) :- empty_inventory(I).
 character(snake, lh(0, go, S, none)) :- start_length(S).
 spawn(runner, X, Y) :- rows(Rows), find_in_rows(Rows, '@', X, Y).
 spawn(snake, X, Y) :- rows(Rows), find_in_rows(Rows, '&', X, Y).
-view(me(_, _, _), 9). view(pp(_, _, _, _), 9). view(wait(_, _, _), 9). view(fumble(_, _, _), 9).
+view(me(_, _, _), 9). view(pp(_, _, _, _), 9). view(busy(_, _, _, _), 9).
 view(hd(_, _, _, _), 9). view(lh(_, _, _, _), 9). view(ph(_, _, _, _, _), 9).
 
 meter(gems, stock(0, 0, 999)).
@@ -1174,7 +1257,7 @@ rows(['RRRRRRRRRRRRRRRRRRRRRRRR',
       'R  b xp L x  *  [#u   LR',
       'RSa     #   M   [###|d#R',
       'R &   o #     ~ [###|##R',
-      'R###=###########JRRR|##R',
+      'R###=######f####JRRR|##R',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
@@ -1218,3 +1301,4 @@ legend(m, fixed(obj(match))).
 legend(u, fixed(obj(bucket))).
 legend('[', fixed(dw(outer, 4))).        % castle walls facing west, into the hall
 legend('J', fixed(dw(inner, 5))).        % and the hall's inner corner, facing north-west
+legend(f, fixed(vent(fumes))).           % a vent puffing fumes into the hall, where the flame may set them off
