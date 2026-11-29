@@ -159,17 +159,20 @@ port_desc(HCs, CT, K, S, C, P, End, desc(Mask, Encs, Kind)) :-
     ->  K1 is K - 1, numlist(0, K1, Dirs), append(Dirs, [null], Vals),
         maplist([V, CV]>>( set_path(S, Path, V, SV), ( catch(encode(CT, SV, CV0), _, fail) -> CV = CV0 ; CV = none ) ), Vals, CVs),
         last(CVs, NullCV0),
-        % (a port that never holds null, such as a closed loop's: its null
-        % entry is never written, since a fix-up writes only directions)
-        ( NullCV0 == none -> NullCV = C ; NullCV = NullCV0 ),
         (   exclude(==(none), CVs, Good),
             foldl([CV, A0, A1]>>(A1 is A0 \/ (CV xor C)), Good, 0, Mask),
             Rest is C /\ \Mask,
             (   forall(member(CV, Good), CV /\ \Mask =:= Rest) -> true
             ;   rd_error(bond_port_not_free, port(P, End, S)-'a port field must be independent of the state''s other fields') ),
             % (a direction the field cannot hold, as when ports are only
-            % orthogonal: written as null, should a fix-up ever need it)
-            maplist([CV, E]>>( CV == none -> E is NullCV /\ Mask ; E is CV /\ Mask ), CVs, Encs) )
+            % orthogonal: written as null, should a fix-up ever need it; a
+            % port that cannot hold null either, such as a head's that is
+            % always bonded: an encoding with bit 63 set, which makes the
+            % new state illegal, so a release leaves the port as it is and
+            % any other fix-up that would write it does not happen)
+            (   NullCV0 == none -> NullE is -(1 << 63)
+            ;   NullE is NullCV0 /\ Mask ),
+            maplist([CV, E]>>( CV == none -> E = NullE ; E is CV /\ Mask ), CVs, Encs) )
     ;   rd_error(bond_dir_not_a_projection, P/End-'bond_dir(Pair, State, Dir, End) must be a fact whose Dir is an argument of State') ).
 
 term_path(T, V, []) :- T == V, !.

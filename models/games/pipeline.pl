@@ -117,13 +117,13 @@
 % it moves forward while it can, and turns left when something blocks it.
 % It kills a player it moves into, and goes out in a puddle.
 %
-% Wooden walls, crates, barrels and dry snake segments burn. A flame or a
-% burning cell next to one sets it alight, at a rate proportional to the
-% number of burning neighbors, as fire(K) for a burning K; it burns for
-% burn_time/1 seconds or so (its clock, gamma shape 10), lighting its
-% neighbors, and burns out to floor, which opens a way through. A full
-% bucket puts it out and leaves the fixture as it was (a snake segment
-% leaves floor).
+% Wooden walls, crates and barrels burn. A flame or a burning cell next to
+% one sets it alight, at a rate proportional to the number of burning
+% neighbors, as fire(K) for a burning K; it burns for burn_time/1 seconds
+% or so (its clock, gamma shape 10), lighting its neighbors, and burns out
+% to floor, which opens a way through. A full bucket puts it out and leaves
+% the fixture as it was. Dry snake segments catch too, but burn as live
+% segments (see "the snake").
 %
 % A puddle is water on the floor. Walking into one splashes it away. A
 % drain is a wall cell that soaks up the puddles next to it and puts new
@@ -136,7 +136,7 @@
 % sn(In, Out, L, W) joined by bonds (bond_dir/4), each segment's in port
 % pointing at the one behind it and its out port at the one ahead, so the
 % two ports of a bond point at each other and the viewer draws the chain.
-% L is a stored unit (0 or 1) and W says whether the segment is wet. The
+% L is a stored unit (0 or 1) and W is dry, wet or burning. The
 % front of the chain is the head, hd(In, Mode, S, O), its in port pointing
 % back at the last segment (it faces the other way), Mode go or stall, S
 % its stored length and O the one object it carries. A lone head, with no
@@ -173,18 +173,34 @@
 % for the beat. The snake starts as a lone head holding start_length/1
 % units.
 %
-% A dry segment catches fire like any flammable cell, releasing its bonds
-% (release(home)), so its partners' ports become null at once (the head's
-% on its next beat): the part toward the head gains
-% a tail and goes on, and the part behind is headless and contracts from
-% its tail until it is gone (fire usually runs back through it as well). A
-% head next to a fire catches it and dies.
+% A dry segment next to a flame, a fire or a burning segment catches fire
+% and is a burning segment, still bonded, with its ports and its unit. It
+% sets its dry neighbors burning, so the burning runs along the body and
+% across coils and lights flammable fixtures. Against a wet segment it goes
+% dry (the wet one stays wet, and never catches). On its own it goes out at
+% burn_out/1 a second, and flares into real fire, fixed(fire(snake)), at
+% flare/1 a second, releasing its bonds (release(home)), so its partners'
+% ports become null at once (the head's on its next beat): the part toward
+% the head gains a tail and goes on, and the part behind is headless. A
+% head next to a fire or a burning segment dies.
+%
+% Death throes, after the nematode game's: a head that dies leaves a skull,
+% fixed(dead), and keeps its bonds. A segment whose out port points at the
+% skull or at a doomed cell becomes doomed, fixed(doom(0)), at
+% doom_rate/1, about 60 a second, so the doom ripples from the skull down
+% to the tail; so does a segment whose out port is null, the front of a
+% headless piece. A doomed cell flickers red and black through doom(0) to
+% doom(5) on a fast clock (doom_phase/1, 0.04 s a phase), bursts, throws a
+% few fragments onto the floor around it and becomes a fragment itself.
+% Fragments wander at about 12 cells a second and fade at 2.5 a second.
 %
 % --- fixtures, and the size of the tables ------------------------------------
 %
 % Everything that stays where it is until something acts on it (walls,
 % gems, spikes, crates, doors, objects lying on the floor, eyes, wires,
-% drains and burning fixtures) is a fixture, fixed(K). The grouping is for
+% drains and burning fixtures) is a fixture, fixed(K), and so is the
+% debris of the death throes, whose fragments wander but block like a
+% wall. The grouping is for
 % the compiler. A rule that looks at whatever is next to it would otherwise
 % be tabulated over every neighbor state, and the player's states run into
 % the thousands. Such rules call helpers like harmless/1 below instead, which
@@ -238,6 +254,9 @@ fast(30).                                   % impulses, pulses and flights: no c
 flammable(wood). flammable(crate). flammable(barrel).
 ignite_rate(6.0).                           % a flame or a fire lighting a flammable neighbor, per bond
 burn_time(2.0).                             % mean seconds a fixture burns
+burn_out(0.5).                              % a burning snake segment going out (back to dry), a second
+flare(0.3).                                 % a burning segment flaring into real fire, a second
+quench_rate(6.0).                           % a burning segment drying against a wet one, per bond
 drain_fill(0.1).                            % a drain putting a puddle on a floor neighbor, per bond
 drain_soak(0.1).                            % a drain soaking up a neighboring puddle, per bond
 
@@ -248,6 +267,15 @@ bunch_n(4).                                 % stored length counts one a beat up
 bunch_k(2).                                 % then doubles twice, to 2^6 = 64
 start_length(3).                            % what a new snake has stored
 apple_units(4).                             % what an apple adds to the stored length
+
+% the death throes
+doom_rate(60).                              % a segment behind a skull or a doomed cell becoming doomed
+doom_phase(0.04).                           % seconds a doomed cell spends in each of its six phases
+doom_beat(R) :- doom_phase(T), R is 100 / T.
+throw_frag(30).                             % a burst throwing a fragment onto a floor neighbor, per bond
+burst_end(40).                              % a burst becoming a fragment itself
+frag_step(3).                               % a fragment's random walk, per bond (12 a second in the open)
+frag_decay(2.5).                            % a fragment fading to floor
 
 % pushing: masses, and the floor's friction
 pushable(barrel). pushable(crate). pushable(block).
@@ -284,6 +312,7 @@ cell(ph(S, T, Z, O, D)) :- traversal(S, T), stored(Z), slot(O), direction(D).   
 
 fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
 fixture(dead). fixture(bars). fixture(wood). fixture(drain). fixture(apple).
+fixture(K) :- debris(K).                               % the death throes: doom(N), burst, frag
 fixture(K) :- pushable(K).
 fixture(fire(K)) :- burns(K).                          % a burning fixture or snake segment
 fixture(obj(O)) :- object(O).                          % an object lying on the floor
@@ -297,7 +326,10 @@ traversal(j, entered). traversal(j, left_tried). traversal(j, both_tried).
 pulse(off). pulse(on).
 phase(armed). phase(seen). phase(spent).
 pushes(P) :- potion_pushes(K), between(0, K, P).
-wetness(dry). wetness(wet).
+wetness(dry). wetness(wet). wetness(burning).
+debris(doom(N)) :- between(0, 5, N).
+debris(burst).
+debris(frag).
 % a head with a body behind it goes or is stalled; a lone head goes or
 % fumbles
 tied_mode(go). tied_mode(stall).
@@ -381,6 +413,7 @@ me(I, P, F) + fixed(K) => me(I, P, D) + fixed(K) @ R :- dir(D), F \== D, solid(K
 me(I, P, F) + X => me(I, P, D) + X @ R :- dir(D), F \== D, harmless(X), arrow(D, R).
 solid(wall). solid(rock). solid(dead). solid(bars). solid(obj(_)). solid(wire(_, _)). solid(eye(_, _, _)).
 solid(wood). solid(drain). solid(apple).
+solid(K) :- debris(K).
 
 lose_pushes(P) :- ( P > 0 -> N is -P, gain(strength, N) ; true ).
 
@@ -452,6 +485,7 @@ passes(K, J, Q) :- mass(K, M1), mass(J, M2), friction(Mu), Q is min(1, 2 * M1 / 
 immovable(wall). immovable(rock). immovable(gem). immovable(spikes). immovable(dead).
 immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(apple).
 immovable(door(_)). immovable(wire(_, _)). immovable(eye(_, _, _)).
+immovable(K) :- debris(K).
 halts(pipe(_)). halts(imp(_, _)). halts(m(_)). halts(fly(_, _, _)).
 halts(me(_, _, _)). halts(wait(_, _, _)). halts(fumble(_, _, _)). halts(pp(_, _, _, _)).
 halts(hd(_, _, _, _)). halts(lh(_, _, _, _)). halts(sn(_, _, _, _)). halts(ph(_, _, _, _, _)).
@@ -597,8 +631,8 @@ hd(I, go, S, O) + X => sn(I, H, L, W) + hd(B, go, S3, O2) @ R :-
 hd(I, go, S, O) + X => sn(I, D, L, W) + hd(B, go, S3, O2) @ R :-
     facing(I, H), dir(D), side(H, D), enter(X, O, O2, W, A), payout(S, S2, L, Q), eat(A, S2, S3), back(D, B), swap, steer(D, Q, R).
 % its own body, another snake, spikes, a flame or a fire kill it
-hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(H), kills_snake(X), remove(source), release(home), ahead(H, 1, R).
-hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), kills_snake(X), remove(source), release(home), steer(D, 1, R).
+hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(H), kills_snake(X), remove(source), ahead(H, 1, R).
+hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), kills_snake(X), remove(source), steer(D, 1, R).
 kills_snake(sn(_, _, _, _)). kills_snake(hd(_, _, _, _)). kills_snake(lh(_, _, _, _)).
 kills_snake(fixed(spikes)). kills_snake(fixed(fire(_))). kills_snake(m(_)).
 
@@ -619,31 +653,50 @@ stalls(ph(_, _, _, _, _), _).
 snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain).
 snake_wall(wire(_, _)). snake_wall(eye(_, _, _)).
 snake_wall(K) :- pushable(K).
+snake_wall(K) :- debris(K).
 
 % The tail, on its beat: with L = 0 it contracts into the segment its out
 % port points at, which becomes the tail, or into a stalled head, which
-% becomes lone; with L = 1 it drops to L = 0. A tail whose out port is
-% null, or points at what has burnt or died, goes. (A moving head and its
-% tail keep the same beat, so a tail just behind a moving head waits for
-% the head's step, which puts a segment between them; contracting into the
+% becomes lone; with L = 1 it drops to L = 0. (A moving head and its tail
+% keep the same beat, so a tail just behind a moving head waits for the
+% head's step, which puts a segment between them; contracting into the
 % moving head would leave a lone head that waits for an arrow.)
 sn(null, D, 0, _) + sn(E, O, L, W) => floor + sn(null, O, L, W) @ R :- dir(D), back(D, E), snake_beat(R).
 sn(null, D, 0, _) + hd(E, stall, S, O) => floor + lh(F, go, S, O) @ R :- dir(D), back(D, E), facing(E, F), snake_beat(R).
 sn(null, O, 1, W) + X => sn(null, O, 0, W) + X @ R :- dir(0), snake_beat(R).
-sn(null, null, 0, _) + X => floor + X @ R :- dir(0), snake_beat(R).
-sn(null, D, 0, _) + X => floor + X @ R :- dir(D), broken(X), snake_beat(R).
-% broken(X): what a port can be left pointing at when its partner burns or
-% dies
-broken(fixed(fire(_))). broken(fixed(dead)). broken(floor). broken(puddle).
 
-% A segment that burns, or a head that dies, releases its bonds as it goes
+% A segment that flares into fire releases its bonds as it goes
 % (release(home)): the ports pointing at it become null in the same event,
 % so the part toward the head gains a tail at once and the part behind it
-% has a front with a null out port, a headless piece that contracts from
-% its tail until it is gone. The release is best effort, and a head is
-% left pointing at the fire (a head with a null in port is not a head but
-% a lone head, lh, another state): it lets go on its next beat and is lone.
+% has a front with a null out port, a headless piece, which goes through
+% the death throes below. The release is best effort, and a head is left
+% pointing at the fire (a head with a null in port is not a head but a
+% lone head, lh, another state): it lets go on its next beat and is lone.
 hd(I, _, S, O) + X => lh(F, go, S, O) + X @ R :- dir(I), broken(X), facing(I, F), snake_beat(R).
+% broken(X): what a port can be left pointing at when its partner burns,
+% dies or goes
+broken(fixed(fire(_))). broken(fixed(dead)). broken(floor). broken(puddle).
+
+% The death throes. A head that dies leaves a skull, fixed(dead), and keeps
+% its bonds. A segment whose out port points at the skull, at a doomed
+% cell, or at anything else its partner may have left (gone/1), becomes
+% doomed, fixed(doom(0)), at doom_rate/1: body segments have no clock, so
+% the pulse runs down the neck to the tail at about 60 cells a second. A
+% segment whose out port is null, the front of a headless piece, is doomed
+% too, so a piece without a head goes the same way. A doomed cell steps
+% through doom(0) to doom(5) on a fast clock, flickering red and black
+% (color/2), and becomes a burst, which throws fragments onto the floor
+% next to it and becomes a fragment itself. Fragments wander and fade.
+sn(_, O, _, _) + X => fixed(doom(0)) + X @ R :- dir(O), gone(X), doom_rate(R).
+sn(_, null, _, _) + X => fixed(doom(0)) + X @ R :- dir(0), doom_rate(R).
+fixed(doom(N)) + X => fixed(doom(N1)) + X @ R :- dir(0), N < 5, N1 is N + 1, doom_beat(R).
+fixed(doom(5)) + X => fixed(burst) + X @ R :- dir(0), doom_beat(R).
+fixed(burst) + floor => fixed(burst) + fixed(frag) @ R :- throw_frag(R).
+fixed(burst) + X => fixed(frag) + X @ R :- dir(0), burst_end(R).
+fixed(frag) + floor => floor + fixed(frag) @ R :- frag_step(R).
+fixed(frag) + X => floor + X @ R :- dir(0), frag_decay(R).
+gone(fixed(dead)). gone(fixed(doom(_))). gone(fixed(burst)). gone(fixed(frag)).
+gone(fixed(fire(_))). gone(floor). gone(puddle).
 
 % A lone head, lh(Face, Mode, S, O), is a snake of one cell. It steps the
 % way of any arrow (into a pipe too, see below), laying the tail behind
@@ -667,18 +720,34 @@ lh(F, fumble, S, O) + X => lh(F, go, S, O) + X @ R :- dir(F), fast(R).
 
 % --- fire -------------------------------------------------------------------------
 
-% Fire is the same for fixtures and snakes. A flame or a burning neighbor
-% sets a flammable fixture or a dry snake segment alight, at ignite_rate/1
-% per burning neighbor; a burning cell is fire(K), K what burns, and burns
-% out to floor once its clock (burn_time/1) is up. A segment that catches
-% fire releases its bonds (see "the snake"), so the chain splits there. A wet segment does not burn. A
-% head next to a fire catches it and dies.
+% A flame, a fire or a burning snake segment next to a flammable fixture
+% sets it alight, at ignite_rate/1 per burning neighbor; a burning fixture
+% is fire(K), K what burns, and burns out to floor once its clock
+% (burn_time/1) is up. A dry snake segment catches the same way but stays
+% a live segment, with its ports and its unit: sn(In, Out, L, burning). It
+% lights its own dry neighbors (along the body, across a coil, a wooden
+% wall), dries out against a wet segment (which stays wet), goes out by
+% itself at burn_out/1 a second, and flares into real fire,
+% fixed(fire(snake)), at flare/1 a second, releasing its bonds, which
+% splits the snake there (see "the snake"). A wet segment does not catch.
+% A head next to a fire or a burning segment dies, leaving a skull.
 fixed(K) + X => fixed(fire(K)) + X @ R :- flammable(K), igniter(X), ignite_rate(R).
-sn(_, _, _, dry) + X => fixed(fire(snake)) + X @ R :- igniter(X), release(home), ignite_rate(R).
-hd(_, _, _, _) + X => fixed(dead) + X @ R :- igniter(X), remove(source), release(home), ignite_rate(R).
+sn(I, O, L, dry) + X => sn(I, O, L, burning) + X @ R :- igniter(X), ignite_rate(R).
+sn(I, O, L, burning) + X => sn(I, O, L, dry) + X @ R :- wet_segment(X), quench_rate(R).
+% (one cell changes, so these two are site reactions: the flare's release
+% then reaches every partner, where a pair reaction's could not reach its
+% other cell)
+sn(I, O, L, burning) => sn(I, O, L, dry) @ R :- burn_out(R).
+sn(_, _, _, burning) => fixed(fire(snake)) @ R :- release(home), flare(R).
+hd(_, _, _, _) + X => fixed(dead) + X @ R :- igniter(X), remove(source), ignite_rate(R).
+% (a head keeps its clock busy, so a burning segment, which has none, also
+% kills the head next to it from its side)
+sn(I, O, L, burning) + X => sn(I, O, L, burning) + fixed(dead) @ R :- snake_head(X), remove(target), ignite_rate(R).
 lh(_, _, _, _) + X => fixed(dead) + X @ R :- igniter(X), remove(source), ignite_rate(R).
 fixed(fire(K)) + X => floor + X @ R :- dir(0), burns(K), beat(R).
-igniter(m(_)). igniter(fixed(fire(_))).
+igniter(m(_)). igniter(fixed(fire(_))). igniter(sn(_, _, _, burning)).
+wet_segment(sn(_, _, _, wet)).
+snake_head(hd(_, _, _, _)). snake_head(lh(_, _, _, _)).
 burns(K) :- flammable(K).
 burns(snake).
 
@@ -708,6 +777,7 @@ clock(fixed(fire(_)), 10, M) :- burn_time(M).
 clock(hd(_, _, _, _), 1000, T) :- snake_pace(P), T is 1 / P.
 clock(lh(_, go, _, _), 1000, T) :- snake_pace(P), T is 1 / P.
 clock(sn(null, _, _, _), 1000, T) :- snake_pace(P), T is 1 / P.   % the tail
+clock(fixed(doom(_)), 10, T) :- doom_phase(T).
 clock(ph(_, _, _, _, _), 1000, M) :- pipe_pace(P), M is 1 / P.
 
 % --- drawing --------------------------------------------------------------------
@@ -734,6 +804,10 @@ color(fixed(wood), '#4d3420'). color(fixed(fire(_)), '#5a2a10').
 color(fixed(drain), '#4a4440'). color(puddle, '#1d3448').
 color(pipe(_), '#1d2a33'). color(pp(_, _, _, _), '#1d2a33'). color(ph(_, _, _, _, _), '#1d2a33').
 color(fixed(dead), '#4a1010').
+% a doomed cell flickers bright red and near black, phase by phase
+color(fixed(doom(N)), '#ff2a1a') :- N mod 2 =:= 0.
+color(fixed(doom(_)), '#140404').
+color(fixed(burst), '#ff6a3a').
 color(sn(_, _, _, _), '#24502a'). color(hd(_, _, _, _), '#24502a'). color(lh(_, _, _, _), '#24502a').
 color(_, '#17140f').
 
@@ -793,6 +867,9 @@ segment_look(D, 0, '#8fd16a', 0.5) :- direction(D).
 segment_look(D, 1, '#c8f08a', 0.7) :- direction(D).
 icon(sn(I, _, L, _), 'delapouite/plain-circle', [color(C), scale(Sc)]) :- segment_look(I, L, C, Sc).
 icon(sn(_, _, _, wet), 'lorc/drop', [color('#5fb4f0'), scale(0.3)]).
+icon(sn(_, _, _, burning), 'lorc/small-fire', [color('#ff8a3d'), scale(0.6)]).
+icon(fixed(burst), 'lorc/explosion-rays', [color('#ffd27f'), scale(0.8)]).
+icon(fixed(frag), 'delapouite/plain-square', [color('#ff5a3a'), scale(0.25)]).
 bond_style(b, [color('#8fd16a'), width(0.3), radius(0.3)]).
 icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).

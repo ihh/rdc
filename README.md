@@ -132,7 +132,11 @@ and the event goes ahead. The fix-ups run when the outcome fires (in a site
 attempt, an outcome's new state carries the index of its fix-up program).
 So a site reaction may count and release at once: `m(_, _) => empty @ 0.5 :- tally(m(_, _), N), N >= 4,
 release(home:b).` removes a crowded monomer and lets go of its bonds
-(`models/test/crowded_release.pl`).
+(`models/test/crowded_release.pl`). A port that cannot hold `null` at all
+(a field whose states all hold a direction, such as Pipeline's snake head)
+is left as it is too: its null encoding is marked invalid, where it used to
+take the field's value in the first legal state, so a release could turn
+such a port to direction 0.
 
 The arrow forms are surface syntax for the clauses `r(A, C, R)` (a site
 reaction), `r(A, B, C, D, R)` (a pair reaction in every direction) and
@@ -495,7 +499,7 @@ neighbor, so crowding slows the tip without changing the odds: over 60
 spurts the runs in each phase have the geometric means the matrix gives.
 Bonds also run
 with declared clocks and in games (`models/games/pipeline.pl`'s snake),
-but site reactions, and so `release/1`, do not run with clocks yet.
+and site reactions with `release/1` run on the clocked kernel too.
 
 ### Modules
 
@@ -1732,15 +1736,23 @@ head. When the tail contracts into it the head is lone, `lh(Face, Mode, S,
 O)`, a state with no port. A lone head steps on any arrow, laying the
 tail, and regrows to S + 1 cells; with nothing stored it dies. It rides
 pipes as a single cell, `ph(Segment, Traversal, S, O, Heading)`, and only
-it throws and uses its object. Fire is the same for snakes as for
-fixtures: a dry segment next to a burning cell catches at 6 a second per
-burning neighbor and becomes `fixed(fire(snake))`, releasing its bonds
-(`release(home)`), so its partners' ports become null at once and the chain
+it throws and uses its object. A segment's W is dry, wet or burning. A dry
+segment next to a flame, a fire or a burning segment catches at 6 a second
+per burning neighbor and burns as a live segment, keeping its bonds: it
+lights its dry neighbors and flammable fixtures, dries out against a wet
+segment, goes out by itself at 0.5 a second, and flares into real fire,
+`fixed(fire(snake))`, at 0.3 a second. The flare is a site reaction with
+`release(home)`, so its partners' ports become null at once and the chain
 splits (the head, which cannot hold a null in port, lets go on its next
-beat and is lone): the part
-toward the head gains a tail and goes on, and the headless part contracts
-from its tail and burns. A step into a puddle lays a wet segment, which
-does not burn. A head next to a fire dies. The snake joins as its own
+beat and is lone). A step into a puddle lays a wet segment, which does not
+burn. A head next to a fire or a burning segment dies, leaving a skull,
+and keeps its bonds. The death throes follow (after the nematode game): a
+segment whose out port points at a skull or a doomed cell, or is null (the
+front of a headless piece), becomes doomed, `fixed(doom(0))`, at 60 a
+second, so the doom ripples down to the tail; a doomed cell flickers red
+and black through six phases of 0.04 s (`color/2` on a clock), bursts,
+throws fragments onto the floor around it and becomes one, and fragments
+wander and fade within a second or two. The snake joins as its own
 character, `character(snake, lh(0, go, 3, none))`, spawned at the level's
 `&`.
 
@@ -1758,7 +1770,8 @@ about 20 s; with 7 object types, fire, water and the first snake (a one-way
 chain of pointers) 11,440 states in about 175 s; with the snake as a
 polymer 9,073 states in about 155 s, most of it spent merging the tables
 of the runner's and the head's rules against the fixtures
-(`lib/rd_units.pl`).
+(`lib/rd_units.pl`); with burning segments and the death throes 9,131
+states and 637,208 table bytes in about 130 s.
 `tests/test_pipeline.mjs` checks each mechanism (the impulse and failure
 odds over hundreds of trials, bunching against its counts, the snake's
 bonds after every tick, the chain splitting where it burns) and plays the

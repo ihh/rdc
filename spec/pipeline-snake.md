@@ -23,6 +23,7 @@ yet; it gained a spawn cell for the snake (`&`) and an apple.
 | 3. the lone head in pipes | 11,435 | 171 s |
 | 4. burning snakes | 11,440 | 175 s |
 | the snake as a polymer (replacing 2 to 4) | 9,073 | 155 s |
+| burning segments and death throes | 9,131 | 130 s |
 
 Most of the compile time goes to merging the tables of the runner's and
 the head's rules against the fixtures (`merge_group` in `lib/rd_units.pl`),
@@ -158,6 +159,75 @@ Where the build differs from the design, and why:
   toward the head, a wet head surviving as a lone head) is gone: fire
   spreads at the generic rate in every direction, and a wet segment simply
   does not burn.
+
+## Burning segments and death throes (built)
+
+Decided with the user after the polymer was built; in
+`models/games/pipeline.pl`, checked by (u) and (v) in
+`tests/test_pipeline.mjs`.
+
+**Burning.** A segment's W is dry, wet or burning. A burning segment is
+still a live bonded segment, with its ports and its unit. A flame, a fire
+or a burning segment next to a dry segment sets it burning at
+`ignite_rate/1` (6 a second per neighbor), so burning runs along the body,
+across coils and to flammable fixtures. A burning segment next to a wet
+one goes dry at `quench_rate/1` (6 a second per wet neighbor); the wet one
+stays wet and never catches. A burning segment goes out by itself
+(`burn_out/1`, 0.5 a second) and flares into real fire,
+`fixed(fire(snake))`, releasing its bonds (`flare/1`, 0.3 a second), which
+splits the snake as before. A head next to a fire or a burning segment
+dies.
+
+**Death throes**, modeled on the nematode game (on death every cell
+flickers red and black for half a second, then bursts into fragments that
+fly outward and slow). A head that dies leaves a skull, `fixed(dead)`, and
+keeps its bonds. A segment whose out port points at the skull or at a
+doomed cell becomes doomed, `fixed(doom(0))`, at `doom_rate/1` (60 a
+second); body segments have no clock, so the doom runs down the neck
+quickly (a twelve-cell snake in about 0.2 s). A segment whose out port is
+null (the front of a headless piece, behind a fire) is doomed the same way,
+and so is one with both ports null, so a tail with no head also does the
+throes. A doomed cell steps through `doom(0)` to `doom(5)` on a clock of
+0.04 s a phase, drawn bright red and near black in turn (`color/2`), then
+becomes a burst, which throws fragments onto its floor neighbors (30 a
+second per bond) and becomes a fragment itself (40 a second), so a burst
+throws two or three. Fragments walk at random (12 a second in the open) and
+fade to floor at 2.5 a second. The rules that turned a stranded tail into
+floor are gone: the doom replaces them.
+
+| | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| before | 9,073 | 1,557 | 604,380 | 154 s |
+| after | 9,131 | 1,496 | 637,208 | 130 s |
+
+Where the build differs from the design, and why:
+
+- **The flare and going out are site reactions.** A release from a pair
+  reaction cannot reach the pair's other cell, and a single-cell change
+  written as a pair reaction (`dir(0)`) has a segment's east neighbor as
+  its other cell, which is often a partner: the flare left that partner
+  bonded to a fire. As site reactions (`sn(_, _, _, burning) =>
+  fixed(fire(snake)) @ R :- release(home)`) the release reaches every
+  partner. The other one-cell changes (the doom's phases, a burst ending,
+  a fragment fading) stay pair reactions with `dir(0)`: a site reaction
+  adds the largest site rate to every cell's attempts on the clocked
+  kernel, and the doom's phases run at 2,500 a second, which made the
+  whole game several times slower.
+- **A burning segment also kills the head from its side.** A head keeps
+  its clock busy (a stalled head counts every beat), and a clocked cell
+  acts only once armed, so a head beside a burning segment seldom took the
+  initiative to die. The burning segment, which has no clock, removes the
+  head next to it (`remove(target)`) at the ignition rate. A head beside a
+  plain fire still catches it only when armed, as before.
+- **A bug in releases.** A head's in port holds only directions, so it
+  cannot be released to null, and the release was meant to leave it alone.
+  The compiler encoded the missing null as the field's value in the first
+  legal state (direction 0), so a flare next to a head turned the head
+  around. Such a null is now encoded as invalid and the head keeps its
+  port (`lib/rd_bond.pl`).
+- **Fragments are fixtures**, `fixed(frag)`, as are doomed cells and
+  bursts: the top-level kinds stay at 15, leaving one for the projectiles.
+  A fragment blocks the runner and the snake like a wall while it lasts.
 
 ## Fire
 
