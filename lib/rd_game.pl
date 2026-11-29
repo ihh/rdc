@@ -256,14 +256,14 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
     % clause appears in its direction's list after the r/5 ones)
     findall(Dir-Id-(H-B), ( member(rc(I, H, B, _, _), R0), Dir = any, Id is -I
                           ; nth0(D, Rs, RD), member(rc(I, H, B, _, _), RD), I > N5, Dir = D, Id is I - N5
-                          ; nth1(J, Sites, sc(H, B, _)), Dir = any, Id is -1000 - J ), Cls),
+                          ; nth1(J, Sites, sc(H, B, _)), Dir = any, Id is -1000 - J ), Cls0),
+    % (only a clause that can call key/2 can have a rate that reads a key)
+    key_readers(HCs, KPs), include({KPs}/[_-_-(H-B)]>>may_read_key(KPs, H-B), Cls0, Cls),
     % what each key does: f(State, Dir, Swaps, NewState, Clause), NewState
     % the state the source becomes
     findall(KN-f(T, Dir, Moves, New, Id),
-                    ( member(Dir-Id-(H-B), Cls), member(T, Kind), copy_term(H-B, H1-B1), arg(1, H1, A), \+ A \= T, A = T,
-                      functor(H1, _, HA), ( HA =:= 3 -> RI = 3, NI = 2 ; RI = 5, NI = 3 ),
-                      catch(run_bounded(Model, findall(Rt-Es-N1, ( with_effects(M:B1, Es), arg(RI, H1, Rt), arg(NI, H1, N1) ), REs),
-                                        character_keys), _, fail),
+                    ( member(Dir-Id-(H-B), Cls), clause_runs(Model, M, H-B, Kind, Runs),
+                      member(T-HA-REs, Runs),
                       member(Rt1-Es1-New, REs), sub_term(K, Rt1), compound(K), K = '$key'(KN), key_raises(Rt1, KN),
                       ( HA =:= 5, memberchk(swap, Es1) -> Moves = true ; Moves = false ) ), KFs0),
     sort(KFs0, KFs), pairs_keys(KFs, KNs0), sort(KNs0, KNs),
@@ -280,6 +280,22 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
               sort(Ids0, Ids) ),
             Keys).
 
+% clause_runs(+Model, +M, +H-B, +Kind, -Runs): T-HA-REs for each state T
+% of Kind that the clause's source matches, HA the head's arity and REs
+% its proofs' Rate-Effects-NewState. The states run under one bound; if
+% that fails (out of budget, or an error for some state) each runs under
+% its own, as one at a time, and a state whose run fails is left out.
+clause_runs(Model, M, HB, Kind, Runs) :-
+    (   catch(run_bounded(Model, findall(T-HA-REs, ( member(T, Kind), clause_run(M, HB, T, HA, REs) ), Runs0),
+                          character_keys), _, fail)
+    ->  Runs = Runs0
+    ;   findall(T-HA-REs, ( member(T, Kind),
+                            catch(run_bounded(Model, clause_run(M, HB, T, HA, REs), character_keys), _, fail) ), Runs) ).
+clause_run(M, H-B, T, HA, REs) :-
+    copy_term(H-B, H1-B1), arg(1, H1, A), \+ A \= T, A = T,
+    functor(H1, _, HA), ( HA =:= 3 -> RI = 3, NI = 2 ; RI = 5, NI = 3 ),
+    findall(Rt-Es-N1, ( with_effects(M:B1, Es), arg(RI, H1, Rt), arg(NI, H1, N1) ), REs).
+
 % key_raises(+Rate, +Key): pressing Key can raise Rate, for some setting
 % of the rate's other indicators (each 0 or 1). A key read only as
 % (1 - G), "while it is not pressed", does not act in that reaction (snake's
@@ -289,7 +305,7 @@ key_raises(Rt, KN) :-
     findall(I, ( sub_term(X, Rt), ( X == '$idle' -> I = '$idle' ; compound(X), X = '$key'(I), I \== KN ) ), Is0),
     sort(Is0, Is), length(Is, NI),
     (   NI > 6 -> true
-    ;   length(Vs, NI), once(( maplist([V]>>member(V, [0, 1]), Vs), pairs_keys_values(Ps, Is, Vs),
+    ;   length(Vs, NI), once(( bits01(Vs), pairs_keys_values(Ps, Is, Vs),
                                ind_value(Rt, KN-1, Ps, R1), ind_value(Rt, KN-0, Ps, R0),
                                (   number(R1), number(R0) -> R1 > R0 ; true ) )) ).
 ind_value(Rt, KN-G, Ps, V) :-
@@ -297,7 +313,11 @@ ind_value(Rt, KN-G, Ps, V) :-
 ind_sub(X, _, Ps, V) :- X == '$idle', !, ( memberchk('$idle'-V, Ps) -> true ; V = 0 ).
 ind_sub(X, KN-G, Ps, V) :- compound(X), X = '$key'(I), !, ( I == KN -> V = G ; memberchk(I-V, Ps) -> true ; V = 0 ).
 ind_sub(X, _, _, X) :- \+ compound(X), !.
-ind_sub(X, KG, Ps, Y) :- X =.. [F|As], maplist([A, B]>>ind_sub(A, KG, Ps, B), As, Bs), Y =.. [F|Bs].
+ind_sub(X, KG, Ps, Y) :- X =.. [F|As], ind_subs(As, KG, Ps, Bs), Y =.. [F|Bs].
+ind_subs([], _, _, []).
+ind_subs([A|As], KG, Ps, [B|Bs]) :- ind_sub(A, KG, Ps, B), ind_subs(As, KG, Ps, Bs).
+bits01([]).
+bits01([V|Vs]) :- member(V, [0, 1]), bits01(Vs).
 
 % Facing: State-Dir for the states of the kind that face a direction: by
 % their icons (face(Dir)), else by the one key that moves them in a
@@ -345,7 +365,27 @@ responsive_states(Model, CT, M, Table) :-
     model_site_clauses(Model, Sites),
     findall(H-B, ( member(rc(_, H, B, _, _), R0) ; member(rc(_, H, B, _, _), R1) ; member(sc(H, B, _), Sites) ), Cls),
     findall(kc(A, Rd), ( member(H-B, Cls), reaction_reads(H, B, A, Rd) ), KCs),
-    keyed_table(Model, CT, KCs, reads_key(Model, M, Cls), Table).
+    model_hclauses(Model, hclauses(HCs, _)), key_readers(HCs, KPs),
+    include(may_read_key(KPs), Cls, KeyCls),
+    keyed_table(Model, CT, KCs, reads_key(Model, M, KeyCls), Table).
+
+% key_readers(+HCs, -KPs): the predicates whose proofs can reach key/2 (the
+% only source of '$key'(K)), by a fixpoint over the helper clauses, every
+% subterm of a body counting as a call; all if some body calls a goal it
+% builds (call/N), which this cannot follow
+key_readers(HCs, KPs) :-
+    (   member(hc(_, B, _), HCs), sub_term(G, B), compound(G), compound_name_arity(G, call, _) -> KPs = all
+    ;   key_readers_(HCs, [key/2], KPs) ).
+key_readers_(HCs, KPs0, KPs) :-
+    findall(F/A, ( member(hc(H, B, _), HCs), functor(H, F, A), \+ memberchk(F/A, KPs0),
+                   ( mentions(B, KPs0) ; has_key_term(H-B) ) ), New0),
+    sort(New0, New),
+    (   New == [] -> KPs = KPs0
+    ;   append(KPs0, New, KPs1), key_readers_(HCs, KPs1, KPs) ).
+mentions(T, KPs) :- sub_term(G, T), callable(G), functor(G, F, A), memberchk(F/A, KPs), !.
+may_read_key(all, _) :- !.
+may_read_key(KPs, H-B) :- ( mentions(B, KPs) ; has_key_term(H-B) ), !.
+has_key_term(T) :- sub_term(X, T), compound(X), compound_name_arity(X, '$key', 1), !.
 % what a reaction clause's rate can depend on, besides its source A: the
 % neighbour, the direction, the rate and the body (not the outputs)
 reaction_reads(r(A, _, R), B, A, R-B) :- !.
