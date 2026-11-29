@@ -24,14 +24,14 @@ export class Simulation {
     // the kernel keeps the global time: time-dependent rates, or random gaps
     // between attempts (anything but --epoch-batch=0)
     this.timed = (meta.time_rates || []).length > 0 || (meta.epochs && meta.epochs !== 'mean');
-    // site reactions (tally/2): the uniformized and direct kernels run them,
-    // not the clocked and sum kernels
+    // site reactions (tally/2): the uniformized, direct and clocked kernels
+    // run them, not the sum kernel
     this.sites = !!meta.site_reactions;
   }
   configure(w, h, topology) {
     if (w < 3 || h < 3) throw RangeError('grid must be at least 3x3');
     // a switching module keeps to its uniformized kernel on larger grids
-    if (this.switching) { this.canClock = w * h <= (1 << 20); this.clocked = this.canClock && !this.sites; this.active = this.clocked ? 'clocked' : 'uniformized'; }
+    if (this.switching) { this.canClock = w * h <= (1 << 20); this.clocked = this.canClock; this.active = this.clocked ? 'clocked' : 'uniformized'; }
     if (this.clocked && w * h > (1 << 20)) throw RangeError('clocked models support at most 2^20 cells');
     // A module is compiled for one world (its neighbour table and directions);
     // the topology argument, if given, must name it.
@@ -43,7 +43,7 @@ export class Simulation {
     let p4 = 1; while (p4 < w * h) p4 *= 4;
     // the direct kernel's bond totals follow the leaves: 8 deg bytes per cell
     const bonds = this.switching && this.x.run_direct ? 8 * this.meta.world.degree * w * h + 64 + (this.sites ? 8 * w * h : 0) : 0;   // (and the site rates)
-    const trees = this.clocked || (this.switching && this.canClock);   // (site models start uniformized)
+    const trees = this.clocked || (this.switching && this.canClock);
     let need = this.x.grid_ptr() + 8 * w * h + (trees ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 + bonds : 0);
     // a spike basis: the next board is built in scratch memory after everything else
     if (this.meta.sweep) { this.sweepPtr = Math.ceil(need / 8) * 8; need = this.sweepPtr + 8 * w * h; }
@@ -85,14 +85,21 @@ export class Simulation {
       // flagged: entering its state starts a gamma delay of the declared mean
       // (auto: 1/(deg*M_alt)), and it attempts only once armed
       const base = this.x.clock_params_ptr(), f = new Float64Array(this.x.memory.buffer);
+      // site reactions: a cell also attempts its site at M_s, so its attempts
+      // come at deg M_alt + M_s, a share M_s / (deg M_alt + M_s) of them site
+      // attempts (the class's entry at site_prob_ptr)
+      const SM = this.meta.clocks.site_bound || 0, spp = this.meta.clocks.site_prob_ptr;
       this.meta.clocks.classes.forEach((c, k) => {
         // a class with no outgoing hazard (bound 0) never acts: infinite gaps
-        const gap = c.alt_bound > 0 ? 1 / (this.deg * c.alt_bound) : Infinity;
+        const pairRate = this.deg * c.alt_bound, rate = pairRate + SM;
+        const gapPair = c.alt_bound > 0 ? 1 / pairRate : Infinity;
+        const gap = rate > 0 ? 1 / rate : Infinity;
         const mean = c.delay ? (c.mean ?? gap) : gap;
+        if (spp) { f[spp / 8 + 2 * k] = rate > 0 ? SM / rate : 0; f[spp / 8 + 2 * k + 1] = gapPair === Infinity ? 0 : c.alt_bound; }
         // r/6: each direction's bound; the sum over the cell's bonds is its
         // total bound (else deg times the alternative's bond bound)
         const dirB = c.dir_bounds, total = dirB ? dirB.reduce((x, y) => x + y, 0) : this.deg * c.alt_bound;
-        f[(base + 32 * k) / 8] = gap === Infinity ? 0 : 1 / (this.deg * gap);
+        f[(base + 32 * k) / 8] = gap === Infinity ? 0 : 1 / (this.deg * gap);   // (the attempt rate per bond, site included)
         f[(base + 32 * k) / 8 + 1] = mean;
         new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 20) / 4] = c.delay ? 1 : 0;
         // the direction table (r/6): bond d with probability B_d / total, u
@@ -105,7 +112,7 @@ export class Simulation {
             const b = dirB ? dirB[d] : c.alt_bound;
             cum += total > 0 ? b / total : 1 / this.deg;
             tf[2 * d] = d >= last ? 2 : cum;
-            tf[2 * d + 1] = gap === Infinity || total === 0 ? 0 : b / (gap * total);
+            tf[2 * d + 1] = gapPair === Infinity || total === 0 ? 0 : b / (gapPair * total);
           }
           new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 24) / 4] = t;
         }
@@ -225,7 +232,7 @@ export class Simulation {
     if (!['auto', ...Simulation.KERNELS].includes(k)) throw RangeError(`unknown kernel ${k}`);
     if (k !== 'auto' && k !== 'uniformized' && !this.canClock) throw RangeError(`the ${k} kernel supports at most 2^20 cells`);
     if (k === 'direct' && !this.x.run_direct) throw RangeError('no direct kernel in this module (dir/3)');
-    if (this.sites && (k === 'clocked' || k === 'sum')) throw RangeError(`site reactions run on the uniformized and direct kernels, not ${k}`);
+    if (this.sites && k === 'sum') throw RangeError('site reactions run on the uniformized, direct and clocked kernels, not sum');
     this.kernel = k; this.checked = false;
   }
   // Rebuild the active kernel's structure from the grid on the next run
@@ -246,7 +253,7 @@ export class Simulation {
     const cells = this.w * this.h, L = this.x.class_load(), k = this.meta.kernel, u = k.uniformized_worst_case;
     const c = { uniformized: cells * this.deg * this.M };
     if (this.canClock) {
-      if (!this.sites) c.clocked = k.clocked_worst_case / u * this.deg * L;
+      c.clocked = k.clocked_worst_case / u * this.deg * L;
       if (this.x.run_direct && k.direct_worst_case && this.rateTime > 0)
         c.direct = k.direct_worst_case / u * this.rateEvents / this.rateTime;
       this.sliceEvents = 0; this.sliceTime = 0;

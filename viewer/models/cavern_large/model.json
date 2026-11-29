@@ -538,6 +538,8 @@
       {"alt_bound":2.0, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
       {"alt_bound":2.25, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0}
     ],
+    "site_bound":0,
+    "site_prob_ptr":null,
     "valid":true
   },
   "colors": [

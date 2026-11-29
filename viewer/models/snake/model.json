@@ -568,6 +568,8 @@
 	"shape":1000.0
       }
     ],
+    "site_bound":0,
+    "site_prob_ptr":null,
     "valid":true
   },
   "colors": [

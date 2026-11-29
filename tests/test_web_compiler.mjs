@@ -14,8 +14,24 @@ for (const [f, text] of Object.entries(sources))
   if (fs.readFileSync(path.join(root, f), 'utf8') !== text) throw new Error(`${f} changed: run node tools/web_bundle.mjs`);
 
 const all = Object.keys(sources).filter(f => f.startsWith('models/') && !f.startsWith('models/lib/'));
+// --all: the models in batches, each in a child process with an instance of
+// its own (one instance's memory grows with every model it compiles, and a
+// second instance cannot be made in the same process)
+const BATCHES = 4, batchArg = process.argv.find(a => a.startsWith('--batch='));
+if (process.argv.includes('--all') && !batchArg) {
+  let same = 0, rejected = 0, failed = false;
+  for (let b = 0; b < BATCHES; b++) {
+    const r = spawnSync(process.execPath, [new URL(import.meta.url).pathname, '--all', `--batch=${b}`], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    const m = /web compiler: (\d+) models byte-identical to native, (\d+) rejected alike/.exec(r.stdout || '');
+    if (r.status !== 0 || !m) { failed = true; process.stderr.write((r.stderr || '').split('\n').filter(l => !l.startsWith('var SWIPL')).slice(-20).join('\n') + '\n'); }
+    else { same += +m[1]; rejected += +m[2]; }
+  }
+  if (failed) process.exit(1);
+  console.log(`web compiler: ${same} models byte-identical to native, ${rejected} rejected alike, edits recompile (${BATCHES} batches)`);
+  process.exit(0);
+}
 const quick = ['rps', 'decay', 'cavern_tiny', 'excitable', 'bench/fire', 'test/ticker', 'test/tools', 'test/reject_builtin', 'test/reject_negative_rate'].map(m => `models/${m}.pl`);
-const list = process.argv.includes('--all') ? all : quick;
+const list = batchArg ? all.filter((_, i) => i % BATCHES === +batchArg.slice(8)) : process.argv.includes('--all') ? all : quick;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-web-'));
 const rdc = await create({ SWIPL, sources, locateFile: f => path.join(dir, 'swipl', f) });
 

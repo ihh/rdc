@@ -243,9 +243,15 @@ give those counts; Ising's stable fixed point matches the binomial balance,
 and a rate linear in the count gives the pair rule's mean field
 (`tests/test_meanfield.py`). The pair approximation does not include them.
 `tests/test_tally.mjs` runs the Gillespie comparisons under both kernels.
-For now site reactions have no effects, constant rates, no clocks or
-direction weights, and states of at most 32 bits, and the clocked and sum
-kernels do not run them.
+For now site reactions have no effects but bond fix-ups, constant rates,
+no direction weights, and states of at most 32 bits, and the sum kernel
+does not run them. The clocked kernel does: a cell attempts at its bonds'
+total bound plus M_s, a share M_s / (that total + M_s) of the attempts
+being site attempts (walked as in the uniformized kernel), and a site
+reaction from a state with a declared clock waits for the delay like any
+other rate (`models/test/clocked_site.pl`; `models/test/clocked_release.pl`
+releases bonds from a clocked chain; `tests/test_clock.mjs`, and
+`tests/test_tally.mjs` checks the clocked kernel against Gillespie).
 Synchronous updates use the time-basis notation. A spike basis,
 `time_basis(Name, T, spike(Period))`, is a train of unit spikes at the
 multiples of Period, and a site reaction's rate may be linear in it:
@@ -1082,7 +1088,14 @@ distinct answers add). The unfolder proves this for every pair of branches by
 compiling their conjunction as a clause and requiring it to have no outcomes,
 and refuses the unfolding otherwise (`models/test/overlapping_helper.pl` is a
 case it must refuse). The choice is cost-driven: estimated table entries plus a
-fixed overhead per case.
+fixed overhead per case. A negated helper given by facts, `\+ blocked(Y)` with Y a whole
+state of the clause's head, is unfolded over the cell type: one branch per
+top-level alternative that some state matching no fact can take, the test
+dropped where no fact matches the alternative and kept where a fact covers
+it in part. The neighbor is then keyed on the alternatives the test
+separates rather than on every state (`models/test/negation_unfold.pl`:
+8,424 table bytes instead of 19,664). Listing the allowed kinds in a
+positive helper does the same.
 
 **Uniformization bound.** M must bound the total outgoing hazard of every
 `(A,B)`. Cases whose tests pass together are pairwise compatible, so

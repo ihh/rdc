@@ -36,7 +36,7 @@ function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525
     }
     return [s1, s2];
   };
-  const [sumK, sumK2] = await kernel('uniformized'), [sumD, sumD2] = await kernel('direct');
+  const [sumK, sumK2] = await kernel('uniformized'), [sumD, sumD2] = await kernel('direct'), [sumC, sumC2] = await kernel('clocked');
   // Gillespie: each cell flips at rate 1 when the rule says so
   let sumG = 0, sumG2 = 0; const rnd = lcg(99);
   for (let k = 0; k < runs; k++) {
@@ -55,7 +55,9 @@ function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525
   assert.ok(Math.abs(mK - mG) < 4 * se, `Life: kernel ${mK.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${se.toFixed(2)})`);
   const mD = sumD / runs, seD = Math.sqrt((sumD2 / runs - mD * mD + sumG2 / runs - mG * mG) / runs);
   assert.ok(Math.abs(mD - mG) < 4 * seD, `Life: direct kernel ${mD.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${seD.toFixed(2)})`);
-  console.log(`tally: asynchronous Life, mean live cells at t = ${T}: uniformized ${mK.toFixed(2)}, direct ${mD.toFixed(2)}, Gillespie ${mG.toFixed(2)}`);
+  const mC = sumC / runs, seC = Math.sqrt((sumC2 / runs - mC * mC + sumG2 / runs - mG * mG) / runs);
+  assert.ok(Math.abs(mC - mG) < 4 * seC, `Life: clocked kernel ${mC.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${seC.toFixed(2)})`);
+  console.log(`tally: asynchronous Life, mean live cells at t = ${T}: uniformized ${mK.toFixed(2)}, direct ${mD.toFixed(2)}, clocked ${mC.toFixed(2)}, Gillespie ${mG.toFixed(2)}`);
 }
 
 // --- the direct kernel on a larger board (its site rates follow the bonds in
@@ -94,7 +96,7 @@ function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525
     }
     return [s1, s2];
   };
-  const [sumK, sumK2] = await kernel('uniformized'), [sumD, sumD2] = await kernel('direct');
+  const [sumK, sumK2] = await kernel('uniformized'), [sumD, sumD2] = await kernel('direct'), [sumC, sumC2] = await kernel('clocked');
   let sumG = 0, sumG2 = 0; const rnd = lcg(5);
   for (let k = 0; k < runs; k++) {
     const s = start.slice(); let t = 0;
@@ -111,7 +113,9 @@ function lcg(seed) { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525
   assert.ok(Math.abs(mK - mG) < 4 * se, `two patterns: kernel ${mK.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${se.toFixed(2)})`);
   const mD = sumD / runs, seD = Math.sqrt((sumD2 / runs - mD * mD + sumG2 / runs - mG * mG) / runs);
   assert.ok(Math.abs(mD - mG) < 4 * seD, `two patterns: direct kernel ${mD.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${seD.toFixed(2)})`);
-  console.log(`tally: two patterns, mean b cells at t = ${T}: uniformized ${mK.toFixed(2)}, direct ${mD.toFixed(2)}, Gillespie ${mG.toFixed(2)}`);
+  const mC = sumC / runs, seC = Math.sqrt((sumC2 / runs - mC * mC + sumG2 / runs - mG * mG) / runs);
+  assert.ok(Math.abs(mC - mG) < 4 * seC, `two patterns: clocked kernel ${mC.toFixed(2)} against Gillespie ${mG.toFixed(2)} (se ${seC.toFixed(2)})`);
+  console.log(`tally: two patterns, mean b cells at t = ${T}: uniformized ${mK.toFixed(2)}, direct ${mD.toFixed(2)}, clocked ${mC.toFixed(2)}, Gillespie ${mG.toFixed(2)}`);
 }
 
 // --- Ising: from all up, magnetisation stays near 1 at beta 0.7 and falls

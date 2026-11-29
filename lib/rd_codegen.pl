@@ -252,8 +252,15 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         findall(B, ( between(1, HNRows, RI1), RI is RI1 - 1, ( get_assoc(RI, HPosA, Ad) -> true ; Ad = 0 ), u32_le(Ad, B4), member(B, B4) ), HRowBytes),
         ( HEnd - HIdx =< 32 << 20 -> true ; rd_error(hood_table_over_budget, bytes(HEnd - HIdx)) ),
         nb_setval(rd_hood_layout, hl(HIdx, HRowOff, HNS, HK1, HNRows)),
-        End = HEnd, HoodData = [data(HIdx, HIdxBytes), data(HRowOff, HRowBytes), data(HBlocks, HBlockBytes)]
-    ;   nb_setval(rd_hood_layout, none), End = End0s, HoodData = [] ),
+        EndH = HEnd, HoodData = [data(HIdx, HIdxBytes), data(HRowOff, HRowBytes), data(HBlocks, HBlockBytes)]
+    ;   nb_setval(rd_hood_layout, none), EndH = End0s, HoodData = [] ),
+    % site reactions under the clocked kernel: per clock class two f64s, the
+    % chance that a cell's attempt is a site attempt, M_s / (its bonds'
+    % total bound + M_s), and the scale of u for a pair attempt (the
+    % class's pair bound), which the runtime fills (clock_meta: site_prob_ptr)
+    (   nb_getval(rd_site_layout, sl(_, _, _, _)), ClockPlaced = cp(_, _, SPCls, _, _)
+    ->  length(SPCls, SPN), SPOff is (EndH + 7) // 8 * 8, End is SPOff + 16 * SPN, nb_setval(rd_site_prob, SPOff)
+    ;   End = EndH, nb_setval(rd_site_prob, none) ),
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -2773,14 +2780,29 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
                                local_get(3), i32_const(1), i32_add, local_set(3), br(0) ])]),
                  local_get(13), local_get(3), i32_const(4), i32_shl, i32_add, f64_load(8), local_set(15) ],
         LamLoad = []
-    ;   DirW = Dir, LamLoad = [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15) ] ),
+    ;   DirW = Dir,
+        % (with site reactions the class's rate covers its site too: a pair
+        % attempt's u is scaled by its pair bound, from the site table)
+        (   nb_current(rd_site_prob, SPO), SPO \== none, nb_getval(rd_site_layout, sl(_, _, _, _))
+        ->  SPO8 is SPO + 8, LamLoad = [ local_get(6), call(12), i32_const(4), i32_shl, f64_load(SPO8), local_set(15) ]
+        ;   LamLoad = [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15) ] ) ),
     append([ DirW, Nb, GB, [local_set(7)], LamLoad,
              [ local_get(6), local_get(7) ], DB3, [
                local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
                f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
                call(1) ], FireTail ], Plain),
     nb_setval(rd_sat_parts, none),
-    Main = Plain,
+    % site reactions: with the chance its class gives (rd_site_prob), the
+    % cell's attempt is a site attempt, u' uniform on [0, M_s) (site_body,
+    % as in the uniformized kernel); otherwise the pair attempt above
+    (   nb_current(rd_site_prob, SPOff), SPOff \== none, nb_getval(rd_site_layout, SL), SL = sl(_, _, _, _)
+    ->  nb_getval(rd_site, site(_, _, _, _, _, SMs, _, _, _, _)-_), SMsF is float(SMs),
+        site_body(GridOff, Nb, SL, SiteBody),
+        U53 = [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul ],
+        append([ U53, [ local_get(6), call(12), i32_const(4), i32_shl, f64_load(SPOff), f64_lt,
+                        if(SiteThen, Plain) ] ], Main),
+        append([ U53, [ f64_const(SMsF), f64_mul, local_set(30) ], SiteBody ], SiteThen)
+    ;   Main = Plain ),
     resample(31, GridOff, RP), append(RP, [local_get(31), call(15)], RPT), dirty_loop(RPT, Partners),
     % a declared clock (its class's flag at record + 20): a waiting site's
     % event arms it (no attempt) and schedules its first attempt; an armed
@@ -2867,7 +2889,8 @@ clock_cost_parts(Fns, Fixed, PerLevel) :-
     PerLevel is CNL + 2*CUL.
 
 clock_meta(none, null) :- !.
-clock_meta(cp(_, _, Classes, _, _), _{ classes: Cs, valid: true, armed_slot: AS }) :-
+clock_meta(cp(_, _, Classes, _, _), _{ classes: Cs, valid: true, armed_slot: AS, site_prob_ptr: SPP, site_bound: SMs }) :-
+    ( nb_current(rd_site_prob, SP), SP \== none -> SPP = SP, nb_getval(rd_site, site(_, _, _, _, _, SMs0, _, _, _, _)-_), SMs is float(SMs0) ; SPP = null, SMs = 0 ),
     % delay: a state with a clock declared (rd_clock; mean auto, from
     % clock/2, is 1/(deg M_alt) like the default's attempt gap)
     findall(_{shape: S, mean: MJ, alt_bound: B, dir_bounds: DBJ, delay: Del},

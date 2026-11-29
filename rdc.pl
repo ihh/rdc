@@ -63,8 +63,8 @@ compile(Model, Out, Opts) :-
     kernel_option(Opts, Kernel),
     mf_timed(IR, Timed),
     rd_progress(clocks), compile_clocks(M, CT, [], OwnClocks),
-    % site reactions (lib/rd_site.pl) run on the uniformized kernel, for now
-    % with constant rates and no clocks
+    % site reactions (lib/rd_site.pl) run on the uniformized, direct and
+    % clocked kernels, with constant rates
     site_tables(M, CT, Site),
     % Async: site reactions with asynchronous rates; Spike: coefficients on a
     % spike basis, applied to every cell at once at each spike (synchronous)
@@ -79,7 +79,6 @@ compile(Model, Out, Opts) :-
         sub_term(TX, TE), TX == '$t' -> TimeDep = true ; TimeDep = false ),
     (   Async == false -> true
     ;   TimeDep == true -> rd_error(site_reactions_with_time, 'site reactions need rates that do not depend on time (for now)')
-    ;   OwnClocks \== none -> rd_error(site_reactions_with_clocks, 'site reactions run on the uniformized kernel (for now)')
     ;   true ),
     % (a switching module: the runtime keeps site models to the uniformized
     % and direct kernels)
@@ -98,6 +97,9 @@ compile(Model, Out, Opts) :-
         Hood = hood(_, HRows, _, _, HNS), length(HRows, NHR), HAll is HNS ** (KDeg + 1),
         format(user_error, "warning: update_hood/6 is tabulated by brute force over every neighborhood (~D of ~D rows have outcomes) and runs only on the uniformized kernel; it is not optimized~n", [NHR, HAll]) ),
     (   HoodOpts \== [] -> ForceClk = false, KOpts = []
+    % (site reactions with declared clocks: the clocked kernel, as for any
+    % model with declared clocks; it runs them too)
+    ;   Async == true, OwnClocks \== none -> ForceClk = false, KOpts = []
     ;   Async == true, ( Kernel == uniformized ; uniformized_only(Opts) ; Thinned == true ) -> ForceClk = false, KOpts = []
     ;   Async == true -> ForceClk = true, KOpts = [kernel(auto)]
     ;   Kernel == clocked -> ForceClk = true, KOpts = []

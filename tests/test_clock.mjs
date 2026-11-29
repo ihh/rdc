@@ -146,3 +146,50 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   assert.equal(waiting(rows.none), 0, 'every lone s finished');
   console.log(`reset_clock: ${xs.length} of ${xs.length} s cells kept waiting by neighbors that restart their clocks; those poked without it finished on time`);
 }
+
+// 9. site reactions under the clocked kernel. models/test/clocked_site.pl:
+// a waits one second (shape 1000) and then becomes b by a site reaction,
+// once armed. models/test/clocked_release.pl: a clocked chain whose
+// monomers decay by a site reaction with release/1; the partners' ports go
+// null in the same event, so no port ever dangles.
+{
+  const { spawnSync } = await import('node:child_process'), os = await import('node:os'), path = await import('node:path');
+  const { decode } = await import('../runtime/rd_runtime.mjs');
+  const build = async m => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-clocksite-'));
+    const r = spawnSync('swipl', ['rdc.pl', '--', m, out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const sim = await load(out); fs.rmSync(out, { recursive: true }); return sim;
+  };
+  {
+    const sim = await build('models/test/clocked_site.pl'), meta = sim.meta;
+    assert.equal(meta.kernel.kind, 'clocked');
+    const code = t => [0n, 1n].find(c => decode(meta.cell_type, c) === t), N = 20;
+    sim.configure(N, N); sim.seed(1); sim.grid().fill(code('a')); sim.initClocks();
+    const done = () => [...sim.grid()].filter(c => c === code('b')).length;
+    sim.runUntil(0.85); const early = done(); sim.runUntil(1.3); const late = done();
+    assert.ok(early <= 2 && late === N * N, `site reactions wait for the delay: ${early} at t = 0.85, ${late} of ${N * N} at t = 1.3`);
+    console.log(`clocked site reactions: ${early} of ${N * N} cells changed before their one-second delay, all ${late} by t = 1.3`);
+  }
+  {
+    const sim = await build('models/test/clocked_release.pl'), meta = sim.meta;
+    const names = new Map(), byName = new Map();
+    for (let c = 0n; c < 1n << BigInt(meta.state_bits); c++) { let t; try { t = decode(meta.cell_type, c); } catch { continue; } names.set(c, t); byName.set(t, c); }
+    const N = 24, offs = meta.world.neighbours, dirOf = (dx, dy) => offs.findIndex(([x, y]) => x === dx && y === dy), opp = d => dirOf(-offs[d][0], -offs[d][1]);
+    const nbr = (i, d) => ((Math.floor(i / N) + offs[d][1] + N) % N) * N + ((i % N) + offs[d][0] + N) % N;
+    const ports = c => { const m = /^m\((\w+),(\w+)\)$/.exec(names.get(c)); return m ? { in: m[1] === 'null' ? null : +m[1], out: m[2] === 'null' ? null : +m[2] } : null; };
+    sim.configure(N, N); sim.seed(2); const g = sim.grid(); g.fill(byName.get('empty'));
+    let n = 0;
+    for (let y = 3; y < N; y += 6) for (let x = 4; x < 12; x++) { g[y * N + x] = byName.get(`m(${x > 4 ? dirOf(-1, 0) : 'null'},${x < 11 ? dirOf(1, 0) : 'null'})`); n++; }
+    sim.initClocks(); let dangling = 0;
+    for (let k = 1; k <= 40; k++) {
+      sim.runUntil(k * 0.1); const c = sim.grid();
+      for (let i = 0; i < N * N; i++) { const p = ports(c[i]); if (!p) continue;
+        for (const [e, b] of [['out', 'in'], ['in', 'out']]) if (p[e] !== null && ports(c[nbr(i, p[e])])?.[b] !== opp(p[e])) dangling++; }
+    }
+    const left = [...sim.grid()].filter(c => ports(c)).length;
+    assert.equal(dangling, 0, 'no port dangles');
+    assert.ok(left < n && left > 0, `monomers decayed (${left} of ${n} left)`);
+    console.log(`clocked release: ${n - left} of ${n} monomers decayed by t = 4 with no port dangling at any of 40 checks`);
+  }
+}

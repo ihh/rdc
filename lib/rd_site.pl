@@ -19,7 +19,8 @@ for each. The patterns are found by running the bodies: one tallied for the
 first time counts 0 until the tabulation is run again with it. Site
 reactions have no effects and constant rates, and states have at most 32
 bits; the uniformized kernel runs them (rd_codegen: an attempt whose draw
-falls past the pair bound is a site attempt).
+falls past the pair bound is a site attempt), and so do the direct and
+clocked kernels.
 
 With bonds (bond_dir/4) a site reaction's output must be legal under
 cell/1. release(home:P) and carry(home:P, home:Q) make bond fix-ups, run

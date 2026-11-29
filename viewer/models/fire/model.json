@@ -128,6 +128,8 @@
       {"alt_bound":9250000.0, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
       {"alt_bound":9000001.25005, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0}
     ],
+    "site_bound":0,
+    "site_prob_ptr":null,
     "valid":true
   },
   "colors": [
