@@ -202,6 +202,16 @@
 % few fragments onto the floor around it and becomes a fragment itself.
 % Fragments wander at about 12 cells a second and fade at 2.5 a second.
 %
+% --- projectiles -------------------------------------------------------------
+%
+% A projectile, pj(Kind, Mode, A, T), flies over the floor along any of the
+% 8 directions and falls to the floor at pj_decay/1 a second. A ray is a
+% photon (models/test/photons.pl), a bres a line follower with a program of
+% two steps (models/test/bresenham.pl, slopes 1:2 and 2:1 as well as
+% straight). Both bounce off walls the photon's way, stalling and looking
+% at two cells (a line follower blocked on an orthogonal step reflects at
+% once), put out a flame they fly into, and wait beside a player.
+%
 % --- fixtures, and the size of the tables ------------------------------------
 %
 % Everything that stays where it is until something acts on it (walls,
@@ -290,6 +300,11 @@ burst_end(40).                              % a burst becoming a fragment itself
 frag_step(3).                               % a fragment's random walk, per bond (12 a second in the open)
 frag_decay(2.5).                            % a fragment fading to floor
 
+% projectiles
+pj_speed(12).                               % a projectile's steps a second
+pj_scan(60).                                % each of a stalled projectile's two looks, a second
+pj_decay(0.5).                              % a projectile falling to the floor, a second (2 s of flight on average)
+
 % pushing: masses, and the floor's friction
 pushable(barrel). pushable(crate). pushable(block).
 mass(barrel, 1). mass(crate, 2). mass(block, 4).
@@ -322,6 +337,7 @@ cell(hd(I, M, S, O)) :- orth(I), tied_mode(M), stored(S), slot(O).   % the snake
 cell(lh(F, M, S, O)) :- orth(F), lone_mode(M), stored(S), slot(O).   % a lone head
 cell(sn(I, O, L, W)) :- port(I), port(O), between(0, 1, L), wetness(W).   % a segment of a snake
 cell(ph(S, T, Z, O, D)) :- traversal(S, T), stored(Z), slot(O), orth(D).   % a lone head in a pipe
+cell(pj(K, M, A, T)) :- pj_kind(K), pj_mode(M), direction(A), pj_turn(K, T).   % a projectile, in any of the 8 directions
 
 fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
 fixture(dead). fixture(bars). fixture(wood). fixture(drain). fixture(apple).
@@ -337,6 +353,10 @@ segment(h). segment(v). segment(j).
 traversal(h, entered). traversal(v, entered).
 traversal(j, entered). traversal(j, left_tried). traversal(j, both_tried).
 pulse(off). pulse(on).
+pj_kind(ray). pj_kind(bres).
+pj_mode(go). pj_mode(stall). pj_mode(open). pj_mode(seen).
+pj_turn(ray, 0).
+pj_turn(bres, T) :- member(T, [0, 1, 7]).
 phase(armed). phase(seen). phase(spent).
 pushes(P) :- potion_pushes(K), between(0, K, P).
 wetness(dry). wetness(wet). wetness(burning).
@@ -390,6 +410,7 @@ bond_type(b, snake).
 harmless(imp(_, _)). harmless(fly(_, _, _)).           % moving, but not a flame
 harmless(me(_, _, _)). harmless(wait(_, _, _)). harmless(fumble(_, _, _)). harmless(pp(_, _, _, _)).
 harmless(hd(_, _, _, _)). harmless(lh(_, _, _, _)). harmless(sn(_, _, _, _)). harmless(ph(_, _, _, _, _)).
+harmless(pj(_, _, _, _)).
 lethal(fixed(spikes)). lethal(fixed(fire(_))). lethal(m(_)).   % what kills the player who walks in
 
 % --- directions ---------------------------------------------------------------
@@ -502,11 +523,13 @@ immovable(K) :- debris(K).
 halts(pipe(_)). halts(imp(_, _)). halts(m(_)). halts(fly(_, _, _)).
 halts(me(_, _, _)). halts(wait(_, _, _)). halts(fumble(_, _, _)). halts(pp(_, _, _, _)).
 halts(hd(_, _, _, _)). halts(lh(_, _, _, _)). halts(sn(_, _, _, _)). halts(ph(_, _, _, _, _)).
+halts(pj(_, _, _, _)).
 wait(I, P, D) + floor => floor + me(I, P1, D) @ R :- dir(D), P1 is P - 1, swap, gain(strength, -1), fast(R).
 wait(I, P, D) + X => me(I, P, D) + X @ R :- dir(D), stays(X), fast(R).
 stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)). stays(puddle).   % occupied, but no impulse
 stays(me(_, _, _)). stays(wait(_, _, _)). stays(fumble(_, _, _)). stays(pp(_, _, _, _)).
 stays(hd(_, _, _, _)). stays(lh(_, _, _, _)). stays(sn(_, _, _, _)). stays(ph(_, _, _, _, _)).
+stays(pj(_, _, _, _)).
 
 % --- thrown objects -------------------------------------------------------------
 
@@ -574,6 +597,7 @@ closed(pipe(Q), D) :- orth(D), segment(Q), \+ aligned(Q, D).
 closed(imp(_, _), _). closed(m(_), _). closed(fly(_, _, _), _).
 closed(me(_, _, _), _). closed(wait(_, _, _), _). closed(fumble(_, _, _), _). closed(pp(_, _, _, _), _).
 closed(hd(_, _, _, _), _). closed(lh(_, _, _, _), _). closed(sn(_, _, _, _), _). closed(ph(_, _, _, _, _), _).
+closed(pj(_, _, _, _), _).
 
 % --- flames ---------------------------------------------------------------------
 
@@ -585,7 +609,7 @@ m(D) + X => m(D) + fixed(dead) @ R :- dir(D), prey(X), remove(target), flame_bea
 m(D) + X => m(L) + X @ R :- dir(D), blocks_flame(X), left(D, L), flame_beat(R).
 prey(me(_, _, _)). prey(wait(_, _, _)). prey(fumble(_, _, _)). prey(hd(_, _, _, _)). prey(lh(_, _, _, _)).
 blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(imp(_, _)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _)).
-blocks_flame(sn(_, _, _, _)). blocks_flame(ph(_, _, _, _, _)).
+blocks_flame(sn(_, _, _, _)). blocks_flame(ph(_, _, _, _, _)). blocks_flame(pj(_, _, _, _)).
 
 % --- the snake --------------------------------------------------------------------
 
@@ -662,7 +686,7 @@ stalls(fixed(obj(P)), O) :- object(P), object(O).
 stalls(fixed(door(C)), O) :- slot(O), O \== key(C).
 stalls(pipe(_), _). stalls(imp(_, _), _). stalls(fly(_, _, _), _).
 stalls(me(_, _, _), _). stalls(wait(_, _, _), _). stalls(fumble(_, _, _), _). stalls(pp(_, _, _, _), _).
-stalls(ph(_, _, _, _, _), _).
+stalls(ph(_, _, _, _, _), _). stalls(pj(_, _, _, _), _).
 snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain).
 snake_wall(wire(_, _)). snake_wall(eye(_, _, _)).
 snake_wall(K) :- pushable(K).
@@ -770,6 +794,81 @@ burns(snake).
 fixed(drain) + floor => fixed(drain) + puddle @ R :- dir(Dn), orth(Dn), drain_fill(R).
 fixed(drain) + puddle => fixed(drain) + floor @ R :- dir(Dn), orth(Dn), drain_soak(R).
 
+% --- projectiles ------------------------------------------------------------------
+%
+% A projectile, pj(Kind, Mode, A, T), flies over the floor in a straight
+% line and falls to the floor at pj_decay/1 a second. It is the one thing
+% in Pipeline that moves along all 8 directions. It puts out a flame it
+% flies into (both are gone), bounces off walls and the other things
+% pj_wall/1 lists, and waits beside anything else. There are two kinds.
+%
+% ray: a photon (models/test/photons.pl). It steps in its direction A.
+% Meeting an obstacle it stalls, and looks at the two cells beside the
+% blocked direction with two pair reactions (A -/+ 1 for a diagonal
+% heading, its orthogonal components; A -/+ 2 for an orthogonal one),
+% first the anticlockwise one (open or seen), then the clockwise one, which
+% sends it off: an obstacle on one side only turns it two directions away
+% from that side, on both sides or neither it reverses.
+%
+% bres: a line follower (models/test/bresenham.pl) with a program of two
+% steps, A and A + T, T 0, 1 or 7 eighths of a turn: T = 0 is straight,
+% and the others alternate an orthogonal and a diagonal step, slopes 1:2
+% and 2:1, 24 programs in all. A move takes the next step and negates T.
+% Blocked on an orthogonal step it reflects the whole program at once in
+% the surface square to that step; blocked on a diagonal step it stalls and
+% looks at the step's two orthogonal components as a ray does: one side
+% only is a flat surface along the other, and it negates the component
+% across it; both or neither reverse both components. A staircase reflects
+% it as a flat wall or a corner would.
+pj(ray, go, A, 0) + floor => floor + pj(ray, go, A, 0) @ V :- dir(A), pj_speed(V).
+pj(K, go, A, T) + m(_) => floor + floor @ V :- dir(A), pj_turn(K, T), pj_speed(V).
+pj(ray, go, A, 0) + X => pj(ray, stall, A, 0) + X @ V :- dir(A), pj_wall(X), pj_speed(V).
+pj(ray, stall, A, 0) + floor => pj(ray, open, A, 0) + floor @ S :- dir(L), ray_sides(A, L, _), pj_scan(S).
+pj(ray, stall, A, 0) + X => pj(ray, seen, A, 0) + X @ S :- dir(L), ray_sides(A, L, _), pj_wall(X), pj_scan(S).
+pj(ray, open, A, 0) + floor => pj(ray, go, E, 0) + floor @ S :- dir(R), ray_sides(A, _, R), ray_bounce(A, o, o, E), pj_scan(S).
+pj(ray, open, A, 0) + X => pj(ray, go, E, 0) + X @ S :- dir(R), ray_sides(A, _, R), pj_wall(X), ray_bounce(A, o, w, E), pj_scan(S).
+pj(ray, seen, A, 0) + floor => pj(ray, go, E, 0) + floor @ S :- dir(R), ray_sides(A, _, R), ray_bounce(A, w, o, E), pj_scan(S).
+pj(ray, seen, A, 0) + X => pj(ray, go, E, 0) + X @ S :- dir(R), ray_sides(A, _, R), pj_wall(X), ray_bounce(A, w, w, E), pj_scan(S).
+pj(bres, go, A, T) + floor => floor + pj(bres, go, B, T2) @ V :- dir(A), bres_move(A, T, B, T2), pj_speed(V).
+pj(bres, go, A, T) + X => pj(bres, go, A2, T2) + X @ V :- dir(A), pj_wall(X), bres_square(A, T, A2, T2), pj_speed(V).
+pj(bres, go, A, T) + X => pj(bres, stall, A, T) + X @ V :- dir(A), pj_wall(X), diagonal(A), pj_turn(bres, T), pj_speed(V).
+pj(bres, stall, A, T) + floor => pj(bres, open, A, T) + floor @ S :- dir(L), bres_left(A, L), pj_turn(bres, T), pj_scan(S).
+pj(bres, stall, A, T) + X => pj(bres, seen, A, T) + X @ S :- dir(L), bres_left(A, L), pj_turn(bres, T), pj_wall(X), pj_scan(S).
+pj(bres, open, A, T) + floor => pj(bres, go, A2, T2) + floor @ S :- dir(R), bres_off(A, T, o, o, R, A2, T2), pj_scan(S).
+pj(bres, open, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_wall(X), bres_off(A, T, o, w, R, A2, T2), pj_scan(S).
+pj(bres, seen, A, T) + floor => pj(bres, go, A2, T2) + floor @ S :- dir(R), bres_off(A, T, w, o, R, A2, T2), pj_scan(S).
+pj(bres, seen, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_wall(X), bres_off(A, T, w, w, R, A2, T2), pj_scan(S).
+pj(_, _, _, _) => floor @ R :- pj_decay(R).
+% pj_wall(X): what a projectile bounces off, and what a stalled one sees
+% as an obstacle: fixtures, puddles, pipes, snake segments and other
+% projectiles. Next to anything else that is not floor (a player, a head,
+% a flame it is not flying into) it waits, until the cell clears or it
+% falls to the floor. (Listing every kind would cost about 15 cases per
+% rule and direction instead of 5.)
+pj_wall(fixed(_)). pj_wall(puddle). pj_wall(pipe(_)). pj_wall(sn(_, _, _, _)). pj_wall(pj(_, _, _, _)).
+turn8(D, K, E) :- direction(D), E is (D + K) mod 8.
+diagonal(A) :- direction(A), A mod 2 =:= 1.
+% a ray's two looks: anticlockwise and clockwise of A
+ray_sides(A, L, R) :- diagonal(A), turn8(A, -1, L), turn8(A, 1, R).
+ray_sides(A, L, R) :- orth(A), turn8(A, -2, L), turn8(A, 2, R).
+ray_bounce(A, w, o, E) :- turn8(A, 2, E).
+ray_bounce(A, o, w, E) :- turn8(A, -2, E).
+ray_bounce(A, w, w, E) :- turn8(A, 4, E).
+ray_bounce(A, o, o, E) :- turn8(A, 4, E).
+% a line follower's move: the next step, and the turn negated
+bres_move(A, T, B, T2) :- direction(A), pj_turn(bres, T), turn8(A, T, B), T2 is (8 - T) mod 8.
+% an orthogonal step A blocked: reflect in the surface square to it
+bres_square(A, T, A2, T2) :- orth(A), pj_turn(bres, T), turn8(A, 4, A2), T2 is (8 - T) mod 8.
+% the first look: the anticlockwise component L of the blocked diagonal step A
+bres_left(A, L) :- diagonal(A), turn8(A, -1, L).
+% the second look, at the clockwise component R, the first having found
+% Ls and the second Rs (w an obstacle, o open): a surface along R (an
+% obstacle at L only) takes A to A + 2; along L, to A - 2; else a reversal
+bres_off(A, T, w, o, R, A2, T2) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 2, A2), T2 is (8 - T) mod 8.
+bres_off(A, T, o, w, R, A2, T2) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 6, A2), T2 is (8 - T) mod 8.
+bres_off(A, T, w, w, R, A2, T) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 4, A2).
+bres_off(A, T, o, o, R, A2, T) :- diagonal(A), pj_turn(bres, T), turn8(A, 1, R), turn8(A, 4, A2).
+
 % --- eyes and wires -------------------------------------------------------------
 
 fixed(eye(D, N, armed)) + me(I, P, F) => fixed(eye(D, N, seen)) + me(I, P, F) @ R :- dir(Dn), orth(Dn), N > 0, fast(R).
@@ -834,6 +933,7 @@ pipe_icon(S, Opts) :- pipe_squares(S, L), member(DX-DY, L), square(DX, DY, Opts)
 % 135 degrees clockwise from up: turn/1 turns it back)
 pointer(D, C, 'lorc/arrowhead', [color(C), scale(0.25), at(X, Y), face(D), turn(-135)]) :- edge(D, X, Y).
 edge(0, 0.4, 0). edge(2, 0, 0.4). edge(4, -0.4, 0). edge(6, 0, -0.4).
+edge(1, 0.3, 0.3). edge(3, -0.3, 0.3). edge(5, -0.3, -0.3). edge(7, 0.3, -0.3).
 slot_at(1, -0.3, 0.3). slot_at(2, 0.3, 0.3). slot_at(3, 0.3, -0.3).
 
 icon(fixed(wall), 'delapouite/brick-wall', [color('#7d756c')]).
@@ -887,6 +987,14 @@ bond_style(b, [color('#8fd16a'), width(0.3), radius(0.3)]).
 icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).
 icon(fixed(apple), 'lorc/shiny-apple', [color('#e5484d')]).
+% a projectile: a ball, pointing the way it goes; a line follower on a
+% slope is green
+pj_hue(ray, _, '#ffe08a').
+pj_hue(bres, 0, '#ffe08a').
+pj_hue(bres, T, '#8fe3a0') :- T > 0.
+icon(pj(K, M, _, T), 'delapouite/plain-circle', [color(C), scale(0.3)]) :- M == go, pj_hue(K, T, C).
+icon(pj(_, M, _, _), 'delapouite/plain-circle', [color('#ff8a5c'), scale(0.3)]) :- M \== go.
+icon(pj(_, _, A, _), Ic, Opts) :- pointer(A, '#ffe08a', Ic, Opts).
 
 % --- game layer -----------------------------------------------------------------
 

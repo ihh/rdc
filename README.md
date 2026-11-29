@@ -1789,7 +1789,14 @@ else keeps to the four orthogonal ones (`orth/1`, and `dir(D), orth(D)` in
 rules that name no direction of their own); with the direction-set cases
 and the pruning described in "Worlds and directions" that costs no cases
 (1,496 before and after, 633,560 table bytes) and about 30 s of compile
-time (164 s).
+time (164 s). Projectiles, `pj(Kind, Mode, A, T)`, are the one thing that
+uses all 8 directions: a ray is a photon and a `bres` a line follower with
+a two-step program (the 24 programs of `models/test/bresenham.pl`); both
+fly at 12 cells a second, bounce off walls by the photon's stall and two
+looks (a line follower blocked on an orthogonal step reflects at once),
+put out a flame they fly into, wait beside players, and fall to the floor
+at 0.5 a second, a mean flight of 2 s. They bring Pipeline to 9,259
+states, 1,804 cases and 759,208 table bytes, compiled in about 234 s.
 `tests/test_pipeline.mjs` checks each mechanism (the impulse and failure
 odds over hundreds of trials, bunching against its counts, the snake's
 bonds after every tick, the chain splitting where it burns) and plays the

@@ -67,7 +67,12 @@
 //       the doom runs from the skull to the tail, each doomed cell steps
 //       through its six phases, bursts and throws fragments, and 2.5
 //       seconds on nothing is left but the skull; a headless piece behind
-//       a fire goes the same way.
+//       a fire goes the same way;
+//   (w) projectiles, on all 8 directions: a ray and a line follower (slopes
+//       1:2 and 2:1) fly straight, a step at a time as their programs say;
+//       each bounces off a flat wall and a corner (a ray after a stall and
+//       two looks, a line follower blocked on an orthogonal step at once);
+//       a hundred of them live 2 s on average (decay at 0.5 a second).
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -1085,6 +1090,118 @@ const row = (x0, x1, y) => Array.from({ length: x1 - x0 + 1 }, (_, k) => [x0 + k
   T.ticks(120);
   assert.ok([...T.sim.grid()].every(c => !DEBRIS.test(decode(meta.cell_type, c))), 'and its debris is gone');
   console.log(`pipeline: the throes ripple from the skull to the tail in ${(doomed.get(xs[xs.length - 1]) / 60).toFixed(2)} s, ${frags} fragments fly, and nothing is left; a headless piece does the same`);
+}
+
+// --- (w) projectiles -------------------------------------------------------------------------------------------
+// pj(Kind, Mode, A, T): a ray (a photon) or a line follower (bres), flying
+// along any of the 8 directions; both bounce off walls and fall to the floor
+// at 0.5 a second
+const OFF8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+const projectiles = S => [...S.sim.grid()].map((c, i) => [i, decode(meta.cell_type, c)]).filter(([, t]) => t.startsWith('pj('));
+const pjOf = t => { const m = t.match(/^pj\((\w+),(\w+),(\d),(\d)\)$/); return m && { kind: m[1], mode: m[2], A: +m[3], T: +m[4] }; };
+// a projectile placed at (x, y) as state t, followed tick by tick: its
+// cells and states, until it is gone or n ticks have passed
+const follow = (S, x, y, t, n) => {
+  for (const [i] of projectiles(S)) S.put(...S.xy(i), 'floor');
+  S.put(x, y, t);
+  const track = [[S.at(x, y), t]];
+  for (let k = 0; k < n; k++) {
+    S.game.tick();
+    const ps = projectiles(S); if (ps.length !== 1) break;
+    const [i, u] = ps[0], [j, v] = track[track.length - 1];
+    if (i !== j || u !== v) track.push([i, u]);
+  }
+  return track;
+};
+// the first bounce of a projectile that starts at (x, y): the program it
+// leaves with, as it would be in the cell where it bounced. (A line
+// follower's move takes (A, T) to (A + T, -T), so a bounce seen only after
+// the next move is read back.)
+const bounce = (S, x, y, t) => {
+  const p0 = pjOf(t);
+  for (let tries = 0; tries < 20; tries++) {
+    const tr = follow(S, x, y, t, 120);
+    let prev = tr[0];
+    for (const [i, u] of tr.slice(1)) {
+      const p = pjOf(u);
+      if (p.mode === 'go') {
+        const moved = i !== prev[0], q = pjOf(prev[1]);
+        if (p.kind === 'ray' && p.A !== p0.A) return { A: p.A, T: p.T, stalled: tr.some(([, w]) => pjOf(w).mode !== 'go') };
+        if (p.kind === 'bres') {
+          // the program expected from the cell before, had it just moved
+          const A1 = (q.A + q.T) % 8, T1 = (8 - q.T) % 8;
+          if (!(moved && q.mode === 'go' && p.A === A1 && p.T === T1)) {
+            const back = moved ? { A: (p.A + p.T) % 8, T: (8 - p.T) % 8 } : { A: p.A, T: p.T };
+            return { ...back, stalled: tr.some(([, w]) => pjOf(w).mode !== 'go') };
+          }
+        }
+      }
+      prev = [i, u];
+    }
+  }
+  throw new Error(`no bounce seen for ${t} at ${x},${y}`);
+};
+{
+  const S = await setup(61);
+  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+  S.put(S.N - 2, S.N - 2, 'floor'); S.put(1, S.N - 2, 'fixed(gem)');
+  // straight lines: a ray heading south-east, a line follower east then
+  // north-east (slope 1:2), each step as its program says
+  const straight = (t, x, y, steps) => {
+    for (let tries = 0; tries < 20; tries++) {
+      const tr = follow(S, x, y, t, 240), moves = [];
+      for (let k = 1; k < tr.length; k++) {
+        if (tr[k][0] === tr[k - 1][0] || pjOf(tr[k][1]).mode !== 'go') break;
+        // (a tick can hold two moves: run the program on until the cell
+        // and the state agree)
+        const [x0, y0] = S.xy(tr[k - 1][0]), [x1, y1] = S.xy(tr[k][0]);
+        let p = pjOf(tr[k - 1][1]), x = x0, y = y0, seen = [];
+        for (let m = 0; m < 3 && !(x === x1 && y === y1 && `pj(${p.kind},go,${p.A},${p.T})` === tr[k][1]); m++) {
+          seen.push(p.A); x += OFF8[p.A][0]; y += OFF8[p.A][1]; p = { ...p, A: (p.A + p.T) % 8, T: (8 - p.T) % 8 };
+        }
+        assert.ok(x === x1 && y === y1 && `pj(${p.kind},go,${p.A},${p.T})` === tr[k][1], `${t}: steps as its program says (${tr[k - 1][1]} at ${x0},${y0} to ${tr[k][1]} at ${x1},${y1})`);
+        moves.push(...seen);
+      }
+      if (moves.length >= steps) return moves.slice(0, steps);
+    }
+    throw new Error(`${t} never flew ${steps} steps`);
+  };
+  assert.deepEqual(straight('pj(ray,go,1,0)', 3, 3, 12), Array(12).fill(1), 'a ray flies straight');
+  assert.deepEqual(straight('pj(bres,go,0,7)', 2, 16, 12), [0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7], 'a line follower alternates east and north-east');
+  assert.deepEqual(straight('pj(bres,go,2,1)', 8, 2, 8), [2, 3, 2, 3, 2, 3, 2, 3], 'and south, south-west');
+  // its speed: about 12 steps a second
+  const tr = follow(S, 3, 12, 'pj(ray,go,0,0)', 60);
+  const steps = tr.filter(([i], k) => k && i !== tr[k - 1][0]).length;
+  assert.ok(steps >= 6 && steps <= 19, `${steps} steps in a second`);
+  // bounces off the arena's rock: a ray off a ceiling (north-east to
+  // south-east), off a side wall head on (east to west), into a corner
+  // (reversed); a line follower off a side wall on its orthogonal step (the
+  // program mirrored at once), off a ceiling on its diagonal step (after a
+  // stall and a look), into a corner (reversed)
+  const N = S.N, cases = [
+    ['pj(ray,go,7,0)', 10, 2, { A: 1, T: 0 }, true],
+    ['pj(ray,go,0,0)', N - 3, 10, { A: 4, T: 0 }, true],
+    ['pj(ray,go,7,0)', N - 3, 2, { A: 3, T: 0 }, true],
+    ['pj(bres,go,0,7)', N - 2, 10, { A: 4, T: 1 }, false],
+    ['pj(bres,go,7,1)', 10, 1, { A: 1, T: 7 }, true],
+    ['pj(bres,go,7,1)', N - 2, 1, { A: 3, T: 1 }, true]];
+  for (const [t, x, y, want, stalls] of cases) {
+    const b = bounce(S, x, y, t);
+    assert.deepEqual({ A: b.A, T: b.T }, want, `${t} at ${x},${y} bounces to ${JSON.stringify(want)} (${JSON.stringify(b)})`);
+    if (!stalls) assert.equal(b.stalled, false, `${t} at ${x},${y} reflects at once`);   // (a stall can pass within a tick)
+  }
+  console.log(`pipeline: projectiles fly straight (a ray, a line follower on slopes 1:2 and 2:1), ${steps} steps in a second, and bounce off a flat wall and a corner`);
+  // a finite life: a hundred projectiles in the arena, their mean life
+  // against 1 / 0.5 = 2 s
+  const T2 = await setup(62);
+  T2.arena(); T2.place(1, 1, 'me([none,none],0,0)');
+  let n0 = 0;
+  for (let y = 3; y < T2.N - 3 && n0 < 100; y += 2) for (let x = 3; x < T2.N - 3 && n0 < 100; x += 2) { T2.put(x, y, `pj(${n0 % 2 ? 'ray' : 'bres'},go,${n0 % 8},${n0 % 2 ? 0 : [0, 1, 7][n0 % 3]})`); n0++; }
+  let area = 0, k = 0;
+  for (; k < 60 * 30; k++) { T2.game.tick(); const n = projectiles(T2).length; area += n; if (!n) break; }
+  const life = area / 60 / n0, sd = 2 / Math.sqrt(n0);
+  assert.ok(Math.abs(life - 2) < 3 * sd, `mean life ${life.toFixed(2)} s (2 s expected)`);
+  console.log(`pipeline: ${n0} projectiles live ${life.toFixed(2)} s on average (decay at 0.5 a second: 2 s)`);
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

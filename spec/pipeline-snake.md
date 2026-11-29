@@ -25,6 +25,7 @@ yet; it gained a spawn cell for the snake (`&`) and an apple.
 | the snake as a polymer (replacing 2 to 4) | 9,073 | 155 s |
 | burning segments and death throes | 9,131 | 130 s |
 | the Moore world | 9,131 | 164 s |
+| projectiles | 9,259 | 234 s |
 
 Most of the compile time goes to merging the tables of the runner's and
 the head's rules against the fixtures (`merge_group` in `lib/rd_units.pl`),
@@ -275,6 +276,60 @@ Deviations: the tests now name directions as 0, 2, 4 and 6, and two of
 their bounds were loosened by a unit (a snake of ten stores 7 to 10 units,
 of six 3 to 6), since the beat on which a head stalls is not counted and
 the new random streams showed the low end.
+
+## Projectiles (built)
+
+A class of flying projectiles, `pj(Kind, Mode, A, T)`, the 16th top-level
+kind, and the only states that use all 8 directions. Kind is `ray` or
+`bres`, Mode `go`, `stall`, `open` or `seen`, A the step taken next and T
+the turn to the step after (0 for a ray; 0, 1 or 7 eighths for a line
+follower): 128 legal states.
+
+- **Rays** are 1-step Moore walkers, as `models/test/photons.pl`: a ray
+  steps along A; blocked, it stalls and looks at the two cells beside the
+  blocked direction (A -/+ 1 for a diagonal heading, A -/+ 2 for an
+  orthogonal one), anticlockwise first. An obstacle on one side only turns
+  it two directions away from that side; on both sides or neither it
+  reverses.
+- **Line followers** are the 2-step Bresenham walkers of
+  `models/test/bresenham.pl`, all 24 programs: a move takes step A and
+  becomes (A + T, -T). Blocked on an orthogonal step, the whole program is
+  reflected at once in the surface square to that step; blocked on a
+  diagonal step, it stalls and looks at the step's two components, and a
+  surface along one negates the component across it, a corner or a tip
+  reverses both. A staircase is treated as a flat wall or a corner, as the
+  user allowed.
+- **Speed and life.** Both fly at `pj_speed/1` (12 steps a second; a look
+  takes 1/60 s) and fall to the floor at `pj_decay/1` (0.5 a second), a
+  site reaction from any of their states, so a flight lasts 2 s and about
+  24 cells on average.
+- **What they hit.** A projectile that flies into a flame puts it out, and
+  both are gone (the arrows of the next section use this). Fixtures,
+  puddles, pipes, snake segments and other projectiles are obstacles to
+  bounce off.
+
+Checked by (w): a ray and line followers on slopes 1:2 and 2:1 fly as
+their programs say, cell by cell; six bounces off the arena's rock (a ray
+off a ceiling, head on into a side wall, into a corner; a line follower
+off a side wall on its orthogonal step, off a ceiling on its diagonal step,
+into a corner); 81 projectiles live 1.82 s on average against 2 s.
+
+| | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| before | 9,131 | 1,496 | 633,560 | 164 s |
+| after | 9,259 | 1,804 | 759,208 | 234 s |
+
+Deviations:
+
+- **Players and flames are not obstacles.** Listing every kind of
+  neighbor as an obstacle cost 2,188 cases and 291 s, since each rule
+  that looks at an obstacle is tabulated for each of the 8 directions. With
+  five kinds (fixtures, puddles, pipes, snake segments, projectiles) it
+  costs 1,804 and 234 s. Next to anything else, a player or a snake head
+  say, a projectile simply waits until the cell clears or it falls.
+- **The test cannot see a stall.** A stall and its two looks often pass
+  within one 1/60 s tick, so (w) checks the heading a projectile leaves
+  with, not that it stalled.
 
 ## Fire
 
