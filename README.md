@@ -409,8 +409,8 @@ copy*: its value goes through a small table for the reaction's direction,
 16 entries packed in one 64-bit constant, and an entry that marks a
 stretched bond makes the outcome impossible when it fires. The outputs'
 legality under `cell/1` (rules on ports) and the partner fix-up's
-directions are then settled at runtime, against a bitmap of the legal
-states. A fix-up lists the partner sites it writes, and the event-driven
+directions are then settled at runtime, by a legality test built from the
+structure of `cell/1` (see "How it compiles"). A fix-up lists the partner sites it writes, and the event-driven
 kernels refresh them after the event as they do the pair, so bond models
 switch kernels like any other. The direct kernel's pair totals count only
 the outcomes whose computed copies are valid for the pair, so it never
@@ -446,11 +446,12 @@ bond_style(poly_b, [color('#e8eef7'), width(0.28), radius(0.3)]).
 ```
 
 The tables are keyed by the fields the reactions actually read. What
-tabulation no longer checks is settled at compile time another way, by
-enumeration: for each clause with computed copies, every combination of the
-input fields its outcomes copy (each over the values it takes in legal
-states) is built into its two input states and, where both are legal, run
-through the outcomes and tested against the legal states. A clause that can
+tabulation no longer checks is settled at compile time another way: for
+each clause with computed copies, every combination of the input fields its
+outcomes copy (each over the values it takes in legal states) is built into
+its two input states and, where both are legal, run through the outcomes,
+whose outputs are tested with the same legality test. Nothing here lists
+the legal states. A clause that can
 never happen is rejected, with its line (`models/test/reject_bond_never.pl`:
 on the von Neumann world every step stretches a bond), and the compiler
 reports for each such clause how often it can happen ("the clause at line
@@ -1115,6 +1116,30 @@ separates rather than on every state (`models/test/negation_unfold.pl`:
 8,424 table bytes instead of 19,664). Listing the allowed kinds in a
 positive helper does the same.
 
+**Legality without enumeration** (`lib/rd_type.pl`, `lib/rd_bond.pl`).
+A partner fix-up, a release and a computed copy can write a port value
+that `cell/1` forbids in combination with the rest of the state, so the
+kernels test the new state when the outcome fires. The test is exact and
+reads the type rather than the states. An alternative's states are the
+product of its clause's components, each enumerated exactly, so a code is
+legal if and only if its tag names an alternative, the bits above that
+alternative's payload are 0, and each field holds one of its type's codes;
+except where a port is a field of its own although `cell/1` correlates it
+with other fields, and there the component's fields together must hold
+one of its tuples. Each such field or component is a *piece*: a bit range
+with the set of codes it may hold. Pieces that allow every code are left
+out, and adjacent pieces are joined while the range has at most 12 bits
+(their sets multiply). The kernel keeps a record per tag value (the mask
+of bits that must be 0, then a shift, a mask and a byte-map base per
+piece) and the pieces' byte maps, so a test is a few loads: Pipeline's
+alternatives have at most two pieces, the widest 11 bits. The bitmap of
+every legal code that this replaced listed every state, and grows with the
+state count (adding 7 bits of hit points, class and level to Pipeline's
+runners would have made it over a million states); the records grow with
+the number of alternatives and the pieces with the widest field. A field
+or correlated component wider than 16 bits is rejected. The compile-time
+report of which clauses can happen uses the same test.
+
 **Uniformization bound.** M must bound the total outgoing hazard of every
 `(A,B)`. Cases whose tests pass together are pairwise compatible, so
 `max over cases c, over top-level alternative pairs, of the sum of row maxima of cases compatible with c`
@@ -1496,8 +1521,7 @@ site reactions are (`lib/rd_keyed.pl`, `runtime/rd_keyed.mjs`): a state's
 alternative and the fields the clauses read. `color/2` was already keyed
 this way, per clause. A character's keys and a policy's key prior are
 worked out on one state of each class, so the game layer never
-enumerates every state (models with bonds still do, for the bitmap of legal
-codes their fix-ups check).
+enumerates every state, and neither do the bond tables.
 `models/test/wide_game.pl` has 65,539 states, its player counting coins
 up to 255 and steps up to 63; `view/2` keys on nothing and `sight/2` on the coin
 count (256 entries). Every script of the bundled games

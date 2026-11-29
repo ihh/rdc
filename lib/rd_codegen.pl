@@ -200,13 +200,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  BondFx = true,
         BondA is (End1r + 7) // 8 * 8, length(BAlt, N1), BondD is (BondA + N1 + 7) // 8 * 8,
         length(BDesc, N2), BondC is BondD + N2, length(BCompat, N3), BondL is BondC + N3,
-        length(BLegal, NLegal), BondN is BondL + NLegal, length(BNames, NNames),
+        BLegal = legal(BLegalBytes, LRec, LSlots, LMap), LMapOff is BondL + LMap,
+        length(BLegalBytes, NLegal), BondN is BondL + NLegal, length(BNames, NNames),
         BondDirty is (BondN + NNames + 7) // 8 * 8, End1b is BondDirty + 4 + 4 * 16,
         nb_setval(rd_dirty_off, BondDirty),
-        BondData = [data(BondA, BAlt), data(BondD, BDesc), data(BondC, BCompat), data(BondL, BLegal), data(BondN, BNames)],
+        BondData = [data(BondA, BAlt), data(BondD, BDesc), data(BondC, BCompat), data(BondL, BLegalBytes), data(BondN, BNames)],
         nb_setval(rd_bond_names, bn(BondN, BPairs)),
         length(BKinds, BNK), BKindOff is BondD + (BNDesc + 1) * (BondK + 2) * 8,
-        nb_setval(rd_bond_layout, bl(BondK, BTagW, BMaxP, BondA, BondD, BKindOff, BondC, BNK, BKinds, BondL, NLegal))
+        nb_setval(rd_bond_layout, bl(BondK, BTagW, BMaxP, BondA, BondD, BKindOff, BondC, BNK, BKinds, BondL, lg(LRec, LSlots, LMapOff)))
     ;   BondFx = false, End1b = End1r, BondData = [], nb_setval(rd_dirty_off, none) ),
     nb_setval(rd_bond_fx, BondFx),
     % site reactions: an i32 per neighbour class (its increment of a row
@@ -977,7 +978,8 @@ nibbles(Es, P) :- foldl([E, I-P0, I1-P1]>>(P1 is P0 \/ (E << (4 * I)), I1 is I +
 % whose new state the outcome gives.
 bond_partner(check, _, _, _, true, []) :- !.
 bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
-    nb_getval(rd_bond_layout, bl(K, TagW, MaxP, AOff, DOff, KindOff, COff, NK, Kinds, LOff, NLegal)), nb_getval(rd_grid_off, GridOff),
+    nb_getval(rd_bond_layout, bl(K, TagW, MaxP, AOff, DOff, KindOff, COff, NK, Kinds, _, _)), nb_getval(rd_grid_off, GridOff),
+    legal_test(Legal),
     ( From == home -> G = 37 ; G = 38 ),
     ( End == in -> E = 0 ; E = 1 ),
     TagMask is (1 << TagW) - 1, Slot2 is 2 * MaxP, Stride is (K + 2) * 8, Enc0 is DOff + 8,
@@ -1000,12 +1002,7 @@ bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
     ->  ( KI < 0 -> KindCheck = [i32_const(0), return]
         ;   KindCheck = [ local_get(18), i32_load8_u(KindOff), i32_const(NK), i32_mul, i32_const(KI), i32_add,
                           i32_load8_u(COff), i32_eqz, if([i32_const(0), return]) ] ),
-        LegalBits is NLegal * 8,
-        append([ KindCheck, NewCode,
-                 [ local_get(19), i64_const(LegalBits), i64_ge_u, if([i32_const(0), return]),
-                   local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
-                   local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
-                   i32_eqz, if([i32_const(0), return]) ] ], Act)
+        append([ KindCheck, NewCode, Legal, [ i32_eqz, if([i32_const(0), return]) ] ], Act)
     ;   nb_getval(rd_dirty_off, YOff), YOff4 is YOff + 4,
         Write = [ local_get(11), i32_const(3), i32_shl, local_get(19), i64_store(GridOff),
                   % the partner's site, for the kernels that keep per-cell rates (at most 16)
@@ -1013,12 +1010,8 @@ bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
                   if([ local_get(16), i32_const(2), i32_shl, local_get(11), i32_store(YOff4),
                        i32_const(YOff), local_get(16), i32_const(1), i32_add, i32_store(0) ]) ],
         (   Rel == true
-        ->  LegalBitsR is NLegal * 8, ( From == home -> GO = 38 ; GO = 37 ),
-            append(NewCode, [ local_get(19), i64_const(LegalBitsR), i64_lt_u,
-                              if([ local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
-                                   local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
-                                   local_get(11), global_get(GO), i32_ne, i32_and,
-                                   if(Write) ]) ], Act)
+        ->  ( From == home -> GO = 38 ; GO = 37 ),
+            append([ NewCode, Legal, [ local_get(11), global_get(GO), i32_ne, i32_and, if(Write) ] ], Act)
         ;   append(NewCode, Write, Act) ) ),
     append(Slots, [i32_const(0), local_set(18)], Slots1),
     % no port points back: no bond, so the port the outcome gave the To cell
@@ -1031,13 +1024,8 @@ bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
         Repair = [ i32_const(0), i64_load(Sc), local_tee(19), i32_wrap_i64, i32_const(TagMask), i32_and,
                    i32_const(Row), i32_mul, i32_const(PE), i32_add, i32_load8_u(NOff), local_tee(18),
                    if([ local_get(19), local_get(18), i32_const(Stride), i32_mul, i64_load(DOff), i64_const(-1), i64_xor, i64_and,
-                        local_get(18), i32_const(Stride), i32_mul, i64_load(EncNull), i64_or, local_set(19),
-                        local_get(19), i64_const(LegalBits1), i64_ge_u, if([i32_const(0), return]),
-                        local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
-                        local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
-                        i32_eqz, if([i32_const(0), return]),
-                        i32_const(0), local_get(19), i64_store(Sc) ]) ],
-        LegalBits1 is NLegal * 8,
+                        local_get(18), i32_const(Stride), i32_mul, i64_load(EncNull), i64_or, local_set(19) | RepairTail ]) ],
+        append(Legal, [ i32_eqz, if([i32_const(0), return]), i32_const(0), local_get(19), i64_store(Sc) ], RepairTail),
         Then = [ local_get(18), if(Act, Repair) ]
     ;   Then = [ local_get(18), if(Act) ] ),
     append([ [ global_get(G), local_tee(9), global_get(1), i32_rem_u, local_set(13),
@@ -1051,13 +1039,24 @@ bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
 % the outputs (scratch 0 and 8) of an outcome with computed copies must be
 % legal states (cell/1 rules on ports, which tabulation could not check)
 legal_outputs_check(Is) :-
-    nb_getval(rd_bond_layout, bl(_, _, _, _, _, _, _, _, _, LOff, NLegal)), LegalBits is NLegal * 8,
+    legal_test(Legal),
     findall(I, ( member(A, [0, 8]),
-                 I = [ i32_const(0), i64_load(A), local_tee(19), i64_const(LegalBits), i64_ge_u, if([i32_const(0), return]),
-                       local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
-                       local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
-                       i32_eqz, if([i32_const(0), return]) ] ), Iss),
+                 append([ [i32_const(0), i64_load(A), local_set(19)], Legal, [i32_eqz, if([i32_const(0), return])] ], I) ), Iss),
     append(Iss, Is).
+
+% legal_test(-Is): 1 if the state code in local 19 is legal (cell/1), else
+% 0 (lib/rd_bond.pl, legal_tables): the record of its tag (address in
+% local 16) gives the bits that must be 0 and, for each piece, a shift, a
+% mask and the base of the piece's byte map
+legal_test(Is) :-
+    nb_getval(rd_bond_layout, bl(_, TagW, _, _, _, _, _, _, _, LOff, lg(RecSize, NSlots, MOff))),
+    TagMask is (1 << TagW) - 1,
+    NS1 is NSlots - 1,
+    findall(SIs, ( between(0, NS1, J), O1 is LOff + 8 + 20 * J, O2 is O1 + 8, O3 is O1 + 16,
+                   SIs = [ local_get(19), local_get(16), i64_load(O1), i64_shr_u, local_get(16), i64_load(O2), i64_and, i32_wrap_i64,
+                           local_get(16), i32_load(O3), i32_add, i32_load8_u(MOff), i32_and ] ), Slots),
+    append([ [ local_get(19), i32_wrap_i64, i32_const(TagMask), i32_and, i32_const(RecSize), i32_mul, local_set(16),
+               local_get(19), local_get(16), i64_load(LOff), i64_and, i64_eqz ] | Slots ], Is).
 
 % renumber the locals of an instruction list
 map_locals([], _, []).

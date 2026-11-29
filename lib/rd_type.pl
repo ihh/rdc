@@ -1,4 +1,8 @@
 :- module(rd_type, [ infer_cell_type/2,    % +Model, -CT
+                     infer_cell_type/3,    % +Model, -CT, -Legality
+                     legal_code/2,         % +Legality, +Code
+                     alt_member_code/4,    % +CT, +Tag, ?Term, ?Code (enumerates)
+                     set_has/2,            % +CodeSet, +Code (Legality's pieces)
                      type_of_set/2,        % +SortedGroundTerms, -CT
                      ct_width/2,           % +CT, -Bits
                      ct_count/2,           % +CT, -NumberOfValues
@@ -51,15 +55,29 @@ ct_width(ct(W,_,_), W).
 %% ---------------------------------------------------------------------------
 %% Inference from cell/1
 
-infer_cell_type(Model, CT) :-
+infer_cell_type(Model, CT) :- cell_type(Model, CT, _).
+
+%!  infer_cell_type(+Model, -CT, -Legality) is det.
+%   Legality is the exact test of cell/1 on codes (legal_code/2), from the
+%   type and the components of cell/1 that correlate a port with other
+%   fields (see "Legality" below).
+infer_cell_type(Model, CT, Legality) :-
+    cell_type(Model, CT, Cons),
+    legality(CT, Cons, Legality).
+
+cell_type(Model, CT, Cons) :-
     model_cclauses(Model, CCs),
     ( CCs == [] -> rd_error(no_cell_predicate, cell/1) ; true ),
     foldl(clause_alts(Model), CCs, [], AltsRev),
-    reverse(AltsRev, Alts0),
+    reverse(AltsRev, Pairs),
+    pairs_keys_values(Pairs, Alts0, Cons),
     ( Alts0 == [] -> rd_error(empty_cell_type, cell/1) ; true ),
     check_disjoint(Alts0),
     make_union(Alts0, CT).
 
+% Each alternative comes with the components of its clause that correlate
+% a port with other fields: pc(FieldHoles, Holes, Tuples), FieldHoles the
+% hole lists of the component's fields, Tuples its values of Holes.
 clause_alts(Model, cc(cell(T0), B0, Line), Acc0, Acc) :-
     copy_term(T0-B0, T-B),
     conj_list(B, Goals),
@@ -70,10 +88,15 @@ clause_alts(Model, cc(cell(T0), B0, Line), Acc0, Acc) :-
     -> true
     ; rd_error(unconstrained_cell_variable, line(Line, T)) ),
     port_vars(Model, T, Ports),
-    (   catch(comp_fields(Model, M, Line, TVars, Ports, Comps, Fields), rd(clause_empty, _), fail)
+    (   catch(comp_fields(Model, M, Line, TVars, Ports, Comps, Fields, Cons), rd(clause_empty, _), fail)
     ->  alt_from(T, Fields, Alts1),
-        reverse(Alts1, R1), append(R1, Acc0, Acc)
+        ( Alts1 = [_] -> Cons1 = Cons ; Cons1 = [] ),     % (spliced: no ports)
+        alt_pairs(Alts1, Cons1, P1),
+        reverse(P1, R1), append(R1, Acc0, Acc)
     ;   Acc = Acc0 ).
+
+alt_pairs([], _, []).
+alt_pairs([A|As], Cons, [A-Cons|Ps]) :- alt_pairs(As, Cons, Ps).
 
 conj_list(true, []) :- !.
 conj_list((A,B), L) :- !, conj_list(A, L1), conj_list(B, L2), append(L1, L2, L).
@@ -120,23 +143,32 @@ term_path(T, V, [I|P]) :- compound(T), arg(I, T, A), term_path(A, V, P), !.
 path_sub(T, [], T).
 path_sub(T, [I|P], S) :- compound(T), arg(I, T, A), path_sub(A, P, S).
 
-comp_fields(Model, M, Line, TVars, Ports, Comps, Fields) :-
-    foldl(comp_field(Model, M, Line, TVars, Ports), Comps, [], FieldsRev),
+comp_fields(Model, M, Line, TVars, Ports, Comps, Fields, Cons) :-
+    foldl(comp_field(Model, M, Line, TVars, Ports), Comps, []-[], FieldsRev-ConsRev),
     reverse(FieldsRev, Fields0),
-    append(Fields0, Fields).
+    append(Fields0, Fields),
+    reverse(ConsRev, Cons).
 
-comp_field(Model, M, Line, TVars, Ports, c(Gs, Vs), Acc, [Fs|Acc]) :-
+comp_field(Model, M, Line, TVars, Ports, c(Gs, Vs), Acc-CAcc, [Fs|Acc]-CAcc1) :-
     include({TVars}/[V]>>member_eq(V, TVars), Vs, Holes),
     list_to_conj(Gs, Goal),
     ( Holes == [] ->
-        Fs = [],
+        Fs = [], CAcc1 = CAcc,
         ( run_bounded(Model, (M:Goal -> R = true ; R = false), cell_guard(Line)), R == true -> true
         ; throw(rd(clause_empty, Line)) )
     ; run_bounded(Model, findall(Holes, M:Goal, Ts0), enumerate_cell_component(Line, Holes)),
       ( member(Tup, Ts0), \+ ground(Tup) -> rd_error(nonground_cell_component, line(Line, Tup)) ; true ),
       sort(Ts0, Ts),
       ( Ts == [] -> throw(rd(clause_empty, Line)) ; true ),
-      fields_from_tuples(Holes, Ts, Ports, Fs) ).
+      fields_from_tuples(Holes, Ts, Ports, Fs),
+      % (a port split from fields cell/1 correlates it with: the
+      % component's tuples are kept for the legality test)
+      (   Fs = [_, _|_], member(H, Holes), member_eq(H, Ports)
+      ->  field_holes(Fs, FHss), CAcc1 = [pc(FHss, Holes, Ts)|CAcc]
+      ;   CAcc1 = CAcc ) ).
+
+field_holes([], []).
+field_holes([f(Hs, _)|Fs], [Hs|Hss]) :- field_holes(Fs, Hss).
 
 list_to_conj([G], G) :- !.
 list_to_conj([G|Gs], (G,R)) :- list_to_conj(Gs, R).
@@ -230,6 +262,104 @@ sub_list(N, [X|Xs], [X|Ys]) :- N1 is N-1, sub_list(N1, Xs, Ys).
 sub_list(N, [_|Xs], Ys) :- N > 0, sub_list(N, Xs, Ys).
 
 %% ---------------------------------------------------------------------------
+%% Legality
+%
+% The states of an alternative are the product of its clause's components,
+% each enumerated exactly. So a code is a legal state if and only if its tag
+% names an alternative, the bits above that alternative's payload are 0,
+% and each field holds one of its type's codes; except where a port is a
+% field of its own although cell/1 correlates it with other fields
+% (port_vars): there the component's fields together must hold one of its
+% tuples. The test never enumerates the states. It reads pieces, bit ranges
+% each with the set of codes it may hold: a field, or a correlated
+% component. A piece that may hold every code of its range is left out, and
+% adjacent pieces are joined (their sets multiply) while the joined range
+% has at most 12 bits, so most alternatives have one piece or none.
+%
+% Legality = legality(TagW, Alts): Alts a term with an argument per tag
+% value (2^TagW), each a(HiMask, Pieces), HiMask the bits that must be 0
+% (all of them for a tag that names no alternative) and Pieces
+% [p(Off, Width, Set)], Set the codes bits Off..Off+Width-1 may hold, as a
+% bit set (code_set/3, set_has/2).
+
+legality(ct(_, TagW, Alts), Cons, legality(TagW, AT)) :-
+    NT is 1 << TagW, length(Alts, NA),
+    findall(A, ( between(1, NT, T1), T is T1 - 1,
+                 (   T < NA -> nth0(T, Alts, Alt), nth0(T, Cons, C), alt_legality(TagW, Alt, C, A)
+                 ;   A = a(-1, []) ) ), As),
+    AT =.. [alts|As].
+
+alt_legality(TagW, Alt0, Cons0, a(HiMask, Pieces)) :-
+    copy_term(Alt0-Cons0, alt(_, Fs, PW)-Cons),
+    HiMask is \ ((1 << (TagW + PW)) - 1),
+    % (no findall where the holes' identity matters: it would copy them)
+    foldl([pc(FHss, _, _), A0, A1]>>append(A0, FHss, A1), Cons, [], ConsHs),
+    exclude({ConsHs}/[fld(Hs, _, _)]>>member_eq(Hs, ConsHs), Fs, Free),
+    findall(P, ( member(F, Free), field_piece(TagW, F, P) ), P1),
+    maplist(cons_piece(TagW, Fs), Cons, P2),
+    append(P1, P2, P3), msort(P3, P4),
+    exclude([p(_, W, Set)]>>( length(Set, N), N =:= 1 << W ), P4, P5),
+    join_pieces(P5, P6),
+    maplist([p(O, W, Set), p(O, W, Bits)]>>code_set(W, Set, Bits), P6, Pieces).
+
+% a set of codes below 2^W as words of 32 bits: bits(Word0, Word1, ...)
+code_set(W, Codes, Bits) :-
+    NW is max(1, (1 << W) // 32),
+    msort(Codes, Sorted), words(0, NW, Sorted, Ws),
+    Bits =.. [bits|Ws].
+words(I, NW, _, []) :- I >= NW, !.
+words(I, NW, Cs, [Wd|Ws]) :-
+    Hi is (I + 1) << 5, word(Cs, Hi, 0, Wd, Rest),
+    I1 is I + 1, words(I1, NW, Rest, Ws).
+word([C|Cs], Hi, W0, W, Rest) :- C < Hi, !, W1 is W0 \/ (1 << (C /\ 31)), word(Cs, Hi, W1, W, Rest).
+word(Cs, _, W, W, Cs).
+
+
+field_piece(TagW, fld(_, Off, FT), p(Abs, W, Set)) :-
+    Abs is TagW + Off, field_type_width(FT, W), field_type_count(FT, N),
+    N < 1 << W,                                   % (else every code is legal)
+    ( W > 16 -> rd_error(cell_field_too_wide_for_legality, field(Off, W)) ; true ),
+    findall(C, field_code(FT, C), Set0), sort(Set0, Set).
+
+field_code(sub(CT), C) :- type_member(CT, _, C).
+field_code(joint(_, Ts), C) :- length(Ts, N), N1 is N - 1, between(0, N1, C).
+
+% a correlated component: the codes of its fields' range, one per tuple
+cons_piece(TagW, Fs, pc(FHss, Holes, Ts), p(Abs, W, Set)) :-
+    include({FHss}/[fld(Hs, _, _)]>>member_eq(Hs, FHss), Fs, CFs),
+    findall(O-E, ( member(fld(_, O, FT), CFs), field_type_width(FT, FW), E is O + FW ), OEs),
+    pairs_keys_values(OEs, Os, Es), min_list(Os, O0), max_list(Es, E0),
+    W is E0 - O0, Abs is TagW + O0,
+    ( W > 16 -> rd_error(cell_component_too_wide_for_legality, field(O0, W)) ; true ),
+    findall(C, ( member(Tup, Ts), copy_term(Holes-CFs, Tup-CFs1),
+                 foldl({O0}/[fld(Hs, O, FT), A0, A1]>>( once(field_value_member(FT, Hs, FC)), A1 is A0 + (FC << (O - O0)) ), CFs1, 0, C) ),
+            Set0),
+    sort(Set0, Set).
+
+join_pieces([p(O1, W1, S1), p(O2, W2, S2)|Ps], Out) :-
+    O2 =:= O1 + W1, W1 + W2 =< 12, !,
+    W is W1 + W2,
+    findall(C, ( member(B, S2), member(A, S1), C is A + (B << W1) ), S),
+    join_pieces([p(O1, W, S)|Ps], Out).
+join_pieces([P|Ps], [P|Out]) :- !, join_pieces(Ps, Out).
+join_pieces([], []).
+
+%!  legal_code(+Legality, +Code) is semidet.
+%   Code is the code of a state cell/1 allows.
+legal_code(legality(TagW, AT), C) :-
+    T is C /\ ((1 << TagW) - 1), T1 is T + 1,
+    arg(T1, AT, a(HiMask, Pieces)),
+    C /\ HiMask =:= 0,
+    legal_pieces(Pieces, C).
+legal_pieces([], _).
+legal_pieces([p(O, W, Set)|Ps], C) :-
+    V is (C >> O) /\ ((1 << W) - 1), set_has(Set, V),
+    legal_pieces(Ps, C).
+
+%!  set_has(+Set, +Code) is semidet.
+set_has(Set, V) :- I is (V >> 5) + 1, arg(I, Set, Wd), (Wd >> (V /\ 31)) /\ 1 =:= 1.
+
+%% ---------------------------------------------------------------------------
 %% Disjointness of alternatives (needed for an injective encoding)
 
 check_disjoint(Alts) :-
@@ -280,6 +410,10 @@ type_member(ct(_,TagW,Alts), Term, Code) :-
     alt_member1(Alt, TagW, Term, Code, I).
 
 alt_member(Alt, Term, Code) :- alt_member1(Alt, 0, Term, Code, 0).
+
+% the values of the alternative with tag Tag, with their codes
+alt_member_code(ct(_, TagW, Alts), Tag, Term, Code) :-
+    nth0(Tag, Alts, Alt), alt_member1(Alt, TagW, Term, Code, Tag).
 
 alt_member1(Alt, TagW, Term, Code, I) :-
     copy_term(Alt, alt(S, Fs, _)),

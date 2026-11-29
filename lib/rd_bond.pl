@@ -49,12 +49,11 @@ bond_tables(Model, CT, K, Spec) :-
     model_hclauses(Model, hclauses(HCs, _)),
     (   \+ memberchk(hc(bond_dir(_, _, _, _), _, _), HCs) -> Spec = none
     ;   CT = ct(_, TagW, Alts), length(Alts, NAlts),
-        run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
-        TagMask is (1 << TagW) - 1,
-        % each alternative's ports, from its first legal state
+        legality(Model, CT, Leg),
+        % each alternative's ports, from a legal state of it
         findall(Tag-Ports,
                 ( between(0, NAlts, Tag), Tag < NAlts,
-                  once(( member(S, Ss), encode(CT, S, C), C /\ TagMask =:= Tag )),
+                  alt_legal_state(CT, Leg, Tag, S, C),
                   findall(port(P, End, Desc),
                           ( run_bounded(Model, findall(P-End, M:bond_dir(P, S, _, End), PEs0), bond_dir), sort(PEs0, PEs),
                             member(P-End, PEs), port_desc(HCs, CT, K, S, C, P, End, Desc) ), Ports) ),
@@ -85,12 +84,54 @@ bond_tables(Model, CT, K, Spec) :-
         findall(Bs, ( member(desc(Mask, Encs, _), Descs), maplist(i64_bytes, [Mask|Encs], Bss), append(Bss, Bs) ), DBss),
         findall(KI, ( member(desc(_, _, Kd), Descs), nth0(KI, Kinds, Kd) ), KIs),
         append([Zeros|DBss], DescI64s), append([DescI64s, [0], KIs], DescBytes),
-        % legal codes
-        findall(C, ( member(S, Ss), encode(CT, S, C) ), Cs), max_list(Cs, MaxC),
-        NBits is MaxC + 1, NBytes is (NBits + 7) // 8,
-        msort(Cs, SCs), legal_bytes(0, NBytes, SCs, LegalBytes),
-        Spec = bonds(layout(TagW, MaxP, AltBytes, DescBytes, NDesc, CompatBytes, LegalBytes, NameBytes), Kinds, Pairs),
+        legal_tables(Leg, Legal),
+        Spec = bonds(layout(TagW, MaxP, AltBytes, DescBytes, NDesc, CompatBytes, Legal, NameBytes), Kinds, Pairs),
         _ = NK ).
+
+% The model's legality test (rd_type, legal_code/2), kept for the compile:
+% bond_tables, bond_styles and live_report each need it.
+legality(Model, CT, Leg) :-
+    model_module(Model, MM),
+    (   nb_current(rd_legality, MM-CT0-Leg0), CT0 =@= CT -> Leg = Leg0
+    ;   infer_cell_type(Model, CT1, Leg), nb_setval(rd_legality, MM-CT1-Leg) ).
+
+% A legal state of alternative Tag (the first in the type's order). Every
+% alternative has one: cell/1 gave it.
+alt_legal_state(CT, Leg, Tag, S, C) :-
+    once(( alt_member_code(CT, Tag, S, C), legal_code(Leg, C) )).
+
+%% The legality test the kernels run ------------------------------------------
+%
+% legal(Bytes, RecSize, NSlots, MapOff): for each tag value, a record of
+% RecSize bytes: the i64 mask of bits that must be 0, then NSlots slots of
+% (i64 shift, i64 mask, i32 base), one per piece (an unused slot has mask 0
+% and base 0); after the records, at MapOff, the pieces' maps, a byte per
+% code (1 legal), each map once, with byte 0 set for the unused slots. A
+% code is legal if its masked bits are 0 and for each slot the byte at
+% base + ((code >> shift) /\ mask) is 1: a few loads and no enumeration of
+% the states.
+legal_tables(legality(TagW, AT), legal(Bytes, RecSize, NSlots, MapOff)) :-
+    AT =.. [_|As],
+    findall(N, ( member(a(_, Ps), As), length(Ps, N) ), Ns), max_list(Ns, NSlots),
+    findall(W-Set, ( member(a(_, Ps), As), member(p(_, W, Set), Ps) ), Maps0), sort(Maps0, Maps),
+    forall(member(W-_, Maps), ( W =< 16 -> true ; rd_error(legality_piece_too_wide, bits(W)-'a field or correlated component of a state with bonds may use at most 16 bits') )),
+    foldl([W-_, B0-L0, B1-[B0|L0]]>>(B1 is B0 + (1 << W)), Maps, 1-[], _-BasesRev), reverse(BasesRev, Bases),
+    findall(Bs, ( member(W-Set, Maps), N1 is (1 << W) - 1,
+                  findall(B, ( between(0, N1, V), ( set_has(Set, V) -> B = 1 ; B = 0 ) ), Bs) ), MapBss),
+    append([[1]|MapBss], MapBytes),
+    RecSize is 8 + 20 * NSlots,
+    findall(Rb, ( member(a(Hi, Ps), As),
+                  findall(SB, ( member(p(O, W, Set), Ps), nth1(I, Maps, W-Set), nth1(I, Bases, Base),
+                                M is (1 << W) - 1, i64_bytes(O, B1), i64_bytes(M, B2), i32_bytes(Base, B3),
+                                append([B1, B2, B3], SB) ), SBs),
+                  length(Ps, NP), Pad is NSlots - NP, length(Zs, Pad), maplist([Z]>>( length(Z, 20), maplist(=(0), Z) ), Zs),
+                  i64_bytes(Hi, HB), append([[HB], SBs, Zs], Rbs), append(Rbs, Rb) ), RecBss),
+    append(RecBss, RecBytes),
+    length(RecBytes, MapOff),
+    append(RecBytes, MapBytes, Bytes),
+    _ = TagW.
+
+i32_bytes(X, [B0, B1, B2, B3]) :- B0 is X /\ 255, B1 is (X >> 8) /\ 255, B2 is (X >> 16) /\ 255, B3 is (X >> 24) /\ 255.
 
 end_index(in, 0).
 end_index(out, 1).
@@ -111,15 +152,15 @@ bond_styles(Model, CT, K, Json) :-
     findall(H-B-L, ( member(hc(H, B, L), HCs), functor(H, bond_style, 2) ), SCs),
     (   SCs == [] -> Json = null
     ;   \+ memberchk(hc(bond_dir(_, _, _, _), _, _), HCs) -> SCs = [_-_-L0|_], rd_error(bond_style_without_bonds, line(L0, bond_style/2))
-    ;   CT = ct(_, TagW, Alts), length(Alts, NAlts), TagMask is (1 << TagW) - 1,
-        run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
+    ;   CT = ct(_, TagW, Alts), length(Alts, NAlts),
+        legality(Model, CT, Leg),
         findall(P-O-L, ( member(H-B-L, SCs), copy_term(H-B, bond_style(P, O)-B1),
                          run_bounded(Model, findall(P-O, M:B1, POs), bond_style/2), member(P-O, POs) ), PO0),
         findall(St, ( member(P-O-L, PO0), ground(P),
                       style_json(L, P, O, St0),
                       findall(_{ tag: Tag, end: EndS, mask: MaskS, encs: EncSs },
                               ( between(0, NAlts, Tag), Tag < NAlts,
-                                once(( member(S, Ss), encode(CT, S, C), C /\ TagMask =:= Tag )),
+                                alt_legal_state(CT, Leg, Tag, S, C),
                                 run_bounded(Model, findall(P2-End, M:bond_dir(P2, S, _, End), PEs0), bond_dir), sort(PEs0, PEs),
                                 member(P3-End, PEs), P3 == P,
                                 port_desc(HCs, CT, K, S, C, P, End, desc(Mask, Encs, _)),
@@ -182,16 +223,6 @@ set_path(T, [I|P], V, T1) :-
     T =.. [F|As], nth1(I, As, A), set_path(A, P, V, A1),
     nth1(I, As, _, Rest), nth1(I, As1, A1, Rest), T1 =.. [F|As1].
 
-% a bit per code, from code 0, set for the legal ones
-legal_bytes(I, N, _, []) :- I >= N, !.
-legal_bytes(I, N, Cs, [B|Bs]) :-
-    Lo is I * 8, Hi is Lo + 8,
-    take_below(Cs, Hi, In, Rest),
-    foldl([C, B0, B1]>>(B1 is B0 \/ (1 << (C - Lo))), In, 0, B),
-    I1 is I + 1, legal_bytes(I1, N, Rest, Bs).
-take_below([C|Cs], Hi, [C|In], Rest) :- C < Hi, !, take_below(Cs, Hi, In, Rest).
-take_below(Cs, _, [], Cs).
-
 i64_bytes(X, Bs) :- U is X /\ 0xFFFFFFFFFFFFFFFF, findall(B, ( between(0, 7, J), B is (U >> (8 * J)) /\ 255 ), Bs).
 
 %% Which clauses can fire ----------------------------------------------------
@@ -199,55 +230,80 @@ i64_bytes(X, Bs) :- U is X /\ 0xFFFFFFFFFFFFFFFF, findall(B, ( between(0, 7, J),
 % A clause whose outputs carry ports through computed copies is checked for
 % legality when it fires, not when it is compiled (rd_analyze): a rule in
 % cell/1 stricter than meant would make it silently never happen. This is
-% finite, so it is settled here by enumeration. For each case with computed
-% copies and each row of its table, every combination of values of the
-% input fields its outcomes copy (each over the values it takes in legal
-% states) gives the two input states; where both are legal, each outcome's
-% outputs are built (constant bits, copies, computed copies) and tested.
-% Report: [clause(I, Line, Desc, Live, Inputs)], Inputs the legal input
-% configurations a clause matches and Live those for which some outcome can
-% happen. A clause that can never happen is an error.
-:- dynamic legal_code/1.
+% finite, so it is settled here, by the legality test (rd_type,
+% legal_code/2) rather than by enumerating the states. For each case with
+% computed copies and each row of its table, every combination of values of
+% the input fields its outcomes copy (each over the values it takes in
+% legal states) gives the two input states; where both are legal, each
+% outcome's outputs are built (constant bits, copies, computed copies) and
+% tested. Report: [clause(I, Line, Desc, Live, Inputs)], Inputs the legal
+% input configurations a clause matches and Live those for which some
+% outcome can happen. A clause that can never happen is an error.
 live_report(Model, CT, ir(_, _, Cases, _, _), Report) :-
-    model_module(Model, M),
-    retractall(legal_code(_)),
-    run_bounded(Model, findall(S, M:cell(S), Ss), enumerate(cell/1)),
-    forall(( member(S, Ss), encode(CT, S, C) ), assertz(legal_code(C))),
+    legality(Model, CT, Leg),
     % (an r/6 case also tests its direction, in bits above the state's)
     ct_width(CT, W), SM is (1 << W) - 1,
     findall(I-c(Line, Desc, L, T),
             ( member(case(_, I, Line, tests(MA0, VA0, MB0, VB0), KCs, Rows, Copies, info(Desc, _, _)), Cases),
               memberchk(mp(_,_,_,_,_,_,_), Copies),
               MA is MA0 /\ SM, VA is VA0 /\ SM, MB is MB0 /\ SM, VB is VB0 /\ SM,
-              case_live(KCs, Rows, Copies, MA, VA, MB, VB, L, T) ), ICs),
+              case_live(Leg, KCs, Rows, Copies, MA, VA, MB, VB, L, T) ), ICs),
     keysort(ICs, Sorted), group_pairs_by_key(Sorted, ByClause),
     findall(clause(I, Line, Desc, Live, Inputs),
             ( member(I-Cs, ByClause), Cs = [c(Line, Desc, _, _)|_],
               foldl([c(_, _, L, T), L0-T0, L1-T1]>>(L1 is L0 + L, T1 is T0 + T), Cs, 0-0, Live-Inputs) ), Report),
-    retractall(legal_code(_)),
     forall(( member(clause(I, Line, Desc, 0, Inputs), Report), Inputs > 0 ),
            rd_error(clause_never_happens, clause(I, Line, Desc)-'no legal state it matches gives legal outputs (cell/1 may be stricter than meant)')).
 
-case_live(KCs, Rows, Copies, MA, VA, MB, VB, Live, Total) :-
+case_live(Leg, KCs, Rows, Copies, MA, VA, MB, VB, Live, Total) :-
     findall(F, ( member(Cp, Copies), copy_source(Cp, F) ), Fs0), sort(Fs0, Fs),
-    maplist(field_domain(MA, VA, MB, VB), Fs, Doms),
-    foldl(row_live(KCs, Copies, VA, VB, Fs, Doms), Rows, 0-0, Live-Total).
+    maplist(field_domain(Leg, MA, VA, MB, VB), Fs, Doms),
+    foldl(row_live(Leg, KCs, Copies, VA, VB, Fs, Doms), Rows, 0-0, Live-Total).
 
 copy_source(cp(Src, SO, W, _, _), f(Src, SO, W)).
 copy_source(mp(Src, SO, W, _, _, _, _), f(Src, SO, W)).
 
 % the values a field takes in the legal states that pass the case's tests
-field_domain(MA, VA, MB, VB, f(Src, SO, W), Vs) :-
+% (C /\ Mk =:= Vk): each value for which some legal state has those bits
+field_domain(Leg, MA, VA, MB, VB, f(Src, SO, W), Vs) :-
     ( Src == a -> Mk = MA, Vk = VA ; Mk = MB, Vk = VB ),
-    Mask is (1 << W) - 1,
-    findall(V, ( legal_code(C), C /\ Mk =:= Vk, V is (C >> SO) /\ Mask ), Vs0), sort(Vs0, Vs).
+    Mask is (1 << W) - 1, FMask is Mask << SO,
+    (   Vk /\ \ Mk =\= 0 -> Vs = []
+    ;   findall(V, ( between(0, Mask, V), ((V << SO) xor Vk) /\ Mk /\ FMask =:= 0,
+                     FM is Mk \/ FMask, FV is (Vk /\ \ FMask) \/ (V << SO),
+                     legal_exists(Leg, FM, FV) ), Vs) ).
 
-row_live(KCs, Copies, VA, VB, Fs, Doms, Key-Outs, L0-T0, L1-T1) :-
+% some legal code has the bits FV where FM is set
+legal_exists(legality(TagW, AT), FM, FV) :-
+    TM is (1 << TagW) - 1, functor(AT, _, NT),
+    between(1, NT, T1), T is T1 - 1,
+    (T xor FV) /\ FM /\ TM =:= 0,
+    arg(T1, AT, a(Hi, Ps)),
+    FV /\ Hi =:= 0,
+    forall(member(P, Ps), piece_exists(P, FM, FV)), !.
+
+piece_exists(p(O, W, Set), FM, FV) :-
+    Fr is (FM >> O) /\ ((1 << W) - 1),
+    (   Fr =:= 0 -> true
+    ;   Vr is (FV >> O) /\ Fr, Free is ((1 << W) - 1) /\ \ Fr,
+        submask_hit(Free, Free, Vr, Set) ).
+
+% some submask S of Free gives a code Vr \/ S in Set
+submask_hit(S, Free, Vr, Set) :-
+    C is Vr \/ S,
+    (   set_has(Set, C) -> true
+    ;   S =\= 0, S1 is (S - 1) /\ Free, submask_hit(S1, Free, Vr, Set) ).
+
+% (A's fields and B's vary independently, so the legal inputs are the
+% legal A's times the legal B's, each side enumerated once)
+row_live(Leg, KCs, Copies, VA, VB, Fs, Doms, Key-Outs, L0-T0, L1-T1) :-
     foldl(key_bits(Key), KCs, VA-VB, A0-B0),
-    aggregate_all(count, ( field_values(Fs, Doms, A0, B0, A, B), legal_code(A), legal_code(B) ), T),
-    aggregate_all(count, ( field_values(Fs, Doms, A0, B0, A, B), legal_code(A), legal_code(B),
+    findall(A, ( field_values(Fs, Doms, a, A0, A), legal_code(Leg, A) ), As), length(As, NA),
+    findall(B, ( field_values(Fs, Doms, b, B0, B), legal_code(Leg, B) ), Bs), length(Bs, NB),
+    T is NA * NB,
+    aggregate_all(count, ( member(A, As), member(B, Bs),
                            once(( member(o(R, CB, DB, _), Outs), rate_positive(R),
-                                  outputs(Copies, A, B, CB, DB, C, D), legal_code(C), legal_code(D) )) ), L),
+                                  outputs(Copies, A, B, CB, DB, C, D), legal_code(Leg, C), legal_code(Leg, D) )) ), L),
     L1 is L0 + L, T1 is T0 + T.
 
 rate_positive(R) :- ( number(R) -> R > 0 ; R = x(U, _) -> U > 0 ; true ).
@@ -256,11 +312,12 @@ key_bits(Key, kc(Src, Off, _, Radix, Stride), A0-B0, A1-B1) :-
     V is (Key // Stride) mod Radix,
     ( Src == a -> A1 is A0 \/ (V << Off), B1 = B0 ; B1 is B0 \/ (V << Off), A1 = A0 ).
 
-field_values([], [], A, B, A, B).
-field_values([f(Src, SO, _)|Fs], [Dom|Doms], A0, B0, A, B) :-
-    member(V, Dom),
-    ( Src == a -> A1 is A0 \/ (V << SO), B1 = B0 ; B1 is B0 \/ (V << SO), A1 = A0 ),
-    field_values(Fs, Doms, A1, B1, A, B).
+% the codes of side Side for each combination of values of its fields
+field_values([], [], _, X, X).
+field_values([f(Src, SO, _)|Fs], [Dom|Doms], Side, X0, X) :-
+    (   Src == Side -> member(V, Dom), X1 is X0 \/ (V << SO)
+    ;   X1 = X0 ),
+    field_values(Fs, Doms, Side, X1, X).
 
 outputs(Copies, A, B, CB, DB, C, D) :- foldl(apply_copy(A, B), Copies, CB-DB, C-D).
 apply_copy(A, B, cp(Src, SO, W, Dst, DO), C0-D0, C1-D1) :-
