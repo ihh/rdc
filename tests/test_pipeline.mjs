@@ -25,7 +25,19 @@
 //       the crate, takes the key, opens the door, is shut into the vault by
 //       the eye, leaves by the pipe for the chamber, rides the pipe back up
 //       to the start room, and turns its top segment with the wrench to ride
-//       down again for the last gem.
+//       down again for the last gem;
+//   (m) a match lights a wooden wall, the fire spreads along it and burns
+//       out, opening the way; fire kills, crates and barrels catch fire and
+//       stone blocks do not; a match on floor starts a flame, which goes
+//       out in a puddle;
+//   (n) a full bucket puts out a fire or a flame and is empty, then fills
+//       at a puddle or a drain; a drain's floor neighbors hold a puddle
+//       about half the time;
+//   (o) an impulse passes between pushable objects with
+//       p = min(1, 2 m1/(m1 + m2)) (1 - mu), measured over 400 trials per
+//       pair of masses; a push that passes on leaves the runner its pushes;
+//   (p) a pick-axe fails 2 times in 10 (kept, the runner fumbles), a wrench
+//       1 in 10 (kept), a match 3 in 10 (used up).
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -81,8 +93,9 @@ async function setup(seed = 1) {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) put(x, y, x === 0 || y === 0 || x === N - 1 || y === N - 1 ? 'fixed(rock)' : 'floor');
     put(N - 2, N - 2, 'fixed(gem)');
   };
-  // the runner, as state t, at (x, y)
+  // the runner, as state t, at (x, y) (the cell it leaves becomes floor)
   const place = (x, y, t) => {
+    if (me.site >= 0 && me.site !== at(x, y) && !me.removed) { sim.grid()[me.site] = code('floor'); sim.touch(me.site); }
     assert.ok(game.applyEffects([['respawn', id, x, y, Number(code(t))]], id), 'placed the runner');
     assert.equal(me.site, at(x, y));
   };
@@ -292,6 +305,11 @@ async function junction(north, south, east, seed) {
   S.arena();
   S.put(8, 9, 'fixed(wall)'); S.place(5, 9, 'me([pickaxe,key(red)],0,0)');
   S.tap('t'); S.ticks(20);
+  // a pick-axe fails one time in five: it then lies before the wall, to be
+  // picked up and thrown again
+  for (let k = 0; k < 20 && S.term(S.at(7, 9)) === 'fixed(obj(pickaxe))'; k++) {
+    S.put(7, 9, 'floor'); S.place(5, 9, 'me([pickaxe,key(red)],0,0)'); S.tap('t'); S.ticks(20);
+  }
   assert.equal(S.term(S.at(8, 9)), 'floor', 'a thrown pick-axe breaks the wall it lands before');
   assert.equal(S.term(S.at(7, 9)), 'floor', 'and is used up');
   assert.equal(S.term(S.me.site), 'me([key(red),none],0,0)', 'the next object moves up');
@@ -299,11 +317,15 @@ async function junction(north, south, east, seed) {
   assert.equal(S.term(S.at(8, 9)), 'fixed(obj(key(red)))', 'a key flies its three cells and lands');
   S.put(8, 9, 'floor'); S.put(7, 9, 'pipe(v)'); S.place(5, 9, 'me([wrench,none],0,0)');
   S.tap('t'); S.ticks(20);
+  for (let k = 0; k < 20 && S.term(S.at(6, 9)) === 'fixed(obj(wrench))'; k++) {      // a slip: try again
+    S.put(6, 9, 'floor'); S.place(5, 9, 'me([wrench,none],0,0)'); S.tap('t'); S.ticks(20);
+  }
   assert.equal(S.term(S.at(7, 9)), 'pipe(h)', 'a thrown wrench turns the pipe it lands before');
   S.put(7, 9, 'floor'); S.put(8, 9, 'm(1)'); S.put(8, 10, 'fixed(wall)');
   S.place(5, 9, 'me([water,none],0,0)');
   S.tap('t'); S.ticks(20);
   assert.ok(![...S.sim.grid()].some(c => decode(meta.cell_type, c).startsWith('m(')), 'a thrown bucket puts out the flame');
+  assert.equal(S.term(S.at(7, 9)), 'fixed(obj(bucket))', 'and lands empty before it');
   console.log('pipeline: thrown pick-axe, key, wrench and bucket');
 }
 
@@ -376,7 +398,8 @@ async function junction(north, south, east, seed) {
   walkTo(2, 1); face(1); S.tap('g'); S.tap('u');
   assert.equal(term(me.site), 'me([none,none],2,1)', 'drank the potion');
   walkTo(2, 6); face(1); S.tap('g');
-  walkTo(7, 4); face(3); S.tap('u');
+  walkTo(7, 4); face(3);
+  for (let k = 0; k < 20 && term(at(7, 3)) !== 'floor'; k++) S.tap('u');     // it fails one time in five
   assert.equal(term(at(7, 3)), 'floor', 'the pick-axe broke the pocket wall');
   walkTo(7, 2); walkTo(7, 4); face(0);
   arrow(0); S.ticks(10); arrow(0); S.ticks(10);
@@ -400,7 +423,8 @@ async function junction(north, south, east, seed) {
   arrow(1);
   assert.deepEqual(here(), [4, 8], 'its top segment lies the wrong way to walk into');
   walkTo(2, 3); face(1); S.tap('g');
-  walkTo(4, 8); face(1); S.tap('u');
+  walkTo(4, 8); face(1);
+  for (let k = 0; k < 20 && term(at(4, 9)) !== 'pipe(v)'; k++) S.tap('u');   // it slips one time in ten
   assert.equal(term(at(4, 9)), 'pipe(v)', 'the wrench turned it');
   arrow(1);
   for (let k = 0; k < 600 && !term(me.site).startsWith('me('); k++) S.game.tick();
@@ -409,6 +433,144 @@ async function junction(north, south, east, seed) {
   assert.equal(me.meters.get('gems'), 7, 'seven gems collected');
   assert.match(S.game.over?.message || '', /Every gem/, 'and the level is won');
   console.log('pipeline: a scripted run collects all seven gems and wins the level');
+}
+
+// --- (m) matches and fire -----------------------------------------------------------------------------
+{
+  const S = await setup(18);
+  S.arena();
+  for (let y = 1; y < S.N - 1; y++) S.put(8, y, 'fixed(wood)');            // a wooden wall across the arena
+  S.place(7, 9, 'me([match,match],0,0)');
+  let uses = 0;
+  while (uses < 10 && S.term(S.at(8, 9)) === 'fixed(wood)') { S.tap('u'); uses++; }
+  assert.equal(S.term(S.at(8, 9)), 'fixed(fire(wood))', `a match lit the wooden wall (${uses} matches)`);
+  assert.ok(S.term(S.me.site).startsWith('me(['), 'the match is used up');
+  S.place(5, 9, 'me([none,none],0,0)');
+  S.ticks(60 * 12);
+  for (let y = 1; y < S.N - 1; y++) assert.equal(S.term(S.at(8, y)), 'floor', `the fire spread along the wall and burned out (${y}: ${Array.from({length: S.N}, (_, k) => S.term(S.at(8, k))).join(' ')})`);
+  S.hold('ArrowRight', () => S.me.site === S.at(9, 9));
+  assert.equal(S.me.site, S.at(9, 9), `the way through is open (${S.xy(S.me.site)} ${S.term(S.me.site)} ${S.me.removed})`);
+  // fire kills the runner who walks in, and lights crates and barrels
+  const T = await setup(19);
+  T.arena(); T.put(7, 9, 'fixed(fire(wood))'); T.put(7, 10, 'fixed(crate)'); T.put(7, 11, 'fixed(barrel)'); T.put(7, 12, 'fixed(block)');
+  T.place(6, 9, 'me([none,none],0,0)');
+  T.hold('ArrowRight', () => T.me.removed);
+  assert.ok(T.me.removed, 'walking into a fire kills');
+  let lit = new Set();
+  T.ticks(60 * 6, () => { for (const y of [10, 11, 12]) if (T.term(T.at(7, y)).startsWith('fixed(fire(')) lit.add(y); });
+  assert.ok(lit.has(10) && lit.has(11) && !lit.has(12), `a crate and a barrel caught fire, a stone block did not (${[...lit]})`);
+  assert.equal(T.term(T.at(7, 12)), 'fixed(block)');
+  // a match on bare floor starts a flame, which a puddle puts out
+  const U = await setup(20);
+  U.arena(); U.place(5, 9, 'me([match,none],0,0)'); U.put(9, 9, 'puddle');
+  for (let k = 0; k < 10 && !U.term(U.at(6, 9)).startsWith('m(') && U.term(U.me.site) !== 'me([none,none],0,0)'; k++) U.tap('u');
+  if (U.term(U.me.site) === 'me([none,none],0,0)' && !U.term(U.at(6, 9)).startsWith('m(')) { U.place(5, 9, 'me([match,none],0,0)'); U.tap('u'); }
+  const flames = () => [...U.sim.grid()].filter(c => decode(meta.cell_type, c).startsWith('m(')).length;
+  assert.equal(flames(), 1, 'a match on floor starts a flame');
+  U.ticks(60 * 4);
+  assert.equal(flames(), 0, 'the flame went out in the puddle');
+  assert.equal(U.term(U.at(9, 9)), 'floor', 'soaking it up');
+  console.log(`pipeline: a match lights a wooden wall, which burns through; crates and barrels burn, blocks do not; puddles put out flames`);
+}
+
+// --- (n) buckets, puddles and drains ----------------------------------------------------------------------
+{
+  const S = await setup(21);
+  S.arena(); S.put(6, 9, 'fixed(fire(crate))'); S.place(5, 9, 'me([water,potion],0,0)');
+  S.tap('u');
+  assert.equal(S.term(S.at(6, 9)), 'fixed(crate)', 'a full bucket puts out the fire, leaving the crate');
+  assert.equal(S.term(S.me.site), 'me([bucket,potion],0,0)', 'and is empty, not used up');
+  S.tap('u');
+  assert.equal(S.term(S.me.site), 'me([bucket,potion],0,0)', 'an empty bucket does nothing to a crate');
+  S.put(6, 9, 'puddle'); S.tap('u');
+  assert.equal(S.term(S.me.site), 'me([water,potion],0,0)', 'it fills from a puddle');
+  assert.equal(S.term(S.at(6, 9)), 'floor', 'which is gone');
+  S.put(6, 9, 'm(1)'); S.put(6, 10, 'fixed(wall)'); S.tap('u');
+  assert.equal(S.term(S.at(6, 9)), 'floor', 'a full bucket puts out a flame');
+  S.put(6, 9, 'fixed(drain)'); S.tap('u');
+  assert.equal(S.term(S.me.site), 'me([water,potion],0,0)', 'and fills again at a drain');
+  assert.equal(S.term(S.at(6, 9)), 'fixed(drain)');
+  // a drain puts puddles down next to it and soaks them up: about half the
+  // time a floor neighbor holds one (fill and soak at 0.1 a second each)
+  const T = await setup(22);
+  T.arena(); T.place(2, 2, 'me([none,none],0,0)');
+  T.put(10, 10, 'fixed(drain)');
+  const nb = [[11, 10], [9, 10], [10, 11], [10, 9]];
+  let wet = 0, n = 0, changes = 0, last = nb.map(() => 'floor');
+  T.ticks(60 * 300, () => { nb.forEach(([x, y], k) => { const t = T.term(T.at(x, y)); if (t === 'puddle') wet++; if (t !== last[k]) changes++; last[k] = t; }); n += 4; });
+  assert.ok(Math.abs(wet / n - 0.5) < 0.12, `puddles ${(100 * wet / n).toFixed(0)}% of the time next to a drain`);
+  assert.ok(changes > 40, `water comes and goes (${changes} changes in five minutes)`);
+  console.log(`pipeline: buckets put out fire and fill at puddles and drains; puddles ${(100 * wet / n).toFixed(0)}% of the time next to a drain`);
+}
+
+// --- (o) impulses through pushable objects ------------------------------------------------------------------
+// imp(K, 0) at (6,9) meets object J at (7,9), with floor beyond at (8,9): J
+// moves on with p = min(1, 2 m1 / (m1 + m2)) (1 - mu), masses barrel 1,
+// crate 2, block 4, mu = 0.1
+{
+  const S = await setup(23);
+  S.arena(); S.place(2, 2, 'me([none,none],0,0)');
+  const mass = { barrel: 1, crate: 2, block: 4 };
+  const report = [];
+  for (const [k, j] of [['crate', 'barrel'], ['barrel', 'block'], ['crate', 'crate'], ['block', 'barrel']]) {
+    const p = Math.min(1, 2 * mass[k] / (mass[k] + mass[j])) * 0.9, trials = 400;
+    let moved = 0;
+    for (let t = 0; t < trials; t++) {
+      S.put(6, 9, `imp(${k},0)`); S.put(7, 9, `fixed(${j})`); S.put(8, 9, 'floor');
+      S.ticks(40);
+      assert.equal(S.term(S.at(6, 9)), `fixed(${k})`, 'the pushed object stays where it was');
+      if (S.term(S.at(8, 9)) === `fixed(${j})`) moved++;
+      else assert.equal(S.term(S.at(7, 9)), `fixed(${j})`, `or the impulse fizzled (${S.term(S.at(7, 9))} ${S.term(S.at(8, 9))})`);
+    }
+    const f = moved / trials, sd = Math.sqrt(p * (1 - p) / trials);
+    assert.ok(Math.abs(f - p) < 4 * sd, `${k} to ${j}: passed ${f.toFixed(3)}, p = ${p.toFixed(3)}`);
+    report.push(`${k} to ${j} ${f.toFixed(2)} (p ${p.toFixed(2)})`);
+  }
+  // pushed by the runner: a crate's impulse moves the barrel beyond it, and
+  // the runner, who did not move, keeps its pushes
+  S.place(5, 12, 'me([none,none],2,0)'); S.put(6, 12, 'fixed(crate)'); S.put(7, 12, 'fixed(barrel)');
+  for (let k = 0; k < 10 && S.term(S.at(8, 12)) !== 'fixed(barrel)'; k++) { S.hold('ArrowRight', () => false, 12); S.ticks(10); }
+  assert.equal(S.term(S.at(8, 12)), 'fixed(barrel)', 'the barrel moved on');
+  assert.equal(S.term(S.at(6, 12)), 'fixed(crate)', 'the crate stayed');
+  assert.equal(S.term(S.me.site), 'me([none,none],2,0)', 'and so did the runner, with its pushes');
+  console.log(`pipeline: impulses pass between pushables: ${report.join(', ')}`);
+}
+
+// --- (p) unreliable objects ----------------------------------------------------------------------------------
+{
+  const S = await setup(24);
+  S.arena();
+  const trials = 300, rate = {};
+  // a pick-axe fails 2 times in 10 and is kept; the runner fumbles for a moment
+  let fails = 0, fumbled = 0;
+  for (let t = 0; t < trials; t++) {
+    S.put(6, 9, 'fixed(wall)'); S.place(5, 9, 'me([pickaxe,none],0,0)');
+    S.game.keyDown('u', S.id); S.game.tick(); S.game.keyUp('u', S.id);
+    let saw = false; for (let k = 0; k < 40; k++) { S.game.tick(); if (S.term(S.me.site).startsWith('fumble(')) saw = true; }
+    if (S.term(S.at(6, 9)) === 'fixed(wall)') { fails++; assert.equal(S.term(S.me.site), 'me([pickaxe,none],0,0)', `a failed pick-axe is kept (${t} ${S.term(S.me.site)} ${S.xy(S.me.site)})`); if (saw) fumbled++; }
+    else assert.equal(S.term(S.me.site), 'me([none,none],0,0)', 'a pick-axe that works is used up');
+  }
+  rate.pickaxe = fails / trials;
+  assert.ok(Math.abs(rate.pickaxe - 0.2) < 4 * Math.sqrt(0.16 / trials), `pick-axe failed ${rate.pickaxe}`);
+  assert.ok(fumbled > fails / 4, `failures fumble (${fumbled} of ${fails} seen between ticks)`);
+  // a wrench slips 1 time in 10 and is kept
+  fails = 0;
+  for (let t = 0; t < trials; t++) {
+    S.put(6, 9, 'pipe(h)'); S.place(5, 9, 'me([wrench,none],0,0)'); S.tap('u');
+    if (S.term(S.at(6, 9)) === 'pipe(h)') { fails++; assert.equal(S.term(S.me.site), 'me([wrench,none],0,0)', 'a slipped wrench is kept'); }
+  }
+  rate.wrench = fails / trials;
+  assert.ok(Math.abs(rate.wrench - 0.1) < 4 * Math.sqrt(0.09 / trials), `wrench slipped ${rate.wrench}`);
+  // a match fails 3 times in 10 and is used up all the same
+  fails = 0;
+  for (let t = 0; t < trials; t++) {
+    S.put(6, 9, 'fixed(wood)'); S.place(5, 9, 'me([match,none],0,0)'); S.tap('u');
+    assert.equal(S.term(S.me.site), 'me([none,none],0,0)', 'a match is used up either way');
+    if (S.term(S.at(6, 9)) === 'fixed(wood)') fails++;
+  }
+  rate.match = fails / trials;
+  assert.ok(Math.abs(rate.match - 0.3) < 4 * Math.sqrt(0.21 / trials), `match failed ${rate.match}`);
+  console.log(`pipeline: uses fail at their odds: pick-axe ${rate.pickaxe.toFixed(2)} (0.2), wrench ${rate.wrench.toFixed(2)} (0.1), match ${rate.match.toFixed(2)} (0.3)`);
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

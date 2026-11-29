@@ -1,6 +1,7 @@
 % Pipeline: a port of the BBC Micro game to local reactions. Collect every
-% gem in a maze of rooms and pipes. Walking into spikes or a flame kills
-% you. Flames wander the halls; a flame that walks into you kills you too.
+% gem in a maze of rooms and pipes. Walking into spikes, a flame or a fire
+% kills you. Flames wander the halls; a flame that walks into you kills you
+% too.
 %
 % Everything below is a reaction between a cell and one neighbor. No rule
 % reaches further than the two cells it rewrites, and nothing teleports:
@@ -26,26 +27,45 @@
 % first slot, ready to throw or use.
 %
 % The objects are keys (one per color), strength potions, wrenches,
-% pick-axes and buckets of water, object/1 below. Every use consumes the
-% object. A potion gives potion_pushes/1 crate pushes; the count is kept
-% low because every value multiplies the player's states, so the level
-% offers several potions instead. A wrench turns a straight pipe segment in
-% front from horizontal to vertical or back. A pick-axe breaks the wall in
-% front into floor (the outer rock does not break). A bucket puts out the
-% flame in front. A key is not used with u: a door opens when you walk into
-% it holding its key (in any slot), and the key is used up.
+% pick-axes, full and empty buckets, and matches, object/1 below. A potion
+% gives potion_pushes/1 crate pushes; the count is kept low because every
+% value multiplies the player's states, so the level offers several
+% potions instead. A wrench turns a straight pipe segment in front from
+% horizontal to vertical or back. A pick-axe breaks the wall (or wooden
+% wall) in front into floor; the outer rock does not break. A full bucket
+% puts out the flame or fire in front and becomes an empty bucket; an empty
+% bucket fills from a puddle or a drain. A match lights the flammable
+% fixture in front, or starts a flame on bare floor. A key is not used with
+% u: a door opens when you walk into it holding its key (in any slot), and
+% the key is used up. Wrenches, pick-axes and matches are used up when they
+% work; buckets are kept.
+%
+% Some uses fail. odds/2 gives the chance a use works: a match fails 3 times
+% in 10 and is used up all the same, a pick-axe 2 in 10 and a wrench 1 in
+% 10, both kept. The two outcomes are two reactions at the key's rate times
+% each chance. A kept object that fails leaves the player fumbling,
+% fumble(Inv, Pushes, Face), which turns back into me at once; the change
+% of state is what makes a failure cost the beat, since an outcome that
+% changed nothing would not count as an event at all.
 %
 % A thrown object flies forward from the cell in front of you, up to
 % throw_range/1 cells, and lands where it stops: at the end of its range or
-% in front of the first obstacle. A wrench, pick-axe or bucket is then used
-% on the cell in front of it, in its direction of flight, when that cell is
-% something it acts on (a straight pipe, a wall, a flame), and is consumed;
-% otherwise it lies on the floor where it landed, to be picked up again.
+% in front of the first obstacle. It is then used on the cell in front of
+% it, in its direction of flight, when that cell is something it acts on,
+% with the same odds: a bucket lands as what it became, a used-up object is
+% gone, and a kept object that failed lies there. Otherwise it lies on the
+% floor where it landed, to be picked up again.
 %
 % A push gives the crate an impulse (as in pusher.pl); the crate moves if
 % the cell beyond is floor, and the player follows it. Each push that moves
 % the crate costs one of the potion's pushes, and the rest wear off when
-% the player enters a pipe.
+% the player enters a pipe. There are three pushable objects of different
+% masses: barrels (1), crates (2) and stone blocks (4). An impulse that
+% meets another pushable object passes on to it with chance
+% p = min(1, 2 m1 / (m1 + m2)) (1 - mu), as velocity passes from mass m1 to
+% m2 in an elastic collision, less the floor's friction mu; with chance
+% 1 - p it fizzles. A crate passes its impulse to a barrel 9 times in 10, a
+% barrel to a stone block 9 times in 25.
 %
 % --- pipes -----------------------------------------------------------------
 %
@@ -59,8 +79,8 @@
 % both_tried in a junction.
 %   - entered, in a straight segment: the cell ahead must be a pipe segment
 %     of any kind with no player in it, and the player moves there; floor
-%     (or a gem) ahead lets the player out, on foot; spikes or a flame ahead
-%     kill; anything else reverses D (a bounce).
+%     (or a gem or a puddle) ahead lets the player out, on foot; spikes, a
+%     flame or a fire ahead kill; anything else reverses D (a bounce).
 %   - entered, in a junction: the cell to the left (of D) must be the
 %     straight segment aligned with the left direction, and the player
 %     turns left into it; otherwise T becomes left_tried.
@@ -86,24 +106,35 @@
 % pointers from the eye to the gate, as a snake's body is (snake.pl), so the
 % eye and the gate need not be near each other.
 %
-% --- flames ----------------------------------------------------------------
+% --- flames, fire and water --------------------------------------------------
 %
 % A flame, m(D), runs on its own clock and follows the original's pattern:
 % it moves forward while it can, and turns left when something blocks it.
-% It kills a player it moves into.
+% It kills a player it moves into, and goes out in a puddle.
+%
+% Wooden walls, crates and barrels are flammable. A flame or a burning
+% fixture next to one sets it alight, fire(K) for a burning K; it burns for
+% burn_time/1 seconds or so (its clock, gamma shape 10), lighting its
+% flammable neighbors, and burns out to floor, which opens a way through.
+% A full bucket puts it out and leaves the fixture as it was.
+%
+% A puddle is water on the floor. Walking into one splashes it away. A
+% drain is a wall cell that soaks up the puddles next to it and puts new
+% ones down on the floor next to it now and then, so water comes and goes
+% near drains, and an empty bucket fills at a drain or a puddle.
 %
 % --- fixtures, and the size of the tables ------------------------------------
 %
 % Everything that stays where it is until something acts on it (walls,
-% gems, spikes, crates, doors, objects lying on the floor, eyes and wires)
-% is a fixture, fixed(K). The grouping is for the compiler. A rule that
-% looks at whatever is next to it would otherwise be tabulated over every
-% neighbor state, and the player's states run the codes up to 60,819. Such
-% rules call helpers like occupied/1 below instead, which list the kinds of
-% state by pattern, one clause each; the compiler unfolds the call into one
-% case per kind, keyed on the few fields that case reads (it unfolds at most
-% 16 clauses at a time). With the fixtures as one kind, a rule that treats
-% them alike takes one case where it would take eleven.
+% gems, spikes, crates, doors, objects lying on the floor, eyes, wires,
+% drains and burning fixtures) is a fixture, fixed(K). The grouping is for
+% the compiler. A rule that looks at whatever is next to it would otherwise
+% be tabulated over every neighbor state, and the player's states run into
+% the thousands. Such rules call helpers like kind/1 below instead, which
+% list the kinds of state by pattern, one clause each; the compiler unfolds
+% the call into one case per kind, keyed on the few fields that case reads
+% (it unfolds at most 16 clauses at a time). With the fixtures as one kind,
+% a rule that treats them alike takes one case where it would take twenty.
 %
 % --- what is left out --------------------------------------------------------
 %
@@ -121,7 +152,9 @@ object(key(C)) :- key_color(C).
 object(potion).
 object(wrench).
 object(pickaxe).
-object(water).
+object(water).                              % a full bucket
+object(bucket).                             % an empty one
+object(match).
 potion_pushes(2).                           % crate pushes a potion gives
 eye_pulses(2).                              % the most pulses an eye can hold
 throw_range(3).                             % cells a thrown object can fly
@@ -136,20 +169,46 @@ pipe_beat(R) :- pipe_pace(P), R is 100 * P.
 flame_beat(R) :- flame_pace(P), R is 100 * P.
 fast(30).                                   % impulses, pulses and flights: no clock
 
+% fire and water
+flammable(wood). flammable(crate). flammable(barrel).
+ignite_rate(6.0).                           % a flame or a fire lighting a flammable neighbor, per bond
+burn_time(2.0).                             % mean seconds a fixture burns
+drain_fill(0.1).                            % a drain putting a puddle on a floor neighbor, per bond
+drain_soak(0.1).                            % a drain soaking up a neighboring puddle, per bond
+
+% pushing: masses, and the floor's friction
+pushable(barrel). pushable(crate). pushable(block).
+mass(barrel, 1). mass(crate, 2). mass(block, 4).
+friction(0.1).
+
+% the chance that a use works; a failure still costs the beat
+odds(match, 0.7).                           % a match that fails is used up all the same
+odds(pickaxe, 0.8).                         % a pick-axe or wrench that fails is kept
+odds(wrench, 0.9).
+odds(water, 1).
+odds(bucket, 1).
+failed(match, none).                        % what is left in hand after a failure
+failed(pickaxe, pickaxe).
+failed(wrench, wrench).
+
 % --- states -------------------------------------------------------------------
 
 cell(floor).
+cell(puddle).                                          % water on the floor
 cell(fixed(K)) :- fixture(K).
 cell(pipe(S)) :- segment(S).
-cell(imp(D)) :- direction(D).                          % a crate being pushed toward D
+cell(imp(K, D)) :- pushable(K), direction(D).          % a crate, barrel or block pushed toward D
 cell(m(D)) :- direction(D).                            % a flame heading D
 cell(fly(O, D, N)) :- object(O), direction(D), throw_range(K), between(1, K, N).
 cell(me(I, P, F)) :- inventory(I), pushes(P), direction(F).
 cell(wait(I, P, D)) :- inventory(I), potion_pushes(K), between(1, K, P), direction(D).
+cell(fumble(I, P, F)) :- inventory(I), pushes(P), direction(F).
 cell(pp(S, T, I, D)) :- traversal(S, T), inventory(I), direction(D).
 
-fixture(wall). fixture(rock). fixture(gem). fixture(spikes). fixture(crate).
-fixture(dead). fixture(bars).
+fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
+fixture(dead). fixture(bars). fixture(wood). fixture(drain).
+fixture(K) :- pushable(K).
+fixture(fire(K)) :- flammable(K).                      % a burning fixture
 fixture(obj(O)) :- object(O).                          % an object lying on the floor
 fixture(door(C)) :- key_color(C).
 fixture(wire(D, S)) :- direction(D), pulse(S).
@@ -183,11 +242,12 @@ take(O, [O|T], I) :- snoc(T, none, I).
 take(O, [X|T], [X|I]) :- X \== O, take(O, T, I).
 
 % kinds of neighbor, by pattern (see "fixtures" above)
-occupied(fixed(_)). occupied(pipe(_)).                 % anything but bare floor
-occupied(imp(_)). occupied(m(_)). occupied(fly(_, _, _)).
-occupied(me(_, _, _)). occupied(wait(_, _, _)). occupied(pp(_, _, _, _)).
-harmless(imp(_)). harmless(fly(_, _, _)).              % moving, but not a flame
-harmless(me(_, _, _)). harmless(wait(_, _, _)). harmless(pp(_, _, _, _)).
+kind(floor). kind(puddle). kind(fixed(_)). kind(pipe(_)).   % any cell at all
+kind(imp(_, _)). kind(m(_)). kind(fly(_, _, _)).
+kind(me(_, _, _)). kind(wait(_, _, _)). kind(fumble(_, _, _)). kind(pp(_, _, _, _)).
+harmless(imp(_, _)). harmless(fly(_, _, _)).           % moving, but not a flame
+harmless(me(_, _, _)). harmless(wait(_, _, _)). harmless(fumble(_, _, _)). harmless(pp(_, _, _, _)).
+lethal(fixed(spikes)). lethal(fixed(fire(_))). lethal(m(_)).   % what kills the player who walks in
 
 % --- directions ---------------------------------------------------------------
 
@@ -209,19 +269,20 @@ enters(j, D) :- direction(D).               % or into a junction from any side
 arrow(D, R) :- key_dir(K, D), beat(B), key(K, G), R = B * G.
 
 me(I, P, _) + floor => floor + me(I, P, D) @ R :- dir(D), swap, arrow(D, R).
+me(I, P, _) + puddle => floor + me(I, P, D) @ R :- dir(D), swap, arrow(D, R).
 me(I, P, _) + fixed(gem) => floor + me(I, P, D) @ R :- dir(D), swap, gain(gems, 1), arrow(D, R).
 me(I, P, _) + pipe(S) => floor + pp(S, entered, I, D) @ R :- dir(D), enters(S, D), swap, lose_pushes(P), arrow(D, R).
 me(I, P, _) + fixed(door(C)) => floor + me(I2, P, D) @ R :- dir(D), take(key(C), I, I2), swap, arrow(D, R).
-me(I, P, _) + fixed(crate) => wait(I, P, D) + imp(D) @ R :- dir(D), P > 0, arrow(D, R).
-me(_, _, _) + fixed(spikes) => fixed(dead) + fixed(spikes) @ R :- dir(D), remove(source), arrow(D, R).
-me(_, _, _) + m(E) => fixed(dead) + m(E) @ R :- dir(D), remove(source), arrow(D, R).
+me(I, P, _) + fixed(K) => wait(I, P, D) + imp(K, D) @ R :- dir(D), pushable(K), P > 0, arrow(D, R).
+me(_, _, _) + X => fixed(dead) + X @ R :- dir(D), lethal(X), remove(source), arrow(D, R).
 % blocked: turn to face the obstacle
 me(I, P, F) + pipe(S) => me(I, P, D) + pipe(S) @ R :- dir(D), F \== D, \+ enters(S, D), arrow(D, R).
 me(I, P, F) + fixed(door(C)) => me(I, P, D) + fixed(door(C)) @ R :- dir(D), F \== D, \+ member(key(C), I), arrow(D, R).
-me(I, 0, F) + fixed(crate) => me(I, 0, D) + fixed(crate) @ R :- dir(D), F \== D, arrow(D, R).
+me(I, 0, F) + fixed(K) => me(I, 0, D) + fixed(K) @ R :- dir(D), F \== D, pushable(K), arrow(D, R).
 me(I, P, F) + fixed(K) => me(I, P, D) + fixed(K) @ R :- dir(D), F \== D, solid(K), arrow(D, R).
 me(I, P, F) + X => me(I, P, D) + X @ R :- dir(D), F \== D, harmless(X), arrow(D, R).
 solid(wall). solid(rock). solid(dead). solid(bars). solid(obj(_)). solid(wire(_, _)). solid(eye(_, _, _)).
+solid(wood). solid(drain).
 
 lose_pushes(P) :- ( P > 0 -> N is -P, gain(strength, N) ; true ).
 
@@ -230,6 +291,8 @@ lose_pushes(P) :- ( P > 0 -> N is -P, gain(strength, N) ; true ).
 key_code(get, g). key_code(throw, t). key_code(use, u).
 key_repeat(get, inf, inf). key_repeat(throw, inf, inf). key_repeat(use, inf, inf).
 pressed(K, R) :- beat(B), key(K, G), R = B * G.
+% the key's rate times the chance Q of one outcome
+pressed(K, Q, R) :- beat(B), key(K, G), BQ is B * Q, R = BQ * G.
 
 % g: rotate [front | slots] by one; the front is bare floor (none) or an object
 me(I, P, F) + floor => me(I2, P, F) + Y @ R :- dir(F), split_last([none|I], I2, Out), lying(Y, Out), I2 \== I, pressed(get, R).
@@ -241,55 +304,91 @@ lying(fixed(obj(O)), O) :- object(O).
 me([O|T], P, F) + floor => me(I2, P, F) + fly(O, F, N) @ R :- dir(F), object(O), snoc(T, none, I2), throw_range(N), pressed(throw, R).
 
 % u: drink the potion in the first slot, or use the first object on the cell
-% in front (every use consumes the object)
+% in front. A use works with the object's odds/2; a failure is used up or
+% kept as failed/2 says, and a kept one leaves the player fumbling.
 me([potion|T], P, F) + X => me(I2, P2, F) + X @ R :- dir(F), snoc(T, none, I2), potion_pushes(P2), N is P2 - P, gain(strength, N), pressed(use, R).
-me([O|T], P, F) + X => me(I2, P, F) + Y @ R :- dir(F), acts(O, X, Y), snoc(T, none, I2), pressed(use, R).
+me([O|T], P, F) + X => me(I2, P, F) + Y @ R :- dir(F), works(O, F, X, Y, L), in_hand(L, T, I2), odds(O, Q), pressed(use, Q, R).
+me([O|T], P, F) + X => me(I2, P, F) + X @ R :- dir(F), acts_on(O, X), failed(O, none), snoc(T, none, I2), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
+me([O|T], P, F) + X => fumble([O|T], P, F) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
+fumble(I, P, F) + X => me(I, P, F) + X @ R :- dir(F), kind(X), fast(R).
+% what is left in the first slot after a use: the object it became, or the
+% next object moved up when it was used up
+in_hand(none, T, I) :- snoc(T, none, I).
+in_hand(L, T, [L|T]) :- object(L).
 
-% acts(O, X, Y): a wrench, pick-axe or bucket turns X into Y
-acts(wrench, pipe(h), pipe(v)).
-acts(wrench, pipe(v), pipe(h)).
-acts(pickaxe, fixed(wall), floor).
-acts(water, m(D), floor) :- direction(D).
-acts_on(O, X) :- acts(O, X, _).
+% works(O, F, X, Y, L): O used facing F turns X into Y and becomes L (none:
+% used up). A wrench turns a straight pipe, a pick-axe breaks a wall, a full
+% bucket puts out a flame or a fire and is then empty, an empty bucket fills
+% from a puddle or a drain, and a match lights a flammable fixture, or a
+% flame heading F on bare floor.
+works(wrench, _, pipe(h), pipe(v), none).
+works(wrench, _, pipe(v), pipe(h), none).
+works(pickaxe, _, fixed(wall), floor, none).
+works(pickaxe, _, fixed(wood), floor, none).
+works(water, _, m(D), floor, bucket) :- direction(D).
+works(water, _, fixed(fire(K)), fixed(K), bucket) :- flammable(K).
+works(bucket, _, puddle, floor, water).
+works(bucket, _, fixed(drain), fixed(drain), water).
+works(match, _, fixed(K), fixed(fire(K)), none) :- flammable(K).
+works(match, F, floor, m(F), none) :- direction(F).
+acts_on(O, X) :- works(O, _, X, _, _).
 
-% --- crates ---------------------------------------------------------------------
+% --- pushing --------------------------------------------------------------------
 
-% the impulse moves the crate, or fizzles if the cell beyond is not floor;
-% the player follows into the gap (one push spent), or stays
-imp(D) + floor => floor + fixed(crate) @ R :- dir(D), fast(R).
-imp(D) + X => fixed(crate) + X @ R :- dir(D), occupied(X), fast(R).
+% A pushed crate, barrel or block carries the impulse imp(K, D) and moves if
+% the cell beyond is floor (or a puddle, which it splashes away). A
+% pushable object ahead takes the impulse on with chance passes/3, and with
+% the rest of the chance it fizzles. Anything else stops it. The player
+% follows into the gap (one push spent), or stays.
+imp(K, D) + floor => floor + fixed(K) @ R :- dir(D), fast(R).
+imp(K, D) + puddle => floor + fixed(K) @ R :- dir(D), fast(R).
+imp(K, D) + fixed(J) => fixed(K) + imp(J, D) @ R :- dir(D), passes(K, J, Q), fast(F), R is F * Q.
+imp(K, D) + fixed(J) => fixed(K) + fixed(J) @ R :- dir(D), passes(K, J, Q), fast(F), R is F * (1 - Q).
+imp(K, D) + fixed(J) => fixed(K) + fixed(J) @ R :- dir(D), pushable(K), immovable(J), fast(R).
+imp(K, D) + X => fixed(K) + X @ R :- dir(D), pushable(K), halts(X), fast(R).
+% the share of velocity an elastic collision passes from mass M1 to M2,
+% at most all of it, less the friction
+passes(K, J, Q) :- mass(K, M1), mass(J, M2), friction(Mu), Q is min(1, 2 * M1 / (M1 + M2)) * (1 - Mu).
+immovable(wall). immovable(rock). immovable(gem). immovable(spikes). immovable(dead).
+immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)).
+immovable(door(_)). immovable(wire(_, _)). immovable(eye(_, _, _)).
+halts(pipe(_)). halts(imp(_, _)). halts(m(_)). halts(fly(_, _, _)).
+halts(me(_, _, _)). halts(wait(_, _, _)). halts(fumble(_, _, _)). halts(pp(_, _, _, _)).
 wait(I, P, D) + floor => floor + me(I, P1, D) @ R :- dir(D), P1 is P - 1, swap, gain(strength, -1), fast(R).
 wait(I, P, D) + X => me(I, P, D) + X @ R :- dir(D), stays(X), fast(R).
-stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)).    % occupied, but no impulse
-stays(me(_, _, _)). stays(wait(_, _, _)). stays(pp(_, _, _, _)).
+stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)). stays(puddle).   % occupied, but no impulse
+stays(me(_, _, _)). stays(wait(_, _, _)). stays(fumble(_, _, _)). stays(pp(_, _, _, _)).
 
 % --- thrown objects -------------------------------------------------------------
 
 % fly on over floor while the range lasts; land at the end of the range or
-% before an obstacle; a wrench, pick-axe or bucket that lands before
-% something it acts on is used on it
+% before an obstacle; an object that lands before something it acts on is
+% used on it, with its odds: it works and is gone or lies there as what it
+% became, or it fails and is gone or lies there unchanged
 fly(O, D, N) + floor => floor + fly(O, D, N1) @ R :- dir(D), N > 1, N1 is N - 1, fast(R).
 fly(O, D, 1) + floor => fixed(obj(O)) + floor @ R :- dir(D), fast(R).
-fly(O, D, _) + X => floor + Y @ R :- dir(D), acts(O, X, Y), fast(R).
+fly(O, D, _) + X => Z + Y @ R :- dir(D), still(X), works(O, D, X, Y, L), lying(Z, L), odds(O, Q), fast(F), R is F * Q.
+fly(O, D, _) + X => Z + X @ R :- dir(D), still(X), acts_on(O, X), failed(O, L), lying(Z, L), odds(O, Q), fast(F), R is F * (1 - Q).
 fly(O, D, _) + X => fixed(obj(O)) + X @ R :- dir(D), still(X), \+ acts_on(O, X), fast(R).
 fly(O, D, _) + X => fixed(obj(O)) + X @ R :- dir(D), harmless(X), fast(R).
-still(fixed(_)). still(pipe(_)). still(m(_)).          % what an object can act on, and the rest of its kinds
+still(fixed(_)). still(pipe(_)). still(m(_)). still(puddle).   % what an object can act on, and the rest of its kinds
 
 % --- pipes ----------------------------------------------------------------------
 
 straight(h). straight(v).
 
-% a straight segment: on into any segment, out onto floor or a gem, killed
-% by spikes or a flame, else bounce
+% a straight segment: on into any segment, out onto floor, a puddle or a
+% gem, killed by spikes, a flame or a fire, else bounce
 pp(S, entered, I, D) + pipe(Q) => pipe(S) + pp(Q, entered, I, D) @ R :- dir(D), straight(S), segment(Q), swap, pipe_beat(R).
 pp(S, entered, I, D) + floor => pipe(S) + me(I, 0, D) @ R :- dir(D), straight(S), swap, pipe_beat(R).
+pp(S, entered, I, D) + puddle => pipe(S) + me(I, 0, D) @ R :- dir(D), straight(S), swap, pipe_beat(R).
 pp(S, entered, I, D) + fixed(gem) => pipe(S) + me(I, 0, D) @ R :- dir(D), straight(S), swap, gain(gems, 1), pipe_beat(R).
-pp(S, entered, _, D) + fixed(spikes) => fixed(dead) + fixed(spikes) @ R :- dir(D), straight(S), remove(source), pipe_beat(R).
-pp(S, entered, _, D) + m(E) => fixed(dead) + m(E) @ R :- dir(D), straight(S), remove(source), pipe_beat(R).
+pp(S, entered, _, D) + X => fixed(dead) + X @ R :- dir(D), straight(S), lethal(X), remove(source), pipe_beat(R).
 pp(S, entered, I, D) + fixed(K) => pp(S, entered, I, B) + fixed(K) @ R :- dir(D), straight(S), rebounds(K), back(D, B), pipe_beat(R).
 pp(S, entered, I, D) + X => pp(S, entered, I, B) + X @ R :- dir(D), straight(S), harmless(X), back(D, B), pipe_beat(R).
 rebounds(K) :- solid(K).
-rebounds(crate). rebounds(door(_)).
+rebounds(K) :- pushable(K).
+rebounds(door(_)).
 
 % a junction: left, then right, then ahead, then back; a turn enters only
 % the straight segment aligned with it
@@ -300,18 +399,35 @@ pp(j, left_tried, I, D) + X => pp(j, both_tried, I, D) + X @ R :- dir(Rt), right
 pp(j, both_tried, I, D) + pipe(Q) => pipe(j) + pp(Q, entered, I, D) @ R :- dir(D), aligned(Q, D), swap, pipe_beat(R).
 pp(j, both_tried, I, D) + X => pp(j, both_tried, I, B) + X @ R :- dir(D), closed(X, D), back(D, B), pipe_beat(R).
 % closed(X, D): a junction cannot leave toward D into X
-closed(floor, _). closed(fixed(_), _).
+closed(floor, _). closed(puddle, _). closed(fixed(_), _).
 closed(pipe(Q), D) :- direction(D), segment(Q), \+ aligned(Q, D).
-closed(imp(_), _). closed(m(_), _). closed(fly(_, _, _), _).
-closed(me(_, _, _), _). closed(wait(_, _, _), _). closed(pp(_, _, _, _), _).
+closed(imp(_, _), _). closed(m(_), _). closed(fly(_, _, _), _).
+closed(me(_, _, _), _). closed(wait(_, _, _), _). closed(fumble(_, _, _), _). closed(pp(_, _, _, _), _).
 
 % --- flames ---------------------------------------------------------------------
 
+% a flame walks on over floor, goes out in a puddle (soaking it up), kills a
+% player it walks into, and turns left at anything else
 m(D) + floor => floor + m(D) @ R :- dir(D), flame_beat(R).
-m(D) + me(_, _, _) => m(D) + fixed(dead) @ R :- dir(D), remove(target), flame_beat(R).
-m(D) + wait(_, _, _) => m(D) + fixed(dead) @ R :- dir(D), remove(target), flame_beat(R).
+m(D) + puddle => floor + floor @ R :- dir(D), flame_beat(R).
+m(D) + X => m(D) + fixed(dead) @ R :- dir(D), prey(X), remove(target), flame_beat(R).
 m(D) + X => m(L) + X @ R :- dir(D), blocks_flame(X), left(D, L), flame_beat(R).
-blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(imp(_)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _)).
+prey(me(_, _, _)). prey(wait(_, _, _)). prey(fumble(_, _, _)).
+blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(imp(_, _)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _)).
+
+% --- fire -------------------------------------------------------------------------
+
+% a flame or a burning fixture next to a flammable one sets it alight; a
+% burning fixture burns out to floor once its clock (burn_time/1) is up
+fixed(K) + m(D) => fixed(fire(K)) + m(D) @ R :- flammable(K), direction(D), ignite_rate(R).
+fixed(K) + fixed(fire(J)) => fixed(fire(K)) + fixed(fire(J)) @ R :- flammable(K), flammable(J), ignite_rate(R).
+fixed(fire(K)) + X => floor + X @ R :- dir(0), flammable(K), kind(X), beat(R).
+
+% --- water --------------------------------------------------------------------------
+
+% a drain puts puddles down on the floor next to it and soaks them up again
+fixed(drain) + floor => fixed(drain) + puddle @ R :- drain_fill(R).
+fixed(drain) + puddle => fixed(drain) + floor @ R :- drain_soak(R).
 
 % --- eyes and wires -------------------------------------------------------------
 
@@ -329,6 +445,7 @@ fixed(wire(D, on)) + fixed(bars) => fixed(wire(D, off)) + floor @ R :- dir(D), f
 clock(me(_, _, _), 1000, M) :- pace(P), M is 1 / P.
 clock(pp(_, _, _, _), 1000, M) :- pipe_pace(P), M is 1 / P.
 clock(m(_), 1000, M) :- flame_pace(P), M is 1 / P.
+clock(fixed(fire(_)), 10, M) :- burn_time(M).
 
 % --- drawing --------------------------------------------------------------------
 
@@ -337,12 +454,21 @@ item_icon(key(C), 'lorc/key', H) :- hue(C, H).
 item_icon(potion, 'lorc/potion-ball', '#b77be0').
 item_icon(wrench, 'sbed/wrench', '#c9ccd1').
 item_icon(pickaxe, 'lorc/mining', '#d9a066').
-item_icon(water, 'lorc/drop', '#5fb4f0').
+item_icon(water, 'delapouite/full-wood-bucket', '#5fb4f0').
+item_icon(bucket, 'delapouite/empty-wood-bucket', '#b08a5a').
+item_icon(match, 'lorc/match-tip', '#f2a65a').
+heavy_icon(barrel, 'delapouite/barrel', '#b0773f').
+heavy_icon(crate, 'delapouite/wooden-crate', '#a0703a').
+heavy_icon(block, 'lorc/stone-block', '#a8a39a').
+fixture_icon(K, Ic, H) :- heavy_icon(K, Ic, H).
+fixture_icon(wood, 'delapouite/packed-planks', '#b0773f').
 
 color(fixed(wall), '#4a4440'). color(fixed(rock), '#2e2a26').
 color(fixed(wire(_, off)), '#4a4440'). color(fixed(wire(_, on)), '#8a6d2a').
 color(fixed(eye(_, _, _)), '#4a4440'). color(fixed(bars), '#3a3530').
 color(fixed(door(C)), H) :- hue(C, H).
+color(fixed(wood), '#4d3420'). color(fixed(fire(_)), '#5a2a10').
+color(fixed(drain), '#4a4440'). color(puddle, '#1d3448').
 color(pipe(_), '#1d2a33'). color(pp(_, _, _, _), '#1d2a33').
 color(fixed(dead), '#4a1010').
 color(_, '#17140f').
@@ -367,8 +493,13 @@ icon(fixed(eye(_, _, _)), 'lorc/eyeball', [color('#e8e0c8')]).
 icon(fixed(bars), 'delapouite/closed-doors', [color('#9a8f80')]).
 icon(fixed(gem), 'lorc/cut-diamond', [color('#7fd4ff')]).
 icon(fixed(spikes), 'lorc/barbed-wire', [color('#c0c0c0')]).
-icon(fixed(crate), 'delapouite/wooden-crate', [color('#a0703a')]).
-icon(imp(_), 'delapouite/wooden-crate', [color('#a0703a')]).
+icon(fixed(K), Ic, [color(H)]) :- fixture_icon(K, Ic, H).
+icon(fixed(fire(K)), Ic, [color(H)]) :- fixture_icon(K, Ic, H).
+icon(fixed(fire(_)), 'lorc/small-fire', [color('#ff8a3d'), scale(0.8)]).
+icon(fixed(drain), 'delapouite/brick-wall', [color('#7d756c')]).
+icon(fixed(drain), 'delapouite/hole', [color('#5fb4f0'), scale(0.6)]).
+icon(puddle, 'lorc/droplet-splash', [color('#5fb4f0'), scale(0.7)]).
+icon(imp(K, _), Ic, [color(H)]) :- heavy_icon(K, Ic, H).
 icon(fixed(door(_)), 'delapouite/locked-door', [color('#1a1714')]).
 icon(fixed(obj(O)), Ic, [color(H)]) :- item_icon(O, Ic, H).
 icon(fly(O, _, _), Ic, [color(H), scale(0.6)]) :- item_icon(O, Ic, H).
@@ -381,6 +512,7 @@ icon(m(D), Ic, Opts) :- pointer(D, '#ffd27f', Ic, Opts).
 icon(me(_, _, _), 'delapouite/person', [color('#7fe0ff')]).
 icon(me(_, _, F), Ic, Opts) :- pointer(F, '#7fe0ff', Ic, Opts).
 icon(wait(_, _, _), 'delapouite/person', [color('#7fe0ff')]).
+icon(fumble(_, _, _), 'delapouite/person', [color('#c0a0ff')]).
 icon(me(I, _, _), Ic, [color(H), scale(0.35), at(X, Y)]) :- nth1(K, I, O), item_icon(O, Ic, H), slot_at(K, X, Y).
 icon(fixed(dead), 'lorc/dread-skull', [color('#ff8080')]).
 
@@ -388,7 +520,7 @@ icon(fixed(dead), 'lorc/dread-skull', [color('#ff8080')]).
 
 character(runner, me(I, 0, 3)) :- empty_inventory(I).
 spawn(runner, X, Y) :- rows(Rows), find_in_rows(Rows, '@', X, Y).
-view(me(_, _, _), 9). view(pp(_, _, _, _), 9). view(wait(_, _, _), 9).
+view(me(_, _, _), 9). view(pp(_, _, _, _), 9). view(wait(_, _, _), 9). view(fumble(_, _, _), 9).
 
 meter(gems, stock(0, 0, 999)).
 meter(left, count(fixed(gem))).
