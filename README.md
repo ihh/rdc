@@ -588,7 +588,19 @@ For each direction d the compiler takes the model's `r/5` clauses and its
 directions' cases are then merged into one set: a case that comes out the
 same in every direction (every `r/5` case, and an `r/6` case that does not
 depend on d) is kept once, and any other tests three direction bits placed
-above the state bits of B (`b | d << 61`). Every kernel draws the bond's
+above the state bits of B (`b | d << 61`). A case that comes out the same in
+a set of directions that some of those bits pick out is also kept once,
+testing just those bits: on the Moore world a rule written `dir(D),
+orth(D)` (D one of the four orthogonal directions, the even ones) is one
+case that tests d's lowest bit, not four. Before a direction's clauses are
+unfolded and analyzed, the clauses that cannot fire in it are left out: one
+whose states, with the direction bound, match no legal state (a heading
+field that only holds orthogonal directions, named by `dir/1`), or whose
+body calls a helper that fails whatever the inputs (`orth(1)`). Each test is
+a bounded search that keeps the clause when it runs out; the output is the
+same, and Pipeline on the Moore world, whose rules all but the projectiles'
+keep to the orthogonal directions, spends about 2 s on each diagonal
+direction instead of 11. Every kernel draws the bond's
 direction uniformly, as it did for isotropic models, and passes it in those
 bits, so the dispatch, the bound M and all four kernels (the direct kernel
 included) work unchanged; copies into outcomes have the state's width, so the
@@ -1771,7 +1783,13 @@ chain of pointers) 11,440 states in about 175 s; with the snake as a
 polymer 9,073 states in about 155 s, most of it spent merging the tables
 of the runner's and the head's rules against the fixtures
 (`lib/rd_units.pl`); with burning segments and the death throes 9,131
-states and 637,208 table bytes in about 130 s.
+states and 637,208 table bytes in about 130 s. Pipeline runs on the Moore
+world, so that projectiles can fly along all 8 directions, but everything
+else keeps to the four orthogonal ones (`orth/1`, and `dir(D), orth(D)` in
+rules that name no direction of their own); with the direction-set cases
+and the pruning described in "Worlds and directions" that costs no cases
+(1,496 before and after, 633,560 table bytes) and about 30 s of compile
+time (164 s).
 `tests/test_pipeline.mjs` checks each mechanism (the impulse and failure
 odds over hundreds of trials, bunching against its counts, the snake's
 bonds after every tick, the chain splitting where it burns) and plays the

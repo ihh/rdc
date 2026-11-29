@@ -461,9 +461,12 @@ located_copy(mp(K, Dst, DOff, DCT, Map), PassRecs, mp(Src, SOff, W, Dst, DOff, D
 %% bits of B above the state bits: the kernels pass b | d << 61 to the
 %% dispatch. A case that appears identically in every direction (an r/5
 %% clause's, or an r/6 clause's that does not depend on d) is kept once,
-%% without direction bits; any other case tests its direction's bits. Copies
-%% into outcomes have the state's width, so the direction never reaches a
-%% written state.
+%% without direction bits. A case that appears identically in a set of
+%% directions that some bits of d pick out (the even directions of the
+%% Moore world, its orthogonal ones, are those whose lowest bit is 0) is
+%% kept once too, testing just those bits. Any other case tests all its
+%% direction's bits. Copies into outcomes have the state's width, so the
+%% direction never reaches a written state.
 
 dir_shift(61).
 
@@ -473,14 +476,17 @@ merge_direction_irs(IRs, ir(CT, W, Cases, Bound, stats(NCases, TotalEntries, Tot
     ( W =< Sh -> true ; rd_error(state_encoding_too_wide_for_directions, bits(W, Sh)) ),
     length(IRs, K),
     findall(H-D, ( nth0(D, IRs, ir(_, _, Cs, _, _)), member(C, Cs), case_hash(C, H) ), HDs0),
-    sort(HDs0, HDs), pairs_keys(HDs, Hs0), msort(Hs0, Hs), clumped_counts(Hs, Counts),
+    sort(HDs0, HDs), group_pairs_by_key(HDs, HGs),
+    findall(H-How, ( member(H-Ds, HGs), dir_set_test(Ds, K, How) ), Hows0),
+    list_to_assoc(Hows0, Hows),
     IRs = [ir(_, _, Cs0, _, _)|_],
-    findall(C, ( member(C, Cs0), case_hash(C, H), memberchk(H-K, Counts) ), Common),
+    findall(C, ( member(C, Cs0), case_hash(C, H), get_assoc(H, Hows, all) ), Common),
     DM is 7 << Sh,
     findall(case(N, I, L, tests(MA, VA, MB1, VB1), KC, R, Cp, Inf),
             ( nth0(D, IRs, ir(_, _, Cs, _, _)), member(case(N, I, L, tests(MA, VA, MB, VB), KC, R, Cp, Inf), Cs),
-              case_hash(case(N, I, L, tests(MA, VA, MB, VB), KC, R, Cp, Inf), H), \+ memberchk(H-K, Counts),
-              MB1 is MB \/ DM, VB1 is VB \/ (D << Sh) ),
+              case_hash(case(N, I, L, tests(MA, VA, MB, VB), KC, R, Cp, Inf), H), get_assoc(H, Hows, How),
+              (   How = cube(M, V, D) -> MB1 is MB \/ (M << Sh), VB1 is VB \/ (V << Sh)
+              ;   How == each -> MB1 is MB \/ DM, VB1 is VB \/ (D << Sh) ) ),
             Directed),
     append(Common, Directed, Cases0),
     number_cases(Cases0, 0, Cases),
@@ -489,8 +495,24 @@ merge_direction_irs(IRs, ir(CT, W, Cases, Bound, stats(NCases, TotalEntries, Tot
     aggregate_all(sum(N), (member(C, Cases), case_outcome_count(C, N)), TotalOutcomes),
     uniformization_bound(Cases, Bound).
 
-case_hash(case(_, I, L, T, KC, R, Cp, Inf), H) :- variant_sha1(c(I, L, T, KC, R, Cp, Inf), H).
-clumped_counts(Xs, Counts) :- clumped(Xs, Counts).
+% (by the source clause, not the branch of an unfolding, whose number can
+% differ between directions: dir(D), orth(D) unfolds orth(D) into the fact
+% for each direction)
+case_hash(case(_, I, L, T, KC, R, Cp, Inf), H) :- clause_root(I, I0), variant_sha1(c(I0, L, T, KC, R, Cp, Inf), H).
+clause_root(I, I0) :- ( atom(I), sub_atom(I, B, _, _, '.') -> sub_atom(I, 0, B, _, I0) ; I0 = I ), !.
+
+% dir_set_test(+Ds, +K, -How): how a case found in the directions Ds (of
+% 0..K-1, ascending) is tested: all (every direction, no test), cube(M, V,
+% D0) (exactly the directions d with d /\ M = V, more than one, kept from
+% the list of direction D0, the first) or each (a copy for each direction)
+dir_set_test(Ds, K, all) :- length(Ds, K), !.
+dir_set_test([D0|Ds], K, cube(M, V, D0)) :-
+    Ds \== [],
+    foldl([D, X0, X1]>>(X1 is X0 \/ (D xor D0)), Ds, 0, Diff),
+    M is 7 /\ \ Diff, V is D0 /\ M,
+    K1 is K - 1, aggregate_all(count, ( between(0, K1, D), D /\ M =:= V ), N),
+    length([D0|Ds], N), !.
+dir_set_test(_, _, each).
 
 uniformization_bound([], 0.0) :- !.
 uniformization_bound(Cases, Bound) :-

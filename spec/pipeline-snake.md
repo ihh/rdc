@@ -24,6 +24,7 @@ yet; it gained a spawn cell for the snake (`&`) and an apple.
 | 4. burning snakes | 11,440 | 175 s |
 | the snake as a polymer (replacing 2 to 4) | 9,073 | 155 s |
 | burning segments and death throes | 9,131 | 130 s |
+| the Moore world | 9,131 | 164 s |
 
 Most of the compile time goes to merging the tables of the runner's and
 the head's rules against the fixtures (`merge_group` in `lib/rd_units.pl`),
@@ -228,6 +229,52 @@ Where the build differs from the design, and why:
 - **Fragments are fixtures**, `fixed(frag)`, as are doomed cells and
   bursts: the top-level kinds stay at 15, leaving one for the projectiles.
   A fragment blocks the runner and the snake like a wall while it lasts.
+
+## The Moore world (built)
+
+Pipeline moves to `world(moore)` so that projectiles (the next section)
+can fly along all 8 directions. Everything else behaves as before, along
+the four orthogonal directions: the runner, pipes, flames, the snake,
+impulses, traps, fire and water. Headings and ports hold only orthogonal
+directions (`orth/1`, from the world's `is_orthogonal/1`), now numbered 0
+east, 2 south, 4 west and 6 north; a quarter turn is two steps of the
+8-direction circle; and every rule that named no direction (an `r/5`
+clause, which would act on all 8 bonds) says `dir(D), orth(D)`.
+
+Two changes to the compiler keep the cost down:
+
+- **Cases for a set of directions** (`merge_direction_irs`,
+  `lib/rd_analyze.pl`). A case that comes out the same in every direction
+  was kept once; any other was copied into each direction's list with a
+  test on the three direction bits. Now a case that comes out the same in
+  a set of directions that some of those bits pick out is kept once,
+  testing just those bits: `dir(D), orth(D)` is one case testing d's
+  lowest bit. Cases are matched by their source clause, since unfolding
+  `orth(D)` takes a different fact, and so a different branch number, in
+  each direction.
+- **Pruning a direction's clauses** (`prune_direction`,
+  `lib/rd_unfold.pl`). Before a direction's clauses are unfolded and
+  analyzed, a clause is left out when one of its four states, with the
+  direction bound, matches no legal state (`me(I, P, 1)`), or when its body
+  calls a helper that fails whatever the inputs (`orth(1)`, or
+  `arrow(1, R)`). Each test is a bounded search that keeps the clause if it
+  runs out. The output is the same; each diagonal direction takes about
+  2 s instead of 11.
+
+| | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| von Neumann (step 1) | 9,131 | 1,496 | 637,208 | 130 s |
+| Moore, rules unchanged but restricted | 9,131 | 1,580 | 635,552 | 203 s |
+| with both compiler changes | 9,131 | 1,496 | 633,560 | 164 s |
+
+The in-browser compiler builds the same bytes (about 170 s under Node).
+The machine was shared with another compile during these measurements, so
+the times are a little high.
+
+Deviations: the tests now name directions as 0, 2, 4 and 6, and two of
+their bounds were loosened by a unit (a snake of ten stores 7 to 10 units,
+of six 3 to 6), since the beat on which a head stalls is not counted and
+the new random streams showed the low end.
 
 ## Fire
 
