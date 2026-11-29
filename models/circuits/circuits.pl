@@ -2,7 +2,8 @@
 % The elements and the two reactions that move signals are in
 % elements.pl; this file lays out a demonstration board and adds the game
 % layer: an engineer who walks the board and flips switches with space, and
-% painting tools that flip switches and change a perceptron's weights.
+% painting tools that flip switches and change a perceptron's weights (flip,
+% raise and lower, used with radius 0, one cell a click).
 %
 % The board, from the top:
 %   a row of single elements, each fed by switches and read by a lamp: the
@@ -17,12 +18,15 @@
 %   a perceptron: a bias and three synapses on a sum bus, each synapse fed
 %     by a switch, and a soma that lights its lamp when the sum is at least
 %     0; with weights 1, 1, 1 and bias -2 it computes the majority of its
-%     three inputs.
+%     three inputs; beside it a trainable perceptron, whose soma also takes
+%     a target from a switch and teaches its synapses (elements.pl,
+%     "learning"), and XOR built from four NANDs;
+%   a feedforward net of three perceptrons computing XOR.
 
 include('elements.pl').
 
 init(empty, 1).
-world_size(40, 32).
+world_size(40, 40).
 
 % --- the engineer -------------------------------------------------------------
 %
@@ -269,3 +273,34 @@ run(32, 29, [e, e, n, n]).
 part(34, 27, gate(nand, n, s, e, 0, 0)).
 run(34, 27, [e, e]).
 part(36, 27, lamp(w, 0)).
+
+% A feedforward net of three perceptrons computing XOR: hidden h1 = OR
+% (weights 1, 1, bias -1) on row 34 and h2 = NAND (-1, -1, bias 1) on row
+% 38, both fed by x1 (the switch at (2, 33)) and x2 (the switch at (4,
+% 39)), and the output AND(h1, h2) (1, 1, bias -2) on row 36, lamp at
+% (25, 36). The two fan-out branches to h2 and h1 cross between
+% (6, 36)-(7, 37) and (6, 37)-(7, 36).
+part(2, 33, switch(e, 0)).
+part(3, 33, fan(w, e, s, 0)).
+run(3, 33, [e, e, e, e, e, e, e, e, s]).
+run(3, 33, [s, s, se, e, e, se, e, e, e, e, s]).
+part(4, 39, switch(e, 0)).
+part(5, 39, fan(w, e, n, 0)).
+run(5, 39, [e, e, e, e, e, e, e, n]).
+run(5, 39, [n, ne, ne, e, e, e, e, e, n, n]).
+part(10, 34, bias(e, -1)).
+part(11, 34, syn(w, n, e, 1, 0, 0, 0)).
+part(12, 34, syn(w, s, e, 1, 0, 0, 0)).
+part(13, 34, soma(w, e, 0)).
+run(13, 34, [e, e, e, e, e, e, e, e, s, s]).
+part(10, 38, bias(e, 1)).
+part(11, 38, syn(w, n, e, -1, 0, 0, 0)).
+part(12, 38, syn(w, s, e, -1, 0, 0, 0)).
+part(13, 38, soma(w, e, 0)).
+run(13, 38, [e, e, e, e, e, e, e, e, e, n, n]).
+part(20, 36, bias(e, -2)).
+part(21, 36, syn(w, n, e, 1, 0, 0, 0)).
+part(22, 36, syn(w, s, e, 1, 0, 0, 0)).
+part(23, 36, soma(w, e, 0)).
+run(23, 36, [e, e]).
+part(25, 36, lamp(w, 0)).

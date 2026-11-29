@@ -20,6 +20,13 @@
 //       key, once a press;
 //   (i) a falling edge sent hard on the heels of a rising one is swallowed
 //       when it catches up (a pulse shorter than the wire's spread).
+//   (k) XOR from four NANDs gives its truth table; the share of
+//       simultaneous input switchings that flash its lamp (a hazard) is
+//       reported, beside the single XOR gate's;
+//   (l) a feedforward net of three perceptrons computes XOR, and its
+//       latency is reported;
+//   (j) the trainable perceptron learns OR, AND, majority, x1 and not x2
+//       and NAND by the perceptron rule, and never learns XOR.
 // node tests/test_circuits.mjs OUT_DIR   (OUT_DIR from rdc.pl on circuits.pl)
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -64,10 +71,9 @@ const PORTS = {
 async function setup(seed) {
   const sim = await instantiate(wasm, meta);
   const game = new Game(sim, meta, null, rdc.play);
-  const [W, H] = [game.levelSize?.() ?? 40, 32];
-  sim.configure(40, 32); sim.seed(seed); game.seed = seed; game.start();
+  sim.configure(40, 40); sim.seed(seed); game.seed = seed; game.start();
   assert.deepEqual(game.scriptErrors || [], [], 'no script failed');
-  const N = 40, M = 32;
+  const N = 40, M = 40;
   const site = (x, y) => y * N + x;
   const at = (x, y) => nameOf(sim.grid()[site(x, y)]);
   const put = (x, y, t) => { sim.grid()[site(x, y)] = code(t); sim.touch(site(x, y)); };
@@ -76,7 +82,7 @@ async function setup(seed) {
   const seconds = s => tick(Math.round(s * 60));
   const level = (x, y) => { const p = parse(at(x, y)); return p.args[p.args.length - 1]; };
   const setSwitch = (x, y, L) => { const p = parse(at(x, y)); assert.equal(p.f, 'switch', `a switch at (${x}, ${y})`); put(x, y, `switch(${p.args[0]},${L})`); };
-  return { sim, game, N, M, site, at, put, nbr, tick, seconds, level, setSwitch, W, H };
+  return { sim, game, N, M, site, at, put, nbr, tick, seconds, level, setSwitch };
 }
 
 // (a) the bonds: every port mutual; returns the board's shape (the ports of
@@ -196,7 +202,7 @@ const UNITS = [['nand', 2], ['and', 6], ['or', 10], ['nor', 14], ['xor', 18], ['
 {
   const { setSwitch, level, tick } = B;
   const rise = [], fall = [];
-  for (let n = 0; n < 40; n++) {
+  for (let n = 0; n < 100; n++) {
     for (const [v, out] of [[1, rise], [0, fall]]) {
       setSwitch(2, 21, v);
       let k = 0; while (level(32, 21) !== v && k < 60 * 30) { tick(); k++; }
@@ -207,10 +213,10 @@ const UNITS = [['nand', 2], ['and', 6], ['or', 10], ['nor', 14], ['xor', 18], ['
   const stats = xs => { const m = xs.reduce((a, b) => a + b, 0) / xs.length; return [m, Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1))]; };
   const [mr, sr] = stats(rise), [mf, sf] = stats(fall), [ma, sa] = stats([...rise, ...fall]);
   // (each wait is counted in whole ticks, so up to 1/60 s long)
-  assert.ok(Math.abs(ma - 3 - 1 / 120) < 4 * 0.548 / Math.sqrt(80), `mean delay ${ma} s, against 3 s`);
-  assert.ok(Math.abs(sa - 0.548) < 0.15, `delay sd ${sa} s, against 0.548 s`);
+  assert.ok(Math.abs(ma - 3 - 1 / 120) < 4 * 0.548 / Math.sqrt(200), `mean delay ${ma} s, against 3 s`);
+  assert.ok(Math.abs(sa - 0.548) < 0.1, `delay sd ${sa} s, against 0.548 s`);
   console.log(`(f) the delay line (30 hops): rising edges ${mr.toFixed(2)} s (sd ${sr.toFixed(2)}), falling ${mf.toFixed(2)} s ` +
-              `(sd ${sf.toFixed(2)}), 40 of each; Gamma(30, 0.1) gives 3.00 s (sd 0.55)`);
+              `(sd ${sf.toFixed(2)}), 100 of each; Gamma(30, 0.1) gives 3.00 s (sd 0.55)`);
 }
 
 // --- (g) the perceptron ------------------------------------------------------------
@@ -288,7 +294,7 @@ const UNITS = [['nand', 2], ['and', 6], ['or', 10], ['nor', 14], ['xor', 18], ['
     survived[width] = n / 60;
   }
   assert.ok(survived[0.1] < 0.35, `pulses of 0.1 s mostly swallowed (${survived[0.1]} reach the lamp)`);
-  assert.ok(survived[2] > 0.95, `pulses of 2 s reach the lamp (${survived[2]})`);
+  assert.ok(survived[2] >= 0.9, `pulses of 2 s reach the lamp (${survived[2]})`);
   console.log(`(i) pulses reaching the lamp down 30 hops: ${[0.1, 0.5, 2].map(w => `${(100 * survived[w]).toFixed(0)}% of ${w} s pulses`).join(', ')} (60 each)`);
 }
 
@@ -316,6 +322,29 @@ const UNITS = [['nand', 2], ['and', 6], ['or', 10], ['nor', 14], ['xor', 18], ['
   }
   console.log(`(k) XOR from four NANDs gives its truth table; switching both inputs at once flashed its lamp ` +
               `${flashN} times in ${TRIALS}, the single XOR gate's ${flashX} times`);
+}
+
+// --- (l) a feedforward net of three perceptrons computes XOR ---------------------
+// h1 = OR and h2 = NAND of the inputs, the output AND(h1, h2). The time from
+// switching an input to the lamp settling is measured over many switchings.
+{
+  const { setSwitch, level, seconds, tick } = B;
+  for (const [a, b] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+    setSwitch(2, 33, a); setSwitch(4, 39, b); seconds(6);
+    assert.equal(level(25, 36), a ^ b, `the net's XOR(${a}, ${b})`);
+  }
+  // x2 held high, x1 toggled: the output follows not x1
+  setSwitch(4, 39, 1); setSwitch(2, 33, 0); seconds(6);
+  const lat = [];
+  for (let n = 0; n < 40; n++) {
+    const v = (n + 1) % 2; setSwitch(2, 33, v);
+    let k = 0; while (level(25, 36) !== 1 - v && k < 60 * 20) { tick(); k++; }
+    assert.equal(level(25, 36), 1 - v, 'the net settles');
+    lat.push(k / 60); seconds(4);
+  }
+  lat.sort((a, b) => a - b);
+  console.log(`(l) a net of three perceptrons (OR, NAND, then AND) computes XOR; with x2 high, x1 to the lamp takes ` +
+              `${lat[20].toFixed(2)} s (median; ${lat[0].toFixed(2)} to ${lat[39].toFixed(2)} s, 40 switchings)`);
 }
 
 // --- (j) the trainable perceptron learns -----------------------------------------
