@@ -364,6 +364,7 @@ cell(pj(K, M, A, T)) :- pj_kind(K), pj_mode(M), direction(A), pj_turn(K, T).   %
 
 fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
 fixture(dead). fixture(bars). fixture(wood). fixture(drain). fixture(apple).
+fixture(lamp).                                         % a lamp: a fixed light
 fixture(K) :- debris(K).                               % the death throes: doom(N), burst, frag
 fixture(dw(K, N)) :- wall_kind(K), direction(N).       % a directed castle wall, outward normal N
 fixture(K) :- pushable(K).
@@ -476,7 +477,7 @@ me(I, 0, F) + fixed(K) => me(I, 0, D) + fixed(K) @ R :- dir(D), F \== D, pushabl
 me(I, P, F) + fixed(K) => me(I, P, D) + fixed(K) @ R :- dir(D), F \== D, solid(K), arrow(D, R).
 me(I, P, F) + X => me(I, P, D) + X @ R :- dir(D), F \== D, harmless(X), arrow(D, R).
 solid(wall). solid(rock). solid(dead). solid(bars). solid(obj(_)). solid(wire(_, _)). solid(eye(_, _, _)).
-solid(wood). solid(drain). solid(apple).
+solid(wood). solid(drain). solid(apple). solid(lamp).
 solid(K) :- debris(K).
 solid(dw(_, _)).
 
@@ -555,7 +556,7 @@ imp(K, D) + X => fixed(K) + X @ R :- dir(D), pushable(K), halts(X), fast(R).
 % at most all of it, less the friction
 passes(K, J, Q) :- mass(K, M1), mass(J, M2), friction(Mu), Q is min(1, 2 * M1 / (M1 + M2)) * (1 - Mu).
 immovable(wall). immovable(rock). immovable(gem). immovable(spikes). immovable(dead).
-immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(apple).
+immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(apple). immovable(lamp).
 immovable(door(_)). immovable(wire(_, _)). immovable(eye(_, _, _)).
 immovable(K) :- debris(K).
 immovable(dw(_, _)).
@@ -742,7 +743,7 @@ stalls(fixed(door(C)), O) :- mouth(O), O \== key(C).
 stalls(pipe(_), _). stalls(imp(_, _), _). stalls(fly(_, _, _), _).
 stalls(me(_, _, _), _). stalls(wait(_, _, _), _). stalls(fumble(_, _, _), _). stalls(pp(_, _, _, _), _).
 stalls(ph(_, _, _, _, _), _). stalls(pj(_, _, _, _), _).
-snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain).
+snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain). snake_wall(lamp).
 snake_wall(wire(_, _)). snake_wall(eye(_, _, _)).
 snake_wall(K) :- pushable(K).
 snake_wall(K) :- debris(K).
@@ -908,7 +909,7 @@ pj_wall(fixed(K)) :- undirected(K). pj_wall(puddle). pj_wall(pipe(_)). pj_wall(s
 turn8(D, K, E) :- direction(D), E is (D + K) mod 8.
 % the fixtures without a direction (all but dw/2)
 undirected(wall). undirected(rock). undirected(gem). undirected(spikes). undirected(dead).
-undirected(bars). undirected(wood). undirected(drain). undirected(apple). undirected(fire(_)).
+undirected(bars). undirected(wood). undirected(drain). undirected(apple). undirected(fire(_)). undirected(lamp).
 undirected(obj(_)). undirected(door(_)). undirected(wire(_, _)). undirected(eye(_, _, _)).
 undirected(K) :- pushable(K).
 undirected(K) :- debris(K).
@@ -1080,6 +1081,7 @@ bond_style(b, [color('#8fd16a'), width(0.3), radius(0.3)]).
 icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).
 icon(fixed(apple), 'lorc/shiny-apple', [color('#e5484d')]).
+icon(fixed(lamp), 'lorc/lantern-flame', [color('#ffd27f')]).
 % a directed wall: stone, with a small arrowhead at the edge its normal
 % points through; an orthogonal piece a brick wall, an outer diagonal piece
 % a round buttress, an inner diagonal piece a pointed one (a square turned
@@ -1096,6 +1098,27 @@ pj_hue(bres, T, '#8fe3a0') :- T > 0.
 icon(pj(K, M, _, T), 'delapouite/plain-circle', [color(C), scale(0.3)]) :- M == go, pj_hue(K, T, C).
 icon(pj(_, M, _, _), 'delapouite/plain-circle', [color('#ff8a5c'), scale(0.3)]) :- M \== go.
 icon(pj(_, _, A, _), Ic, Opts) :- pointer(A, '#ffe08a', Ic, Opts).
+
+% --- light ----------------------------------------------------------------------
+%
+% The board is dim (ambient_light/1) and some things glow (light/3, light/4;
+% the first clause that matches a state gives its light). A lamp gives a
+% steady warm light with a slight flicker; fire and flames a bright red one
+% that flickers hard; a burning snake segment glows like fire. Snake
+% segments glow pale blue a cell around, and a snake's head bluish white two
+% cells around. Walls and rock glow a very faint green. (There is no torch
+% object yet; when there is, it gets a flickering light here.)
+ambient_light(0.25).
+light(fixed(lamp), 3, '#ffd890', flicker(0.06, 0.6)).
+light(fixed(fire(_)), 3, '#ff4a20', flicker(0.45, 0.15)).
+light(m(_), 3, '#ff5a20', flicker(0.45, 0.15)).
+light(sn(_, _, _, burning), 2, '#ff5a20', flicker(0.45, 0.15)).
+light(sn(_, _, _, _), 1, '#4a6a9a').
+light(hd(_, _, _, _), 2, '#b8d0ff').
+light(lh(_, _, _, _), 2, '#b8d0ff').
+light(ph(_, _, _, _, _), 2, '#b8d0ff').
+light(fixed(wall), 1, '#0a240e').
+light(fixed(rock), 1, '#0a240e').
 
 % --- game layer -----------------------------------------------------------------
 

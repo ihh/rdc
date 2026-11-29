@@ -1303,4 +1303,37 @@ const bounce = (S, x, y, t) => {
   console.log('pipeline: a snake veers off a directed wall, right or left as the reflection says, and stalls head on');
 }
 
+// --- (z) light ------------------------------------------------------------------------------------------
+// a dim board; a lamp lights three cells around with a slight flicker, a
+// fire and a flame brightly in red with a strong one; snake segments glow
+// pale blue a cell around, the head bluish white two cells around; walls
+// glow a very faint green
+{
+  const S = await setup(70, { snake: true });
+  const a = S.game.ambient;
+  assert.ok(a > 0 && a <= 0.3, `a dim ambient light (${a})`);
+  S.arena(); S.place(2, 22, 'me([none,none],0,0)');
+  S.put(5, 5, 'fixed(lamp)'); S.put(15, 5, 'fixed(fire(wood))'); S.put(5, 18, 'm(0)'); S.put(6, 18, 'fixed(wall)');
+  S.lay(row(12, 16, 12));
+  const all = Array.from({ length: S.N * S.N }, (_, i) => i);
+  const L = S.game.lightMap(all), lit = (x, y) => L.get(S.at(x, y)).map(v => v - a);
+  const [lr, lg, lb] = lit(5, 5);
+  assert.ok(lr > 0.8 && lg > 0.6 && lb < lr, `the lamp gives a warm light (${lit(5, 5).map(v => v.toFixed(2))})`);
+  assert.ok(lit(8, 5)[0] > 0 && lit(9, 5)[0] === 0, 'three cells around it');
+  const [fr, fg, fb] = lit(15, 5);
+  assert.ok(fr > 0.8 && fg < 0.4 && fb < 0.2, `fire glows red (${lit(15, 5).map(v => v.toFixed(2))})`);
+  const [sr, sg, sb] = lit(12, 13);
+  assert.ok(sb > sg && sg > sr && sb > 0.3, `the body glows pale blue a cell around (${lit(12, 13).map(v => v.toFixed(2))})`);
+  assert.equal(lit(12, 14)[2], 0, 'and no further');
+  assert.ok(lit(16, 10)[2] > 0.3 && lit(16, 9)[2] === 0, `the head bluish white, two cells around (${lit(16, 10).map(v => v.toFixed(2))})`);
+  const [wr, wg, wb] = lit(1, 10);
+  assert.ok(wg > wr && wg > wb && wg < 0.25, `rock a very faint green (${lit(1, 10).map(v => v.toFixed(2))})`);
+  // flicker: the lamp within a few percent, fire and flames by tens of percent
+  const sample = (x, y) => { const v = []; for (let t = 0; t < 4; t += 0.01) v.push(S.game.lightMap([S.at(x, y)], t).get(S.at(x, y))[0] - a); return [Math.min(...v), Math.max(...v)]; };
+  const [l0, l1] = sample(5, 5), [f0, f1] = sample(15, 5), [m0, m1] = sample(5, 18);
+  assert.ok(l1 - l0 > 0.01 && l1 / l0 < 1.15, `the lamp flickers slightly (${l0.toFixed(2)} to ${l1.toFixed(2)})`);
+  assert.ok(f1 / f0 > 1.5 && m1 / m0 > 1.5, `fire and flames flicker hard (${f0.toFixed(2)} to ${f1.toFixed(2)}, ${m0.toFixed(2)} to ${m1.toFixed(2)})`);
+  console.log(`pipeline: ambient ${a}; a lamp, fire, flames, the snake and walls give light; the lamp flickers ${l0.toFixed(2)} to ${l1.toFixed(2)}, fire ${f0.toFixed(2)} to ${f1.toFixed(2)}`);
+}
+
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
