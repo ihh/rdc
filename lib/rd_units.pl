@@ -559,7 +559,10 @@ comp_partition(Comps, Size, IdT, I, Part) :-
     nth0(I, Comps, k(_,_,W,R,St,id)),
     (   W > 16 -> Part = none
     ;   R1 is R - 1,
-        findall(K0, ( between(0, Size, K0), K0 < Size, (K0 // St) mod R =:= 0 ), Base),
+        % (the keys whose digit I is 0, in ascending order, generated
+        % rather than filtered from all Size keys)
+        StR is St * R, NH is Size // StR - 1, St1 is St - 1,
+        findall(K0, ( between(0, NH, H), between(0, St1, L), K0 is H * StR + L ), Base),
         findall(Sig-V, ( between(0, R1, V), VSt is V*St,
                          sig_rows(Base, VSt, IdT, SigL),
                          variant_sha1(SigL, Sig) ),

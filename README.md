@@ -2173,6 +2173,32 @@ larger state counts (cavern rules, 263,680 states: 4.3 s; cavern world,
 now indexed with byte-identical output: the uniformization bound (64
 species, 256 rules: 120 s to 1 s) and grouping units by dispatch key.
 
+Pipeline (`models/games/pipeline.pl`: 12,389 states, 1,952 cases, 765
+units in 168 dispatch groups) took 347 s to compile, and takes about 76 s
+now with byte-identical output (user CPU on one machine; the in-browser
+compiler under Node: 352 s to 93 s). Most of the time had gone to copying.
+A yall lambda handed to `maplist`, `foldl` or `include` is copied at every
+call, with whatever its free variables are bound to, and unfolding called
+one naming the whole model and cell type for every goal of every clause:
+`copy_term` took half of each direction's analysis. The hot paths use
+plain predicates now. The other changes, all keeping the output:
+
+* rows are read through terms with an argument per key (`arg/3`) instead
+  of assocs, and class signatures are lists of row numbers;
+* a merged table is built by walking its keys in order, each component's
+  digit adding a fixed amount, read from a table, to each unit's own key;
+* a candidate merge is given up as soon as the product of the class
+  counts found so far passes the cap (half the candidates fail);
+* raw merged sizes and compressed pair merges are kept for the whole plan,
+  since the same pairs recur across dispatch groups;
+* the output fields a copy program leaves to a link are found once per
+  program, side, alternative and width;
+* the matcher and the output encoder skip alternatives of another functor
+  before copying them;
+* the wasm encoder no longer leaves a choice point per instruction. Those
+  kept every earlier frame alive: Pipeline compiles within a 384 MB Prolog
+  stack, where it needed between 384 and 512 MB.
+
 ## Food webs and mean field
 
 The world will be assembled from parts that sit near equilibria we can

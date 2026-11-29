@@ -121,17 +121,22 @@ rows_outcomes([_-Os|Rs], N0, N) :- length(Os, L), N1 is N0 + L, rows_outcomes(Rs
 % match(+Pattern, +CT, +Off, +Src, -Tests, -Recs)
 match(P, CT, Off, Src, [], [whole(P, Src, Off, CT)]) :- var(P), !.
 match(P, ct(_, TagW, Alts), Off, Src, Tests, Recs) :-
-    nth0(I, Alts, Alt),
-    same_functor(P, Alt),
+    functor(P, PN, PA),
+    alt_with_functor(Alts, PN, PA, 0, I, Alt),
     copy_term(Alt, alt(S, Fs, _)),
     P = S,
     ( TagW > 0 -> M is ((1 << TagW) - 1) << Off, V is I << Off, T0 = [t(Src,M,V)] ; T0 = [] ),
     foldl(match_field(Src, Off, TagW), Fs, T0-[], Tests-Recs).
 
-% (an alternative whose skeleton has another functor than the pattern
-% cannot match it: tested before the alternative is copied)
-same_functor(P, alt(S, _, _)) :-
-    ( var(S) -> true ; functor(S, N, A), functor(P, N, A) ).
+% alt_with_functor(+Alts, +Name, +Arity, +I0, -I, -Alt): the alternatives
+% (with their indices, in order) whose skeleton has functor Name/Arity or is
+% a variable; any other cannot match a term with that functor, so it is
+% skipped before it is copied
+alt_with_functor([Alt|As], N, A, I0, I, Out) :-
+    Alt = alt(S, _, _),
+    (   ( var(S) -> true ; functor(S, N, A) )
+    ->  ( I = I0, Out = Alt ; I1 is I0 + 1, alt_with_functor(As, N, A, I1, I, Out) )
+    ;   I1 is I0 + 1, alt_with_functor(As, N, A, I1, I, Out) ).
 
 match_field(Src, Off, TagW, fld(Hs, FOff, FT), T0-R0, T-R) :-
     Abs is Off + TagW + FOff,
@@ -408,8 +413,8 @@ encode_out(CT, T, PVs, Off, Dst, 0, [mp(K, Dst, Off, CT, map(From, To, M))]) :-
     compound(T), T = '$cmap'(V, From, To, M), !,
     nth0(K, PVs, V1), V1 == V, !.
 encode_out(ct(_, TagW, Alts), T, PVs, Off, Dst, Bits, Copies) :-
-    nth0(I, Alts, Alt),
-    same_functor(T, Alt),
+    functor(T, TN, TA),
+    alt_with_functor(Alts, TN, TA, 0, I, Alt),
     copy_term(Alt, alt(S, Fs, _)),
     subsumes_term(S, T), S = T,
     foldl(encode_field(PVs, Off, TagW, Dst), Fs, 0-[], B0-Copies),

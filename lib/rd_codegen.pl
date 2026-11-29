@@ -3515,9 +3515,10 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
     ->  Comps = Comps0, S1 is Size - 1,
         findall(UMs, ( member(G, GIs), nth0(G, Groups, Us), maplist(unit_amax_on(Comps), Us, UMs) ), GroupUMs),
         dir_group_ums(Comps, GIs, Groups, DirUMs),
+        OIdT =.. [ids|OIds], ClassT =.. [classes|Classes],
         findall(cl(Sh, Mn, BndD),
                 ( between(0, S1, Key), rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
-                  old_class(OC, OIds, A, Classes, Sh, Mn),
+                  old_class_t(OC, OIdT, A, ClassT, Sh, Mn),
                   findall(Sum, ( member(UMs, GroupUMs),
                                  ums_sum(UMs, A, 0.0, Sum) ), Sums),
                   max_list([0.0|Sums], Bnd0), Bnd is float(Bnd0),
@@ -3623,12 +3624,17 @@ fill_tab([Ix-T|Ps], I, [X|L]) :-
 
 covered_mask(Comps, M) :- foldl([k(_,O,W,_,_),M0,M1]>>(M1 is M0 \/ (((1 << W) - 1) << O)), Comps, 0, M).
 
-old_class(OC, OIds, A, Classes, Sh, Mn) :-
-    findall(V*St-R, ( member(k(a,O,W,R,St), OC), V is (A >> O) /\ ((1 << W) - 1) ), Ps),
-    (   forall(member(V*_-R, Ps), V < R)
-    ->  foldl([V*St-_, K0, K1]>>(K1 is K0 + V*St), Ps, 0, Key),
-        nth0(Key, OIds, Id), nth0(Id, Classes, cl(Sh, Mn, _))
+% the old class of word A (the ids and classes as terms, read by arg/3: it
+% runs for every key of every alternative)
+old_class_t(OC, OIdT, A, ClassT, Sh, Mn) :-
+    (   oc_key(OC, A, 0, Key)
+    ->  K1 is Key + 1, arg(K1, OIdT, Id), I1 is Id + 1, arg(I1, ClassT, cl(Sh, Mn, _))
     ;   Sh = 1.0, Mn = default ).
+oc_key([], _, K, K).
+oc_key([k(S,O,W,R,St)|Cs], A, K0, K) :-
+    (   S == a -> V is (A >> O) /\ ((1 << W) - 1), V < R, K1 is K0 + V*St
+    ;   K1 = K0 ),
+    oc_key(Cs, A, K1, K).
 
 %% Site classes (rd_site): functions after all the others, called by name
 %% (call(site_fn(F)), numbered when the module is put together):
