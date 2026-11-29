@@ -117,11 +117,13 @@
 % it moves forward while it can, and turns left when something blocks it.
 % It kills a player it moves into, and goes out in a puddle.
 %
-% Wooden walls, crates and barrels are flammable. A flame or a burning
-% fixture next to one sets it alight, fire(K) for a burning K; it burns for
+% Wooden walls, crates, barrels and dry snake segments burn. A flame or a
+% burning cell next to one sets it alight, at a rate proportional to the
+% number of burning neighbors, as fire(K) for a burning K; it burns for
 % burn_time/1 seconds or so (its clock, gamma shape 10), lighting its
-% flammable neighbors, and burns out to floor, which opens a way through.
-% A full bucket puts it out and leaves the fixture as it was.
+% neighbors, and burns out to floor, which opens a way through. A full
+% bucket puts it out and leaves the fixture as it was (a snake segment
+% leaves floor).
 %
 % A puddle is water on the floor. Walking into one splashes it away. A
 % drain is a wall cell that soaks up the puddles next to it and puts new
@@ -130,50 +132,52 @@
 %
 % --- the snake -------------------------------------------------------------
 %
-% The second character is a snake, built as in snake.pl: a chain of cells,
-% each pointing to the next segment toward the head, with no check that
-% neighbors agree. Its head is hd(Gait, D, S, O, W): heading D, a stored
-% length S, the one object O it carries, and W, wet while it stands in a
-% puddle. The body cells are sn(body(D, W, Meal)) and the last is
-% sn(tail(D, N, W)), N a meal still to digest. Head and tail run on clocks
-% of the same pace, so the head steps a cell a beat and the tail contracts
-% a cell a beat.
+% The second character is a snake, built as a polymer: a chain of segments
+% sn(In, Out, L, W) joined by bonds (bond_dir/4), each segment's in port
+% pointing at the one behind it and its out port at the one ahead, so the
+% two ports of a bond point at each other and the viewer draws the chain.
+% L is a stored unit (0 or 1) and W says whether the segment is wet. The
+% front of the chain is the head, hd(In, Mode, S, O), its in port pointing
+% back at the last segment (it faces the other way), Mode go or stall, S
+% its stored length and O the one object it carries. A lone head, with no
+% body, is lh(Face, Mode, S, O), Mode go or fumble. Head and tail run on
+% clocks of the same pace.
 %
-% A moving head steps forward on its own; a side arrow turns it. It picks
-% up an object by stepping onto it with nothing in its mouth, scores gems,
-% opens a door with its key, and is wet after stepping into a puddle, so
-% the cell it leaves next is a wet segment. Its own body, another snake,
-% spikes, a flame or a fire kill it. Anything else in its way stalls it: the
-% head is bunched and stays put, its tail contracting a cell a beat, and it
-% counts the beats into S, which starts at 0: one a beat up to 2^N = 16
-% (bunch_n/1), then doubling at a rate of 1/(S - 1) beats (on average S
-% beats, an approximate counter) up to 2^(N+K) = 64 (bunch_k/1). The tail
-% removes a cell a beat while the head counts one, so S tracks the length
-% absorbed with no signal from tail to head, and a snake longer than 64
-% loses the rest. When the tail contracts into the bunched head the snake
-% is a lone head, one cell holding S and its object.
+% The snake moves by reptation, the slithering-snake move: the head steps
+% into the cell ahead and the cell it leaves becomes a segment, and the
+% tail, the segment whose in port is null, contracts a cell a beat. A step
+% with S > 0 lays a segment holding a unit (L = 1) and takes one from S; a
+% tail holding a unit spends its beat dropping it, so the snake grows a
+% cell for each unit. In the doubling range S halves with chance 2/S a step,
+% so the units laid average S. A head steps forward on its own; a side
+% arrow turns it. It picks up an object by stepping onto it with nothing in
+% its mouth, scores gems, eats apples (apple_units/1 each), and opens a
+% door with its key. A step into a puddle lays a wet segment, which does
+% not burn. Its own body, another snake, spikes, a flame or a fire kill it.
 %
-% A lone head steps the way of any arrow, and turns to face what blocks it.
-% Only a lone head enters a pipe (a moving head stalls at one), and it
-% rides the pipe as a single cell, coming out as a lone head again, wet if
-% it comes out into a puddle.
-% Its first step with S > 0 leaves the tail behind it and makes it a moving
-% head that pays S out: each step lays a fed body cell, which the tail
-% digests by skipping a beat, so the snake grows a cell a step until S is
-% spent. In the doubling range S halves with chance 2/S a step, so the
-% units paid out average S. Only a lone head throws (t) and uses (u) its
+% Anything else in its way stalls it: the head stays put, its tail
+% contracting a cell a beat, and it counts the beats into S: one a beat up
+% to 2^N = 16 (bunch_n/1), then doubling at a rate of 1/(S - 1) beats (on
+% average S beats, an approximate counter) up to 2^(N+K) = 64 (bunch_k/1).
+% The tail removes a cell a beat while the head counts one, so S tracks the
+% length absorbed with no signal from tail to head, and a snake longer than
+% 64 loses the rest. When the tail contracts into the stalled head the head
+% is lone, one cell holding S and its object.
+%
+% A lone head steps the way of any arrow, laying the tail behind it (which
+% costs a unit of S), so it regrows to S + 1 cells; with S = 0 it dies on
+% its next beat. Blocked, it turns to face the way. Only a lone head enters
+% a pipe (a moving head stalls at one), and it rides the pipe as a single
+% cell, coming out lone. Only a lone head throws (t) and uses (u) its
 % object, as the runner does; a kept object that fails leaves it fumbling
 % for the beat. The snake starts as a lone head holding start_length/1
 % units.
 %
-% A snake burns like a slow fuse. A flame that walks into a dry tail sets it
-% burning, sn(burning(D)). A burning segment burns out after a beat, to ash
-% (fixed(ash)) and then floor, and sets the segment it points to burning,
-% so the fire runs along the body toward the head, a segment a beat. A wet
-% segment stops it there and, dry again, is the tail of what is left. The
-% fire kills the head it reaches, unless the head is wet, which leaves it a
-% lone head. A burning segment lights the flammable fixtures beside it, and
-% a full bucket puts one out, leaving it the tail.
+% A dry segment catches fire like any flammable cell. Its partners' ports
+% are left pointing at the fire and let go: the part toward the head gains
+% a tail and goes on, and the part behind is headless and contracts from
+% its tail until it is gone (fire usually runs back through it as well). A
+% head next to a fire catches it and dies.
 %
 % --- fixtures, and the size of the tables ------------------------------------
 %
@@ -199,9 +203,10 @@
 % junction never lets the player out onto floor. There is one hand-made
 % level and no lives. The level has none of the matches, buckets, wooden
 % walls, barrels, stone blocks or drains yet; the level generator (the last
-% step of spec/pipeline-snake.md) is to place them. A burning fixture does
-% not light a snake (only a flame walking into its tail does), and a head
-% that rides a pipe comes out dry unless it comes out into a puddle.
+% step of spec/pipeline-snake.md) is to place them. Apples are placed in
+% the level, not grown. Site reactions do not run with clocks yet, so a
+% burning segment cannot release its bonds at once (release/1): its
+% partners' ports let go by pair reactions of their own, within a beat.
 
 world(vn).                                  % directions 0 east, 1 south, 2 west, 3 north (y down)
 

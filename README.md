@@ -448,9 +448,9 @@ a phase, entries below the diagonal return to earlier phases, and a
 transition to `done` ends it. Each transition needs the same empty
 neighbor, so crowding slows the tip without changing the odds: over 60
 spurts the runs in each phase have the geometric means the matrix gives.
-Models with bonds
-run on the uniformized kernel, with pair reactions and no clocks, for
-now.
+Bonds also run
+with declared clocks and in games (`models/games/pipeline.pl`'s snake),
+but site reactions, and so `release/1`, do not run with clocks yet.
 
 ### Modules
 
@@ -1646,27 +1646,39 @@ local too: an eye in a wall sends a limited number of pulses along a wire,
 a chain of wall cells that each point to the next, and a pulse that
 reaches the gate cell shuts it with bars or opens it again.
 
-The snake is built as in `snake.pl`, a one-way chain of cells each
-pointing to the next segment toward the head, its head and tail on clocks
-of the same pace. Its head, `hd(Gait, D, S, O, W)`, carries one object O,
-a stored length S and a wet flag W. A moving head steps forward on its own
-and turns with the side arrows; it picks an object up by stepping onto it,
-scores gems and opens doors. Its body, spikes, a flame or a fire kill it;
-anything else stalls it. A stalled head is bunched: it stays put while the
-tail contracts a cell a beat, and counts the beats into S, one a beat up
-to 16 and then by doubling (an approximate counter) up to 64, so S tracks
-the length absorbed with no signal from tail to head. When the tail
-reaches the head the snake is a lone head holding S. A lone head steps on
-any arrow, rides pipes as a single cell, `ph(Segment, Traversal, S, O,
-Heading)`, and pays S out when it moves on: each step lays a fed body cell
-that the tail digests by skipping a beat, so the snake grows back to S + 1
-cells without the tail being told anything. Only a lone head throws and
-uses its object. A snake burns like a slow fuse: a flame that walks into a
-dry tail sets it burning, and the fire runs along the pointers toward the
-head a segment a beat, leaving ash, then floor. A head that stood in a
-puddle lays a wet segment, which stops the fire and becomes the tail of
-what is left. The snake joins as its own character, `character(snake,
-hd(lone, 0, 3, none, dry))`, spawned at the level's `&`.
+The snake is a polymer: a chain of segments `sn(In, Out, L, W)` joined by
+mutual bonds (`bond_dir/4`, drawn by `bond_style/2`), each in port pointing
+at the segment behind and each out port at the segment ahead, ending in a
+head `hd(In, Mode, S, O)` whose in port points back at the last segment.
+L is a stored unit (0 or 1), W a wet flag, S the head's stored length and
+O the one object it carries. The snake moves by reptation: the head steps
+into the cell ahead, which turns the cell it leaves into a segment (no
+bond is carried, both ports are written in the step's two cells), and the
+tail, the segment with a null in port, contracts a cell a beat by emptying
+its cell and setting the next segment's in port to null. A step with S > 0
+lays a segment holding a unit, and a tail holding one spends its beat
+dropping it, so each unit grows the snake a cell. A moving head steps
+forward on its own and turns with the side arrows; it picks an object up
+by stepping onto it, scores gems, eats apples (4 units each) and opens
+doors. Its body, spikes, a flame or a fire kill it; anything else stalls
+it. A stalled head stays put while the tail contracts, and counts the beats
+into S, one a beat up to 16 and then by doubling (an approximate counter)
+up to 64, so S tracks the length absorbed with no signal from tail to
+head. When the tail contracts into it the head is lone, `lh(Face, Mode, S,
+O)`, a state with no port. A lone head steps on any arrow, laying the
+tail, and regrows to S + 1 cells; with nothing stored it dies. It rides
+pipes as a single cell, `ph(Segment, Traversal, S, O, Heading)`, and only
+it throws and uses its object. Fire is the same for snakes as for
+fixtures: a dry segment next to a burning cell catches at 6 a second per
+burning neighbor and becomes `fixed(fire(snake))`. The ports of its
+partners are left pointing at the fire and let go by pair reactions of
+their own (a site reaction with `release/1` would do it at once, but site
+reactions do not run with clocks yet), so the chain splits: the part
+toward the head gains a tail and goes on, and the headless part contracts
+from its tail and burns. A step into a puddle lays a wet segment, which
+does not burn. A head next to a fire dies. The snake joins as its own
+character, `character(snake, lh(0, go, 3, none))`, spawned at the level's
+`&`.
 
 Everything that stays in place is a fixture, `fixed(K)`, and rules that
 look at any neighbor list its kinds in small helpers, so the compiler
@@ -1678,12 +1690,15 @@ tables key on whole states, so the pipe rules are written once for each
 rider. The level is one hand-made 24×19 board with 7 gems. Gems are scored
 on contact rather than carried, there is one key color, and there are no
 lives. Before the snake and the new objects it compiled to 1,569 states in
-about 20 s; with 7 object types, fire, water and the snake it compiles to
-11,440 states in about 175 s, most of it spent merging the tables of the
-runner's and the head's rules against the fixtures (`lib/rd_units.pl`).
+about 20 s; with 7 object types, fire, water and the first snake (a one-way
+chain of pointers) 11,440 states in about 175 s; with the snake as a
+polymer 9,073 states in about 155 s, most of it spent merging the tables
+of the runner's and the head's rules against the fixtures
+(`lib/rd_units.pl`).
 `tests/test_pipeline.mjs` checks each mechanism (the impulse and failure
-odds over hundreds of trials, bunching against its counts, the fire
-against the beat) and plays the level through to the last gem.
+odds over hundreds of trials, bunching against its counts, the snake's
+bonds after every tick, the chain splitting where it burns) and plays the
+level through to the last gem.
 
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On
