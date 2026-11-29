@@ -8,7 +8,7 @@
 // builds are cached in IndexedDB, keyed by a hash of every source the
 // compiler reads, so a returning visitor's world is back at once.
 import { sandbox as V } from './viewer.mjs';
-import { instantiate, decode } from '../runtime/rd_runtime.mjs';
+import { instantiate, decode, typeCodes, countType } from '../runtime/rd_runtime.mjs';
 import * as SM from './sandbox_modules.mjs';
 
 const $ = id => document.getElementById(id);
@@ -78,8 +78,9 @@ function cellsFor(world, meta) {
   if (bytes.length !== n * 8) return null;
   const codes = new BigUint64Array(bytes.buffer, 0, n);
   if (world.types === typesOf(meta)) return codes;
-  if (!meta.game || !meta.game.vm_states) return null;
-  const byTerm = new Map(meta.game.vm_states.map(([c]) => [decode(meta.cell_type, BigInt(c)), BigInt(c)]));
+  if (countType(meta.cell_type) > 1n << 20n) return null;     // (too many states to look terms up)
+  const byTerm = new Map();
+  for (const c of typeCodes(meta.cell_type)) byTerm.set(decode(meta.cell_type, c), c);
   const map = new Map();
   for (const [c, term] of Object.entries(world.legend)) { if (!byTerm.has(term)) return null; map.set(BigInt(c), byTerm.get(term)); }
   return codes.map(c => map.get(c) ?? (() => { throw new Error('a code with no term'); })());

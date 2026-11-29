@@ -410,6 +410,17 @@ export function decode(ct, code) {
   return s;
 }
 
+// Every code of a cell type (BigInt), in order of alternative and fields.
+export function* typeCodes(ct) {
+  for (let i = 0; i < ct.alts.length; i++) yield* altCodes(ct, ct.alts[i], 0, BigInt(i));
+}
+function* altCodes(ct, alt, k, code) {
+  if (k === alt.fields.length) { yield code; return; }
+  const f = alt.fields[k], shift = BigInt(ct.tag_width + f.offset);
+  if (f.sub) for (const v of typeCodes(f.sub)) yield* altCodes(ct, alt, k + 1, code | (v << shift));
+  else for (let j = 0; j < f.tuples.length; j++) yield* altCodes(ct, alt, k + 1, code | (BigInt(j) << shift));
+}
+
 // Uniform random legal state code for a cell type (BigInt), using rnd() in [0,1).
 export function countType(ct) {
   if (ct._count !== undefined) return ct._count;

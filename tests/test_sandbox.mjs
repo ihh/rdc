@@ -12,7 +12,7 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { instantiate, decode, randomState } from '../runtime/rd_runtime.mjs';
+import { instantiate, decode, randomState, typeCodes } from '../runtime/rd_runtime.mjs';
 import { ToolBox } from '../runtime/rd_tools.mjs';
 import { Game } from '../runtime/rd_game.mjs';
 import * as SM from '../viewer/sandbox_modules.mjs';
@@ -56,7 +56,7 @@ function world(b, N, seed) {
   const { sim, meta } = b, game = new Game(sim, meta, null, null);
   sim.configure(N, N); sim.seed(seed);
   const names = new Map(), codeOf = new Map();
-  for (const [c] of meta.game.vm_states) { const t = decode(meta.cell_type, BigInt(c)); names.set(BigInt(c), t); codeOf.set(t, BigInt(c)); }
+  for (const c of typeCodes(meta.cell_type)) { const t = decode(meta.cell_type, c); names.set(c, t); codeOf.set(t, c); }
   sim.grid().fill(codeOf.get('empty'));
   game.box = new ToolBox(meta, { decode, randomState }); game.seed = seed; game.start();
   assert.deepEqual(game.scriptErrors || [], [], 'begin/0 runs without errors');

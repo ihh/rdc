@@ -1,6 +1,6 @@
 :- module(rd_game, [ compile_game/3,       % +Model, +CT, -Json (null if none)
                      indicator_keys/3,     % +Model, +KeyNames, -[_{key, code, latch_ms}]
-                     state_codes/3 ]).     % +Model, +CT, -[Code-State] (the legal states)
+                     drive_states/4 ]).    % +Model, +CT, +Policy, -[State-Features] (one state per class)
 
 /** <module> The game layer: worlds, terminals, characters, display.
 
@@ -74,6 +74,7 @@ second.
 :- use_module(rd_actions).
 :- use_module(rd_pattern).
 :- use_module(rd_tools).
+:- use_module(rd_keyed).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 
@@ -116,11 +117,10 @@ game_json(Model, CT, HCs, J) :-
     ( Trs == [] -> TranspJ = null ; TranspJ = Transp ),
     one(Model, HCs, spectators, whole_board, Spec),
     ( memberchk(Spec, [whole_board, none]) -> str(Spec, SpecJ) ; rd_error(bad_spectators, Spec) ),
-    state_codes(Model, CT, SCs),
-    length(SCs, NS), ( NS =< 65536 -> true ; rd_error(game_states_over_budget, NS) ),
-    per_state(Model, M, HCs, SCs, view(_, _), Views),
-    per_state(Model, M, HCs, SCs, sight(_, _), Sights),
-    per_state(Model, M, HCs, SCs, remember(_), Remembers),
+    % (per-state tables are keyed by class: lib/rd_keyed.pl)
+    per_state(Model, CT, M, HCs, view(_, _), Views),
+    per_state(Model, CT, M, HCs, sight(_, _), Sights),
+    per_state(Model, CT, M, HCs, remember(_), Remembers),
     % world_size(W, H): the board; blank: the state of a site nothing writes
     answers(Model, HCs, world_size(_, _), WSz),
     (   WSz = [world_size(Wd, Ht)|_]
@@ -136,7 +136,7 @@ game_json(Model, CT, HCs, J) :-
     % memory, the board), found at each spawning (dynamic)
     findall(_{ name: NmS, state: SC, spawns: Pts, dynamic: Dyn, spawn_vm: SV, agents: NA, keys: CKs },
             ( member(character(Nm, St), Chs), str(Nm, NmS), code(CT, St, SC),
-              character_keys(Model, M, HCs, SCs, St, CKs),
+              character_keys(Model, CT, M, HCs, St, CKs),
               spawn_cells(Model, M, HCs, Nm, Pts, Dyn),
               ( Dyn == true, compile_script(Model, CT, [SX, SY], spawn(Nm, SX, SY), SV0) -> SV = SV0 ; SV = null ),
               ( Pts == [], Dyn == false -> rd_error(character_without_spawn, Nm) ; true ),
@@ -144,44 +144,43 @@ game_json(Model, CT, HCs, J) :-
             Characters),
     % unresponsive states
     ( memberchk(hc(remove_cursor_if_unresponsive, _, _), HCs) -> Unresp = true ; Unresp = false ),
-    per_state(Model, M, HCs, SCs, may_be_unresponsive(_), MayBe),
+    per_state(Model, CT, M, HCs, may_be_unresponsive(_), MayBe),
     % tool_for(State, Tool): the painting tools a terminal on State may use
     % (every answer); null when the game declares none (every tool for all)
     (   memberchk(hc(tool_for(_, _), _, _), HCs)
-    ->  findall([C, TNs], ( member(C-S, SCs),
-                            findall(TN, ( member(hc(tool_for(S0, T0), B0, _), HCs), copy_term(S0-T0-B0, S1-T1-B1),
-                                          \+ S1 \= S, S1 = S, run_bounded(Model, findall(T1, M:B1, Ts), tool_for), member(T1, Ts),
-                                          format(string(TN), '~q', [T1]) ), TNs0),
-                            sort(TNs0, TNs), TNs \== [] ), ToolsBy)
+    ->  findall(kc(S0, T0-B0), member(hc(tool_for(S0, T0), B0, _), HCs), TCls),
+        keyed_table(Model, CT, TCls, tools_for(Model, M, HCs), ToolsBy)
     ;   ToolsBy = null ),
-    ( Unresp == true -> responsive_states(Model, M, SCs, Responsive) ; Responsive = [] ),
+    ( Unresp == true -> responsive_states(Model, CT, M, Responsive) ; Responsive = null ),
     % agents
-    drive_json(Model, M, CT, HCs, Drive),
+    drive_json(Model, M, CT, HCs, Drive, DriveStates),
     answers(Model, HCs, reward(_, _), Rws),
     findall(MN, member(meter(MN, _), Ms), MNs),
     findall(_{ policy: PS, meter: MS }, ( member(reward(P, Me), Rws),
                                           ( memberchk(Me, MNs) -> true ; rd_error(reward_meter_undeclared, reward(P, Me)) ),
                                           str(P, PS), str(Me, MS) ), Rewards),
-    vm_states(Model, CT, VMStates),
-    J = _{ begin: Begin, begin_count: BeginCount, begin_vm: BeginVM, vm_states: VMStates, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers, drive: Drive, rewards: Rewards,
+    vm_type(CT, VMType),
+    J = _{ begin: Begin, begin_count: BeginCount, begin_vm: BeginVM, vm_type: VMType, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers, drive: Drive, drive_states: DriveStates, rewards: Rewards,
            characters: Characters, observed_meters: Observed, spectators: SpecJ,
            views: Views, sights: Sights, remember: Remembers, transparent: TranspJ,
            remove_unresponsive: Unresp, may_be_unresponsive: MayBe, responsive: Responsive, tools_by_state: ToolsBy,
            meters: Meters, show: Shows, size: Size, blank: Blank }.
 
-% The legal states, as Code-State (sorted by state).
-state_codes(Model, CT, SCs) :-
-    model_module(Model, M),
-    run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
-    findall(C-S, ( member(S, Ss), code(CT, S, C) ), SCs).
-
-% A per-state table of a display predicate whose first argument is the state:
-% for each state, the first clause's first answer: [[Code, Value], ...] for
-% two arguments, [Code, ...] for one (the states it holds for).
-per_state(Model, M, HCs, SCs, Template, Table) :-
+% A per-state table of a display predicate whose first argument is the state
+% (a keyed table, lib/rd_keyed.pl): for each class of states, the first
+% clause's first answer: its second argument for two arguments, true for one
+% (the states it holds for).
+per_state(Model, CT, M, HCs, Template, Table) :-
     functor(Template, F, A),
     findall(H-B, ( member(hc(H, B, _), HCs), functor(H, F, A) ), Cls),
-    findall(Row, ( member(C-S, SCs), first_answer(Model, M, Cls, S, Val), ( A =:= 1 -> Row = C ; Row = [C, Val] ) ), Table).
+    findall(kc(P, Rest-B), ( member(H-B, Cls), H =.. [_, P|Rest] ), KCs),
+    keyed_table(Model, CT, KCs, first_answer(Model, M, Cls), Table).
+% the tools a terminal on S may use (every answer), sorted; none: no value
+tools_for(Model, M, HCs, S, TNs) :-
+    findall(TN, ( member(hc(tool_for(S0, T0), B0, _), HCs), copy_term(S0-T0-B0, S1-T1-B1),
+                  \+ S1 \= S, S1 = S, run_bounded(Model, findall(T1, M:B1, Ts), tool_for), member(T1, Ts),
+                  format(string(TN), '~q', [T1]) ), TNs0),
+    sort(TNs0, TNs), TNs \== [].
 first_answer(Model, M, Cls, S, Val) :-
     member(H-B, Cls), copy_term(H-B, H1-B1), arg(1, H1, P), \+ S \= P, P = S,
     run_bounded(Model, findall(H1, M:B1, [H2|_]), display), !,
@@ -216,12 +215,24 @@ first_answer(Model, M, Cls, S, Val) :-
 % same clauses, as a compass (the arrows, say, all read by one clause that
 % walks), and left and right, with forward and backward if there are such
 % keys, as a keypad.
-character_keys(Model, M, HCs, SCs, St, Keys) :-
+character_keys(Model, CT, M, HCs, St, Keys) :-
     functor(St, F, Ar),
-    findall(S, ( member(_-S, SCs), functor(S, F, Ar) ), Kind),
     model_rclauses(Model, R0), length(R0, N5),
     ( model_dir_rclauses(Model, Rs) -> true ; Rs = [] ),
     model_site_clauses(Model, Sites),
+    % the kind's states: one of each class of the fields the reactions and
+    % icons read (lib/rd_keyed.pl), rather than every state; with more than
+    % 4,096 classes, the fields the reactions' patterns test (the keys are
+    % a description for the viewer's buttons)
+    findall(kc(A, Rd)-kc(A, Rp), ( ( member(rc(_, H, B, _, _), R0) ; member(RD, Rs), member(rc(_, H, B, _, _), RD)
+                                   ; member(sc(H, B, _), Sites) ), reaction_reads(H, B, A, Rd), Rp = []
+                                 ; member(hc(icon(A, I, O), B, _), HCs), Rd = I-O-B, Rp = Rd ), KCPs),
+    pairs_keys_values(KCPs, KCs0, KCs1),
+    rd_keyed:keyed_classes(CT, KCs0, CAs),
+    aggregate_all(sum(Sz), ( member(ca(AI, _, _, Sz), CAs), CT = ct(_, _, Alts), nth0(AI, Alts, alt(Sk, _, _)), functor(Sk, F, Ar) ), NK),
+    ( NK =< 4096 -> KCs = KCs0 ; KCs = KCs1 ),
+    keyed_states(Model, CT, KCs, Reps),
+    findall(S, ( member(S, Reps), functor(S, F, Ar) ), Kind0), sort(Kind0, Kind),
     model_world(Model, world(_, _, Offs, _)),
     % each clause with its direction (any: an r/5 or site reaction; an r/6
     % clause appears in its direction's list after the r/5 ones)
@@ -306,34 +317,50 @@ turn_role(T, N, Facing, Offs, R) :-
     ;   NX =:= -Y, NY =:= X -> R = right
     ;   NX =:= -X, NY =:= -Y -> R = reverse ).
 
-% The states (codes) some reaction of which has a rate reading a key: a
-% reaction clause (pair, per direction, or site) whose source unifies with
-% the state and one of whose proofs gives a rate containing '$key'(K).
-responsive_states(Model, M, SCs, Codes) :-
+% The states some reaction of which has a rate reading a key (a keyed
+% table of true): a reaction clause (pair, per direction, or site) whose
+% source unifies with the state and one of whose proofs gives a rate
+% containing '$key'(K).
+responsive_states(Model, CT, M, Table) :-
     model_rclauses(Model, R0),
     ( model_dir_rclauses(Model, Rs) -> append(Rs, R1) ; R1 = [] ),
     model_site_clauses(Model, Sites),
     findall(H-B, ( member(rc(_, H, B, _, _), R0) ; member(rc(_, H, B, _, _), R1) ; member(sc(H, B, _), Sites) ), Cls),
-    findall(C, ( member(C-S, SCs),
-                 once(( member(H-B, Cls), copy_term(H-B, H1-B1), arg(1, H1, A), \+ A \= S, A = S,
-                        functor(H1, _, Ar), ( Ar =:= 3 -> RI = 3 ; RI = 5 ),
-                        catch(run_bounded(Model, findall(Rt, ( M:B1, arg(RI, H1, Rt) ), Rts), responsive), _, fail),
-                        member(Rt1, Rts), sub_term(T, Rt1), compound(T), T = '$key'(_) )) ),
-            Codes).
+    findall(kc(A, Rd), ( member(H-B, Cls), reaction_reads(H, B, A, Rd) ), KCs),
+    keyed_table(Model, CT, KCs, reads_key(Model, M, Cls), Table).
+% what a reaction clause's rate can depend on, besides its source A: the
+% neighbour, the direction, the rate and the body (not the outputs)
+reaction_reads(r(A, _, R), B, A, R-B) :- !.
+reaction_reads(H, B, A, Nb-R-Dir-B) :- H =.. [r, A, Nb, _, _, R|Dir].
+reads_key(Model, M, Cls, S, true) :-
+    once(( member(H-B, Cls), copy_term(H-B, H1-B1), arg(1, H1, A), \+ A \= S, A = S,
+           functor(H1, _, Ar), ( Ar =:= 3 -> RI = 3 ; RI = 5 ),
+           catch(run_bounded(Model, findall(Rt, ( M:B1, arg(RI, H1, Rt) ), Rts), responsive), _, fail),
+           member(Rt1, Rts), sub_term(T, Rt1), compound(T), T = '$key'(_) )).
 
 % Per policy: the states it plays, each with its features (a list of numbers,
 % one length per policy).
-drive_json(Model, M, CT, HCs, Policies) :-
-    findall(H-B, ( member(hc(H, B, _), HCs), functor(H, drive, 3) ), DCs),
-    (   DCs == [] -> Policies = []
-    ;   run_bounded(Model, findall(S, M:cell(S), Ss0), drive), sort(Ss0, Ss),
-        findall(P-[CS, F], ( member(S, Ss), drive_of(Model, M, DCs, S, P, F), code(CT, S, CS) ), PSF),
-        findall(P, member(P-_, PSF), Ps0), sort(Ps0, Ps),
-        findall(_{ policy: PS, features: L, states: Rows },
-                ( member(P, Ps), str(P, PS), findall(R, member(P-R, PSF), Rows),
-                  findall(L1, ( member([_, F1], Rows), length(F1, L1) ), Ls0), sort(Ls0, Ls),
-                  ( Ls = [L] -> true ; rd_error(drive_features_of_different_lengths, P-Ls) ) ),
+drive_json(Model, M, CT, HCs, Policies, Table) :-
+    drive_clauses(HCs, DCs, KCs),
+    (   DCs == [] -> Policies = [], Table = null
+    ;   keyed_table(Model, CT, KCs, drive_value(Model, M, DCs), Table),
+        findall(PS-L, ( member([PS, F], Table.values), length(F, L) ), PLs0), sort(PLs0, PLs),
+        findall(PS, member(PS-_, PLs), PSs0), sort(PSs0, PSs),
+        findall(_{ policy: PS, features: L },
+                ( member(PS, PSs), findall(L1, member(PS-L1, PLs), Ls),
+                  ( Ls = [L] -> true ; rd_error(drive_features_of_different_lengths, PS-Ls) ) ),
                 Policies) ).
+drive_clauses(HCs, DCs, KCs) :-
+    findall(H-B, ( member(hc(H, B, _), HCs), functor(H, drive, 3) ), DCs),
+    findall(kc(S, P-F-B), member(drive(P, S, F)-B, DCs), KCs).
+drive_value(Model, M, DCs, S, [PS, F]) :- drive_of(Model, M, DCs, S, P, F), str(P, PS).
+% The states policy P plays: one of each class of the fields drive/3 reads
+% (lib/rd_keyed.pl), with its features
+drive_states(Model, CT, P, States) :-
+    model_module(Model, M), model_hclauses(Model, hclauses(HCs, _)),
+    drive_clauses(HCs, DCs, KCs),
+    keyed_states(Model, CT, KCs, Reps),
+    findall(S-F, ( member(S, Reps), drive_of(Model, M, DCs, S, P1, F), P1 == P ), States).
 drive_of(Model, M, DCs, S, P, F) :-
     member(H-B, DCs), copy_term(H-B, drive(P, S1, F)-B1), S1 = S,
     run_bounded(Model, findall(P-F, M:B1, [P-F|_]), drive), !,

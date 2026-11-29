@@ -12,9 +12,10 @@
 // of SWI-Prolog, through viewer/compiler/rdc_core.js), or compiled for the
 // game's own interpreter (rd_vm.mjs). No DOM: the viewer feeds it key events
 // and draws it.
+import { Keyed } from './rd_keyed.mjs';
 import { detLog, detExp, detNormal } from './rd_detmath.mjs';
 import { prepareCases, matches } from './rd_tools.mjs';
-import { runScript, queryScript, statesTable, termText, sameEffects, Unsupported } from './rd_vm.mjs';
+import { runScript, queryScript, vmTypeTable, termText, sameEffects, Unsupported } from './rd_vm.mjs';
 // A script's budget, in the interpreter's steps (Prolog's inference limits
 // match, lib/rd_play.pl): begin/0 builds the level (the keys generator takes
 // up to 2.1 million), every other script runs while the game plays. At about
@@ -26,6 +27,7 @@ export const TICKS = 60;              // game ticks per second of real time
 // a time in ms as game ticks ("inf": never; a time above 0 is at least a tick)
 const msTicks = ms => ms === 'inf' ? Infinity : ms > 0 ? Math.max(1, Math.round(ms * TICKS / 1000)) : 0;
 
+export { Keyed };
 export class Game {
   constructor(sim, meta, box, play = null) {
     const g = meta.game;
@@ -33,14 +35,14 @@ export class Game {
     this.dt = 1 / TICKS;                          // simulated time per tick: a rate of 1 is once a second
     this.hex = (meta.world.shear || 0) === 2;     // hex worlds: axial coordinates, sheared wrap
     // display by the state under a cursor: view radius, sight radius, memory
-    this.viewBy = new Map(g.views.map(([c, r]) => [BigInt(c), r]));
-    this.sightBy = new Map(g.sights.map(([c, r]) => [BigInt(c), r]));
-    this.rememberBy = new Set(g.remember.map(BigInt));
+    this.viewBy = new Keyed(g.views);
+    this.sightBy = new Keyed(g.sights);
+    this.rememberBy = new Keyed(g.remember);
     // tool_for/2: state -> the painting tools a terminal on it may use (null: all)
-    this.toolsBy = g.tools_by_state ? new Map(g.tools_by_state.map(([c, ts]) => [BigInt(c), ts])) : null;
+    this.toolsBy = g.tools_by_state ? new Keyed(g.tools_by_state) : null;
     this.transparent = g.transparent && prepareCases(g.transparent);
-    this.responsive = new Set(g.responsive.map(BigInt));
-    this.mayBe = new Set(g.may_be_unresponsive.map(BigInt));
+    this.responsive = new Keyed(g.responsive);
+    this.mayBe = new Keyed(g.may_be_unresponsive);
     // key and idle indicators in rates: per key, its code, mask bits and
     // latch time in ticks (meta.indicators.info, in the kernel's key order)
     this.ind = meta.indicators && meta.indicators.info
@@ -48,7 +50,7 @@ export class Game {
                                                delay: msTicks(x.delay_ms ?? 0), repeat: msTicks(x.repeat_ms ?? 0) }))
       : [];
     this.slots = meta.cursors ? meta.cursors.slots : 32;
-    this.vmStates = statesTable(g.vm_states);           // (the interpreter reads cells as terms)
+    this.vmStates = vmTypeTable(g.vm_type);             // (the interpreter reads cells as terms)
     this.meterSpecs = g.meters.map(m => ({ ...m, cases: m.cases && prepareCases(m.cases) }));
     // happen/3 clauses with the same owner share one clock (the first
     // clause's shape, mean one over their total rate); owners in clause
@@ -267,7 +269,7 @@ export class Game {
     return {
       self, W, H: this.sim.h,
       cell: (x, y) => g[this.siteAt(x, y)],
-      codeTerm: c => st ? st.codeTerm(c) : null, termCode: t => st ? st.termCode(t) : null, states: st ? st.list : null,
+      codeTerm: c => st ? st.codeTerm(c) : null, termCode: t => st ? st.termCode(t) : null, matcher: st ? st.matcher : null,
       locate: id => this.locate(id),
       removed: id => { const t = this.byId.get(id); return !!(t && t.removed); },
       cursorAt: (x, y) => this.sim.cursorAtSite(this.siteAt(x, y)),
@@ -303,10 +305,11 @@ export class Game {
     globalThis.rdRecall = key => { const m = this.memOf(this.curSelf); return (m && m.get(key)) ?? ''; };
     globalThis.rdTerminals = () => this.terminals.map(t => t.id);
     globalThis.rdRandom = (l, h) => num(this.randomBetween(Number(l), Number(h)));
-    globalThis.rdRoute = (x0, y0, x1, y1, codes) => this.route(x0, y0, x1, y1, new Set(codes.map(String))) ?? 'none';
+    globalThis.rdRoute = (x0, y0, x1, y1, codes) => this.route(x0, y0, x1, y1, new Set(codes.map(BigInt))) ?? 'none';
     globalThis.rdCheckNative = () => !!this.checkFast;
     globalThis.rdSize = () => [this.sim.w, this.sim.h];
     globalThis.rdCount = cs => this.countOf(new Set(cs.map(BigInt)));
+    globalThis.rdCountPattern = text => this.countOf(this.vmStates.matchText(String(text)));
   }
   // A script's effects, in order, all or none: none if a stock meter would
   // go below its minimum, or a cursor would be placed on another's cell.
@@ -440,7 +443,7 @@ export class Game {
       const next = [];
       for (const c of layer) for (const [dx, dy] of offs) {
         const [nx, ny] = wrap(c % W + dx, Math.floor(c / W) + dy), n = ny * W + nx;
-        if (dist[n] < 0 && (n === s || free.has(String(g[n])))) { dist[n] = k; next.push(n); }
+        if (dist[n] < 0 && (n === s || free.has(g[n]))) { dist[n] = k; next.push(n); }
       }
       layer = next;
     }

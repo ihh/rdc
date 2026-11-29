@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { instantiate, decode, randomState } from '../runtime/rd_runtime.mjs';
 import { ToolBox } from '../runtime/rd_tools.mjs';
-import { Game } from '../runtime/rd_game.mjs';
+import { Game, Keyed } from '../runtime/rd_game.mjs';
 import { appearance } from '../runtime/rd_appearance.mjs';
 import { createRequire } from 'node:module';
 
@@ -48,7 +48,7 @@ const holdUntil = (game, id, key, cond) => {
   game.keyUp(key, id); game.tick();
   return cond();
 };
-const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir, memoryDir, routeDir] = process.argv.slice(2);
+const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir, memoryDir, routeDir, wideDir] = process.argv.slice(2);
 // each character's keys (the viewer's buttons): those its kind's rules read,
 // each with its direction (the one it moves the character in, else the one
 // it acts in), whether it moves it, and the rules reading it. gems' explorer
@@ -519,7 +519,7 @@ const R = 'ArrowRight', U = 'ArrowUp';
   const me = joined(game, 'walker'), at = () => [me.site % N, Math.floor(me.site / N)];
   // open ground: the path hugs the straight line (each cell within a cell of it)
   // (the board is a torus: the ends chosen so that no way round the edge is shorter)
-  const ds = game.route(2, 2, 9, 11, new Set([String(sim.grid()[0])]));   // (cell (0, 0) is floor)
+  const ds = game.route(2, 2, 9, 11, new Set([sim.grid()[0]]));   // (cell (0, 0) is floor)
   let x = 2, y = 2, worst = 0;
   for (const d of ds) { const [dx, dy] = sim.meta.world.neighbours[d]; x += dx; y += dy; worst = Math.max(worst, Math.abs(7 * (y - 2) - 9 * (x - 2)) / Math.hypot(7, 9)); }
   assert.deepEqual([x, y, ds.length], [9, 11, 16], 'a shortest path, end to end');
@@ -576,7 +576,9 @@ const R = 'ArrowRight', U = 'ArrowUp';
   assert.equal(r.status, 0, r.stderr);
   const meta = JSON.parse(fs.readFileSync(`${tmp}/m/model.json`));
   assert.deepEqual(meta.game.rewards, [{ policy: 'seeker', meter: 'score' }]);
-  assert.equal(meta.game.drive[0].policy, 'seeker'); assert.equal(meta.game.drive[0].states.length, 2);
+  assert.equal(meta.game.drive[0].policy, 'seeker');
+  { const ds = new Keyed(meta.game.drive_states), pc = [0n, 1n, 2n, 3n, 4n, 5n, 6n, 7n].filter(c => { try { return decode(meta.cell_type, c).startsWith('p('); } catch { return false; } });
+    assert.deepEqual(pc.map(c => ds.get(c)?.[0]), ['seeker', 'seeker'], 'drive/3: both players play the seeker (one class: drive/3 reads no field)'); }
   assert.deepEqual(meta.game.characters.map(c => [c.name, c.spawns]), [['one', [[2, 2]]], ['two', [[8, 8]]]]);
   rdc.play.load('models/test/duo.pl');
   const run = async (script, replay) => {
@@ -679,6 +681,27 @@ for (const dir of [pusherDir, gemsDir, memoryDir, routeDir]) {
     console.log(`robust (${label}): ${whats.length} scripts failed and were recorded, ${ms.toFixed(0)} ms`);
   }
   fs.rmSync(tmp, { recursive: true });
+}
+
+// a game with 262,147 states (models/test/wide_game.pl): the per-state tables
+// are keyed by the fields they read (view/2 none, sight/2 the coin count),
+// and the interpreter decodes cells as it meets them: count_type/2 over a
+// pattern on a wide state, in the interpreter and checked against Prolog
+if (wideDir) {
+  const { sim, game, meta, N } = await setup(wideDir, 1);
+  assert.ok(meta.states > 65536, `more states than a table of them would hold (${meta.states})`);
+  assert.equal(meta.game.views.values.length, 1, 'view/2 keyed on the alternative alone');
+  assert.equal(meta.game.sights.values.length, 256, 'sight/2 keyed on the coin count');
+  const me = joined(game, 'player');
+  const t0 = decode(meta.cell_type, sim.grid()[me.site]);
+  assert.equal(t0, 'p(0,0,0)', 'the player spawned');
+  holdUntil(game, me.id, R, () => game.over);
+  for (let k = 0; k < 60 && !game.over; k++) game.tick();
+  assert.ok(game.over && game.over.message === 'Three coins', `the player collected three coins (${game.over && game.over.message})`);
+  const t1 = decode(meta.cell_type, sim.grid()[me.site]);
+  assert.match(t1, /^p\(0,3,\d+\)$/, `the player's state counts the coins (${t1})`);
+  assert.equal(game.viewOf(me.id), 3, 'its view radius');
+  console.log(`wide game: ${meta.states.toLocaleString()} states; three coins collected, ending as ${t1}; view 3, sight tables of ${meta.game.sights.values.length} entries`);
 }
 
 const failed = games.flatMap(g => g.scriptErrors || []);

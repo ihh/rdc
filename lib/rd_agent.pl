@@ -44,7 +44,9 @@ interval). Agents are shared between worlds whose signatures agree.
 */
 
 :- use_module(rd_load).
-:- use_module(rd_game, [state_codes/3]).
+:- use_module(rd_type, [encode/3]).
+:- use_module(rd_game, [drive_states/4]).
+:- use_module(rd_keyed, [keyed_value/3]).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 
@@ -67,8 +69,9 @@ policy_json(Model, CT, Game, PMs, P-Layers, J) :-
     (   member(D, Game.drive), get_dict(policy, D, PS) -> get_dict(features, D, NF)
     ;   rd_error(policy_plays_no_state, P-'no drive/3 answer names it') ),
     % the view: one radius among the view/2 answers for the states it plays
-    findall(R, ( member(V, Game.views), V = [C, R], member(D1, Game.drive), get_dict(policy, D1, PS),
-                 member([C, _], D1.states) ), Rs0), sort(Rs0, Rs),
+    % (one state of each class of drive/3: rd_game drive_states/4)
+    drive_states(Model, CT, P, PStates),
+    findall(R, ( member(S-_, PStates), encode(CT, S, C), keyed_value(Game.views, C, R) ), Rs0), sort(Rs0, Rs),
     (   Rs = [Rad] -> true
     ;   Rs == [] -> rd_error(policy_without_a_view, P-'agents see the view of view/2')
     ;   rd_error(policy_view_ambiguous, P-Rs) ),
@@ -118,8 +121,7 @@ policy_json(Model, CT, Game, PMs, P-Layers, J) :-
 key_prior(Model, CT, PS, Game, Ks, Prior) :-
     model_module(Model, M),
     member(D, Game.drive), get_dict(policy, D, PS), !,
-    findall(C, member([C, _], D.states), Codes),
-    state_codes(Model, CT, SCs0),
+    atom_string(PA, PS), drive_states(Model, CT, PA, PStates),
     % the clauses for each direction (r/6 models: a list per direction, each
     % with the r/5 clauses), tagged by direction
     (   model_dir_rclauses(Model, Rs)
@@ -127,7 +129,7 @@ key_prior(Model, CT, PS, Game, Ks, Prior) :-
     ;   model_rclauses(Model, R0), findall(H-B-all, member(rc(_, H, B, _, _), R0), Cls) ),
     % each answer as Outcome-Rate, the outcome (neighbour, new states,
     % direction) matching key answers with idle ones
-    findall(O-Rt, ( member(C, Codes), member(C-S, SCs0), member(H-B-Dd, Cls), copy_term(H-B, H1-B1),
+    findall(O-Rt, ( member(S-_, PStates), member(H-B-Dd, Cls), copy_term(H-B, H1-B1),
                     arg(1, H1, A), \+ A \= S, A = S,
                     catch(run_bounded(Model, findall(O0-Rt0, ( M:B1, H1 =.. [_, _, Bn, Cn, Dn, Rt0|Dir],
                                                              O0 = o(S, Bn, Cn, Dn, Dd-Dir) ), Ans), prior), _, Ans = []),

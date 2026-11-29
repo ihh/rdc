@@ -19,6 +19,7 @@ init(Cell, Weight).   Weights for random initial states (finite, ground answers)
 :- use_module(rd_type).
 :- use_module(rd_analyze).
 :- use_module(rd_tools).
+:- use_module(rd_keyed).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 
@@ -75,7 +76,9 @@ compile_init(Model, CT, Init) :-
 %   colour; otherwise black or white, whichever contrasts with color/2),
 %   scale(S) (of the cell), at(DX, DY) (offset in cells), turn(Degrees)
 %   (clockwise), face(Dir) (turned from facing up to face direction Dir).
-%   Json: { images: [Src, ...], states: [[Code, [Draw, ...]], ...] }.
+%   Json: { images: [Src, ...], table: Keyed } with Keyed a table keyed by
+%   class (lib/rd_keyed.pl: the fields the icon clauses read) whose values
+%   are each state's draws, [Draw, ...].
 compile_icons(Model, CT, Json) :-
     model_hclauses(Model, hclauses(HCs, _)),
     forall(( member(hc(H0, _, L0), HCs), functor(H0, icon, 2) ),
@@ -83,15 +86,16 @@ compile_icons(Model, CT, Json) :-
     findall(H-B-L, ( member(hc(H,B,L), HCs), functor(H, icon, 3) ), ICs),
     (   ICs == [] -> Json = null
     ;   model_module(Model, M),
-        run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
-        findall(S-Ds, ( member(S, Ss),
-                        findall(I-O-L, ( member(H-B-L, ICs), copy_term(H-B, icon(S1, I, O)-B1), \+ S1 \= S, S1 = S,
-                                         run_bounded(Model, findall(I-O, M:B1, IOs), icon/3), member(I-O, IOs) ), Ds),
-                        Ds \== [] ), SDs),
-        findall(Src, ( member(_-Ds, SDs), member(I-_-L, Ds), icon_src(I, L, Src) ), Srcs0), list_to_set(Srcs0, Images),
-        findall([Code, Draws], ( member(S-Ds, SDs), encode(CT, S, C), format(string(Code), '~w', [C]),
-                                 findall(D, ( member(I-O-L, Ds), icon_draw(Images, I, O, L, D) ), Draws) ), States),
-        Json = _{ images: Images, states: States } ).
+        findall(kc(S, I-O-B), member(icon(S, I, O)-B-_, ICs), KCs),
+        keyed_table(Model, CT, KCs, icon_answers(Model, M, ICs), T0),
+        findall(Src, ( member(Ds, T0.values), Ds \== null, member(I-_-L, Ds), icon_src(I, L, Src) ), Srcs0), list_to_set(Srcs0, Images),
+        maplist([Ds, Js]>>( Ds == null -> Js = null ; findall(D, ( member(I-O-L, Ds), icon_draw(Images, I, O, L, D) ), Js) ), T0.values, Vs),
+        Json = _{ images: Images, table: T0.put(values, Vs) } ).
+% a state's icons: every clause's answers, in order (none: no value)
+icon_answers(Model, M, ICs, S, Ds) :-
+    findall(I-O-L, ( member(H-B-L, ICs), copy_term(H-B, icon(S1, I, O)-B1), \+ S1 \= S, S1 = S,
+                     run_bounded(Model, findall(I-O, M:B1, IOs), icon/3), member(I-O, IOs) ), Ds),
+    Ds \== [].
 
 icon_draw(Images, I, O, L, D) :-
     icon_src(I, L, Src), nth0(K, Images, Src),

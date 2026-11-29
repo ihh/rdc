@@ -12,11 +12,11 @@
 //
 // env: self (a terminal id or null), W, H, cell(x, y) -> BigInt code,
 // codeTerm(code) -> term or null, termCode(term) -> code string or null,
-// states: [[BigInt code, term]], locate(id) -> [x, y] | null, removed(id),
+// matcher(patterns, trail) -> {has(code)}, locate(id) -> [x, y] | null, removed(id),
 // cursorAt(x, y) -> id | -1, meter(id, name) -> number | undefined,
 // terminals() -> [ids], recall(key) -> JSON text | undefined,
-// random(lo, hi) -> integer, route(x0, y0, x1, y1, Set of code strings) ->
-// [dirs] | null, count(Set of BigInt codes) -> number.
+// random(lo, hi) -> integer, route(x0, y0, x1, y1, {has(code)}) ->
+// [dirs] | null, count({has(code)}) -> number.
 //
 // Terms: Var (bound through .ref), integers as JS numbers, floats as Flt,
 // atoms as strings ([] is '[]'), compounds as Str(name, args); lists are
@@ -328,16 +328,14 @@ class Machine {
   constructor(prog, env) {
     this.prog = prog; this.env = env; this.tr = new Trail(); this.out = []; this.steps = 0; this.maxSteps = env.maxSteps || MAX_STEPS;
     this.preds = prog.preds || {};
-    this.states = env.states;
   }
   termOf(code) { const t = this.env.codeTerm(code); if (t === null || t === undefined) unsupported('a cell state the table does not know'); return t; }
   codeOf(t) { if (!ground(t)) return null; return this.env.termCode(t); }
   // the codes of the states a pattern matches (route/6: or a list of patterns)
   codesOf(p, lists = true) {
-    const ps = (lists ? toArray(p) : null) ?? [p], out = new Set();
-    if (!this.states) unsupported('no states table');
-    for (const pat of ps) for (const [code, term] of this.states) if (unifiable(pat, term, this.tr)) out.add(code);
-    return out;
+    const ps = (lists ? toArray(p) : null) ?? [p];
+    if (!this.env.matcher) unsupported('no cell type');
+    return this.env.matcher(ps, this.tr);
   }
   own(t) {
     t = deref(t);
@@ -744,7 +742,7 @@ class Machine {
       case 'route/6': {
         const [x0, y0, x1, y1] = [0, 1, 2, 3].map(i => D(a[i]));
         if (![x0, y0, x1, y1].every(isInt)) return false;
-        const ds = env.route(x0, y0, x1, y1, new Set([...this.codesOf(a[4])].map(String)));
+        const ds = env.route(x0, y0, x1, y1, this.codesOf(a[4]));
         return !!ds && u(a[5], list(ds));
       }
       case 'random_between/3': {
@@ -825,10 +823,71 @@ export function termText(j) {
   if (j.c === '-' && j.x.length === 2) return `${termText(j.x[0])}-${termText(j.x[1])}`;
   return `${termText({ a: j.c })}(${j.x.map(termText).join(',')})`;
 }
-// the states table: code -> term and a term's key -> code
-export function statesTable(states) {
-  if (!states) return null;
-  const byCode = new Map(), byKey = new Map(), list = [];
-  for (const [c, j] of states) { const code = BigInt(c), t = termFromJSON(j); byCode.set(code, t); byKey.set(JSON.stringify(j), c); list.push([code, t]); }
-  return { codeTerm: code => byCode.get(code) ?? null, termCode: t => byKey.get(JSON.stringify(termJSON(t))) ?? null, list };
+// The cell type (vm_type, lib/rd_pattern.pl): code -> term and term -> code,
+// decoded and encoded as they are met (each cached), so a model with many
+// states needs no table of them; and the codes a pattern matches, as a set
+// that tests each code it is asked about.
+export function vmTypeTable(vt) {
+  if (!vt) return null;
+  const byCode = new Map(), byKey = new Map();
+  const decodeIn = (t, code) => {
+    const tagW = BigInt(t.tag_width), alt = t.alts[Number(code & ((1n << tagW) - 1n))];
+    if (!alt || !alt.skel) return null;
+    const vars = [], term = build(alt.skel, vars);
+    for (const f of alt.fields) {
+      const v = code >> (tagW + BigInt(f.offset));
+      if (f.sub) {
+        const x = decodeIn(f.sub, v); if (x === null) return null;
+        (vars[f.holes[0]] ??= new Var()).ref = x;
+      } else {
+        const tup = f.tuples[Number(v & ((1n << BigInt(f.width)) - 1n))]; if (!tup) return null;
+        f.holes.forEach((h, k) => { (vars[h] ??= new Var()).ref = build(tup[k], []); });
+      }
+    }
+    return term;
+  };
+  const encodeIn = (t, term, off) => {
+    const tagW = BigInt(t.tag_width), tr = new Trail();
+    for (let i = 0; i < t.alts.length; i++) {
+      const alt = t.alts[i]; if (!alt.skel) continue;
+      const vars = [], m = tr.mark;
+      if (!unify(build(alt.skel, vars), term, tr)) { tr.undo(m); continue; }
+      let code = BigInt(i) << off, ok = true;
+      for (const f of alt.fields) {
+        const at = off + tagW + BigInt(f.offset);
+        if (f.sub) { const c = encodeIn(f.sub, vars[f.holes[0]] ?? new Var(), at); if (c === null) { ok = false; break; } code |= c; }
+        else {
+          const key = JSON.stringify(f.holes.map(h => termJSON(vars[h])));
+          const j = f.tuples.findIndex(tp => tp && JSON.stringify(tp) === key);
+          if (j < 0) { ok = false; break; }
+          code |= BigInt(j) << at;
+        }
+      }
+      tr.undo(m);
+      if (ok) return code;
+    }
+    return null;
+  };
+  const codeTerm = code => {
+    code = BigInt(code);
+    if (!byCode.has(code)) byCode.set(code, decodeIn(vt, code));
+    return byCode.get(code);
+  };
+  const termCode = t => {
+    const key = JSON.stringify(termJSON(t));
+    if (!byKey.has(key)) { let c = null; try { c = encodeIn(vt, deref(t), 0n); } catch (e) { if (!(e instanceof Unsupported)) throw e; } byKey.set(key, c === null ? null : String(c)); }
+    return byKey.get(key);
+  };
+  // the codes some pattern of pats matches: has(code), cached per code
+  const matcher = (pats, tr) => {
+    const seen = new Map();
+    return { has: code => {
+      code = BigInt(code);
+      if (!seen.has(code)) { const t = codeTerm(code); seen.set(code, t !== null && pats.some(p => unifiable(p, t, tr))); }
+      return seen.get(code);
+    } };
+  };
+  // the same for a pattern sent as a JSON term (count_type/2 run in Prolog)
+  const matchText = text => matcher([build(JSON.parse(text), [])], new Trail());
+  return { codeTerm, termCode, matcher, matchText };
 }

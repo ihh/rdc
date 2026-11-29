@@ -1,6 +1,7 @@
 :- module(rd_site, [ site_tables/3,      % +Model, +CT, -Site (none if no site reactions)
                      site_class_of/4,    % +Site, +CT, +Code, -Class (0: none)
-                     site_outcome/4      % +Site, +Word, +OldCode, -NewCode
+                     site_outcome/4,     % +Site, +Word, +OldCode, -NewCode
+                     holes_decode/7      % +CT, +Code, +KnownMask, +Offset, -Term, +Holes0, -Holes
                    ]).
 
 /** <module> Site reactions: one cell changes, at a rate set by its neighbours.

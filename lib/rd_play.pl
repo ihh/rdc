@@ -22,7 +22,7 @@ it fails, none. A script acts only for its own terminal.
 
 While a script runs, read/3, count_type/2, locate/3, removed/1, cursor_at/3
 and measure/3 reach the board, the cursors and the meters through functions
-the game sets on globalThis (rdCell, rdSites, rdCells, rdCount, rdLocate,
+the game sets on globalThis (rdCell, rdSites, rdCells, rdCount, rdCountPattern, rdLocate,
 rdRemoved, rdCursorAt, rdMeasure). Outside a script (when a reaction is
 tabulated, at compile time) they raise game_read_outside_a_trigger.
 */
@@ -31,6 +31,7 @@ tabulated, at compile time) they raise game_read_outside_a_trigger.
 :- use_module(rd_type).
 :- use_module(rd_seed).
 :- use_module(rd_route).
+:- use_module(rd_pattern, []).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(http/json)).
@@ -192,10 +193,15 @@ own_read(T) :- b_getval(rd_self, S),
     (   S == none -> integer(T)
     ;   integer(S), T == S -> true
     ;   rd_error(not_its_own_terminal, T-'a script reads only its terminal (self/1)') ).
-% count_type(Pattern, N): the states matching Pattern (found once per pattern),
-% counted on the board by the game
+% count_type(Pattern, N): the cells whose states match Pattern, counted by
+% the game, which matches each state it meets against the pattern (sent as
+% a term), so no list of the matching states is made
 board_count(P, N) :-
-    pattern_codes(P, Cs), call(':='(N0, rdCount(Cs))), N = N0.
+    term_variables(P, Vs),
+    (   rd_pattern:term_vm(Vs, P, J)
+    ->  atom_json_dict(TA, J, [width(0)]), atom_string(TA, Text), call(':='(N0, rdCountPattern(Text)))
+    ;   pattern_codes(P, Cs), call(':='(N0, rdCount(Cs))) ),
+    N = N0.
 % recall(Key, Value): the script's memory (its terminal's, or the world's);
 % fails for a key never stored
 board_recall(K, V) :-
@@ -232,7 +238,8 @@ pattern_codes(P, Cs) :-
     copy_term(P, K), numbervars(K, 0, _),
     (   pattern_codes_cache(K, Cs) -> true
     ;   nb_getval(rd_play, play(M, CT, _, _)),
-        findall(CS, ( M:cell(S), \+ S \= P, encode(CT, S, C), number_string(C, CS) ), Cs0),
+        % (the pattern bound first: cell/1 enumerates only the states that match)
+        findall(CS, ( copy_term(P, S), M:cell(S), encode(CT, S, C), number_string(C, CS) ), Cs0),
         sort(Cs0, Cs), assertz(pattern_codes_cache(K, Cs)) ).
 :- else.
 board_read(_, _, _) :- rd_error(game_read_outside_a_trigger, read/3).

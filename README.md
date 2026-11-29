@@ -1376,7 +1376,21 @@ order of terms, the list predicates (SWI-Prolog's own definitions,
 effects. A helper is taken as its clauses, in clause order (while the game
 plays, Prolog runs scripts in a module where nothing is tabled, so it gives
 the same order). Cells are read as terms
-through a table of the model's states. Every script of the bundled games
+through the cell type (`vm_type` in the game's JSON): the interpreter
+decodes a code when it meets it and encodes a term when it writes one, and
+`count_type/2` and `route/6` test each state they meet against the pattern,
+so a game needs no table of its states. The per-state tables (`view/2`,
+`sight/2`, `remember/1`, `tool_for/2`, `may_be_unresponsive/1`, `icon/3`,
+`drive/3`, and the states whose rates read a key) are keyed by class, as
+site reactions are (`lib/rd_keyed.pl`, `runtime/rd_keyed.mjs`): a state's
+alternative and the fields the clauses read. `color/2` was already keyed
+this way, per clause. A character's keys and a policy's key prior are
+worked out on one state of each class, so the game layer never
+enumerates every state (models with bonds still do, for the bitmap of legal
+codes their fix-ups check).
+`models/test/wide_game.pl` has 262,147 states, its player counting coins
+and steps up to 255 each; `view/2` keys on nothing and `sight/2` on the coin
+count (256 entries). Every script of the bundled games
 compiles, level generators included, so these games play without Prolog,
 and agent training runs them in rollout workers. A script that uses
 anything else runs in Prolog, and a run the interpreter cannot finish the
@@ -1384,7 +1398,7 @@ way SWI-Prolog would (an integer beyond 2^53, an error) falls back to
 Prolog. That includes a cyclic term (`X = f(X)`), which the interpreter
 never walks: a walk over a term stops after four million nodes.
 `tests/test_game.mjs` runs both on every script and checks the effects and
-the random numbers drawn (988 runs, none falling back), and
+the random numbers drawn (1,001 runs, none falling back), and
 `node tools/vm_diff.mjs MODEL.pl` does the same for any model.
 
 No script can stop the game. Each run has a budget: 5 million steps of the
@@ -1588,8 +1602,9 @@ codes. The level is one hand-made 24×19 board with 7 gems. Gems are scored
 on contact rather than carried, there is one key color, and there are no
 lives. With 2 slots and 5 object types it compiles to 1,569 states in about
 20 s; 3 slots and 8 object types give 29,331 states in 143 s. The
-original's 16 types with 3 slots would exceed the game layer's 65,536-state
-limit. `tests/test_pipeline.mjs` checks each mechanism and plays the level
+original's 16 types with 3 slots would give over 65,536 states, which the
+game layer no longer caps, though compile time grows with the reactions'
+tables. `tests/test_pipeline.mjs` checks each mechanism and plays the level
 through to the last gem.
 
 With `view/2` the camera follows the cursor, easing toward it as it moves.

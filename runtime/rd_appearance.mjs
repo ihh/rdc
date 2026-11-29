@@ -6,13 +6,15 @@
 // face up). The agents' atlases (runtime/rd_env.mjs, runtime/rd_atlas.mjs)
 // draw from this, so that an agent sees what a player sees.
 
+import { Keyed } from './rd_keyed.mjs';
+
 export function appearance(meta) {
   const cols = meta.colors.map(c => ({ MA: BigInt(c.ma), VA: BigInt(c.va), table: new Map(c.rows),
     ks: c.keys.map(k => ({ off: BigInt(k.off), mask: (1n << BigInt(k.width)) - 1n, radix: k.radix, stride: k.stride })) }));
-  const ic = meta.icons || { images: [], states: [] }, hex = (meta.world.shear || 0) === 2;
+  const ic = meta.icons || { images: [], table: null }, hex = (meta.world.shear || 0) === 2;
   const screenVec = (dq, dr) => hex ? [dq + dr / 2, dr * Math.sqrt(3) / 2] : [dq, dr];
   const faceAngle = d => { const [sx, sy] = screenVec(...meta.world.neighbours[d]); return Math.atan2(sy, sx) + Math.PI / 2; };
-  const table = new Map(ic.states.map(([c, ds]) => [BigInt(c), ds]));
+  const table = new Keyed(ic.table);                 // (keyed by class: lib/rd_keyed.pl)
   const rgbOf = code => {
     for (const c of cols) {
       if ((code & c.MA) !== c.VA) continue;
@@ -44,7 +46,7 @@ export function appearance(meta) {
   // some clause leaves the colour to the background
   const tints = ic.images.map((_, k) => {
     const set = new Set();
-    for (const [, ds] of ic.states) for (const d of ds) if (d.image === k) { if (d.color) set.add(d.color); else { set.add('#000000'); set.add('#ffffff'); } }
+    for (const ds of table.values()) for (const d of ds) if (d.image === k) { if (d.color) set.add(d.color); else { set.add('#000000'); set.add('#ffffff'); } }
     return [...set];
   });
   const icons = ic.images.map(src => ({ src }));

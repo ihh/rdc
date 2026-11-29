@@ -1,5 +1,5 @@
 :- module(rd_pattern, [ compile_script/5,      % +Model, +CT, +HeadArgs, +Body, -Prog (fails: run in Prolog)
-                        vm_states/3 ]).        % +Model, +CT, -States (null when too many)
+                        vm_type/2 ]).          % +CT, -Json (the cell type, for reading and writing terms)
 
 /** <module> The script compiler: scripts as programs for the game's interpreter.
 
@@ -27,9 +27,10 @@ declines the whole script.
 Programs are JSON. Terms: {v: I} (a variable of the clause), {n: Int},
 {f: Float}, {a: Atom} ([] is {a: "[]"}), {c: Name, x: [Args]}. A program is
 {nv, head: [Terms], body: Term, preds: {"name/arity": [Clause]}}, a clause
-{nv, head: [Terms], body: Term}. The states of the model's cells, as terms
-(vm_states/3), let the interpreter read a cell as a term and write a term as
-a cell.
+{nv, head: [Terms], body: Term}. The cell type, with its skeletons and field values as
+terms (vm_type/2), lets the interpreter read a cell as a term and write a
+term as a cell, decoding each code when it meets it, so a model with many
+states needs no table of them.
 */
 
 :- use_module(rd_load).
@@ -157,14 +158,23 @@ prelude_clauses(F, A, Cs) :-
 
 %% The states of the cells -------------------------------------------------
 
-%!  vm_states(+Model, +CT, -States) is det.
-%   [[Code, Term], ...] for every legal state (codes as decimal strings), or
-%   null when there are more than 65,536 (the interpreter then cannot read
-%   or write cells, and a run that does falls back to Prolog).
-vm_states(Model, CT, States) :-
-    model_module(Model, M),
-    run_bounded(Model, findall(S, M:cell(S), Ss0), enumerate(cell/1)), sort(Ss0, Ss),
-    length(Ss, N),
-    (   N =< 65536
-    ->  findall([CS, J], ( member(S, Ss), encode(CT, S, C), format(string(CS), '~w', [C]), term_vm([], S, J) ), States)
-    ;   States = null ).
+%!  vm_type(+CT, -Json) is det.
+%   The cell type for the interpreter: _{tag_width, alts}, each alternative
+%   _{skel, fields} with the skeleton as a term whose variables ({v: I})
+%   are the holes of its fields in order, and each field _{offset, holes, sub}
+%   (its own type) or _{offset, holes, width, tuples} (each tuple a list of
+%   terms, its index the field's code). A term that is not a legal value of
+%   the type (a float, a string) is left as null.
+vm_type(ct(_, TagW, Alts), _{ tag_width: TagW, alts: AJ }) :-
+    maplist(vm_alt, Alts, AJ).
+vm_alt(Alt, _{ skel: SJ, fields: FJ }) :-
+    copy_term(Alt, alt(S, Fs, _)),
+    foldl([fld(Hs, _, _), V0, V1]>>append(V0, Hs, V1), Fs, [], Vs),    % (no findall: it would copy the holes)
+    ( term_vm(Vs, S, SJ) -> true ; SJ = null ),
+    foldl(vm_field, Fs, FJ, 0, _).
+vm_field(fld(Hs, Off, FT), J, N0, N) :-
+    length(Hs, L), N is N0 + L, numlist(N0, N, Is0), append(Is, [_], Is0),
+    (   FT = sub(CT) -> vm_type(CT, Sub), J = _{ offset: Off, holes: Is, sub: Sub }
+    ;   FT = joint(W, Ts),
+        findall(TJ, ( member(T, Ts), ( maplist(term_vm([]), T, TJ) -> true ; TJ = null ) ), TsJ),
+        J = _{ offset: Off, holes: Is, width: W, tuples: TsJ } ).

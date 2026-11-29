@@ -17,6 +17,7 @@
 // (those terminal scripts read with measure/3, then the count meters) scaled
 // by its range; 1 if a message is waiting; the drive/3 features. The keys are
 // those rates read (key/2), in the kernel's order.
+import { Keyed } from './rd_keyed.mjs';
 import { Game, TICKS } from './rd_game.mjs';
 import { appearance } from './rd_appearance.mjs';
 
@@ -29,8 +30,7 @@ export class Env {
     this.keys = g.keys.map(k => ({ key: k.key, code: k.code }));
     const obs = g.observed_meters.filter(m => g.meters.some(x => x.name === m));
     this.observed = [...obs, ...g.meters.filter(m => m.kind === 'count' && !obs.includes(m.name)).map(m => m.name)];
-    this.policyOf = new Map();          // state code -> [policy, features]
-    for (const p of g.drive || []) for (const [c, f] of p.states) this.policyOf.set(BigInt(c), [p.policy, f]);
+    this.policyOf = new Keyed(g.drive_states);   // state code -> [policy, features] (keyed by class)
     this.featureLen = new Map((g.drive || []).map(p => [p.policy, p.features]));
     this.rewardOf = new Map((g.rewards || []).map(r => [r.policy, r.meter]));
     // the characters the agents play: by default each character whose state
