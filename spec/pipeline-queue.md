@@ -27,3 +27,42 @@ once the batch is merged.
   stable loop by splicing. Work out the local, one-pair-reaction form of
   this with bonds (which ports are rewritten, what happens when the cells
   that should be joined are not adjacent), and say what was chosen.
+- When the cells to be joined are not adjacent, the snake pushes the other
+  snake's segment instead, the segment keeping its bonds; that may nudge
+  the other snake into a configuration that can be spliced. If the push is
+  not possible, the snake crashes and dies. The general idea: snakes can
+  still crash and kill themselves, but they get graceful, useful default
+  behaviors (turning, splicing, pushing, entering pipes) wherever those are
+  available.
+
+## Terrain underfoot
+
+- Four terrain states: earth, paved, grass, mud. Floor cells carry one,
+  and so do outdoor things that move over surfaces (characters, the snake,
+  water, arrows and other projectiles, gases): a mover standing on a cell
+  remembers the terrain underneath, to put it back when it leaves. Things
+  already doing a lot of work, such as pipes and their riders, do not need
+  it.
+- Terrain affects motion speed.
+- Water interacts with it: water turns earth into mud and is used up; the
+  same happens more slowly on grass, with a higher chance that the water
+  is just absorbed. Mud becomes grass or other plants at a slow rate, and
+  bare earth at about the same rate.
+- Cost: four terrain values multiply every outdoor mover's states by 4.
+
+## Day and night
+
+- A day/night square wave and a synchronized sinusoid (time bases), both
+  influencing lighting (an ambient level that follows a time function) and
+  growth (of grass and other plants).
+- Compiler: Pipeline runs on the clocked kernel; time-dependent rates are
+  not yet supported with clocks and site reactions (rdc.pl). A compiler
+  task.
+
+## Trees and plants
+
+- Trees and other plants grow gradually by spreading to fertile
+  (non-paved) ground, at rates the day/night cycle modulates.
+- They can be cut into sticks (which can be picked up) and other cuttings,
+  such as herbs (which can be pushed; later, crafting procedures for
+  potions will use them).
