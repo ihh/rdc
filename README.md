@@ -1712,7 +1712,8 @@ mutual bonds (`bond_dir/4`, drawn by `bond_style/2`), each in port pointing
 at the segment behind and each out port at the segment ahead, ending in a
 head `hd(In, Mode, S, O)` whose in port points back at the last segment.
 L is a stored unit (0 or 1), W a wet flag, S the head's stored length and
-O the one object it carries. The snake moves by reptation: the head steps
+O the one object it carries. The snake moves only by the slithering-snake
+move (no segment moves on its own): the head steps
 into the cell ahead, which turns the cell it leaves into a segment (no
 bond is carried, both ports are written in the step's two cells), and the
 tail, the segment with a null in port, contracts a cell a beat by emptying

@@ -143,8 +143,8 @@
 % body, is lh(Face, Mode, S, O), Mode go or fumble. Head and tail run on
 % clocks of the same pace.
 %
-% The snake moves by reptation, the slithering-snake move: the head steps
-% into the cell ahead and the cell it leaves becomes a segment, and the
+% The snake moves by the slithering-snake move, and only by it (no segment
+% moves on its own): the head steps into the cell ahead and the cell it leaves becomes a segment, and the
 % tail, the segment whose in port is null, contracts a cell a beat. A step
 % with S > 0 lays a segment holding a unit (L = 1) and takes one from S; a
 % tail holding a unit spends its beat dropping it, so the snake grows a
@@ -551,7 +551,7 @@ blocks_flame(sn(_, _, _, _)). blocks_flame(ph(_, _, _, _, _)).
 % a cell a beat: it empties its cell and the next segment's in port goes
 % null, so that segment is the tail, or the head is lone, lh(Face, Mode, S,
 % O), with no port at all. Head extending and tail contracting are the
-% slithering-snake move (reptation).
+% slithering-snake move; segments never move on their own.
 %
 % A step with stored length S > 0 lays a segment with L = 1 and takes a
 % unit from S. A tail with L = 1 spends its beat dropping to L = 0, so each
