@@ -640,6 +640,17 @@ instructions per event, worst observed 1,616 against a certificate of 2,155.
 At 32² (everything in L1) an event takes 66 ns, and 114 ns at 256², so about
 40% of the time at 256² is cache misses on randomly located cells.
 
+A declared clock restarts only when its cell's state actually changes.
+`reset_clock(home)` and `reset_clock(neighbor)` in a reaction's body
+restart that cell's clock when the outcome fires, as if its state had
+changed, though it may not have: the clock is part of the state, and the
+effect lets a rule touch it without changing anything else. A cell that
+waits for a quiet spell needs it: in `models/test/reset_clock.pl` a cell
+waits one second before it finishes, and a neighbor that pokes it ten
+times a second with `reset_clock(neighbor)` keeps it waiting, while one
+that pokes it without the effect changes nothing (`tests/test_clock.mjs`).
+Kernels without clocks ignore it.
+
 ### Kernels
 
 Four kernels simulate the Markov model exactly. They differ in how they

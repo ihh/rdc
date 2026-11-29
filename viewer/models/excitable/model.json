@@ -102,10 +102,10 @@
     "epoch_gap_extra":0,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":2,
-    "per_attempt_overhead":2243,
+    "per_attempt_overhead":2264,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":2341,
+    "total_worst_case_per_attempt":2362,
     "unit":"wasm instructions executed (static count)"
   },
   "clock_cost": {"fixed":519, "per_tree_level":163, "tree_levels_assumed":8},
@@ -139,7 +139,7 @@
   "format":"rd-wasm-v3",
   "gains": {"meters": [], "offset":55936},
   "game":null,
-  "grid_offset":55944,
+  "grid_offset":55952,
   "groups": [
     {"comps": [ [] ], "origins": [ [4 ] ], "unit_sizes": [1 ], "units":1},
     {"comps": [ [] ], "origins": [ [0, 1 ] ], "unit_sizes": [1 ], "units":1},
@@ -160,7 +160,7 @@
     "pair":"isotropic",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure; both approximate (declared clocks, shapes [12.0], delay cells)"
   },
-  "module_bytes":61555,
+  "module_bytes":61601,
   "plan": {
     "analyser_bound":1.25,
     "cases":5,
@@ -179,7 +179,7 @@
   "state_bits":4,
   "states":6,
   "sweep":null,
-  "table_bytes":55688,
+  "table_bytes":55696,
   "time_mode":null,
   "time_rates": [],
   "tools":null,

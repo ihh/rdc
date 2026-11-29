@@ -120,3 +120,29 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   assert.ok(tw > now && tw - now < 0.2, `the walker has a fresh delay (${(tw - now).toFixed(4)} after the swap at ${now.toFixed(4)})`);
   console.log(`swap moves the clocks: q's pending time ${tq.toFixed(4)} went with it to the walker's old site; the walker restarted (next at +${(tw - now).toFixed(4)})`);
 }
+
+// 8. reset_clock(neighbor) restarts a clock whose state does not change
+// (models/test/reset_clock.pl): s waits one second (shape 1000) and then
+// finishes. A neighbor p pokes it ten times a second with reset_clock, so it
+// never gets a whole second and is still waiting at t = 3; q pokes it without
+// reset_clock, which changes nothing, and its s finishes like a lone one.
+{
+  const { spawnSync } = await import('node:child_process'), os = await import('node:os'), path = await import('node:path');
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-resetclock-'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/reset_clock.pl', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  const sim = await load(out); fs.rmSync(out, { recursive: true });
+  const { decode } = await import('../runtime/rd_runtime.mjs');
+  const code = t => { for (let c = 0n; c < 8n; c++) { try { if (decode(sim.meta.cell_type, c) === t) return c; } catch {} } };
+  const N = 30; sim.configure(N, N); sim.seed(3);
+  const g = sim.grid(); g.fill(code('empty'));
+  const rows = { p: 3, q: 13, none: 23 }, xs = [];
+  for (let x = 2; x < N - 2; x += 3) xs.push(x);
+  for (const [k, y] of Object.entries(rows)) for (const x of xs) { g[y * N + x] = code('s'); if (k !== 'none') g[(y + 1) * N + x] = code(k); }
+  sim.initClocks(); sim.runUntil(3);
+  const c = sim.grid(), waiting = y => xs.filter(x => c[y * N + x] === code('s')).length;
+  assert.equal(waiting(rows.p), xs.length, 'every s poked with reset_clock is still waiting');
+  assert.equal(waiting(rows.q), 0, 'every s poked without reset_clock finished');
+  assert.equal(waiting(rows.none), 0, 'every lone s finished');
+  console.log(`reset_clock: ${xs.length} of ${xs.length} s cells kept waiting by neighbors that restart their clocks; those poked without it finished on time`);
+}

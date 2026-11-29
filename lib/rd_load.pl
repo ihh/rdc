@@ -18,7 +18,7 @@
                      model_time_bases/2,    % +Model, -[Name-Expr] (Expr over '$t')
                      rd_error/2,            % +Kind, +Detail (throws)
                      with_effects/2,        % :Goal, -Effects (the proof's side effects)
-                     '$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1,   % reaction effects
+                     '$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1, '$rd_reset_clock'/1,   % reaction effects
                      '$rd_carry'/7, '$rd_carry_unbound'/2, '$rd_release'/3, '$rd_site_carry'/4,   % bonds (carry/2, release/1)
                      '$rd_effect'/1,        % a script's effects
                      '$rd_read'/3, '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1,
@@ -529,7 +529,7 @@ install_module(M, Terms, Defined, Untabled) :-
     ( current_module(M) -> true
     ; tmp_file_stream(text, Tmp, S),
       format(S, ':- module(~q, []).~n', [M]),
-      forall(member(I, ['$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1, '$rd_effect'/1, '$rd_read'/3,
+      forall(member(I, ['$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1, '$rd_reset_clock'/1, '$rd_effect'/1, '$rd_read'/3,
                         '$rd_carry'/7, '$rd_carry_unbound'/2, '$rd_release'/3, '$rd_site_carry'/4,
                         '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1, '$rd_cursor_at'/3, '$rd_measure'/3,
                         '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1, '$rd_route'/6, '$rd_tally'/2,
@@ -628,6 +628,7 @@ builtin_clause(all_gain(Me, N), '$rd_all_gain'(Me, N)).
 builtin_clause(swap, '$rd_swap').
 builtin_clause(carry(F, T), '$rd_carry_unbound'(F, T)).   % (in an r/6 reaction it is '$rd_carry'/7: dir_rclauses)
 builtin_clause(remove(W), '$rd_remove'(W)).
+builtin_clause(reset_clock(W), '$rd_reset_clock'(W)).   % (the cell's clock restarts as if its state changed)
 builtin_clause(write(X, Y, S), '$rd_effect'(write(X, Y, S))).
 builtin_clause(place(T, X, Y), '$rd_effect'(place(T, X, Y))).
 builtin_clause(remove_cursor(T), '$rd_effect'(remove_cursor(T))).
@@ -663,6 +664,7 @@ builtin_goal(F/A) :- builtin_clause(G, _), functor(G, F, A).
 % the goals of reactions; every other built-in reads or changes the game
 reaction_goal(gain/2). reaction_goal(all_gain/2). reaction_goal(swap/0). reaction_goal(remove/1).
 reaction_goal(tally/2). reaction_goal(key/2). reaction_goal(idle/1). reaction_goal(carry/2).
+reaction_goal(reset_clock/1).
 game_goal(F/A) :- builtin_goal(F/A), \+ reaction_goal(F/A).
 game_effect(write(_, _, _)). game_effect(place(_, _, _)). game_effect(remove_cursor(_)).
 game_effect(gain(_, _, _)). game_effect(spray(_, _, _, _, _, _)). game_effect(say(_)).
@@ -720,7 +722,7 @@ with_effects(Goal, Effects) :-
     findall(M-N, member(gain(M, N), E1), G0), msort(G0, G1), sum_gains(G1, Gains),
     findall(M-N, member(all_gain(M, N), E1), A0), msort(A0, A1), sum_gains(A1, AllGains),
     findall(gain(M, N), member(M-N, Gains), GEs), findall(all_gain(M, N), member(M-N, AllGains), AEs),
-    include([E]>>( E == swap ; E = remove(_) ; E = bondfix(_, _, _, _, _, _) ; E = bondsym(_, _, _, _, _, _) ; game_effect(E) ), E1, Os),
+    include([E]>>( E == swap ; E = remove(_) ; E = reset_clock(_) ; E = bondfix(_, _, _, _, _, _) ; E = bondsym(_, _, _, _, _, _) ; game_effect(E) ), E1, Os),
     append([GEs, AEs, Os], E2), sort(E2, Effects).
 sum_gains([], []).
 sum_gains([M-N|T], Out) :-
@@ -732,6 +734,15 @@ sum_gains([M-N|T], Out) :-
     rd_effect(gain(M, N)).
 '$rd_all_gain'(M, N) :- rd_effect(all_gain(M, N)).
 '$rd_swap' :- ( board_hook(_) -> rd_error(swap_outside_a_reaction, swap) ; rd_effect(swap) ).
+% reset_clock(home), reset_clock(neighbor): when the outcome fires, that
+% cell's clock restarts as if its state had changed (a declared clock starts
+% a new delay), though its state may not have: the clock is part of the
+% state. Nothing on kernels without clocks.
+'$rd_reset_clock'(W0) :-
+    ( memberchk(W0-W, [home-home, neighbor-neighbour, neighbour-neighbour]) -> true
+    ; rd_error(reset_clock_needs_home_or_neighbor, reset_clock(W0)) ),
+    ( board_hook(_) -> rd_error(reset_clock_outside_a_reaction, reset_clock(W0)) ; true ),
+    rd_effect(reset_clock(W)).
 '$rd_remove'(W) :-
     ( memberchk(W, [source, target]) -> true ; rd_error(remove_needs_source_or_target, remove(W)) ),
     ( board_hook(_) -> rd_error(remove_outside_a_reaction, remove(W)-'a script removes its cursor: remove_cursor(T)') ; true ),
