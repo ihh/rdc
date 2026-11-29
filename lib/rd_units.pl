@@ -65,7 +65,9 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     findall(Us, (member(Os, UniqOs), memberchk(Os-Us, Keyed)), UniqGroups0),
     length(UniqGroups0, NUG),
     (   DoMerge == true
-    ->  findall(G, ( nth1(IG, UniqGroups0, G0), rd_progress(units, IG, NUG), merge_group(MaxMerge, G0, G) ), Groups)
+    ->  retractall(pair_memo(_, _)),
+        findall(G, ( nth1(IG, UniqGroups0, G0), rd_progress(units, IG, NUG), merge_group(MaxMerge, G0, G) ), Groups),
+        retractall(pair_memo(_, _))
     ;   Groups = UniqGroups0 ),
     length(Groups, NG),
     labels(Mode, TagW, NA, Keyed, UniqOs, NG, Labels),
@@ -86,7 +88,7 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
 case_unit(case(Id,_,_,tests(MA,VA,MB,VB),KCs,Rows,Copies,_),
           u(t(MA,VA,MB,VB), Comps, Size, Rows1, Progs, [Id])) :-
     maplist([kc(S,O,W,R,St), k(S,O,W,R,St,id)]>>true, KCs, Comps),
-    foldl([k(_,_,_,R,_,_),P0,P1]>>(P1 is P0*R), Comps, 1, Size),
+    comps_size(Comps, 1, Size),
     findall(G, ( member(_-Os, Rows), member(o(_,_,_,G), Os) ), Gs0),
     ( Gs0 == [] -> GainLists = [[]] ; sort(Gs0, GainLists) ),   % (a case may have no outcomes: a basis channel)
     findall(P, ( member(G, GainLists), append(Copies, G, P) ), Progs),
@@ -212,10 +214,23 @@ merge_group(MaxMerge, Units, Failed, Sizes0, Out) :-
 first_merge([], _, _, _, none).
 first_merge([c(_, I, J)|Cs], Units, MaxMerge, Failed, Result) :-
     nth0(I, Units, U1), nth0(J, Units, U2),
-    merge_units(U1, U2, U0), compress(U0, U), arg(3, U, Size),
-    (   Size =< MaxMerge -> Result = merged(I, J, U, Failed)
+    pair_merge(U1, U2, MaxMerge, R),
+    (   R = fits(U) -> Result = merged(I, J, U, Failed)
     ;   arg(6, U1, O1), arg(6, U2, O2),
         first_merge(Cs, Units, MaxMerge, [O1-O2|Failed], Result) ).
+
+% The merge of two units, compressed: fits(U) if it fits the cap, else
+% too_big. It depends only on the two units, and the same pair recurs in
+% many dispatch groups (a unit that tests only A's tag is in a group for
+% every tag of B, its tests stripped alike), so results are kept for the
+% whole plan, keyed by a hash of the pair.
+:- dynamic pair_memo/2.
+pair_merge(U1, U2, MaxMerge, R) :-
+    variant_sha1(U1-U2, H),
+    (   pair_memo(H, R0) -> R = R0
+    ;   merge_units(U1, U2, U0), compress(U0, U), arg(3, U, Size),
+        ( Size =< MaxMerge -> R = fits(U) ; R = too_big ),
+        assertz(pair_memo(H, R)) ).
 
 failed_pair(U1, U2, Failed) :- arg(6, U1, O1), arg(6, U2, O2), memberchk(O1-O2, Failed).
 
@@ -242,7 +257,12 @@ ranges_comps(R1, R2, Comps, Size) :-
     findall(Src, member(r(Src,_,_,_), Rs), Ss0), sort(Ss0, Ss),
     findall(C, (member(Src, Ss), src_components(Src, Rs, Cs), member(C, Cs)), Comps0),
     strides(Comps0, 1, Comps),
-    foldl([k(_,_,_,R,_,_),P0,P1]>>(P1 is P0*R), Comps, 1, Size).
+    comps_size(Comps, 1, Size).
+
+% (plain predicates rather than lambdas in the merging loops: a lambda is
+% copied at every call)
+comps_size([], S, S).
+comps_size([k(_,_,_,R,_,_)|Cs], S0, S) :- S1 is S0 * R, comps_size(Cs, S1, S).
 
 src_components(Src, Rs, Comps) :-
     findall(O-r(O,W,K), member(r(Src,O,W,K), Rs), P0), keysort(P0, P1), pairs_values(P1, Sorted),
@@ -290,7 +310,7 @@ merge_units(U1, U2, u(t(0,0,0,0), Comps, Size, Rows, Progs, Origins)) :-
               unit_outcomes(U1, A1, A, B, 0, Os1),
               unit_outcomes(U2, A2, A, B, Shift, Os2),
               append(Os1, Os2, Os0), Os0 \== [],
-              maplist({Map}/[o(R,C,D,P), o(R,C,D,P1x)]>>nth0(P, Map, P1x), Os0, Os) ),
+              renumber_progs(Os0, Map, Os) ),
             Rows),
     append(O1, O2, Origins).
 
@@ -304,8 +324,14 @@ unit_outcomes(u(t(MA,VA,MB,VB), Comps, _, _, _, _), Assoc, A, B, Shift, Os) :-
     (   A /\ MA =:= VA, B /\ MB =:= VB,
         unit_key(Comps, A, B, 0, Key),
         get_assoc(Key, Assoc, Os0)
-    ->  maplist({Shift}/[o(R,C,D,P), o(R,C,D,P1)]>>(P1 is P+Shift), Os0, Os)
+    ->  shift_progs(Os0, Shift, Os)
     ;   Os = [] ).
+
+renumber_progs([], _, []).
+renumber_progs([o(R,C,D,P)|Os], Map, [o(R,C,D,P1)|Os1]) :- nth0(P, Map, P1), renumber_progs(Os, Map, Os1).
+
+shift_progs([], _, []).
+shift_progs([o(R,C,D,P)|Os], Shift, [o(R,C,D,P1)|Os1]) :- P1 is P + Shift, shift_progs(Os, Shift, Os1).
 
 unit_key([], _, _, K, K).
 unit_key([k(S,O,W,R,St,M)|Cs], A, B, K0, K) :-
@@ -318,7 +344,10 @@ unit_key([k(S,O,W,R,St,M)|Cs], A, B, K0, K) :-
 
 dedupe_progs(Progs0, Progs, Map) :-
     list_to_set(Progs0, Progs),
-    maplist({Progs}/[P, I]>>nth0(I, Progs, P), Progs0, Map).
+    prog_indices(Progs0, Progs, Map).
+
+prog_indices([], _, []).
+prog_indices([P|Ps], Progs, [I|Is]) :- nth0(I, Progs, P), prog_indices(Ps, Progs, Is).
 
 %% ---------------------------------------------------------------------------
 %% Equivalence classes and relative outcomes
