@@ -44,6 +44,11 @@ test(unfolding_refused_when_branches_overlap) :-
     ref_channels(M, c(1), c(0), Ch), assertion(Ch == [(c(2)-c(0))-1.0]),
     check_ir_exhaustive(M, IR, report(_, Bad)), assertion(Bad == []).
 
+test(negated_helper_unfolded_over_the_type) :-
+    compile('models/test/negation_unfold.pl', M, IR, Log),
+    assertion(memberchk(unfolded(_,_,not(blocked/1),2,_,_), Log)),
+    check_ir_exhaustive(M, IR, report(_, Bad)), assertion(Bad == []).
+
 test(unfolding_accepted_when_branches_disjoint) :-
     compile('models/cavern_tiny.pl', _, _, Log),
     assertion(memberchk(unfolded(_,_,rate/2,1,_,_), Log)).

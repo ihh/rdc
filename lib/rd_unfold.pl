@@ -75,7 +75,7 @@ best_unfolding(Model, Opts, CT, RC, Goal, Branches, S0, S1) :-
     clause_plan_size(Model, CT, RC, S0),
     opt(Opts, max_branches, 16, MaxB),
     findall(c(S, Len, G, Bs),
-            ( candidate(Model, RC, G, Bs),
+            ( candidate(Model, CT, RC, G, Bs),
               length(Bs, Len), Len =< MaxB,
               maplist({Model,CT}/[B,SB]>>clause_plan_size(Model, CT, B, SB), Bs, Ss),
               sum_list(Ss, S),
@@ -86,8 +86,9 @@ best_unfolding(Model, Opts, CT, RC, Goal, Branches, S0, S1) :-
     ( Len1 =< 1 -> true ; pairwise_disjoint(Model, Opts, CT, Branches) ),
     !.
 
-%% candidate(+Model, +RC, -GoalDescr, -Branches)
-candidate(Model, rc(I, H, Body, Line, Names), F/A, Branches) :-
+%% candidate(+Model, +CT, +RC, -GoalDescr, -Branches): a helper's clauses
+%% unfolded in place of a call to it
+candidate(Model, _, rc(I, H, Body, Line, Names), F/A, Branches) :-
     model_hclauses(Model, hclauses(HCs, Rec)),
     conj_list(Body, Goals),
     nth0(K, Goals, G),
@@ -106,6 +107,37 @@ candidate(Model, rc(I, H, Body, Line, Names), F/A, Branches) :-
               list_to_conj(Goals2, Body1),
               format(atom(Id), '~w.~w', [I, J]) ),
             Branches).
+
+%% candidate(+Model, +CT, +RC, -GoalDescr, -Branches): a negated helper,
+%% \+ p(Y), Y a whole state of the clause's head (its source or neighbor),
+%% p given by facts: one branch per top-level alternative of the cell type
+%% that some state matching no fact can take. An alternative no fact matches
+%% binds Y to it and drops the test; one a fact covers entirely is left out;
+%% one a fact covers in part binds Y and keeps the test. So the neighbor is
+%% keyed on the alternatives the test separates, not on every state.
+candidate(Model, CT, rc(I, H, Body, Line, Names), not(F/1), Branches) :-
+    model_hclauses(Model, hclauses(HCs, Rec)),
+    conj_list(Body, Goals),
+    nth0(K, Goals, G),
+    nonvar(G), G = (ground(P) -> \+ _ ; throw(_)), callable(P), functor(P, F, 1),
+    \+ memberchk(F/1, Rec),
+    arg(1, P, Y), var(Y), H =.. [r, A, B|_], ( Y == A -> Pos = 1 ; Y == B -> Pos = 2 ),
+    findall(T, ( member(hc(PH, PB, _), HCs), functor(PH, F, 1), PB == true, arg(1, PH, T) ), Facts),
+    Facts \== [],
+    \+ ( member(hc(PH2, PB2, _), HCs), functor(PH2, F, 1), PB2 \== true ),
+    CT = ct(_, _, Alts),
+    findall(rc(Id, H1, Body1, Line, Names1),
+            ( nth1(J, Alts, alt(Sk0, _, _)), copy_term(Sk0, Sk),
+              (   \+ ( member(T0, Facts), \+ T0 \= Sk ) -> Keep = false
+              ;   member(T1, Facts), copy_term(T1, T2), subsumes_term(T2, Sk) -> fail
+              ;   Keep = true ),
+              copy_term(t(H, Goals, Names), t(H1, Goals1, Names1)),
+              arg(Pos, H1, Sk),
+              ( Keep == true -> Goals2 = Goals1 ; replace_nth0_list(K, Goals1, [], Goals2) ),
+              list_to_conj(Goals2, Body1),
+              format(atom(Id), '~w.n~w', [I, J]) ),
+            Branches),
+    Branches \== [].
 
 replace_nth0_list(K, L, Xs, L2) :-
     length(Pre, K), append(Pre, [_|Post], L), append([Pre, Xs, Post], L2).
