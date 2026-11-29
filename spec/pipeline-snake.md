@@ -105,8 +105,10 @@ to a flame or a burning cell catches at `ignite_rate/1` (6 a second) per
 burning neighbor, and is then `fixed(fire(snake))`, the generic burning
 state (no ports, no length), which burns out to floor after about 2
 seconds and lights its own flammable neighbors. A full bucket puts it out,
-leaving floor. The partners of the segment that caught are left with ports
-pointing at the fire, and those ports let go: the part toward the head
+leaving floor. The segment that caught releases its bonds in the same
+event (release(home) in a pair reaction, best effort), so its partners'
+ports become null at once; the head, which cannot hold a null in port, lets
+go on its next beat. The part toward the head
 gains a tail and goes on, and the part behind has a front whose out port
 is null, a headless piece, which contracts from its tail until it is gone
 (a segment with both ports null goes on its next beat). Fire usually runs
@@ -122,15 +124,11 @@ Where the build differs from the design, and why:
   bonds, so that its partners' ports go null in the same event. The
   compiler does not run site reactions with clocks yet (`rdc.pl` rejects
   the combination), and every cell in Pipeline that acts on a beat is
-  clocked. A segment catches fire by a pair reaction with each burning
-  neighbor instead, which gives the same rate, proportional to the number
-  of burning neighbors. Its partners' ports then point at the fire, and a
-  pair reaction of each partner lets go of a port that points at a fire, a
-  skull, floor or a puddle (`broken/1`). Body segments are not clocked, so
-  they let go within milliseconds (at 600 a second); a clocked tail or head lets go on its
-  next beat. So a port dangles for at most a beat. The test checks that no
-  port points at another snake cell that does not point back, and that no
-  port dangles for longer than a beat.
+  clocked. (Since then, site reactions run under the clocked kernel and
+  release/1 works in pair reactions, best effort: a burning segment and a
+  dying head release their bonds as they go, and only the head, which
+  cannot hold a null in port, lets go of a port pointing at a fire on its
+  next beat.)
 - **The lone head is a state of its own.** The design made a lone head a
   head whose in port is null. A port is always a field of its own in the
   cell type, even where `cell/1` ties it to the facing, so a head with both

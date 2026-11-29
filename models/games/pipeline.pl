@@ -173,8 +173,9 @@
 % for the beat. The snake starts as a lone head holding start_length/1
 % units.
 %
-% A dry segment catches fire like any flammable cell. Its partners' ports
-% are left pointing at the fire and let go: the part toward the head gains
+% A dry segment catches fire like any flammable cell, releasing its bonds
+% (release(home)), so its partners' ports become null at once (the head's
+% on its next beat): the part toward the head gains
 % a tail and goes on, and the part behind is headless and contracts from
 % its tail until it is gone (fire usually runs back through it as well). A
 % head next to a fire catches it and dies.
@@ -204,9 +205,7 @@
 % level and no lives. The level has none of the matches, buckets, wooden
 % walls, barrels, stone blocks or drains yet; the level generator (the last
 % step of spec/pipeline-snake.md) is to place them. Apples are placed in
-% the level, not grown. Site reactions do not run with clocks yet, so a
-% burning segment cannot release its bonds at once (release/1): its
-% partners' ports let go by pair reactions of their own, within a beat.
+% the level, not grown.
 
 world(vn).                                  % directions 0 east, 1 south, 2 west, 3 north (y down)
 
@@ -598,8 +597,8 @@ hd(I, go, S, O) + X => sn(I, H, L, W) + hd(B, go, S3, O2) @ R :-
 hd(I, go, S, O) + X => sn(I, D, L, W) + hd(B, go, S3, O2) @ R :-
     facing(I, H), dir(D), side(H, D), enter(X, O, O2, W, A), payout(S, S2, L, Q), eat(A, S2, S3), back(D, B), swap, steer(D, Q, R).
 % its own body, another snake, spikes, a flame or a fire kill it
-hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(H), kills_snake(X), remove(source), ahead(H, 1, R).
-hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), kills_snake(X), remove(source), steer(D, 1, R).
+hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(H), kills_snake(X), remove(source), release(home), ahead(H, 1, R).
+hd(I, go, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), kills_snake(X), remove(source), release(home), steer(D, 1, R).
 kills_snake(sn(_, _, _, _)). kills_snake(hd(_, _, _, _)). kills_snake(lh(_, _, _, _)).
 kills_snake(fixed(spikes)). kills_snake(fixed(fire(_))). kills_snake(m(_)).
 
@@ -637,12 +636,13 @@ sn(null, D, 0, _) + X => floor + X @ R :- dir(D), broken(X), snake_beat(R).
 % dies
 broken(fixed(fire(_))). broken(fixed(dead)). broken(floor). broken(puddle).
 
-% A port left pointing at a burnt or dead partner lets go (on the head's
-% beat, for the head). A segment whose in port lets go is a tail; one whose
-% out port lets go is the front of a headless piece, which contracts from
-% its tail until it is gone. A head whose in port lets go is lone.
-sn(I, O, L, W) + X => sn(null, O, L, W) + X @ R :- tied(I), dir(I), broken(X), snake_beat(R).
-sn(I, O, L, W) + X => sn(I, null, L, W) + X @ R :- tied(O), dir(O), broken(X), snake_beat(R).
+% A segment that burns, or a head that dies, releases its bonds as it goes
+% (release(home)): the ports pointing at it become null in the same event,
+% so the part toward the head gains a tail at once and the part behind it
+% has a front with a null out port, a headless piece that contracts from
+% its tail until it is gone. The release is best effort, and a head is
+% left pointing at the fire (a head with a null in port is not a head but
+% a lone head, lh, another state): it lets go on its next beat and is lone.
 hd(I, _, S, O) + X => lh(F, go, S, O) + X @ R :- dir(I), broken(X), facing(I, F), snake_beat(R).
 
 % A lone head, lh(Face, Mode, S, O), is a snake of one cell. It steps the
@@ -671,12 +671,11 @@ lh(F, fumble, S, O) + X => lh(F, go, S, O) + X @ R :- dir(F), fast(R).
 % sets a flammable fixture or a dry snake segment alight, at ignite_rate/1
 % per burning neighbor; a burning cell is fire(K), K what burns, and burns
 % out to floor once its clock (burn_time/1) is up. A segment that catches
-% fire leaves its partners' ports pointing at the fire, and they let go (see
-% "the snake"), so the chain splits there. A wet segment does not burn. A
+% fire releases its bonds (see "the snake"), so the chain splits there. A wet segment does not burn. A
 % head next to a fire catches it and dies.
 fixed(K) + X => fixed(fire(K)) + X @ R :- flammable(K), igniter(X), ignite_rate(R).
-sn(_, _, _, dry) + X => fixed(fire(snake)) + X @ R :- igniter(X), ignite_rate(R).
-hd(_, _, _, _) + X => fixed(dead) + X @ R :- igniter(X), remove(source), ignite_rate(R).
+sn(_, _, _, dry) + X => fixed(fire(snake)) + X @ R :- igniter(X), release(home), ignite_rate(R).
+hd(_, _, _, _) + X => fixed(dead) + X @ R :- igniter(X), remove(source), release(home), ignite_rate(R).
 lh(_, _, _, _) + X => fixed(dead) + X @ R :- igniter(X), remove(source), ignite_rate(R).
 fixed(fire(K)) + X => floor + X @ R :- dir(0), burns(K), beat(R).
 igniter(m(_)). igniter(fixed(fire(_))).

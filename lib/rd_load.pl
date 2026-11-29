@@ -155,7 +155,7 @@ world_file(Spec, File, Name) :-
 allowed_builtin((_,_)).        allowed_builtin((_;_)).
 allowed_builtin((_->_)).       allowed_builtin(\+ _).
 allowed_builtin(true).         allowed_builtin(fail).      allowed_builtin(false).
-allowed_builtin('$rd_release'(_, _, _)).     % (release/1 in a site reaction: reaction/5)
+allowed_builtin('$rd_release'(_, _, _)).     % (release/1 in a site or pair reaction: reaction/5)
 allowed_builtin('$rd_site_carry'(_, _, _, _)).
 allowed_builtin(_ = _).        allowed_builtin(_ \= _).
 allowed_builtin(_ == _).       allowed_builtin(_ \== _).
@@ -413,7 +413,9 @@ reaction(L, Rhs, Body0, Line, (Head :- Body)) :-
         (   Dir \== none -> Head = r(A, B, C, D, RV, Dir)
         ;   sub_term(X, Body3), nonvar(X), X = carry(_, _) -> Head = r(A, B, C, D, RV, _)
         ;   Head = r(A, B, C, D, RV) ),
-        Body = Body3
+        % (release acts on the ports of either cell: fix-up effects on their
+        % partners, run when the outcome fires)
+        pair_release_goals(Body3, A, B, C, D, Body)
     ;   ( Out = (_ + _) -> rd_error(reaction_shape, line(Line, 'a site reaction A => C has one state on each side')) ; true ),
         check_qualifiers(site, Body2, Line),
         % (release and carry act on the cell's own ports: fix-up effects on
@@ -432,6 +434,16 @@ release_goals(G, A, C, G1) :-
     release_goals(X, A, C, X1), release_goals(Y, A, C, Y1), G1 =.. [F, X1, Y1].
 release_goals(\+ X, A, C, \+ X1) :- !, release_goals(X, A, C, X1).
 release_goals(G, _, _, G).
+
+pair_release_goals(G, _, _, _, _, G) :- var(G), !.
+pair_release_goals(release(S), A, B, C, D, '$rd_release'(S, X, Y)) :- !,
+    % (only the released cell's states: the other cell's fields stay out of the key)
+    ( ( memberchk(S, [neighbor, neighbour]) ; nonvar(S), S = N:_, memberchk(N, [neighbor, neighbour]) ) -> X = B, Y = D ; X = A, Y = C ).
+pair_release_goals(G, A, B, C, D, G1) :-
+    member(G-F, [(X,Y)-',', (X;Y)-';', (X->Y)-'->', (X*->Y)-'*->']), !,
+    pair_release_goals(X, A, B, C, D, X1), pair_release_goals(Y, A, B, C, D, Y1), G1 =.. [F, X1, Y1].
+pair_release_goals(\+ X, A, B, C, D, \+ X1) :- !, pair_release_goals(X, A, B, C, D, X1).
+pair_release_goals(G, _, _, _, _, G).
 
 % each rate(E) in the body becomes RV = E; Found is true if there was one
 rate_goals(G, _, G, false) :- var(G), !.
@@ -465,15 +477,16 @@ rx_list([G|Gs], (G, R)) :- rx_list(Gs, R).
 % the qualifiers each form allows
 check_qualifiers(pair, Body, Line) :-
     ( sub_term(X, Body), nonvar(X), X = tally(_, _) -> rd_error(qualifier_not_allowed, line(Line, 'tally is for site reactions (A => C)')) ; true ),
-    ( sub_term(X, Body), nonvar(X), X = release(_) -> rd_error(qualifier_not_allowed, line(Line, 'release is for site reactions (A => C)')) ; true ).
+    true.
 check_qualifiers(site, Body, Line) :-
     ( sub_term(X, Body), nonvar(X), X = dir(_) -> rd_error(qualifier_not_allowed, line(Line, 'dir is for pair reactions (A + B => C + D)')) ; true ),
     ( sub_term(X, Body), nonvar(X), X = carry(F, T), \+ ( home_side(F), home_side(T) )
     -> rd_error(qualifier_not_allowed, line(Line, 'a site reaction carries home ports only: carry(home:P, home:Q)')) ; true ),
     ( sub_term(X, Body), nonvar(X), X = release(S), \+ home_side(S)
-    -> rd_error(qualifier_not_allowed, line(Line, 'a site reaction releases home ports only: release(home:P)')) ; true ).
+    -> rd_error(qualifier_not_allowed, line(Line, 'a site reaction releases home ports only: release(home) or release(home:P)')) ; true ).
 home_side(V) :- var(V), !, fail.
 home_side(home:_).
+home_side(home).
 
 defined_preds(Terms, Preds) :-
     findall(F/A, (member(t(H,_,_,_), Terms), functor(H,F,A)), Ps0),
@@ -859,21 +872,33 @@ bond_goals(G, _, G).
     M:offset(D, d(MX, MY)),
     rd_load:side_pos(FromS, MX, MY, FX, FY), rd_load:side_pos(ToS, MX, MY, TX, TY),
     rd_load:carry_ends(Ends, M, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY).
-% release(home:P[/End]) in a site reaction: each port of the pair P (or
+% release(home:P[/End]) in a site reaction, and release(home:P[/End]) or
+% release(neighbor:P[/End]) in a pair reaction: each port of the pair P (or
 % the one end) that holds a direction lets its bond go: the output's port is
 % null, and when the outcome fires the partner's port that points back is
 % set to null too (bondfix with New null; a partner that does not point back
-% is left alone). A site reaction's states are enumerated whole, so the
-% port's direction is known.
+% is left alone). release(home) and release(neighbor) let go of every port
+% the cell has. The release is best effort: a partner whose new state
+% cell/1 rules out, or that is the pair's other cell (whose new state the
+% outcome gives), keeps its port (rd_codegen bond_partner). The released
+% ports are read from the states, so they are keys of the table.
 :- module_transparent('$rd_release'/3).
-'$rd_release'(Spec, A, C) :-
+'$rd_release'(Spec, S0, S1) :-
     context_module(M),
-    (   Spec = home:P/End0 -> Ends = [End0]
-    ;   Spec = home:P -> Ends = [in, out]
-    ;   rd_error(bad_release, Spec-'release(home:Pair) or release(home:Pair/in), release(home:Pair/out)') ),
-    rd_load:release_ends(Ends, M, P, A, C).
-release_ends([], _, _, _, _).
-release_ends([End|Es], M, P, A, C) :-
+    (   ( Spec == home ; nonvar(Spec), Spec = home:_ ) -> Side = home
+    ;   ( memberchk(Spec, [neighbor, neighbour]) ; nonvar(Spec), Spec = N:_, memberchk(N, [neighbor, neighbour]) ) -> Side = neighbour
+    ;   rd_error(bad_release, Spec-'release(home), release(neighbor), or release(Side:Pair), release(Side:Pair/End)') ),
+    ( current_predicate(M:bond_dir/4) -> true ; rd_error(release_without_bonds, Spec-'release/1 lets go of bonds, and the model declares none (bond_dir/4)') ),
+    rd_load:release_spec(M, Spec, Side, S0, S1).
+release_spec(M, Spec, Side, S0, S1) :-
+    (   nonvar(Spec), Spec = _:P/End0 -> Ps = [P], Ends = [End0]
+    ;   nonvar(Spec), Spec = _:P -> Ps = [P], Ends = [in, out]
+    ;   findall(P, M:bond_dir(P, S0, _, _), Ps0), sort(Ps0, Ps), Ends = [in, out] ),
+    release_pairs(Ps, Ends, M, Side, S0, S1).
+release_pairs([], _, _, _, _, _).
+release_pairs([P|Ps], Ends, M, Side, S0, S1) :- release_ends(Ends, M, P, Side, S0, S1), release_pairs(Ps, Ends, M, Side, S0, S1).
+release_ends([], _, _, _, _, _).
+release_ends([End|Es], M, P, Side, A, C) :-
     (   M:bond_dir(P, A, D0, End)
     ->  ( var(D0) -> ( D0 = null ; M:direction(D0) ) ; true ),
         ( M:bond_dir(P, C, CP, End) -> CP = null ; true ),    % (an output with the port holds null there)
@@ -881,9 +906,9 @@ release_ends([End|Es], M, P, A, C) :-
         ;   M:offset(D0, d(OX, OY)), BX is -OX, BY is -OY, M:offset(Back, d(BX, BY)),
             ( End == out -> PEnd = in ; PEnd = out ),
             ( current_predicate(M:bond_type/2), M:bond_type(P, Kind0) -> Kind = Kind0 ; Kind = P ),
-            rd_effect(bondfix(home, D0, PEnd, Back, null, rep(Kind, home, P))) )
+            rd_effect(bondfix(Side, D0, PEnd, Back, null, rep(Kind, Side, P))) )
     ;   true ),
-    release_ends(Es, M, P, A, C).
+    release_ends(Es, M, P, Side, A, C).
 
 % carry(home:P, home:Q) in a site reaction: the bonds at P are at Q of the
 % output (a port renamed, the bond staying put): the partner keeps its

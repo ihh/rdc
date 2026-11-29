@@ -118,17 +118,19 @@ reaction may use `dir/1` and `carry/2`; a site reaction may use `tally/2`,
 and `carry/2` on home ports only (`carry(home:P, home:Q)`). A carry names
 the other cell's port as `neighbor:P` (`neighbour:P` is still accepted).
 
-A site reaction may also let go of a bond politely: `release(home:P)` (or
+A reaction may also let go of a bond politely: `release(home:P)` (or
 `release(home:P/in)`, `release(home:P/out)`) sets the cell's port to `null`
-and, in the same event, the partner's port that pointed back. A monomer that
-decays with `m(_, _) => empty @ 0.02 :- release(home:b).` leaves no dangling
-port (`models/test/decay_release.pl`; without the release its partners keep
-dangling ports until they next move). The fix-ups run in the site attempt:
-an outcome's new state carries the index of its fix-up program, and the
-uniformized and direct kernels (the ones that run site reactions) check the
-partners (kind, legal new state) and write them before writing the cell, or
-let the event go when a check fails. So a site reaction may count and
-release at once: `m(_, _) => empty @ 0.5 :- tally(m(_, _), N), N >= 4,
+and, in the same event, the partner's port that pointed back;
+`release(home)` lets go of every port the cell has, and a pair reaction may
+release either cell's (`release(neighbor)`, `release(neighbor:P)`). A
+monomer that decays with `m(_, _) => empty @ 0.02 :- release(home:b).`
+leaves no dangling port (`models/test/decay_release.pl`; without the
+release its partners keep dangling ports until they next move). A release
+is best effort: a partner whose new state `cell/1` rules out, or that is
+the pair's other cell (whose new state the outcome gives), keeps its port,
+and the event goes ahead. The fix-ups run when the outcome fires (in a site
+attempt, an outcome's new state carries the index of its fix-up program).
+So a site reaction may count and release at once: `m(_, _) => empty @ 0.5 :- tally(m(_, _), N), N >= 4,
 release(home:b).` removes a crowded monomer and lets go of its bonds
 (`models/test/crowded_release.pl`).
 
@@ -1732,10 +1734,10 @@ tail, and regrows to S + 1 cells; with nothing stored it dies. It rides
 pipes as a single cell, `ph(Segment, Traversal, S, O, Heading)`, and only
 it throws and uses its object. Fire is the same for snakes as for
 fixtures: a dry segment next to a burning cell catches at 6 a second per
-burning neighbor and becomes `fixed(fire(snake))`. The ports of its
-partners are left pointing at the fire and let go by pair reactions of
-their own (a site reaction with `release/1` would do it at once, but site
-reactions do not run with clocks yet), so the chain splits: the part
+burning neighbor and becomes `fixed(fire(snake))`, releasing its bonds
+(`release(home)`), so its partners' ports become null at once and the chain
+splits (the head, which cannot hold a null in port, lets go on its next
+beat and is lone): the part
 toward the head gains a tail and goes on, and the headless part contracts
 from its tail and burns. A step into a puddle lays a wet segment, which
 does not burn. A head next to a fire dies. The snake joins as its own

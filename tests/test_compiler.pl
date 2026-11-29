@@ -172,7 +172,7 @@ test(arrow_shape)          :- rejects('models/test/reject_arrow_reaction_shape.p
 test(arrow_site_dir)       :- rejects('models/test/reject_arrow_site_dir.pl', qualifier_not_allowed).
 test(arrow_pair_tally)     :- rejects('models/test/reject_arrow_pair_tally.pl', qualifier_not_allowed).
 test(arrow_site_carry)     :- rejects('models/test/reject_arrow_site_carry.pl', qualifier_not_allowed).
-test(arrow_pair_release)   :- rejects('models/test/reject_arrow_pair_release.pl', qualifier_not_allowed).
+test(release_without_bonds) :- rejects('models/test/reject_release_without_bonds.pl', release_without_bonds).
 test(arrow_site_release)   :- rejects('models/test/reject_arrow_site_release_neighbor.pl', qualifier_not_allowed).
 
 test(unbound_output)      :- rejects('models/test/reject_unbound_output.pl', unbound_output).

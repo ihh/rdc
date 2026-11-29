@@ -219,6 +219,35 @@ for (const kernel of ['uniformized', 'direct']) {
   console.log(`bonds (${kernel} kernel, polite decay): ${decayed} of ${L} monomers decayed in 50 time units (${want.toFixed(1)} expected); no port dangled in any of 400 slices`);
 }
 
+// Zappers that remove the monomer beside them in a pair reaction,
+// releasing its bonds (models/test/pair_release.pl, release(neighbor)): the
+// partners' ports go null in the same event, under every kernel.
+for (const kernel of ['uniformized', 'clocked', 'direct']) {
+  const { sim, meta } = await build('moore', 'models/test/pair_release.pl');
+  const N = 32, L = 20, offs = meta.world.neighbours, dirOf = (dx, dy) => offs.findIndex(([x, y]) => x === dx && y === dy);
+  const opp = d => dirOf(-offs[d][0], -offs[d][1]);
+  const { byName, ports } = states(meta);
+  sim.configure(N, N); sim.seed(31); sim.setKernel(kernel);
+  const g = sim.grid(); g.fill(byName.get('empty'));
+  for (let i = 0; i < L; i++) g[16 * N + 6 + i] = byName.get(`m(${i ? dirOf(-1, 0) : 'null'},${i < L - 1 ? dirOf(1, 0) : 'null'})`);
+  for (let x = 2; x < N; x += 5) { g[10 * N + x] = byName.get('z'); g[22 * N + x] = byName.get('z'); }
+  sim.initClocks();
+  const nbr = (i, d) => ((Math.floor(i / N) + offs[d][1] + N) % N) * N + ((i % N) + offs[d][0] + N) % N;
+  let left = L;
+  for (let s = 1; s <= 200; s++) {
+    sim.runUntil(s / 8);
+    const cells = [...sim.grid()];
+    for (let i = 0; i < N * N; i++) {
+      const p = ports.get(cells[i]); if (!p) continue;
+      for (const [end, back] of [['out', 'in'], ['in', 'out']])
+        if (p[end] !== null) assert.equal(ports.get(cells[nbr(i, p[end])])?.[back], opp(p[end]), `${kernel}, slice ${s}: a dangling ${end} port at ${i}`);
+    }
+    left = cells.filter(c => ports.get(c)).length;
+  }
+  assert.ok(left < L, `${kernel}: zappers removed monomers (${left} of ${L} left)`);
+  console.log(`bonds (${kernel} kernel, pair release): zappers removed ${L - left} of ${L} monomers; no port dangled in any of 200 slices`);
+}
+
 // Monomers that die when crowded, letting go of their bonds
 // (models/test/crowded_release.pl): one site reaction both counts the
 // neighboring monomers (tally/2) and releases (release/1). A chain folded

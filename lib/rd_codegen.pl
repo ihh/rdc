@@ -932,10 +932,12 @@ bondfix_instrs(Copies, Pass, Is) :-
     findall(I, ( member(bondfix(From, D0, End, Back, New, Kind), Copies),
                  ( New == null -> NI = K ; NI = New ),          % (index K of the encodings is null)
                  Dirs = [i32_const(D0), local_set(10), i32_const(Back), local_set(20), i32_const(NI), local_set(21)],
-                 bond_partner(Pass, From, End, Kind, P), append(Dirs, P, I) ), Iss),
+                 % (New null: a release, best effort, bond_partner)
+                 ( New == null -> Rel = true ; Rel = false ),
+                 bond_partner(Pass, From, End, Kind, Rel, P), append(Dirs, P, I) ), Iss),
     findall([block(B)], ( member(bondsym(From, Src, Off, FCT, End, To, M, Kind), Copies),
                           bondsym_dirs(From, Src, Off, FCT, To, M, Dirs),
-                          bond_partner(Pass, From, End, Kind, P), append(Dirs, P, B) ), Jss),
+                          bond_partner(Pass, From, End, Kind, false, P), append(Dirs, P, B) ), Jss),
     append(Iss, Is0), append(Jss, Js0), append(Is0, Js0, Is).
 
 % the directions of a carried port whose direction is an input field: D0
@@ -968,8 +970,13 @@ carried_dir(Offs, From, To, M, D0, D1) :-
 nibbles(Es, P) :- foldl([E, I-P0, I1-P1]>>(P1 is P0 \/ (E << (4 * I)), I1 is I + 1), Es, 0-0, _-P0), signed64(P0, P).
 
 % one partner fix-up, its directions already in locals 10 (D0), 20 (Back)
-% and 21 (New; K for null)
-bond_partner(Pass, From, End, rep(Kind, ToS, P1), Is) :-
+% and 21 (New; K for null). A release (Rel true) is best effort: nothing is
+% checked before the event, and when it is written the partner keeps its
+% port if its new state is not legal or it is the pair's other cell (global
+% 38 for a fix-up from home, 37 from the neighbour; -1 in a site attempt),
+% whose new state the outcome gives.
+bond_partner(check, _, _, _, true, []) :- !.
+bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
     nb_getval(rd_bond_layout, bl(K, TagW, MaxP, AOff, DOff, KindOff, COff, NK, Kinds, LOff, NLegal)), nb_getval(rd_grid_off, GridOff),
     ( From == home -> G = 37 ; G = 38 ),
     ( End == in -> E = 0 ; E = 1 ),
@@ -1000,11 +1007,19 @@ bond_partner(Pass, From, End, rep(Kind, ToS, P1), Is) :-
                    local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
                    i32_eqz, if([i32_const(0), return]) ] ], Act)
     ;   nb_getval(rd_dirty_off, YOff), YOff4 is YOff + 4,
-        append(NewCode, [ local_get(11), i32_const(3), i32_shl, local_get(19), i64_store(GridOff),
-                          % the partner's site, for the kernels that keep per-cell rates (at most 16)
-                          i32_const(YOff), i32_load(0), local_tee(16), i32_const(16), i32_lt_u,
-                          if([ local_get(16), i32_const(2), i32_shl, local_get(11), i32_store(YOff4),
-                               i32_const(YOff), local_get(16), i32_const(1), i32_add, i32_store(0) ]) ], Act) ),
+        Write = [ local_get(11), i32_const(3), i32_shl, local_get(19), i64_store(GridOff),
+                  % the partner's site, for the kernels that keep per-cell rates (at most 16)
+                  i32_const(YOff), i32_load(0), local_tee(16), i32_const(16), i32_lt_u,
+                  if([ local_get(16), i32_const(2), i32_shl, local_get(11), i32_store(YOff4),
+                       i32_const(YOff), local_get(16), i32_const(1), i32_add, i32_store(0) ]) ],
+        (   Rel == true
+        ->  LegalBitsR is NLegal * 8, ( From == home -> GO = 38 ; GO = 37 ),
+            append(NewCode, [ local_get(19), i64_const(LegalBitsR), i64_lt_u,
+                              if([ local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
+                                   local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
+                                   local_get(11), global_get(GO), i32_ne, i32_and,
+                                   if(Write) ]) ], Act)
+        ;   append(NewCode, Write, Act) ) ),
     append(Slots, [i32_const(0), local_set(18)], Slots1),
     % no port points back: no bond, so the port the outcome gave the To cell
     % (scratch 0 home, 8 neighbour) is reset to null, checked before any
@@ -1129,10 +1144,10 @@ site_checked(Load, Write, Is) :-
         call(Write, [i32_const(0), i64_load(0), local_get(9), i64_const(-9223372036854775808), i64_and, i64_or], Fixed),
         append([ Load, [ local_set(9), local_get(9), i64_const(32), i64_shr_u, i64_const(65535), i64_and, i64_eqz,
                          if(Plain, [ i32_const(0), local_get(9), i64_const(4294967295), i64_and, i64_store(0),
-                                     local_get(2), global_set(37),
+                                     local_get(2), global_set(37), i32_const(-1), global_set(38),   % (no other cell: a release skips none)
                                      local_get(9), i64_const(4294967295), i64_and,
                                      local_get(9), i64_const(32), i64_shr_u, i64_const(65535), i64_and,
-                                     f64_const(-1.0), call(1), if(Fixed) ]) ] ], Is)
+                                     f64_const(-1.0), call(site_fn(attempt)), if(Fixed) ]) ] ], Is)   % (call(1), not wrapped by fire_calls: the globals are set here)
     ;   call(Write, Load, Is) ).
 
 site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
@@ -3655,7 +3670,8 @@ site_calls_fn(Map, fn(T, L, B0), fn(T, L, B1)) :- site_calls(Map, B0, B1).
 
 % call(site_fn(F)) numbered, given Map: Name-Index
 site_calls(Map, I, J) :-
-    (   I = call(site_fn(F)) -> memberchk(site_fn(F)-N, Map), J = call(N)
+    (   I == call(site_fn(attempt)) -> J = call(1)
+    ;   I = call(site_fn(F)) -> memberchk(site_fn(F)-N, Map), J = call(N)
     ;   is_list(I) -> maplist(site_calls(Map), I, J)
     ;   compound(I), I =.. [Op|As], memberchk(Op, [block, loop, if]) -> maplist(site_calls(Map), As, Bs), J =.. [Op|Bs]
     ;   J = I ).

@@ -962,13 +962,14 @@ async function bunch(L, seed, cells, strict) {
   assert.ok(ps.length === 1 && ps[0].headed, `the headless piece contracted and burned away (${ps.length} pieces)`);
   for (let x = 2; x <= 6; x++) assert.ok(['floor', 'fixed(fire(snake))'].includes(S.term(S.at(x, 9))), `nothing of it left at ${x},9 (${S.term(S.at(x, 9))})`);
   // a wet segment stops the fire: a snake of sixteen along row 5, set alight
-  // at (12,5); the headless part burns back toward its tail, through (11,5)
-  // and (10,5), unless (10,5) is wet
+  // at (12,5) by a burning wooden fixture under it (so the segment catches
+  // by the rule, releasing its bonds); the headless part burns back toward
+  // its tail, through (11,5) and (10,5), unless (10,5) is wet
   const burnBack = async (seed, wet) => {
     const T = await setup(seed, { snake: true });
     T.arena(); T.place(2, 22, 'me([none,none],0,0)');
     T.lay(Array.from({ length: 16 }, (_, k) => [2 + k, 5]), { wet: wet ? { 8: true } : {} });
-    T.put(12, 5, 'fixed(fire(snake))');
+    T.put(12, 6, 'fixed(fire(wood))');
     const w = watchBonds(T), burnt = new Set();
     T.ticks(150, () => { w(); for (let x = 2; x <= 11; x++) if (T.term(T.at(x, 5)) === 'fixed(fire(snake))') burnt.add(x); });
     return { T, burnt };
