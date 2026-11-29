@@ -255,11 +255,9 @@
 %
 % Gems are collected by walking into them, as in gems.pl, not carried. A
 % junction never lets the player out onto floor. There is one hand-made
-% level and no lives. The level has none of the matches, buckets, wooden
-% walls, barrels, stone blocks, drains, bows, quivers or directed walls
-% yet; the level generator (the last step of spec/pipeline-snake.md) is to
-% place them. Apples are placed in
-% the level, not grown.
+% level and no lives; the level generator (the last step of
+% spec/pipeline-snake.md) is not built. Apples are placed in the level, not
+% grown.
 
 world(moore).                               % directions clockwise from east: 0 east, 1 south-east, 2 south, ...
 % Everything but the projectiles keeps to the four orthogonal directions,
@@ -1151,32 +1149,40 @@ happen(inf, terminal(lost), 20) :- self(T), removed(T), finish('You died').
 % at the second junction it turns west, and at the third right, up out of
 % the spike pit into the start room. The pick-axe opens the gem pocket in
 % the start room's wall; there is only one, and spent on another wall it
-% leaves that gem out of reach. The pipe below the start room is laid the
-% wrong way at its top, so walking down into it needs the wrench first.
+% leaves that gem out of reach (a match can burn the wooden wall above it
+% instead). The pipe below the start room is laid the wrong way at its top,
+% so walking down into it needs the wrench first.
 % tests/test_pipeline.mjs plays this route through to the last gem.
+%
+% The rest is there to play with and lies off that route: a bow and a
+% quiver, a match and a stone block in the start room; a lamp in the wall
+% between the start room and the hall, castle walls along the hall's east
+% side (and its inner corner), and a puddle on its floor, which puts the
+% flame out if it walks in; an empty bucket, a barrel, a drain and a lamp
+% in the vault; an apple and a lamp in the chamber.
 
 include('../lib/rows.pl').   % draw_rows/1, find_in_rows/4
 world_size(24, 19).
 begin :- rows(Rows), draw_rows(Rows).
 
 rows(['RRRRRRRRRRRRRRRRRRRRRRRR',
-      'R@     ##       ##v<<<ER',
+      'R@   m W#       ##v<<<ER',
       'R p   #*#   x    D    *R',
-      'R   x  ##  *    ##     R',
-      'R w     B   k   ##     R',
-      'R       #       ## *   R',
-      'R  b xp # x  *  ##     R',
-      'R a     #   M   ####|##R',
-      'R &   o #       ####|##R',
-      'R###=###########RRRR|##R',
+      'Ry  x  ##  *    [#     R',
+      'R w     B   k   [#     R',
+      'Rq      #       [# *  UR',
+      'R  b xp L x  *  [#u   LR',
+      'RSa     #   M   [###|d#R',
+      'R &   o #     ~ [###|##R',
+      'R###=###########JRRR|##R',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
       'RRRR+=======+=======+RRR',
       'RRRRRRRRRRRR|RRRRRRRRRRR',
       'RRRRRRRRRRRR|RRRRRRRRRRR',
-      'RRRRRRRRRR   * RRRRRRRRR',
-      'RRRRRRRRRR *   RRRRRRRRR',
+      'RRRRRRRRRRo  * RRRRRRRRR',
+      'RRRRRRRRRR *  LRRRRRRRRR',
       'RRRRRRRRRRRRRRRRRRRRRRRR']).
 legend('R', fixed(rock)).
 legend('#', fixed(wall)).
@@ -1200,3 +1206,15 @@ legend('+', pipe(j)).
 legend('<', fixed(wire(4, off))).
 legend(v, fixed(wire(2, off))).
 legend('E', fixed(eye(4, 1, armed))).
+legend('L', fixed(lamp)).
+legend(d, fixed(drain)).
+legend('~', puddle).
+legend('W', fixed(wood)).
+legend('U', fixed(barrel)).
+legend('S', fixed(block)).
+legend(y, fixed(obj(bow))).
+legend(q, fixed(obj(quiver))).
+legend(m, fixed(obj(match))).
+legend(u, fixed(obj(bucket))).
+legend('[', fixed(dw(outer, 4))).        % castle walls facing west, into the hall
+legend('J', fixed(dw(inner, 5))).        % and the hall's inner corner, facing north-west
