@@ -57,13 +57,19 @@ that cuts (pick-axe, sword) cuts a stick from wood. A flask of oil poured
 on broken wood makes it burn hot, on a stick makes a torch, on a quiver
 makes a fire quiver (fire arrows).
 
-The object budget: a slot has 4 bits, 15 objects plus none. Today there
-are 7 (key, potion, wrench, pick-axe, full bucket, empty bucket, match),
-and the current batch adds a bow and a quiver. A proposed allocation:
-key, potion, wrench, pick-axe, sword, stick, torch, full bucket, empty
-bucket, match, flask of oil, bow, quiver, fire quiver, bomb (exactly 15).
-Merging the two buckets or dropping matches would leave room. Not yet
-settled with the user.
+Slots have 5 bits (decided): 31 objects plus none. The list, 23 objects
+(25 with bombs in three strengths), 8 spare:
+
+- keys of 4 colors (4);
+- potions: strength (pushes boulders), health (restores every hit point)
+  (2);
+- food: apple (+1 hit point), meat (+2) (2);
+- weapons and tools: wrench, pick-axe, sword, stick, torch (5);
+- full bucket, empty bucket (2);
+- match, flask of oil (2);
+- bow, quiver, fire quiver (3);
+- bomb (1);
+- magic scrolls, 2 kinds, effects to be decided (2).
 
 ## Characters: hit points, class, level
 
