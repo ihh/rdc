@@ -179,7 +179,7 @@ so a model defines them only for that purpose: `cell/1`, `color/2`,
 `init/2`, `clock/2`, `clock/3`, `bond_dir/4`, `bond_type/2`,
 `bond_compatible/2`, `time_basis/3`, `update_hood/6`, `world/1`, `icon/3`,
 and the game layer's declarations (`character/2`, `spawn/3`, `view/2`,
-`sight/2`, `remember/1`, `transparent/1`, `light/3`, `ambient_light/1`, `meter/2`, `show/4`,
+`sight/2`, `remember/1`, `transparent/1`, `light/3`, `light/4`, `ambient_light/1`, `meter/2`, `show/4`,
 `tool_for/2`, `may_be_unresponsive/1`, `remove_cursor_if_unresponsive/0`,
 `key_code/2`, `key_latch/2`, `key_repeat/3`, `drive/3`, `reward/2`,
 `policy_value/2`, `learn/2`, `agents/2`, `spectators/1`, `world_size/2`,
@@ -1679,9 +1679,14 @@ viewer lights each tile it draws by the ambient level plus each emitter's
 color, falling off linearly to nothing a cell past the emitter's radius,
 and multiplies the tile and its icons by it (dimmed or tinted below 1,
 brightened above). With `transparent/1` an emitter lights only the cells it
-can see, so walls cast shadows. `Game.lightMap(sites)` gives the factors
-(`models/test/lights.pl`: a white torch, a red lamp and a wall,
-`tests/test_game.mjs`).
+can see, so walls cast shadows. `light(State, Radius, Color,
+flicker(Intensity, Seconds))` makes the light waver: its brightness is
+scaled by 1 + Intensity n(t / Seconds), n a smooth noise in [-1, 1] made of
+three sines at unrelated frequencies, each emitter with a phase of its own
+from its cell, so neighboring torches do not flicker together.
+`Game.lightMap(sites, t)` gives the factors at time t, steady without one
+(`models/test/lights.pl`: a flickering white torch, a steady red lamp and a
+wall, `tests/test_game.mjs`).
 
 `models/games/pipeline.pl` ports Pipeline, a BBC Micro game, to local
 reactions, and adds a second character, a snake (`spec/pipeline-snake.md`).

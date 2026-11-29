@@ -121,10 +121,14 @@ game_json(Model, CT, HCs, J) :-
     per_state(Model, CT, M, HCs, view(_, _), Views),
     per_state(Model, CT, M, HCs, sight(_, _), Sights),
     per_state(Model, CT, M, HCs, remember(_), Remembers),
-    % light(State, Radius, Color): the states that give light (the viewer
-    % lights the tiles around them); ambient_light(Level): how bright an
-    % unlit tile is, 0 dark to 1 full (with lights, 0.3 unless given)
-    per_state(Model, CT, M, HCs, light(_, _, _), Lights),
+    % light(State, Radius, Color) or light(State, Radius, Color,
+    % flicker(Intensity, Seconds)): the states that give light (the viewer
+    % lights the tiles around them, its brightness wavering by about
+    % Intensity on a time scale of Seconds); ambient_light(Level): how
+    % bright an unlit tile is, 0 dark to 1 full (with lights, 0.3 unless
+    % given). (light/3 is light/4 with no flicker.)
+    findall(hc(H4, B, L), ( member(hc(H, B, L), HCs), ( H = light(S3, R3, C3) -> H4 = light(S3, R3, C3, none) ; H = light(_, _, _, _), H4 = H ) ), LHCs),
+    per_state(Model, CT, M, LHCs, light(_, _, _, _), Lights),
     answers(Model, HCs, ambient_light(_), Ambs),
     (   Ambs = [ambient_light(Amb)|_] -> ( number(Amb), Amb >= 0, Amb =< 1 -> AmbJ = Amb ; rd_error(bad_ambient_light, Amb) )
     ;   AmbJ = null ),
@@ -194,7 +198,11 @@ first_answer(Model, M, Cls, S, Val) :-
     (   functor(H2, _, A), A > 2 -> H2 =.. [_, _|Vs], maplist(display_value, Vs, Val)
     ;   arg(2, H2, Val) -> true
     ;   Val = true ).
-display_value(V, J) :- ( number(V) -> J = V ; format(string(J), '~w', [V]) ).
+display_value(V, J) :- number(V), !, J = V.
+display_value(none, null) :- !.
+display_value(flicker(A, T), [A, T]) :- !,
+    ( number(A), A >= 0, number(T), T > 0 -> true ; rd_error(bad_flicker, flicker(A, T)-'flicker(Intensity, Seconds), Intensity >= 0, Seconds > 0') ).
+display_value(V, J) :- format(string(J), '~w', [V]).
 
 % The keys a character plays with (the viewer's buttons): those a rate
 % reads in a reaction clause whose source can be a state of the character's

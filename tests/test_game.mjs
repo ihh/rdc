@@ -717,7 +717,13 @@ if (lightsDir) {
   assert.deepEqual(at(1, 1), [0.2, 0.2, 0.2], 'far away: ambient only');
   assert.deepEqual(at(9, 5), [0.7, 0.2, 0.2], 'beside the red lamp: tinted red');
   assert.deepEqual(at(7, 4), [0.2, 0.2, 0.2], 'behind the wall from the torch: dark (and out of the lamp\'s reach)');
-  console.log(`lights: torch, lamp and ambient light combine; a wall casts a shadow (${at(5, 4)} beside the torch, ${at(9, 5)} beside the lamp)`);
+  // the torch flickers by up to 30% (flicker(0.3, 0.2)); the lamp is steady
+  const ts = Array.from({ length: 200 }, (_, k) => k * 0.013), torch = [], lamp = [];
+  for (const t of ts) { const M = game.lightMap([site(4, 4), site(9, 4)], t); torch.push(M.get(site(4, 4))[0] - 0.2); lamp.push(M.get(site(9, 4))[0] - 0.2); }
+  const lo = Math.min(...torch), hi = Math.max(...torch);
+  assert.ok(lo >= 0.7 - 1e-9 && hi <= 1.3 + 1e-9 && hi - lo > 0.2, `the torch's light wavers within 30% (${lo.toFixed(2)} to ${hi.toFixed(2)})`);
+  assert.ok(Math.max(...lamp) - Math.min(...lamp) < 1e-12, 'the lamp is steady');
+  console.log(`lights: torch, lamp and ambient light combine; a wall casts a shadow (${at(5, 4)} beside the torch, ${at(9, 5)} beside the lamp); the torch flickers between ${lo.toFixed(2)} and ${hi.toFixed(2)}`);
 }
 
 const failed = games.flatMap(g => g.scriptErrors || []);

@@ -641,10 +641,14 @@ export class Game {
   // The light reaching each of the given sites (a Set or array): a Map from
   // site to [r, g, b] factors, ambient plus each emitter's color, falling
   // off linearly to 0 a cell past its radius; with transparent/1 an emitter
-  // lights only the cells it can see (as sight does). Emitters are searched
-  // over the whole board when it has at most 65,536 cells, else among the
-  // given sites. null when the model declares no light.
-  lightMap(sites) {
+  // lights only the cells it can see (as sight does). An emitter with
+  // flicker(A, T) is scaled at time t (seconds) by 1 + A n(t / T), n a
+  // smooth noise in [-1, 1] (three sines at unrelated frequencies) with a
+  // phase of its own from its site, so neighboring lights do not flicker
+  // together (no time given: steady). Emitters are searched over the whole board when it has at
+  // most 65,536 cells, else among the given sites. null when the model
+  // declares no light.
+  lightMap(sites, t = null) {
     if (!this.lightBy.size) return null;
     const g = this.sim.grid(), want = new Set(sites), out = new Map(), a = this.ambient;
     for (const i of want) out.set(i, [a, a, a]);
@@ -652,7 +656,13 @@ export class Game {
     const from = g.length <= 65536 ? g.keys() : want;
     for (const e of from) {
       const L = this.lightBy.get(g[e]); if (L === undefined) continue;
-      const [R, col] = L, [cr, cg, cb] = rgb(col), Ri = Math.ceil(R);
+      const [R, col, fl] = L, Ri = Math.ceil(R);
+      let [cr, cg, cb] = rgb(col);
+      if (fl && t !== null) {
+        const u = t / fl[1], p = (e * 0.618034) % 1 * 2 * Math.PI;
+        const n = (Math.sin(2 * Math.PI * u + p) + 0.5 * Math.sin(2 * Math.PI * 2.31 * u + 3.1 * p) + 0.25 * Math.sin(2 * Math.PI * 4.73 * u + 5.7 * p)) / 1.75;
+        const m = Math.max(0, 1 + fl[0] * n); cr *= m; cg *= m; cb *= m;
+      }
       const seen = this.transparent ? (this.hex ? this.visibleHex({ site: e }, Ri) : this.visible({ site: e }, Ri)) : null;
       for (let dr = -Ri; dr <= Ri; dr++) for (let dq = -Ri; dq <= Ri; dq++) {
         const [sx, sy] = this.screenVec(dq, dr), d = Math.hypot(sx, sy);

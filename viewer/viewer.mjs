@@ -530,7 +530,7 @@ function drawTiles(view = null) {
   // 3. cells, with the icons of cells an animation is arriving in left out;
   // light/3: each lit cell multiplied by the light reaching it (dimmed or
   // tinted below 1), and brightened where it is above 1
-  const light = game && game.lightMap ? game.lightMap([...placed].filter(([, p]) => !p[3] && !p[4]).map(([i]) => i)) : null;
+  const light = game && game.lightMap ? game.lightMap([...placed].filter(([, p]) => !p[3] && !p[4]).map(([i]) => i), now / 1000) : null;
   if (!view) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   for (const [i, [px, py, code, dim, dark]] of placed) {
     if (dark) { ctx.globalAlpha = tileAlpha; cellPath(px, py); ctx.fillStyle = '#000'; ctx.fill(); continue; }
