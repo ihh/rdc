@@ -1796,7 +1796,13 @@ fly at 12 cells a second, bounce off walls by the photon's stall and two
 looks (a line follower blocked on an orthogonal step reflects at once),
 put out a flame they fly into, wait beside players, and fall to the floor
 at 0.5 a second, a mean flight of 2 s. They bring Pipeline to 9,259
-states, 1,804 cases and 759,208 table bytes, compiled in about 234 s.
+states, 1,804 cases and 759,208 table bytes, compiled in about 234 s. A
+bow and a quiver are objects: a runner holding both fires an arrow with f
+(`key_repeat(fire, inf, inf)`, one arrow a press), a ray flying straight
+the way it faces, and one arrow in ten uses up the quiver (two reactions
+at the key's rate times 0.9 and 0.1). An arrow puts out a flame it flies
+into. The snake cannot carry either, which keeps its states as they were:
+11,157 states, 1,820 cases, 803,176 table bytes, about 255 s.
 `tests/test_pipeline.mjs` checks each mechanism (the impulse and failure
 odds over hundreds of trials, bunching against its counts, the snake's
 bonds after every tick, the chain splitting where it burns) and plays the

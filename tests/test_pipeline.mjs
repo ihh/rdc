@@ -72,7 +72,10 @@
 //       1:2 and 2:1) fly straight, a step at a time as their programs say;
 //       each bounces off a flat wall and a corner (a ray after a stall and
 //       two looks, a line follower blocked on an orthogonal step at once);
-//       a hundred of them live 2 s on average (decay at 0.5 a second).
+//       a hundred of them live 2 s on average (decay at 0.5 a second);
+//   (x) f fires an arrow only with both a bow and a quiver in hand, onto
+//       the cell in front, the way the runner faces; one arrow in ten uses
+//       up the quiver (400 shots); an arrow puts out a flame.
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -1202,6 +1205,48 @@ const bounce = (S, x, y, t) => {
   const life = area / 60 / n0, sd = 2 / Math.sqrt(n0);
   assert.ok(Math.abs(life - 2) < 3 * sd, `mean life ${life.toFixed(2)} s (2 s expected)`);
   console.log(`pipeline: ${n0} projectiles live ${life.toFixed(2)} s on average (decay at 0.5 a second: 2 s)`);
+}
+
+// --- (x) the bow and the quiver ---------------------------------------------------------------------------------
+{
+  const S = await setup(63);
+  S.arena();
+  const clear = () => { for (const [i] of projectiles(S)) S.put(...S.xy(i), 'floor'); };
+  // f fires an arrow only with both a bow and a quiver in hand
+  for (const inv of ['[bow,none]', '[quiver,none]', '[none,none]', '[bow,match]']) {
+    clear(); S.place(5, 9, `me(${inv},0,0)`); S.tap('f');
+    assert.equal(projectiles(S).length, 0, `no arrow from ${inv}`);
+    assert.equal(S.term(S.me.site), `me(${inv},0,0)`, 'and the hands are as they were');
+  }
+  // (one press: the runner, just placed, fires once its clock's delay is over)
+  const press = () => { S.game.keyDown('f', S.id); S.game.tick(); S.game.keyUp('f', S.id); for (let k = 0; k < 30 && !projectiles(S).length; k++) S.game.tick(); };
+  clear(); S.place(5, 9, 'me([quiver,bow],0,6)');
+  press();
+  const shot = projectiles(S);
+  assert.equal(shot.length, 1, 'a bow and a quiver fire an arrow');
+  assert.deepEqual(S.xy(shot[0][0]), [5, 8], 'onto the cell in front');
+  assert.equal(shot[0][1], 'pj(ray,go,6,0)', 'flying the way the runner faces');
+  S.ticks(30);
+  assert.ok(projectiles(S).every(([i]) => S.xy(i)[0] === 5 && S.xy(i)[1] < 8), 'straight up the column');
+  // one arrow in ten uses up the quiver
+  let lost = 0; const shots = 400;
+  for (let k = 0; k < shots; k++) {
+    clear(); S.place(5, 9, 'me([bow,quiver],0,0)');
+    press(); S.ticks(12);
+    const t = S.term(S.me.site);
+    if (t === 'me([bow,none],0,0)') lost++;
+    else assert.equal(t, 'me([bow,quiver],0,0)', 'the quiver kept, or used up');
+  }
+  const f = lost / shots, sd = Math.sqrt(0.09 / shots);
+  assert.ok(Math.abs(f - 0.1) < 4 * sd, `the quiver was used up by ${f.toFixed(3)} of the arrows (0.1)`);
+  // an arrow puts out a flame it flies into
+  const T = await setup(64);
+  T.arena(); T.place(3, 9, 'me([bow,quiver],0,0)');
+  T.put(12, 8, 'fixed(wall)'); T.put(13, 9, 'fixed(wall)'); T.put(12, 10, 'fixed(wall)'); T.put(12, 9, 'm(0)');
+  T.tap('f'); T.ticks(60);
+  assert.ok(![...T.sim.grid()].some(c => decode(meta.cell_type, c).startsWith('m(')), 'the arrow put out the flame');
+  assert.equal(projectiles(T).length, 0, 'and is gone too');
+  console.log(`pipeline: the bow fires only with a quiver; the quiver was used up by ${f.toFixed(3)} of ${shots} arrows (0.1); an arrow puts out a flame`);
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

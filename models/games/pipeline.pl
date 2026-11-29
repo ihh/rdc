@@ -25,7 +25,8 @@
 % moved or tried to move. The player runs on a clock of pace/1 beats a
 % second and acts at most once a beat: the arrows step (or turn the player
 % to face whatever blocks the way), g rotates the inventory with the cell in
-% front, t throws the first object forward, u uses it.
+% front, t throws the first object forward, u uses it, and f fires an
+% arrow.
 %
 % g (get/drop) takes the cell in front and the slots as one list, the cell
 % first, and rotates it by one: the object in front (none for bare floor)
@@ -36,7 +37,8 @@
 % first slot, ready to throw or use.
 %
 % The objects are keys (one per color), strength potions, wrenches,
-% pick-axes, full and empty buckets, and matches, object/1 below. A potion
+% pick-axes, full and empty buckets, matches, bows and quivers, object/1
+% below. A potion
 % gives potion_pushes/1 crate pushes; the count is kept low because every
 % value multiplies the player's states, so the level offers several
 % potions instead. A wrench turns a straight pipe segment in front from
@@ -48,6 +50,14 @@
 % u: a door opens when you walk into it holding its key (in any slot), and
 % the key is used up. Wrenches, pick-axes and matches are used up when they
 % work; buckets are kept.
+%
+% A runner holding a bow and a quiver (in any slots) fires an arrow with f:
+% a projectile (see "projectiles") flies from the cell in front, straight
+% the way the runner faces. One arrow in ten (quiver_wear/1) uses up the
+% quiver. An arrow puts out a flame it flies into; Pipeline has no other
+% creature for it to kill, so against anything else it bounces or waits,
+% and falls to the floor within a couple of seconds. The snake's mouth
+% takes neither bow nor quiver (mouth/1).
 %
 % Some uses fail. odds/2 gives the chance a use works: a match fails 3 times
 % in 10 and is used up all the same, a pick-axe 2 in 10 and a wrench 1 in
@@ -259,9 +269,12 @@ object(pickaxe).
 object(water).                              % a full bucket
 object(bucket).                             % an empty one
 object(match).
+object(bow).
+object(quiver).
 potion_pushes(2).                           % crate pushes a potion gives
 eye_pulses(2).                              % the most pulses an eye can hold
 throw_range(3).                             % cells a thrown object can fly
+quiver_wear(0.1).                           % the chance that an arrow fired uses up the quiver
 
 pace(6).                                    % the player's steps a second
 pipe_pace(10).                              % cells a second in a pipe
@@ -333,10 +346,10 @@ cell(me(I, P, F)) :- inventory(I), pushes(P), orth(F).
 cell(wait(I, P, D)) :- inventory(I), potion_pushes(K), between(1, K, P), orth(D).
 cell(fumble(I, P, F)) :- inventory(I), pushes(P), orth(F).
 cell(pp(S, T, I, D)) :- traversal(S, T), inventory(I), orth(D).
-cell(hd(I, M, S, O)) :- orth(I), tied_mode(M), stored(S), slot(O).   % the snake's head
-cell(lh(F, M, S, O)) :- orth(F), lone_mode(M), stored(S), slot(O).   % a lone head
+cell(hd(I, M, S, O)) :- orth(I), tied_mode(M), stored(S), mouth(O).   % the snake's head
+cell(lh(F, M, S, O)) :- orth(F), lone_mode(M), stored(S), mouth(O).   % a lone head
 cell(sn(I, O, L, W)) :- port(I), port(O), between(0, 1, L), wetness(W).   % a segment of a snake
-cell(ph(S, T, Z, O, D)) :- traversal(S, T), stored(Z), slot(O), orth(D).   % a lone head in a pipe
+cell(ph(S, T, Z, O, D)) :- traversal(S, T), stored(Z), mouth(O), orth(D).   % a lone head in a pipe
 cell(pj(K, M, A, T)) :- pj_kind(K), pj_mode(M), direction(A), pj_turn(K, T).   % a projectile, in any of the 8 directions
 
 fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
@@ -384,6 +397,11 @@ slots(0, []).
 slots(K, [S|T]) :- K > 0, slot(S), K1 is K - 1, slots(K1, T).
 slot(none).
 slot(O) :- object(O).
+% what a snake can hold in its mouth: anything but the bow and the quiver,
+% which it has no use for (and which would multiply its states)
+archery(bow). archery(quiver).
+mouth(none).
+mouth(O) :- object(O), \+ archery(O).
 empty_inventory(I) :- inv_size(K), nones(K, I).
 nones(0, []).
 nones(K, [none|T]) :- K > 0, K1 is K - 1, nones(K1, T).
@@ -453,8 +471,8 @@ lose_pushes(P) :- ( P > 0 -> N is -P, gain(strength, N) ; true ).
 
 % --- the inventory: get/drop, throw, use ----------------------------------------
 
-key_code(get, g). key_code(throw, t). key_code(use, u).
-key_repeat(get, inf, inf). key_repeat(throw, inf, inf). key_repeat(use, inf, inf).
+key_code(get, g). key_code(throw, t). key_code(use, u). key_code(fire, f).
+key_repeat(get, inf, inf). key_repeat(throw, inf, inf). key_repeat(use, inf, inf). key_repeat(fire, inf, inf).
 pressed(K, R) :- beat(B), key(K, G), R = B * G.
 % the key's rate times the chance Q of one outcome
 pressed(K, Q, R) :- beat(B), key(K, G), BQ is B * Q, R = BQ * G.
@@ -476,6 +494,13 @@ me([O|T], P, F) + X => me(I2, P, F) + Y @ R :- dir(F), works(O, F, X, Y, L), in_
 me([O|T], P, F) + X => me(I2, P, F) + X @ R :- dir(F), acts_on(O, X), failed(O, none), snoc(T, none, I2), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
 me([O|T], P, F) + X => fumble([O|T], P, F) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, Q), Q1 is 1 - Q, pressed(use, Q1, R).
 fumble(I, P, F) + X => me(I, P, F) + X @ R :- dir(F), fast(R).
+
+% f: with a bow and a quiver in the inventory (any slots), fire an arrow
+% onto the floor in front, a projectile flying the way the runner faces
+% (see "projectiles"). One arrow in ten uses up the quiver (quiver_wear/1).
+me(I, P, F) + floor => me(I, P, F) + pj(ray, go, F, 0) @ R :- dir(F), armed(I), quiver_wear(Q), Q1 is 1 - Q, pressed(fire, Q1, R).
+me(I, P, F) + floor => me(I2, P, F) + pj(ray, go, F, 0) @ R :- dir(F), armed(I), take(quiver, I, I2), quiver_wear(Q), pressed(fire, Q, R).
+armed(I) :- member(bow, I), member(quiver, I).
 % what is left in the first slot after a use: the object it became, or the
 % next object moved up when it was used up
 in_hand(none, T, I) :- snoc(T, none, I).
@@ -637,7 +662,7 @@ enter(floor, O, O, dry, 0).
 enter(puddle, O, O, wet, 0).
 enter(fixed(gem), O, O, dry, 0) :- gain(gems, 1).
 enter(fixed(apple), O, O, dry, A) :- apple_units(A).
-enter(fixed(obj(P)), none, P, dry, 0) :- object(P).
+enter(fixed(obj(P)), none, P, dry, 0) :- mouth(P), P \== none.
 enter(fixed(door(C)), key(C), none, dry, 0).
 
 % eat(A, S, S2): A units added to S, at most 2^N; past it nothing is added
@@ -682,8 +707,9 @@ hd(I, stall, S, O) + X => hd(I, stall, S1, O) + X @ R :- dir(I), linear_top(L), 
 hd(I, stall, S, O) + X => hd(I, stall, S2, O) + X @ R :- dir(I), doubled(S2), S is S2 // 2, snake_pace(P), R is P / (S - 1).
 % stalls(X, O): what stops a head holding O
 stalls(fixed(K), _) :- snake_wall(K).
-stalls(fixed(obj(P)), O) :- object(P), object(O).
-stalls(fixed(door(C)), O) :- slot(O), O \== key(C).
+stalls(fixed(obj(P)), O) :- object(P), mouth(O), O \== none.
+stalls(fixed(obj(P)), none) :- archery(P).
+stalls(fixed(door(C)), O) :- mouth(O), O \== key(C).
 stalls(pipe(_), _). stalls(imp(_, _), _). stalls(fly(_, _, _), _).
 stalls(me(_, _, _), _). stalls(wait(_, _, _), _). stalls(fumble(_, _, _), _). stalls(pp(_, _, _, _), _).
 stalls(ph(_, _, _, _, _), _). stalls(pj(_, _, _, _), _).
@@ -902,6 +928,8 @@ item_icon(pickaxe, 'lorc/mining', '#d9a066').
 item_icon(water, 'delapouite/full-wood-bucket', '#5fb4f0').
 item_icon(bucket, 'delapouite/empty-wood-bucket', '#b08a5a').
 item_icon(match, 'lorc/match-tip', '#f2a65a').
+item_icon(bow, 'lorc/pocket-bow', '#d9b26a').
+item_icon(quiver, 'delapouite/quiver', '#b0773f').
 heavy_icon(barrel, 'delapouite/barrel', '#b0773f').
 heavy_icon(crate, 'delapouite/wooden-crate', '#a0703a').
 heavy_icon(block, 'lorc/stone-block', '#a8a39a').

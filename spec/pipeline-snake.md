@@ -26,6 +26,7 @@ yet; it gained a spawn cell for the snake (`&`) and an apple.
 | burning segments and death throes | 9,131 | 130 s |
 | the Moore world | 9,131 | 164 s |
 | projectiles | 9,259 | 234 s |
+| the bow and the quiver | 11,157 | 255 s |
 
 Most of the compile time goes to merging the tables of the runner's and
 the head's rules against the fixtures (`merge_group` in `lib/rd_units.pl`),
@@ -330,6 +331,37 @@ Deviations:
 - **The test cannot see a stall.** A stall and its two looks often pass
   within one 1/60 s tick, so (w) checks the heading a projectile leaves
   with, not that it stalled.
+
+## The bow and the quiver (built)
+
+`bow` and `quiver` are objects. A runner holding both, in any slots, fires
+an arrow with f: a ray, `pj(ray, go, F, 0)`, put on the floor cell in
+front and flying straight the way the runner faces (the runner faces only
+orthogonal directions, so arrows fly straight; a line follower would fly
+the same way). Each arrow uses up the quiver with chance 0.1
+(`quiver_wear/1`): the shot is two reactions, at the key's rate times 0.9
+(the quiver kept) and 0.1 (taken out of the inventory). The key latches on
+the press and does not repeat, so a press is one arrow.
+
+**What an arrow does.** Pipeline has no wolf or monster; its creatures are
+flames. An arrow that flies into a flame puts it out, and the arrow is
+gone too. Against walls and other obstacles it bounces as any projectile
+does, next to a player or a head it waits, and it falls to the floor
+within a couple of seconds. It does not hurt the runner or the snake.
+
+**The snake's mouth.** A snake has no use for a bow or a quiver, and
+letting it carry them would add a fifth to its head and pipe-rider states.
+`mouth/1` lists what it can hold (anything but those two); a head with an
+empty mouth that meets a bow or a quiver stalls, as at any obstacle.
+
+Checked by (x): no arrow without both objects (four inventories), an arrow
+in front flying straight up the column, the quiver used up by 0.1 of 400
+shots within four standard deviations, a flame put out.
+
+| | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| before | 9,259 | 1,804 | 759,208 | 234 s |
+| after | 11,157 | 1,820 | 803,176 | 255 s |
 
 ## Fire
 
