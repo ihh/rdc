@@ -28677,7 +28677,7 @@
       }
     ],
     "site_bound":0.8,
-    "site_prob_ptr":988528,
+    "site_prob_ptr":979136,
     "valid":true
   },
   "colors": [
@@ -30173,7 +30173,7 @@
       "tag_width":4
     }
   },
-  "grid_offset":993712,
+  "grid_offset":984320,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {
@@ -54751,7 +54751,7 @@
     "pair":"none",
     "summary":"mean field: time-dependent; site reactions by binomial counts; pair approximation: not for site reactions"
   },
-  "module_bytes":1530035,
+  "module_bytes":1522918,
   "plan": {
     "analyser_bound":16807.6,
     "cases":1952,
@@ -54770,7 +54770,7 @@
   "state_bits":17,
   "states":12389,
   "sweep":null,
-  "table_bytes":993456,
+  "table_bytes":984064,
   "time_mode": {"kind":"thinning"},
   "time_rates": [
     "600* $key(right)",
