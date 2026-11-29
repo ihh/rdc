@@ -3450,7 +3450,7 @@ direct_cost(ClockFns, PairTotal, Nbr, LeafSum, Refresh, Cost) :-
 refine_clocks(none, _, _, _, _, _, none) :- !.
 refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBounds,
               clocks(Alts1, Classes1, Tables)) :-
-    maplist(unit_amax, Groups, GroupMaxes),
+    GroupMaxes = [],
     NA1 is NA - 1,
     findall(ACls, ( between(0, NA1, AI),
                     nth0(AI, Alts, alt(OC, OIds)),
@@ -3468,31 +3468,28 @@ alt_group_indices(ab(TagW, Labels), _, NA, AI, GIs) :- !,
     findall(G, ( between(0, NA1, TB), I is (AI << TagW) \/ TB, nth0(I, Labels, G) ), GIs0),
     sort(GIs0, GIs).
 
-% Per unit: A tests, its A-side components (position in the key), and a map
-% from A-part index tuples to the largest row total.
-unit_amax(Units, UMs) :- maplist(unit_amax1, Units, UMs).
-unit_amax1(u(t(MA,VA,_,_), Comps, _, Rows, _, _), um(MA, VA, ACs, Assoc)) :-
-    include([k(S,_,_,_,_,_)]>>(S == a), Comps, ACs),
-    findall(Tup-T, ( member(Key-Os, Rows), a_tuple_of_key(ACs, Key, Tup),
-                     foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), Ps0),
-    msort(Ps0, Ps1), max_by_key(Ps1, Ps),
-    list_to_assoc(Ps, Assoc).
-
-a_tuple_of_key(ACs, Key, Tup) :-
-    findall(I, ( member(k(_,_,_,R,St,M), ACs), rd_units:eff_radix(R, M, E), I is (Key // St) mod E ), Tup).
-
+% Per unit (unit_amax_on, below): A tests, its A-side components, and a
+% table from the A-part index to the largest row total.
 max_by_key([], []).
 max_by_key([K-V|T], Out) :-
     ( T = [K2-V2|T2], K2 == K -> V3 is max(V, V2), max_by_key([K-V3|T2], Out) ; Out = [K-V|Out1], max_by_key(T, Out1) ).
 
-um_contrib(um(MA, VA, ACs, Assoc), A, C) :-
-    (   A /\ MA =:= VA, a_tuple_of_word(ACs, A, Tup), get_assoc(Tup, Assoc, C0) -> C = C0 ; C = 0.0 ).
+um_contrib(um(MA, VA, ACs, Tab), A, C) :-
+    (   A /\ MA =:= VA, a_index_of_word(ACs, A, 0, I), tab_get(Tab, I, C0) -> C = C0 ; C = 0.0 ).
 
-a_tuple_of_word([], _, []).
-a_tuple_of_word([k(_,O,W,R,_,M)|Cs], A, [I|Is]) :-
-    V is (A >> O) /\ ((1 << W) - 1), V < R,
-    ( M = map(Cls, _) -> nth0(V, Cls, I) ; I = V ),
-    a_tuple_of_word(Cs, A, Is).
+% the A-part tuple of a word as one index (mixed radix over the components'
+% effective radices, as a_index_of_key), or fail if a value is out of range
+a_index_of_word([], _, I, I).
+a_index_of_word([ac(O, Mask, R, CT, M)|Cs], A, I0, I) :-
+    V is (A >> O) /\ Mask, V < R,
+    ( CT == id -> X = V ; V1 is V + 1, arg(V1, CT, X) ),
+    I1 is I0 + X * M,
+    a_index_of_word(Cs, A, I1, I).
+
+% a table of the largest row totals by A-part index: an array term (0.0
+% where no row has that index) when small, else an assoc
+tab_get(arr(T), I, C) :- I1 is I + 1, arg(I1, T, C).
+tab_get(assoc(A), I, C) :- ( get_assoc(I, A, C0) -> C = C0 ; C = 0.0 ).
 
 refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps, Vals)) :-
     nb_getval(rd_dir_tagw, TagW), TM is (1 << TagW) - 1, NotTM is \TM,
@@ -3583,15 +3580,38 @@ choose_ranges([R|Rs], Acc, Out) :-
 % A unit's contribution as a function of the chosen bits: its A components
 % fully inside the chosen ranges are looked up, the others maximized over;
 % A tests on bits outside the chosen ranges are assumed to pass.
-unit_amax_on(Comps, u(t(MA,VA,_,_), UComps, _, Rows, _, _), um(MA1, VA1, ACs, Assoc)) :-
+unit_amax_on(Comps, u(t(MA,VA,_,_), UComps, _, Rows, _, _), um(MA1, VA1, FACs, Tab)) :-
     covered_mask(Comps, CM),
     MA1 is MA /\ CM, VA1 is VA /\ CM,
     findall(I-C, ( nth0(I, UComps, C), C = k(a,O,W,_,_,_), Mk is ((1 << W) - 1) << O, Mk /\ CM =:= Mk ), ICs),
     pairs_values(ICs, ACs),
-    findall(Tup-T, ( member(Key-Os, Rows), a_tuple_of_key(ACs, Key, Tup),
-                     foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), Ps0),
+    fast_acs(ACs, 1, FACs, NT),
+    findall(Ix-T, ( member(Key-Os, Rows), a_index_of_key(ACs, FACs, Key, 0, Ix),
+                    os_total(Os, 0.0, T) ), Ps0),
     msort(Ps0, Ps1), max_by_key(Ps1, Ps),
-    list_to_assoc(Ps, Assoc).
+    (   NT =< 65536
+    ->  length(L, NT), fill_tab(Ps, 0, L), T0 =.. [t|L], Tab = arr(T0)
+    ;   list_to_assoc(Ps, A0), Tab = assoc(A0) ).
+
+fast_acs([], M, [], M).
+fast_acs([k(_,O,W,R,_,Mp)|Cs], M0, [ac(O, Mask, R, CT, M0)|Fs], M) :-
+    Mask is (1 << W) - 1,
+    rd_units:eff_radix(R, Mp, E),
+    ( Mp = map(Cls, _) -> CT =.. [cls|Cls] ; CT = id ),
+    M1 is M0 * E, fast_acs(Cs, M1, Fs, M).
+
+a_index_of_key([], [], _, I, I).
+a_index_of_key([k(_,_,_,R,St,Mp)|Cs], [ac(_,_,_,_,M)|Fs], Key, I0, I) :-
+    rd_units:eff_radix(R, Mp, E), X is (Key // St) mod E,
+    I1 is I0 + X * M, a_index_of_key(Cs, Fs, Key, I1, I).
+
+os_total([], T, T).
+os_total([o(R,_,_,_)|Os], T0, T) :- rd_analyze:rate_ub(R, U), T1 is T0 + U, os_total(Os, T1, T).
+
+fill_tab([], _, L) :- maplist(=(0.0), L).
+fill_tab([Ix-T|Ps], I, [X|L]) :-
+    (   Ix =:= I -> X = T, Ps1 = Ps ; X = 0.0, Ps1 = [Ix-T|Ps] ),
+    I1 is I + 1, fill_tab(Ps1, I1, L).
 
 covered_mask(Comps, M) :- foldl([k(_,O,W,_,_),M0,M1]>>(M1 is M0 \/ (((1 << W) - 1) << O)), Comps, 0, M).
 

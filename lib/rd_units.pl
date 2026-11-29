@@ -65,9 +65,9 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     findall(Us, (member(Os, UniqOs), memberchk(Os-Us, Keyed)), UniqGroups0),
     length(UniqGroups0, NUG),
     (   DoMerge == true
-    ->  retractall(pair_memo(_, _)),
+    ->  retractall(pair_memo(_, _)), retractall(size_memo(_, _, _)),
         findall(G, ( nth1(IG, UniqGroups0, G0), rd_progress(units, IG, NUG), merge_group(MaxMerge, G0, G) ), Groups),
-        retractall(pair_memo(_, _))
+        retractall(pair_memo(_, _)), retractall(size_memo(_, _, _))
     ;   Groups = UniqGroups0 ),
     length(Groups, NG),
     labels(Mode, TagW, NA, Keyed, UniqOs, NG, Labels),
@@ -184,32 +184,32 @@ row_peak(Os, T) :-
 % Raw merged tables up to EnumLimit entries are enumerated to find out.
 % A pair that fails the cap is remembered (by the units' origins), since it
 % fails again in every later round of the same group.
-% A pair's merged size depends only on its two units, so it is kept from
-% round to round (Sizes: an assoc from the pair's origins), and each unit's
-% bit ranges are found once per round: a round costs a pass over the pairs
-% rather than recomputing every pair's components.
-merge_group(MaxMerge, Units, Out) :- empty_assoc(Sizes), merge_group(MaxMerge, Units, [], Sizes, Out).
+% A pair's raw merged size depends only on the bit ranges its two units
+% read, so it is kept for the whole plan (size_memo, keyed by a hash of
+% each unit's ranges, found once per round): a round costs a pass over the
+% pairs, and the pairs that recur in other dispatch groups cost a lookup.
+:- dynamic size_memo/3.
+merge_group(MaxMerge, Units, Out) :- merge_group(MaxMerge, Units, [], Out).
 
-merge_group(MaxMerge, Units, Failed, Sizes0, Out) :-
+merge_group(MaxMerge, Units, Failed, Out) :-
     EnumLimit is min(65536, max(4096, MaxMerge * 16)),
-    maplist(unit_ranges, Units, Ranges),
-    findall(c(Growth, I, J)-(Key-Raw),
-            ( nth0(I, Units, U1), nth0(J, Units, U2), I < J,
+    maplist(unit_entry, Units, Es),
+    findall(c(Growth, I, J),
+            ( nth0(I, Es, e(U1, R1, H1)), nth0(J, Es, e(U2, R2, H2)), I < J,
               \+ failed_pair(U1, U2, Failed),
-              arg(6, U1, O1), arg(6, U2, O2), Key = O1-O2,
-              (   get_assoc(Key, Sizes0, Raw) -> true
-              ;   nth0(I, Ranges, R1), nth0(J, Ranges, R2), ranges_size(R1, R2, Raw) ),
+              (   size_memo(H1, H2, Raw) -> true
+              ;   ranges_size(R1, R2, Raw), assertz(size_memo(H1, H2, Raw)) ),
               Raw =< EnumLimit,
               arg(3, U1, S1), arg(3, U2, S2), Growth is Raw - S1 - S2 ),
-            Found),
-    pairs_keys_values(Found, Cands0, KRs),
-    foldl([K-R, A0, A1]>>put_assoc(K, A0, R, A1), KRs, Sizes0, Sizes),
+            Cands0),
     msort(Cands0, Cands),
     first_merge(Cands, Units, MaxMerge, Failed, Result),
     (   Result = merged(I, J, U, Failed1)
     ->  nth0(J, Units, _, Rest0), nth0(I, Rest0, _, Rest1), nth0(I, Units1, U, Rest1),
-        merge_group(MaxMerge, Units1, Failed1, Sizes, Out)
+        merge_group(MaxMerge, Units1, Failed1, Out)
     ;   Out = Units ).
+
+unit_entry(U, e(U, R, H)) :- unit_ranges(U, R), variant_sha1(R, H).
 
 first_merge([], _, _, _, none).
 first_merge([c(_, I, J)|Cs], Units, MaxMerge, Failed, Result) :-
@@ -228,8 +228,7 @@ first_merge([c(_, I, J)|Cs], Units, MaxMerge, Failed, Result) :-
 pair_merge(U1, U2, MaxMerge, R) :-
     variant_sha1(U1-U2, H),
     (   pair_memo(H, R0) -> R = R0
-    ;   merge_units(U1, U2, U0), compress(U0, U), arg(3, U, Size),
-        ( Size =< MaxMerge -> R = fits(U) ; R = too_big ),
+    ;   merge_units(U1, U2, U0), compress_within(U0, MaxMerge, R),
         assertz(pair_memo(H, R)) ).
 
 failed_pair(U1, U2, Failed) :- arg(6, U1, O1), arg(6, U2, O2), memberchk(O1-O2, Failed).
@@ -299,20 +298,30 @@ eff_radix(_, map(_, C), C).
 
 merge_units(U1, U2, u(t(0,0,0,0), Comps, Size, Rows, Progs, Origins)) :-
     merged_comps(U1, U2, Comps, Size),
-    U1 = u(_,_,_,R1,P1,O1), U2 = u(_,_,_,R2,P2,O2),
-    list_to_assoc(R1, A1), list_to_assoc(R2, A2),
+    U1 = u(_,_,_,_,P1,O1), U2 = u(_,_,_,_,P2,O2),
+    fast_unit(U1, F1), fast_unit(U2, F2),
     append(P1, P2, Progs0), length(P1, Shift),
     dedupe_progs(Progs0, Progs, Map),
     S1 is Size - 1,
     findall(K-Os,
             ( between(0, S1, K),
               key_words(Comps, K, 0, 0, A, B),
-              unit_outcomes(U1, A1, A, B, 0, Os1),
-              unit_outcomes(U2, A2, A, B, Shift, Os2),
+              unit_outcomes(F1, A, B, 0, Os1),
+              unit_outcomes(F2, A, B, Shift, Os2),
               append(Os1, Os2, Os0), Os0 \== [],
               renumber_progs(Os0, Map, Os) ),
             Rows),
     append(O1, O2, Origins).
+
+% a unit as merging reads it: its tests, its components with masks and
+% class maps as terms, and its rows as a term with an argument per key ([]
+% where there is no row), so that each lookup is arg/3
+fast_unit(u(t(MA,VA,MB,VB), Comps, Size, Rows, _, _), fu(MA, VA, MB, VB, FCs, RowT)) :-
+    maplist(fast_comp, Comps, FCs),
+    keysort(Rows, Sorted), rows_list(0, Size, Sorted, L), RowT =.. [rows|L].
+fast_comp(k(S,O,W,R,St,M), fk(S,O,Mask,R,St,CT)) :-
+    Mask is (1 << W) - 1,
+    ( M = map(Cls, _) -> CT =.. [cls|Cls] ; CT = id ).
 
 key_words([], _, A, B, A, B).
 key_words([k(S,O,_,R,St,id)|Cs], K, A0, B0, A, B) :-
@@ -320,27 +329,26 @@ key_words([k(S,O,_,R,St,id)|Cs], K, A0, B0, A, B) :-
     ( S == a -> A1 is A0 \/ (V << O), B1 = B0 ; B1 is B0 \/ (V << O), A1 = A0 ),
     key_words(Cs, K, A1, B1, A, B).
 
-unit_outcomes(u(t(MA,VA,MB,VB), Comps, _, _, _, _), Assoc, A, B, Shift, Os) :-
+unit_outcomes(fu(MA, VA, MB, VB, FCs, RowT), A, B, Shift, Os) :-
     (   A /\ MA =:= VA, B /\ MB =:= VB,
-        unit_key(Comps, A, B, 0, Key),
-        get_assoc(Key, Assoc, Os0)
-    ->  shift_progs(Os0, Shift, Os)
+        fast_key(FCs, A, B, 0, Key)
+    ->  K1 is Key + 1, arg(K1, RowT, Os0), shift_progs(Os0, Shift, Os)
     ;   Os = [] ).
+
+fast_key([], _, _, K, K).
+fast_key([fk(S,O,Mask,R,St,CT)|Cs], A, B, K0, K) :-
+    ( S == a -> X = A ; X = B ),
+    V is (X >> O) /\ Mask,
+    V < R,
+    ( CT == id -> C = V ; V1 is V + 1, arg(V1, CT, C) ),
+    K1 is K0 + C*St,
+    fast_key(Cs, A, B, K1, K).
 
 renumber_progs([], _, []).
 renumber_progs([o(R,C,D,P)|Os], Map, [o(R,C,D,P1)|Os1]) :- nth0(P, Map, P1), renumber_progs(Os, Map, Os1).
 
 shift_progs([], _, []).
 shift_progs([o(R,C,D,P)|Os], Shift, [o(R,C,D,P1)|Os1]) :- P1 is P + Shift, shift_progs(Os, Shift, Os1).
-
-unit_key([], _, _, K, K).
-unit_key([k(S,O,W,R,St,M)|Cs], A, B, K0, K) :-
-    ( S == a -> X = A ; X = B ),
-    V is (X >> O) /\ ((1 << W) - 1),
-    V < R,
-    ( M = map(Cls, _) -> nth0(V, Cls, C) ; C = V ),
-    K1 is K0 + C*St,
-    unit_key(Cs, A, B, K1, K).
 
 dedupe_progs(Progs0, Progs, Map) :-
     list_to_set(Progs0, Progs),
@@ -372,7 +380,17 @@ prog_indices([P|Ps], Progs, [I|Is]) :- nth0(I, Progs, P), prog_indices(Ps, Progs
 compress(U, U) :- nb_getval(rd_units_classes, false), !.
 compress(U0, U) :-
     link_outcomes(U0, U1),
-    classes(U1, U).
+    classes(U1, none, U).
+
+% compress_within(+U, +Max, -R): fits(U2), U compressed with at most Max
+% entries, or too_big. The classes are found one component at a time, and
+% the product of the class counts so far bounds the size from below, so a
+% table that cannot fit is given up as soon as that product passes Max.
+compress_within(U0, Max, R) :-
+    (   nb_getval(rd_units_classes, false) -> U = U0
+    ;   link_outcomes(U0, U1), classes(U1, Max, U) -> true
+    ;   U = none ),
+    ( U \== none, arg(3, U, Size), Size =< Max -> R = fits(U) ; R = too_big ).
 
 %% Relative outcomes ---------------------------------------------------------
 
@@ -382,9 +400,10 @@ compress(U0, U) :-
 link_outcomes(u(T, Comps, Size, Rows, Progs, Os), u(T, Comps, Size, Rows2, Progs2, Os)) :-
     nb_getval(rd_units_ct, CT),
     ProgT =.. [progs|Progs],
+    retractall(link_memo(_, _, _, _, _)),
     findall(L-(OutV-RelV),
             ( member(Key-Outcomes, Rows), member(o(_,C,D,P), Outcomes), P1 is P + 1, arg(P1, ProgT, Prog),
-              link_candidate(CT, Comps, Key, Prog, C, D, L, OutV, RelV) ),
+              link_candidate(CT, Comps, Key, P-Prog, C, D, L, OutV, RelV) ),
             Obs0),
     keysort(Obs0, Obs), group_pairs_by_key(Obs, ByLink),
     findall(gain(G, L), ( member(L-XYs, ByLink), pairs_keys_values(XYs, Xs, Ys),
@@ -413,18 +432,30 @@ choose_links([gain(_, l(I,Dst,DO))|T], Acc, Out) :-
 
 % A candidate link from component I to an output field of the same width
 % whose bits are written by this outcome (not by one of its copies).
-link_candidate(ct(_, TagW, Alts), Comps, Key, Prog, C, D, l(I, Dst, DO), OutV, RelV) :-
+% (the output fields a program leaves to the stored bits, for each
+% destination, alternative and width, are found once per unit: link_memo,
+% keyed by the program's index)
+:- dynamic link_memo/5.
+link_candidate(CT, Comps, Key, P-Prog, C, D, l(I, Dst, DO), OutV, RelV) :-
+    CT = ct(_, TagW, _),
     nth0(I, Comps, k(_, _, W, R, St, id)),
     V is (Key // St) mod R,
     member(Dst-Bits, [c-C, d-D]),
-    \+ ( written(Prog, Dst, O0, _), O0 < TagW ),            % tag itself copied
-    TM is (1 << TagW) - 1, AI is Bits /\ TM, nth0(AI, Alts, alt(_, Fs, _)),
-    member(fld(_, FOff, sub(SubCT)), Fs), ct_w(SubCT, W),
-    DO is TagW + FOff,
-    \+ ( written(Prog, Dst, O2, W2), O2 < DO + W, DO < O2 + W2 ),
+    TM is (1 << TagW) - 1, AI is Bits /\ TM,
+    link_offsets(CT, P-Prog, Dst, AI, W, DOs),
+    member(DO, DOs),
     Mask is (1 << W) - 1,
     OutV is (Bits >> DO) /\ Mask,
     RelV is OutV - V.
+
+link_offsets(ct(_, TagW, Alts), P-Prog, Dst, AI, W, DOs) :-
+    (   link_memo(P, Dst, AI, W, DOs0) -> DOs = DOs0
+    ;   findall(DO, ( \+ ( written(Prog, Dst, O0, _), O0 < TagW ),            % tag itself copied
+                      nth0(AI, Alts, alt(_, Fs, _)),
+                      member(fld(_, FOff, sub(SubCT)), Fs), ct_w(SubCT, W),
+                      DO is TagW + FOff,
+                      \+ ( written(Prog, Dst, O2, W2), O2 < DO + W, DO < O2 + W2 ) ), DOs),
+        assertz(link_memo(P, Dst, AI, W, DOs)) ).
 
 ct_w(ct(W,_,_), W).
 
@@ -442,7 +473,7 @@ relink_row(CT, Comps, ProgT, NP, Chosen, Key-Os, Rows0-New0, [Key-Os2|Rows0]-New
 relink_outcome(CT, Comps, ProgT, NP, Chosen, Key, o(R,C,D,P), Acc0-(New0-K0), [o(R,C1,D1,P1)|Acc0]-New1) :-
     I0 is P + 1, arg(I0, ProgT, Prog),
     findall(L-OutV-RelV, ( member(L, Chosen),
-                           link_candidate(CT, Comps, Key, Prog, C, D, L, OutV, RelV) ), Apply),
+                           link_candidate(CT, Comps, Key, P-Prog, C, D, L, OutV, RelV) ), Apply),
     (   Apply == []
     ->  C1 = C, D1 = D, P1 = P, New1 = New0-K0
     ;   foldl(apply_link(Comps, Key), Apply, s(C, D, []), s(C1, D1, Extra)),
@@ -457,30 +488,61 @@ apply_link(Comps, Key, l(I,Dst,DO)-_-_, s(Ca,Da,Ex0), s(Cb,Db,Ex1)) :-
 
 %% Classes --------------------------------------------------------------------
 
-classes(u(T, Comps, Size, Rows, Progs, Os), u(T, Comps2, Size2, Rows2, Progs, Os)) :-
-    list_to_assoc(Rows, Assoc),
-    length(Comps, NC), NC1 is NC - 1,
-    ( NC == 0 -> Parts = [] ; numlist(0, NC1, Idx), maplist(comp_partition(Comps, Size, Assoc), Idx, Parts) ),
+% (the rows are read from a term with an argument per key, the stored row
+% or [] where there is none, and the signatures from one with each row's
+% number among the distinct rows, sorted: a lookup is arg/3, and a
+% signature is a list of integers)
+% (Max: none, or fail as soon as the classes found multiply past Max)
+classes(u(T, Comps, Size, Rows, Progs, Os), Max, u(T, Comps2, Size2, Rows2, Progs, Os)) :-
+    rows_terms(Size, Rows, RowT, IdT),
+    length(Comps, NC),
+    partitions(0, NC, Comps, Size, IdT, Max, 1, Parts),
     maplist(new_comp, Comps, Parts, Comps1),
     strides(Comps1, 1, Comps2),
     foldl([k(_,_,_,R,_,M),P0,P1]>>(eff_radix(R,M,E), P1 is P0*E), Comps2, 1, Size2),
     (   Size2 =:= Size -> Rows2 = Rows
     ;   S1 is Size2 - 1,
         findall(K2-Os1, ( between(0, S1, K2),
-                          rep_key(Comps, Comps2, K2, 0, Raw), get_assoc(Raw, Assoc, Os1) ), Rows2) ).
+                          rep_key(Comps, Comps2, K2, 0, Raw), Raw1 is Raw + 1, arg(Raw1, RowT, Os1), Os1 \== [] ), Rows2) ).
+
+partitions(I, NC, _, _, _, _, _, []) :- I >= NC, !.
+partitions(I, NC, Comps, Size, IdT, Max, P0, [Part|Parts]) :-
+    comp_partition(Comps, Size, IdT, I, Part),
+    nth0(I, Comps, k(_,_,_,R,_,_)),
+    ( Part = part(_, N) -> P1 is P0 * N ; P1 is P0 * R ),
+    ( Max == none -> true ; P1 =< Max ),
+    I1 is I + 1,
+    partitions(I1, NC, Comps, Size, IdT, Max, P1, Parts).
+
+rows_terms(Size, Rows, RowT, IdT) :-
+    keysort(Rows, Sorted), rows_list(0, Size, Sorted, L), RowT =.. [rows|L],
+    maplist(msort, L, SL),
+    Size1 is Size - 1, numlist(0, Size1, Ks),
+    pairs_keys_values(RKs, SL, Ks), keysort(RKs, ByRow),
+    row_ids(ByRow, _, -1, KIs), keysort(KIs, ByKey), pairs_values(ByKey, Ids),
+    IdT =.. [ids|Ids].
+row_ids([], _, _, []).
+row_ids([R-K|T], Prev, N0, [K-N|KIs]) :-
+    ( R == Prev -> N = N0 ; N is N0 + 1 ),
+    row_ids(T, R, N, KIs).
+rows_list(K, Size, _, []) :- K >= Size, !.
+rows_list(K, Size, [K1-Os|Rows], [Os|L]) :- K1 =:= K, !, K2 is K + 1, rows_list(K2, Size, Rows, L).
+rows_list(K, Size, Rows, [[]|L]) :- K2 is K + 1, rows_list(K2, Size, Rows, L).
 
 % Partition of component I's raw values (or none, for wide components).
-comp_partition(Comps, Size, Assoc, I, Part) :-
+comp_partition(Comps, Size, IdT, I, Part) :-
     nth0(I, Comps, k(_,_,W,R,St,id)),
     (   W > 16 -> Part = none
     ;   R1 is R - 1,
         findall(K0, ( between(0, Size, K0), K0 < Size, (K0 // St) mod R =:= 0 ), Base),
-        findall(Sig-V, ( between(0, R1, V),
-                         findall(Os, ( member(B, Base), K is B + V*St,
-                                       ( get_assoc(K, Assoc, Os0) -> msort(Os0, Os) ; Os = [] ) ), SigL),
+        findall(Sig-V, ( between(0, R1, V), VSt is V*St,
+                         sig_rows(Base, VSt, IdT, SigL),
                          variant_sha1(SigL, Sig) ),
                 Pairs),
         number_classes(Pairs, Part) ).
+
+sig_rows([], _, _, []).
+sig_rows([B|Bs], VSt, IdT, [Os|L]) :- K is B + VSt + 1, arg(K, IdT, Os), sig_rows(Bs, VSt, IdT, L).
 
 % Class numbers in order of first occurrence.
 number_classes(Pairs, part(Classes, N)) :-
