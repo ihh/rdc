@@ -66,3 +66,15 @@ once the batch is merged.
 - They can be cut into sticks (which can be picked up) and other cuttings,
   such as herbs (which can be pushed; later, crafting procedures for
   potions will use them).
+
+## Wind, and more pushables
+
+- Wind: a directed, non-lethal gas (in the gas framework, with a heading)
+  that now and then delivers an impulse to a pushable object in its
+  direction, through the existing impulse rules.
+- Runners are pushable (snakes are not): they take impulses like crates,
+  from other runners, wind, rope and impulse chains. This should simplify
+  rules that special-case the runner (being pulled by rope, knockback).
+- Rope units are pushable, and an impulse a rope unit takes travels along
+  the rope like a taut pulse. (The rope batch, Pipeline B, was briefed
+  before this; this is a follow-up on its rope.)
