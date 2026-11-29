@@ -105,7 +105,7 @@ best_unfolding(Model, Opts, CT, RC, Goal, Branches, S0, S1) :-
     findall(c(S, Len, G, Bs),
             ( candidate(Model, CT, RC, G, Bs),
               length(Bs, Len), Len =< MaxB,
-              maplist({Model,CT}/[B,SB]>>clause_plan_size(Model, CT, B, SB), Bs, Ss),
+              branch_sizes(Bs, Model, CT, Ss),
               sum_list(Ss, S),
               ( Len =< 1 -> S =< S0 ; S < S0 ) ),
             Cands0),
@@ -113,6 +113,18 @@ best_unfolding(Model, Opts, CT, RC, Goal, Branches, S0, S1) :-
     member(c(S1, Len1, Goal, Branches), Cands),
     ( Len1 =< 1 -> true ; pairwise_disjoint(Model, Opts, CT, Branches) ),
     !.
+
+% (plain predicates rather than lambdas here: a lambda is copied at each
+% call, with the model and the cell type it names, and these run for every
+% goal of every clause)
+branch_sizes([], _, _, []).
+branch_sizes([B|Bs], Model, CT, [S|Ss]) :- clause_plan_size(Model, CT, B, S), branch_sizes(Bs, Model, CT, Ss).
+
+clauses_of([], _, _, []).
+clauses_of([HC|HCs], F, A, Out) :-
+    HC = hc(X, _, _),
+    ( functor(X, F, A) -> Out = [HC|Out1] ; Out = Out1 ),
+    clauses_of(HCs, F, A, Out1).
 
 %% candidate(+Model, +CT, +RC, -GoalDescr, -Branches): a helper's clauses
 %% unfolded in place of a call to it
@@ -122,7 +134,7 @@ candidate(Model, _, rc(I, H, Body, Line, Names), F/A, Branches) :-
     nth0(K, Goals, G),
     callable(G), functor(G, F, A),
     \+ memberchk(F/A, Rec),
-    include({F,A}/[hc(X,_,_)]>>functor(X,F,A), HCs, HCs_F),
+    clauses_of(HCs, F, A, HCs_F),
     HCs_F \== [],
     findall(rc(Id, H1, Body1, Line, Names1),
             ( nth1(J, HCs_F, hc(HH, HB, _)),

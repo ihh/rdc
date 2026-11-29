@@ -3515,13 +3515,13 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
                 ( between(0, S1, Key), rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
                   old_class(OC, OIds, A, Classes, Sh, Mn),
                   findall(Sum, ( member(UMs, GroupUMs),
-                                 foldl({A}/[UM, X0, X1]>>(um_contrib(UM, A, C), X1 is X0 + C), UMs, 0.0, Sum) ), Sums),
+                                 ums_sum(UMs, A, 0.0, Sum) ), Sums),
                   max_list([0.0|Sums], Bnd0), Bnd is float(Bnd0),
                   % (r/6: the bound of each direction's bonds)
                   (   DirUMs == none -> BndD = Bnd
                   ;   findall(BD, ( member(GUMs, DirUMs),
                                     findall(Sum, ( member(UMs, GUMs),
-                                                   foldl({A}/[UM, X0, X1]>>(um_contrib(UM, A, C), X1 is X0 + C), UMs, 0.0, Sum) ), SumsD),
+                                                   ums_sum(UMs, A, 0.0, Sum) ), SumsD),
                                     max_list([0.0|SumsD], BD0), BD is float(BD0) ), DB),
                       BndD = Bnd-DB ) ), Vals)
     ;   Comps = OC, nth0(AI, AltBounds, B),
@@ -3534,6 +3534,11 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
             BD1 = B-DB
         ;   BD1 = B ),
         findall(cl(Sh, Mn, BD1), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals) ).
+
+% the sum of the units' largest row totals consistent with A (a plain
+% predicate: it runs for every key of every alternative)
+ums_sum([], _, S, S).
+ums_sum([UM|UMs], A, S0, S) :- um_contrib(UM, A, C), S1 is S0 + C, ums_sum(UMs, A, S1, S).
 
 % r/6: for each direction, the units of each of the alternative's groups that
 % the direction's bonds pass (their direction-bit test), as um's

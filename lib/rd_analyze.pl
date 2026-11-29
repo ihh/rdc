@@ -105,8 +105,11 @@ number_cases([], _, []).
 number_cases([case(_,I,L,T,K,R,Cp,Inf)|Cs], N, [case(N,I,L,T,K,R,Cp,Inf)|Cs2]) :-
     N1 is N+1, number_cases(Cs, N1, Cs2).
 
-case_table_size(case(_,_,_,_,KCs,_,_,_), S) :-
-    foldl([kc(_,_,_,R,_),S0,S1]>>(S1 is S0*R), KCs, 1, S).
+case_table_size(case(_,_,_,_,KCs,_,_,_), S) :- kcs_size(KCs, 1, S).
+
+% the product of the key components' radices
+kcs_size([], S, S).
+kcs_size([kc(_,_,_,R,_)|Ks], S0, S) :- S1 is S0 * R, kcs_size(Ks, S1, S).
 case_outcome_count(case(_,_,_,_,_,Rows,_,_), N) :-
     foldl([_-Os,N0,N1]>>(length(Os,L), N1 is N0+L), Rows, 0, N).
 
@@ -118,10 +121,16 @@ case_outcome_count(case(_,_,_,_,_,Rows,_,_), N) :-
 match(P, CT, Off, Src, [], [whole(P, Src, Off, CT)]) :- var(P), !.
 match(P, ct(_, TagW, Alts), Off, Src, Tests, Recs) :-
     nth0(I, Alts, Alt),
+    same_functor(P, Alt),
     copy_term(Alt, alt(S, Fs, _)),
     P = S,
     ( TagW > 0 -> M is ((1 << TagW) - 1) << Off, V is I << Off, T0 = [t(Src,M,V)] ; T0 = [] ),
     foldl(match_field(Src, Off, TagW), Fs, T0-[], Tests-Recs).
+
+% (an alternative whose skeleton has another functor than the pattern
+% cannot match it: tested before the alternative is copied)
+same_functor(P, alt(S, _, _)) :-
+    ( var(S) -> true ; functor(S, N, A), functor(P, N, A) ).
 
 match_field(Src, Off, TagW, fld(Hs, FOff, FT), T0-R0, T-R) :-
     Abs is Off + TagW + FOff,
@@ -165,7 +174,7 @@ clause_plan_size(Model, CT, rc(_, H, Body, _, _), Size) :-
                  append(RA, RB, Recs),
                  classify(Recs, B1, PR, PC, PD, KeyRecs, _),
                  maplist(key_comp, KeyRecs, KCs),
-                 foldl([kc(_,_,_,R,_),S0,S1]>>(S1 is S0*R), KCs, 1, S0),
+                 kcs_size(KCs, 1, S0),
                  S is S0 + 32 ), Ss),
     sum_list(Ss, Size).
 
@@ -257,7 +266,7 @@ strides([kc(S,O,W,R,St)|T], St, [kc(S,O,W,R,St)|T2]) :- St2 is St*R, strides(T, 
 
 tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I-Line-Desc, Result) :-
     maplist(key_comp, KeyRecs, KCs0), strides(KCs0, 1, KCs),
-    foldl([kc(_,_,_,R,_),S0,S1]>>(S1 is S0*R), KCs, 1, TableSize),
+    kcs_size(KCs, 1, TableSize),
     opt(Opts, max_case_table, 1 << 20, MaxT),
     (   TableSize =< MaxT -> true
     ;   maplist(rec_name(Names), KeyRecs, KN),
@@ -399,6 +408,7 @@ encode_out(CT, T, PVs, Off, Dst, 0, [mp(K, Dst, Off, CT, map(From, To, M))]) :-
     nth0(K, PVs, V1), V1 == V, !.
 encode_out(ct(_, TagW, Alts), T, PVs, Off, Dst, Bits, Copies) :-
     nth0(I, Alts, Alt),
+    same_functor(T, Alt),
     copy_term(Alt, alt(S, Fs, _)),
     subsumes_term(S, T), S = T,
     foldl(encode_field(PVs, Off, TagW, Dst), Fs, 0-[], B0-Copies),
