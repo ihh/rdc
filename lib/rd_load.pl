@@ -212,7 +212,7 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
            rd_error(time_outside_reaction, line(L2, H2))),
     % the built-in goals (gain/2, move/1, and the board, cursor, meter and
     % message goals of triggers) may be called anywhere, but not defined
-    forall(( member(t(H7,_,L7,_), Terms01), functor(H7, F7, A7), builtin_goal(F7/A7) ),
+    forall(( member(t(H7,_,L7,_), Terms01), functor(H7, F7, A7), ( builtin_goal(F7/A7) ; qualifier_goal(F7/A7) ) ),
            rd_error(reserved_predicate, line(L7, F7/A7))),
     % input/2 is gone: a rate reads keys through key/2
     forall(( member(t(_,B3,L3,_), Terms01), body_call(B3, pos, input/2, _) ),
@@ -665,6 +665,8 @@ builtin_goal(F/A) :- builtin_clause(G, _), functor(G, F, A).
 reaction_goal(gain/2). reaction_goal(all_gain/2). reaction_goal(swap/0). reaction_goal(remove/1).
 reaction_goal(tally/2). reaction_goal(key/2). reaction_goal(idle/1). reaction_goal(carry/2).
 reaction_goal(reset_clock/1).
+% the qualifiers the reaction syntax translates (reaction/5): no model defines them
+qualifier_goal(dir/1). qualifier_goal(rate/1). qualifier_goal(release/1).
 game_goal(F/A) :- builtin_goal(F/A), \+ reaction_goal(F/A).
 game_effect(write(_, _, _)). game_effect(place(_, _, _)). game_effect(remove_cursor(_)).
 game_effect(gain(_, _, _)). game_effect(spray(_, _, _, _, _, _)). game_effect(say(_)).

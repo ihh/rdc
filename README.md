@@ -146,6 +146,43 @@ clauses in the arrow syntax, in place, keeping comments and layout:
 
     swipl tools/convert_reactions.pl -- FILE...
 
+### Reserved names
+
+A model may not define these predicates; the loader rejects a clause for
+one (`reserved_predicate`, `redefines_world_predicate`,
+`redefines_builtin`).
+
+- **Reaction forms** (rewritten from the arrow syntax): `r/3`, `r/5`,
+  `r/6`.
+- **The world's predicates**: `direction/1`, `num_dirs/1`, `offset/2`, and
+  any predicate the world file defines or exports (`neighbors/1` is the
+  world's own declaration).
+- **Built-in goals**, which bodies call but no model defines:
+  - in reactions: `swap/0`, `carry/2`, `release/1`, `remove/1`,
+    `reset_clock/1`, `gain/2`, `all_gain/2`, `tally/2`, `key/2`,
+    `idle/1`, `dir/1`, `rate/1`, `time/1`, `basis/2` (generated from
+    `time_basis/3`);
+  - in scripts (`begin/0`, `happen/3`, `paint/3`): `write/3`, `place/3`,
+    `remove_cursor/1`, `respawn/4`, `press/2`, `release/2`, `store/2`,
+    `recall/2`, `restart/0`, `spray/6`, `gain/3`, `say/1`, `pause/1`,
+    `finish/1`, `read/3`, `self/1`, `locate/3`, `removed/1`,
+    `cursor_at/3`, `measure/3`, `count_type/2`, `terminal/1`, `route/6`,
+    `random_between/3`, `random_member/2`.
+- **SWI-Prolog's built-in predicates** (`member/2`, `between/3`, ...): a
+  model may call the whitelisted ones but redefine none.
+- **Names beginning `$rd_`**, which the loader uses internally.
+
+These are not reserved but are read by the compiler with fixed meanings,
+so a model defines them only for that purpose: `cell/1`, `color/2`,
+`init/2`, `clock/2`, `clock/3`, `bond_dir/4`, `bond_type/2`,
+`bond_compatible/2`, `time_basis/3`, `update_hood/6`, `world/1`, `icon/3`,
+and the game layer's declarations (`character/2`, `spawn/3`, `view/2`,
+`sight/2`, `remember/1`, `transparent/1`, `meter/2`, `show/4`,
+`tool_for/2`, `may_be_unresponsive/1`, `remove_cursor_if_unresponsive/0`,
+`key_code/2`, `key_latch/2`, `key_repeat/3`, `drive/3`, `reward/2`,
+`policy_value/2`, `learn/2`, `agents/2`, `spectators/1`, `world_size/2`,
+`bond_style/2`, `begin/0`, `happen/3`, `paint/3`).
+
 ### Stochastic semantics
 
 For an ordered pair `(A,B)`:
