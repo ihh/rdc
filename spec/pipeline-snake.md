@@ -1,10 +1,11 @@
 # Pipeline: snakes, fire and water (design)
 
 Additions to `models/games/pipeline.pl`, collected from the design
-conversation. Everything stays a reaction between a cell and one neighbor:
-the snake is a chain of cells each pointing to the next segment toward the
-head (as in `models/games/snake.pl`), one-way, with no consistency check
-between neighbors. Parameters: N = 4, K = 2.
+conversation. Everything stays a reaction between a cell and one neighbor.
+The snake was first built as a chain of cells each pointing to the next
+segment toward the head (as in `models/games/snake.pl`), one-way, with no
+consistency check between neighbors; it has since been rebuilt as a bonded
+polymer ("The snake as a polymer (built)" below). Parameters: N = 4, K = 2.
 
 ## What was built
 
@@ -12,7 +13,7 @@ Steps 1 to 4 of the order of work are in `models/games/pipeline.pl`, with
 a scene for each mechanism in `tests/test_pipeline.mjs` ((m) to (u)). The
 values proposed here are the ones used. Step 5, the level generator, is
 not done, so the hand-made level has none of the new objects or fixtures
-yet; it gained a spawn cell for the snake (`&`).
+yet; it gained a spawn cell for the snake (`&`) and an apple.
 
 | step | states | compile |
 |---|---|---|
@@ -21,6 +22,7 @@ yet; it gained a spawn cell for the snake (`&`).
 | 2. the snake on foot | 8,395 | 128 s |
 | 3. the lone head in pipes | 11,435 | 171 s |
 | 4. burning snakes | 11,440 | 175 s |
+| the snake as a polymer (replacing 2 to 4) | 9,073 | 155 s |
 
 Most of the compile time goes to merging the tables of the runner's and
 the head's rules against the fixtures (`merge_group` in `lib/rd_units.pl`),
@@ -28,95 +30,146 @@ not to the number of states.
 
 Where the build differs from the design, and why:
 
-- **Payout.** The tail does not wait until S reaches 0: it would need a
-  signal from the head. Each step of a paying-out head lays a fed body
-  cell instead (snake.pl's bolus), and the tail digests it by skipping a
-  beat. The snake still grows to S + 1 cells, over the next 2S beats or
-  so, with no signal from head to tail. A lone head's first step lays the
-  tail and counts as one unit.
 - **Doubling.** An outcome that leaves a cell unchanged is not an event,
   so "doubles with probability 1/S at each beat" cannot be a choice made
-  at each beat. The bunched head doubles at a rate of 1/(S - 1) beats
+  at each beat. The stalled head doubles at a rate of 1/(S - 1) beats
   instead, which with the clock's one-beat delay waits S beats on average,
   the same mean.
 - **Failures cost the beat** by a change of state: a kept object that fails
-  leaves the runner in `fumble(Inv, Pushes, Face)` and the snake's head in
-  the `fumbled` gait, for an instant, before the clock's delay runs again.
+  leaves the runner in `fumble(Inv, Pushes, Face)` and a lone head in the
+  `fumble` mode, for an instant, before the clock's delay runs again.
   An unchanged outcome would not count, and the key would simply be tried
   again. A thrown object that fails lands unused (or is gone, for a match).
 - **Impulses** were built in step 1. A push that passes its impulse on to
   the next object leaves the runner where it was, its push not spent.
-- **The snake's head.** A lone head moves only on an arrow (any of the
-  four), so a new snake and one just out of a pipe wait for the player; a
-  moving head steps forward on its own as in snake.pl. Only a lone head
-  throws and uses its object: a moving head is always stepping and a
-  bunched head is counting. A head holding an object treats another object
-  as an obstacle. The snake starts as a lone head holding 3 units.
-- **Wetness.** A head is wet while it stands in a puddle, so a puddle makes
-  one wet segment (the puddle's cell). A head in a pipe has no wet flag; it
-  comes out wet only into a puddle. Fire that reaches a wet head goes out
-  and leaves a lone head.
 - **Fire.** A burning fixture is `fire(K)`, remembering K, so a full bucket
   leaves the wall or crate as it was. Fixtures light at 6 a second per
   bond and burn for about 2 seconds (gamma shape 10), so fire spreads along
-  a wooden wall almost surely. Only a flame walking into a snake's dry tail
-  lights it (a burning fixture does not); a flame meeting a wet tail dries
-  it and turns away. A burning snake segment lights flammable fixtures
-  beside it, and a full bucket puts it out, leaving it the tail. A
-  pick-axe also breaks wooden walls.
+  a wooden wall almost surely. A pick-axe also breaks wooden walls.
 - **Water.** A flame goes out in a puddle, taking it. Walking into a puddle,
   or a crate sliding into one, splashes it away. Drains fill and soak at
   0.1 a second per bond each, so a drain's floor neighbor holds a puddle
   about half the time.
 
-## The snake
+## The snake as a polymer (built)
 
-A second character beside the runner, with its own spawn, chosen when a
-terminal joins. Its head carries one object (4 bits: up to 16 kinds), picked
-up by stepping onto it, thrown with t and used with u, as the runner's.
-The head steps one cell a beat; the tail contracts one cell a beat.
+A second character beside the runner, with its own spawn (`&`), chosen
+when a terminal joins. It replaces the one-way chain of steps 2 to 4.
 
-Its own body, a monster or a flame meeting the head kills it. Walls, rock,
-closed doors, bars, crates and other obstacles stall it.
+**States.** A segment is `sn(In, Out, L, W)`: In and Out are ports of the
+bond pair `b`, each a direction or null, declared with `bond_dir/4`. In
+points at the segment behind (toward the tail) and Out at the one ahead
+(toward the head), so the two ports of every bond point at each other and
+the viewer draws the chain (`bond_style/2`). L is a stored unit, 0 or 1,
+and W is wet or dry. The head is `hd(In, Mode, S, O)`: its in port points
+back at the last segment and it faces the other way, Mode is go or stall,
+S its stored length (19 values: 0 to 16, then 32 and 64) and O its one
+object. A lone head is `lh(Face, Mode, S, O)`, Mode go or fumble. A rider
+in a pipe is `ph(Segment, Traversal, S, O, Heading)`, as before.
 
-### Bunching
+**Reptation.** A head steps on its beat into an empty cell (or a puddle,
+gem, apple, object it can pick up, or door it has the key for). The cell
+it leaves becomes a segment whose in port is the head's and whose out port
+is the step's direction, and the head's in port points back at it: both
+ports are written within the step's two cells, so no bond is carried. A
+step with S > 0 lays a segment with L = 1 and takes a unit from S (in the
+doubling range, S halves with chance 2/S, so the units laid average S).
+The tail is the segment whose in port is null. On its beat a tail with
+L = 0 contracts: a pair reaction with the segment its out port points at
+empties the tail's cell and sets that segment's in port to null, so it is
+the tail. A tail with L = 1 drops to L = 0 instead, so each unit holds the
+tail back a beat and the snake grows a cell.
 
-A stalled snake's tail keeps contracting, one cell a beat, and the head
-counts the beats into its stored length S, which starts at 0:
+**Steering, death, objects.** A head steps forward on its own and turns
+with a side arrow. Its own body, another snake, spikes, a flame or a fire
+kill it; walls, rock, doors it cannot open, bars, crates, pipes and other
+players stall it. It picks an object up by stepping onto it with an empty
+mouth, scores gems and opens doors with its key. Only a lone head throws
+(t) and uses (u) its object, with the same odds and failures as the
+runner's.
 
-- for the first 2^N = 16 beats, S increases by 1 each beat;
-- after that, S doubles with probability 1/S at each beat (an approximate
-  counter), up to 2^(N+K) = 64;
-- S then stays at 64.
+**Apples** are fixtures, `fixed(apple)`, placed in the level (one in the
+start room) and in test arenas. A head that steps onto one adds
+`apple_units(4)` to S, up to 16 in the linear range.
 
-The tail removes one cell a beat while the head counts one a beat, so S
-tracks the length absorbed without any signal from tail to head. A snake
-longer than 64 loses the excess. S takes 19 values (0..16, 32, 64): N bits
-for the linear part plus the doubling steps, 5 bits in all.
+**Bunching.** A stalled head stays put and counts its beats into S: one a
+beat up to 16, then doubling at a rate of 1/(S - 1) beats up to 64, as in
+step 2. The tail keeps contracting, and when it contracts into the stalled
+head the head is lone, holding S. A lone head steps on any arrow, laying
+the tail behind it, which costs a unit, so it regrows to S + 1 cells. With
+S = 0 it dies on its next beat. Blocked, it turns to face the obstacle.
+Only a lone head enters a pipe; it rides it as before and comes out lone.
 
-The head cannot move again until the tail has contracted into it. It is then
-a single particle, a lone head holding S and its object.
+**Fire.** Snake segments burn like any flammable cell. A dry segment next
+to a flame or a burning cell catches at `ignite_rate/1` (6 a second) per
+burning neighbor, and is then `fixed(fire(snake))`, the generic burning
+state (no ports, no length), which burns out to floor after about 2
+seconds and lights its own flammable neighbors. A full bucket puts it out,
+leaving floor. The partners of the segment that caught are left with ports
+pointing at the fire, and those ports let go: the part toward the head
+gains a tail and goes on, and the part behind has a front whose out port
+is null, a headless piece, which contracts from its tail until it is gone
+(a segment with both ports null goes on its next beat). Fire usually runs
+back through the headless piece as well, since its segments are not
+clocked; the new tail of the head's part is clocked, and so rarely
+catches before it contracts away. Wet segments do not burn. A head next to
+a fire catches it and dies.
 
-### Pipes and release
+Where the build differs from the design, and why:
 
-Only a lone head enters a pipe, and it rides as one particle under the
-pipes' junction rules. Where it leaves the pipe (or moves off on open floor)
-it emerges one unit at a time: each step lays down a body cell and
-decrements S (in the doubling range, S halves with probability 2/S per
-unit, so the expected payout equals what was stored). The tail stays put
-until S reaches 0; then the snake moves normally.
+- **Releasing bonds.** The design had a segment catch fire by a site
+  reaction with `tally/2` of its burning neighbors and `release/1` of its
+  bonds, so that its partners' ports go null in the same event. The
+  compiler does not run site reactions with clocks yet (`rdc.pl` rejects
+  the combination), and every cell in Pipeline that acts on a beat is
+  clocked. A segment catches fire by a pair reaction with each burning
+  neighbor instead, which gives the same rate, proportional to the number
+  of burning neighbors. Its partners' ports then point at the fire, and a
+  pair reaction of each partner lets go of a port that points at a fire, a
+  skull, floor or a puddle (`broken/1`). Body segments are not clocked, so
+  they let go within milliseconds (at 600 a second); a clocked tail or head lets go on its
+  next beat. So a port dangles for at most a beat. The test checks that no
+  port points at another snake cell that does not point back, and that no
+  port dangles for longer than a beat.
+- **The lone head is a state of its own.** The design made a lone head a
+  head whose in port is null. A port is always a field of its own in the
+  cell type, even where `cell/1` ties it to the facing, so a head with both
+  a port and a facing held every combination: 15,761 states and 267 s to
+  compile. With the lone head as `lh(Face, Mode, S, O)`, which has no port,
+  and the head with a body facing away from its in port, the type has no
+  forbidden combinations: 9,073 states, 155 s. The head becomes lone at
+  the event that would set its in port to null.
+- **A tail does not contract into a moving head.** Head and tail keep the
+  same beat. A tail just behind a moving head would race its step, and if
+  it won, the head would be lone in mid-stride and wait for an arrow. A
+  tail contracts into the head only once the head is stalled; behind a
+  moving head it waits, and contracts into the segment the head's step
+  lays.
+- **Wetness.** The head has no wet flag. The step into a puddle lays a wet
+  segment in the cell the head steps from, so the firebreak lies one cell
+  behind the puddle. A rider leaving a pipe into a puddle is not wetted.
+- **Fire and clocks.** The flammable cell starts the ignition, so a
+  clocked cell (a tail, or a head) catches only once armed. A head stalled
+  in the doubling range, or a lone head waiting for an arrow, is armed most
+  of the time and catches; a head that is stepping every beat rarely does.
+  A head that lights a wall with its match then stands next to the fire,
+  and catches it.
+- **A blocked lone head turns to face the obstacle**, as before, rather
+  than turning about, so that it can use a pick-axe or a match on it.
+- **Burning is no longer a fuse.** The step 4 fuse (a beat a segment
+  toward the head, a wet head surviving as a lone head) is gone: fire
+  spreads at the generic rate in every direction, and a wet segment simply
+  does not burn.
 
 ## Fire
 
-- **Snakes burn like a slow fuse.** A flame that meets a snake's tail sets it
-  burning. A burning segment burns out after a beat (it becomes ash, then
-  floor) and sets the segment it points to burning, so the fire runs along
-  the body toward the head, one segment a beat. When it reaches the head the
-  snake dies.
-- **Water puts it out.** A head that passes through water lays wet segments
-  (the cell it leaves while wet). Fire that reaches a wet segment goes out
-  there, and that segment dries. So going through water makes a firebreak,
-  and the part of the body behind it survives.
+- **Snakes burn.** First designed as a slow fuse (a flame that meets the
+  tail sets it burning, and the fire runs along the body toward the head a
+  segment a beat), and built that way in step 4. The polymer replaces it:
+  segments burn like any flammable cell, and the chain splits where one
+  burns (see "The snake as a polymer (built)").
+- **Water puts it out.** A snake that passes through water lays wet
+  segments, which do not burn, so going through water makes a firebreak.
 - **Flammable fixtures.** Some walls (wooden walls) and some impassable
   objects (crates) are flammable. A flame next to one sets it burning; it
   burns for a while, sets its flammable neighbors alight, and burns out to
@@ -129,8 +182,9 @@ until S reaches 0; then the snake moves normally.
 - **Drains** are special wall cells. A drain absorbs water from the floor
   next to it, and replenishes it, putting a puddle on an empty neighbor
   now and then, so water comes and goes near drains.
-- **Puddles** are water on floor. Walking through one wets a snake's head (see
-  above) and puts out a burning runner (if runners can burn).
+- **Puddles** are water on floor. A snake stepping into one lays a wet
+  segment (see above); a puddle would put out a burning runner (if runners
+  could burn).
 - **Buckets** are full or empty. A full bucket used on a flame (or a burning
   cell) puts it out and becomes empty, no longer consumed. An empty bucket
   used on a puddle or a drain fills.
@@ -185,5 +239,6 @@ table size.
 2. The snake on foot: steering, stalling, bunching, the object, death. Built.
 3. The lone head in pipes and the release. Built.
 4. Burning snakes and wet firebreaks. Built.
+   Steps 2 to 4 were later rebuilt with the snake as a bonded polymer.
 5. The procedural level generator (stopped earlier; it edits `pipeline.pl`
    too, so it builds on the above).
