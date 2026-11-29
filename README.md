@@ -239,6 +239,37 @@ modules with a spike basis), and the runtime calls it at each spike;
 event-driven kernels then rebuild their trees. The mean field leaves spikes
 out.
 
+### Neighborhood rules
+
+`update_hood(A, Bs, C, Ds, Rate, [])` is the general form every reaction
+is a case of (spec, "Neighborhood rules"): a cell in state A whose
+neighbors hold Bs (a list in direction order) becomes C while they become
+Ds, at Rate. It is tabulated by brute force over every neighborhood,
+|S|^(k+1) rows (at most 2^20, states of at most 16 bits), and runs only on
+the uniformized kernel: a share Mh / k of each bond's attempts, past the
+pair and site shares, reads the k neighbors, finds the row and writes the
+cell and its neighbors when an outcome is chosen (`lib/rd_hood.pl`,
+`hood_body` in `lib/rd_codegen.pl`). The compiler warns that it is not
+optimized. With bonds a rule sees the neighborhood repaired: a port of the
+cell that points at a neighbor not pointing back holds null, as does a
+neighbor's port pointing at the cell when the cell does not point back, so
+the rule binds as if those ports had been null all along.
+
+```prolog
+update_hood(a, Bs, empty, Ds, 1.0, []) :- nth0(D, Bs, empty), replace(D, Bs, a, Ds).
+update_hood(empty, Bs, a, Ds, 0.5, []) :-
+    member(D-E, [0-2, 1-3]), nth0(D, Bs, b), nth0(E, Bs, b),
+    replace(D, Bs, empty, Ds1), replace(E, Ds1, empty, Ds).
+```
+
+In `models/test/hood.pl` the first rule is diffusion, as the pair rule
+`a + empty => empty + a @ 1` would give it, and the second reads three
+cells and writes three, which no pair rule can: an empty cell between two
+b's takes them both and becomes an a. `tests/test_hood.mjs` checks the
+diffusion's mean squared displacement (7.72 at t = 2 against 4t = 8) and
+that b's are lost exactly two for each a made. The mean field leaves
+neighborhood rules out.
+
 ### Particles with a heading, and liquids
 
 Photons (`models/test/photons.pl`, Moore world) travel in a straight line

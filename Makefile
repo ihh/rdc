@@ -202,6 +202,7 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/games/pipeline.pl out/pipeline > /dev/null
 	node tests/test_pipeline.mjs out/pipeline
 	node tests/test_bonds.mjs
+	node tests/test_hood.mjs
 	node tests/test_rna.mjs
 	node tests/test_polymers.mjs
 	node tests/test_photons.mjs

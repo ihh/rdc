@@ -249,7 +249,9 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     % r(A, C, Rate): a single-site reaction (lib/rd_site.pl), whose body may
     % tally the neighbours in a state
     partition([t(H,_,_,_)]>>functor(H,r,3), Other1, SiteTerms, Other0),
-    ( RTerms0 == [], R6Terms == [], SiteTerms == [] -> rd_error(no_reactions, File) ; true ),
+    % (update_hood/6 clauses are reactions too: lib/rd_hood.pl)
+    (   RTerms0 == [], R6Terms == [], SiteTerms == [], \+ ( member(t(HH, _, _, _), Other0), functor(HH, update_hood, 6) )
+    ->  rd_error(no_reactions, File) ; true ),
     % (a model of site reactions only gets one pair clause that never fires)
     % (no r/5 clause: a placeholder that never fires, on one state only, so
     % that a large state space, such as polymer ports, is not enumerated for it)

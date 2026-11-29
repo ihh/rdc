@@ -109,10 +109,17 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % attempt whose draw falls past the pair bound is a site attempt
     % (rates on a spike basis act at the spikes, in sweep/2: not in the bound)
     (   memberchk(sites(Site), Opts), Site = site(_, _, _, [], _, _, _, _, _, _)
-    ->  nb_setval(rd_site, Site-Bound1), ( var(Bound) -> Bound = Bound1 ; true )
+    ->  nb_setval(rd_site, Site-Bound1), SiteAdd = 0
     ;   memberchk(sites(Site), Opts), Site = site(_, SK, _, _, _, SMs, _, _, _, _)
-    ->  nb_setval(rd_site, Site-Bound1), Bound is Bound1 + SMs / SK
-    ;   nb_setval(rd_site, none), ( var(Bound) -> Bound = Bound1 ; true ) ),
+    ->  nb_setval(rd_site, Site-Bound1), SiteAdd is SMs / SK
+    ;   nb_setval(rd_site, none), SiteAdd = 0 ),
+    % neighborhood rules (update_hood/6, lib/rd_hood.pl) likewise: Mh / k of
+    % each bond's attempts, past the site's (uniformized kernel only)
+    (   memberchk(hood(Hood), Opts), Hood = hood(_, _, _, HMh, _), memberchk(world(world(_, HK, _, _)), Opts)
+    ->  nb_setval(rd_hood, Hood-Bound1), HoodAdd is HMh / HK
+    ;   nb_setval(rd_hood, none), HoodAdd = 0 ),
+    (   SiteAdd + HoodAdd =:= 0 -> ( var(Bound) -> Bound = Bound1 ; true )
+    ;   Bound is Bound1 + SiteAdd + HoodAdd ),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
     % time-dependent rates: distinct expressions get indices 1.. (0 = constant)
     findall(E, ( member(G, Groups), member(u(_,_,_,Rows,_,_), G), member(_-Os, Rows),
@@ -217,13 +224,36 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         SpikeRows is (SiteRows + NR1 + 7) // 8 * 8,
         (   SSpike = spike(_, PRows, POmax) -> site_rows_bytes(SNCl, SK1, SNP, SNC, PRows, POmax, PRowBytes)
         ;   PRowBytes = [] ),
-        length(PRowBytes, NR2), End is SpikeRows + NR2,
+        length(PRowBytes, NR2), End0s is SpikeRows + NR2,
         ( NR1 + NR2 =< 8 << 20 -> true ; rd_error(site_table_over_budget, NR1 + NR2) ),
         ( SRows == [] -> nb_setval(rd_site_layout, none) ; nb_setval(rd_site_layout, sl(SiteBits, SiteRows, SK2, SOmax)) ),
         ( SSpike = spike(_, _, POmax1) -> nb_setval(rd_sweep_layout, sl(SiteBits, SpikeRows, SK2, POmax1)) ; nb_setval(rd_sweep_layout, none) ),
         SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes), data(SpikeRows, PRowBytes)]
-    ;   End = End1b, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []),
+    ;   End0s = End1b, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []),
         ( nb_current(rd_site_classes, _) -> nb_delete(rd_site_classes) ; true ) ),
+    % neighborhood rules: a u16 per state code (its dense index, 65535 for
+    % none), a u32 per row (the address of its block of outcomes, 0 for none),
+    % then the blocks: u32 count, u32 pad, and per outcome f64 rate, i64 new
+    % state of the cell and of each neighbour
+    (   nb_getval(rd_hood, hood(HIndex, HRows, _, _, HNS)-_)
+    ->  memberchk(world(world(_, HK1, _, _)), Opts),
+        HIdx is (End0s + 7) // 8 * 8, length(HIndex, NHI),
+        findall(B, ( member(X, HIndex), B0 is X /\ 255, B1 is X >> 8, member(B, [B0, B1]) ), HIdxBytes),
+        HRowOff is (HIdx + 2 * NHI + 7) // 8 * 8, HNRows is HNS ** (HK1 + 1),
+        HBlocks is HRowOff + 4 * HNRows,
+        foldl([row(RI, Os), A0-Ps0-Bs0, A1-[RI-A0|Ps0]-Bs1]>>(
+                  length(Os, NO), u32_le(NO, C4), append(C4, [0,0,0,0], Hd),
+                  findall(EB, ( member(Cc-Dcs-R, Os), RF is float(R), f64_bytes(RF, RB), u64_bytes(Cc, CB),
+                                findall(DB, ( member(Dc, Dcs), u64_bytes(Dc, DB0), member(DB, DB0) ), DBs),
+                                append([RB, CB, DBs], EB) ), EBs),
+                  append([Hd|EBs], Blk), length(Blk, LB), A1 is A0 + LB, append(Bs0, Blk, Bs1) ),
+              HRows, HBlocks-[]-[], HEnd-HPos-HBlockBytes),
+        list_to_assoc(HPos, HPosA),
+        findall(B, ( between(1, HNRows, RI1), RI is RI1 - 1, ( get_assoc(RI, HPosA, Ad) -> true ; Ad = 0 ), u32_le(Ad, B4), member(B, B4) ), HRowBytes),
+        ( HEnd - HIdx =< 32 << 20 -> true ; rd_error(hood_table_over_budget, bytes(HEnd - HIdx)) ),
+        nb_setval(rd_hood_layout, hl(HIdx, HRowOff, HNS, HK1, HNRows)),
+        End = HEnd, HoodData = [data(HIdx, HIdxBytes), data(HRowOff, HRowBytes), data(HBlocks, HBlockBytes)]
+    ;   nb_setval(rd_hood_layout, none), End = End0s, HoodData = [] ),
     (   Profile == true
     ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
@@ -248,7 +278,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   ClockPlaced == none
     ->  run_body(GridOff, Bound, Profile, ProfOff, DirMode, RunBody, StepPlain), Clocked = false
     ;   event_run_body(GridOff, Profile, ProfOff, DirMode, ClockPlaced, RunBody, StepPlain), Clocked = true ),
-    RunLocals = [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,i32],
+    RunLocals = [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,i32,i32,i32],
     (   Switch == true
     ->  run_body(GridOff, Bound, Profile, ProfOff, DirMode, UniBody, UniStep),
         class_load_body(GridOff, ClockPlaced, LoadBody),
@@ -427,7 +457,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
     append(Data2, [data(MathOff, MathBytes)], Data3),
     ( SegBytes == [] -> Data4 = Data3 ; append(Data3, [data(SegOff, SegBytes)], Data4) ),
-    append([Data4, [data(ZigOff, ZigBytes)], SiteData, BondData], Data),
+    append([Data4, [data(ZigOff, ZigBytes)], SiteData, HoodData, BondData], Data),
     % the site class functions after the others, and the calls to them numbered
     with_site_fns(Funcs, Funcs2),
     wasm_module_bytes(module(Types, Funcs2, mem(Pages), Globals, Exports, Data), Bytes),
@@ -1099,30 +1129,21 @@ site_checked(Load, Write, Is) :-
     ;   call(Write, Load, Is) ).
 
 site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
-    (   nb_getval(rd_site_layout, sl(_, RowsOff, K1, Omax)), nb_getval(rd_site, _-P)
-    ->  PF is float(P), O16 is Omax * 16,
-        % (unrolled over the k directions, so the certificate's static count is exact)
-        nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1,
-        findall(Is, ( between(0, Deg1, D),
-                      append([ [ i32_const(D), local_set(3) ], NbIs,
-                               [ local_get(14), local_get(4), i32_const(3), i32_shl, i64_load(GridOff),
-                                 call(site_fn(inc)), i32_add, local_set(14) ] ], Is) ), Iss),
-        append(Iss, Count),
-        findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
-                     site_word(O8, GridOff, Word),
-                     site_checked(Word,
-                                  [L, W]>>( site_write(2, GridOff, L, W0), append(W0, [local_get(8), i32_const(1), i32_add, local_set(8)], W) ),
-                                  Write),
-                     append(Write, [br(1)], Then),
-                     E = [ local_get(30), local_get(12), f64_load(O), f64_sub, local_tee(30), f64_const(0.0), f64_lt,
-                           if(Then) ] ), Walks),
-        append(Walks, Walk),
-        site_corner(2, Corner),
-        append([ [ i32_const(0), local_set(14) ], Count, [
-                   local_get(6), call(site_fn(class)), i32_const(K1), i32_mul, local_get(14), i32_add ], Corner, [
-                   i32_const(O16), i32_mul, local_set(12),
-                   local_get(30), f64_const(PF), f64_sub, global_get(3), f64_convert_i32_u, f64_mul, local_set(30),
-                   block(Walk) ] ], Site),
+    nb_getval(rd_site_layout, SL), nb_getval(rd_hood_layout, HL),
+    (   ( SL \== none ; HL \== none )
+    ->  (   nb_getval(rd_site, site(_, _, _, _, _, SMs0, _, _, _, _)-P)
+        ->  ( SL == none -> SMs = 0 ; SMs = SMs0 )
+        ;   nb_getval(rd_hood, _-P), SMs = 0 ),
+        PF is float(P), SMsF is float(SMs),
+        ( SL == none -> SiteBody = [] ; site_body(GridOff, NbIs, SL, SiteBody) ),
+        ( HL == none -> HoodBody = [] ; hood_body(GridOff, NbIs, HL, HoodBody) ),
+        % u' = (u - P) k: past the pair bound, the site's share (Ms), then the
+        % neighborhood rules' (Mh)
+        U = [ local_get(30), f64_const(PF), f64_sub, global_get(3), f64_convert_i32_u, f64_mul, local_set(30) ],
+        (   SL == none -> append(U, HoodBody, Site)
+        ;   HL == none -> append(U, SiteBody, Site)
+        ;   append(U, [ local_get(30), f64_const(SMsF), f64_lt,
+                        if(SiteBody, [ local_get(30), f64_const(SMsF), f64_sub, local_set(30) | HoodBody ]) ], Site) ),
         % PairFire is a, b (and with r/6 the direction bits, dirb/2), the six
         % instructions of u, then the call: reuse it with u in local 30
         dirb(3, DB3), length(DB3, NDB), NSkip is 8 + NDB, length(Skip, NSkip), append(Skip, PairCall, PairFire),
@@ -1131,6 +1152,64 @@ site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
                  local_tee(30), f64_const(PF), f64_lt,
                  if(SiteCall, Site) ]
     ;   Fire = PairFire ).
+
+% a site attempt with u' (in local 30) below Ms: count the neighbours, find
+% the row and walk it
+site_body(GridOff, NbIs, sl(_, RowsOff, K1, Omax), Site) :-
+    O16 is Omax * 16,
+    % (unrolled over the k directions, so the certificate's static count is exact)
+    nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1,
+    findall(Is, ( between(0, Deg1, D),
+                  append([ [ i32_const(D), local_set(3) ], NbIs,
+                           [ local_get(14), local_get(4), i32_const(3), i32_shl, i64_load(GridOff),
+                             call(site_fn(inc)), i32_add, local_set(14) ] ], Is) ), Iss),
+    append(Iss, Count),
+    findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
+                 site_word(O8, GridOff, Word),
+                 site_checked(Word,
+                              [L, W]>>( site_write(2, GridOff, L, W0), append(W0, [local_get(8), i32_const(1), i32_add, local_set(8)], W) ),
+                              Write),
+                 append(Write, [br(1)], Then),
+                 E = [ local_get(30), local_get(12), f64_load(O), f64_sub, local_tee(30), f64_const(0.0), f64_lt,
+                       if(Then) ] ), Walks),
+    append(Walks, Walk),
+    site_corner(2, Corner),
+    append([ [ i32_const(0), local_set(14) ], Count, [
+               local_get(6), call(site_fn(class)), i32_const(K1), i32_mul, local_get(14), i32_add ], Corner, [
+               i32_const(O16), i32_mul, local_set(12),
+               block(Walk) ] ], Site).
+
+% A neighborhood rule's attempt (update_hood/6, lib/rd_hood.pl) with u' (in
+% local 30) below Mh: the row of the cell (local 2, state in local 6) and its
+% k neighbours, idx(a) NS^k + sum_d idx(b_d) NS^d, from the dense index of
+% each code; then its block of outcomes, each (f64 rate, i64 new state of the
+% cell, i64 new state of each neighbour in direction order), walked until u'
+% falls below 0, when the cell and every neighbour are written. Locals: 3 the
+% direction, 4 the neighbour, 32 the row (then the outcome), 33 the outcomes
+% left. Not unrolled over outcomes: the certificate counts the walk once.
+hood_body(GridOff, NbIs, hl(IdxOff, RowOff, NS, K, NRows), Is) :-
+    K1 is K - 1, NSK is NS ** K, OutSize is 16 + 8 * K,
+    findall(I, ( between(0, K1, D), Mul is NS ** D,
+                 append([ [ i32_const(D), local_set(3) ], NbIs,
+                          [ local_get(32), local_get(4), i32_const(3), i32_shl, i64_load(GridOff), i32_wrap_i64,
+                            i32_const(1), i32_shl, i32_load16_u(IdxOff), i32_const(Mul), i32_mul, i32_add, local_set(32) ] ], I) ), Iss),
+    append(Iss, Row),
+    findall(W, ( between(0, K1, D), DO is 16 + 8 * D,
+                 append([ [ i32_const(D), local_set(3) ], NbIs,
+                          [ local_get(4), i32_const(3), i32_shl, local_get(32), i64_load(DO), i64_store(GridOff) ] ], W) ), Ws),
+    append(Ws, WriteNbs),
+    append([ [ local_get(2), i32_const(3), i32_shl, local_get(32), i64_load(8), i64_store(GridOff) ], WriteNbs,
+             [ local_get(8), i32_const(1), i32_add, local_set(8), br(2) ] ], Write),
+    Walk = [ local_get(33), i32_eqz, br_if(1),
+             local_get(30), local_get(32), f64_load(0), f64_sub, local_tee(30), f64_const(0.0), f64_lt, if(Write),
+             local_get(32), i32_const(OutSize), i32_add, local_set(32),
+             local_get(33), i32_const(1), i32_sub, local_set(33), br(0) ],
+    append([ [ local_get(6), i32_wrap_i64, i32_const(1), i32_shl, i32_load16_u(IdxOff), i32_const(NSK), i32_mul, local_set(32) ], Row,
+             [ local_get(32), i32_const(NRows), i32_lt_u,
+               if([ local_get(32), i32_const(2), i32_shl, i32_load(RowOff), local_tee(32),
+                    if([ local_get(32), i32_load(0), local_set(33),
+                         local_get(32), i32_const(8), i32_add, local_set(32),
+                         block([loop(Walk)]) ]) ]) ] ], Is).
 
 % With key and idle indicators in site rates: the row index (code K1 + counts)
 % becomes that times the corners plus the site's corner, from its mask (local

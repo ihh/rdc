@@ -20,6 +20,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_repl).
 :- use_module(lib/rd_play).
 :- use_module(lib/rd_site).
+:- use_module(lib/rd_hood).
 :- use_module(lib/rd_dir).
 :- use_module(lib/rd_clock).
 :- use_module(lib/rd_mf).
@@ -88,7 +89,16 @@ compile(Model, Out, Opts) :-
     % reaction cannot reach a partner: a port it drops or rewrites dangles
     % until the partner's next carry resets it
     World = world(_, KDeg, _, _), bond_tables(M, CT, KDeg, BondSpec),
-    (   Async == true, ( Kernel == uniformized ; uniformized_only(Opts) ; Thinned == true ) -> ForceClk = false, KOpts = []
+    % neighborhood rules (lib/rd_hood.pl, update_hood/6): tabulated by brute
+    % force and run only on the uniformized kernel
+    hood_tables(M, CT, KDeg, Hood),
+    (   Hood == none -> HoodOpts = []
+    ;   OwnClocks \== none -> rd_error(hood_rules_with_clocks, 'update_hood/6 runs on the uniformized kernel (for now)')
+    ;   HoodOpts = [hood(Hood)],
+        Hood = hood(_, HRows, _, _, HNS), length(HRows, NHR), HAll is HNS ** (KDeg + 1),
+        format(user_error, "warning: update_hood/6 is tabulated by brute force over every neighborhood (~D of ~D rows have outcomes) and runs only on the uniformized kernel; it is not optimized~n", [NHR, HAll]) ),
+    (   HoodOpts \== [] -> ForceClk = false, KOpts = []
+    ;   Async == true, ( Kernel == uniformized ; uniformized_only(Opts) ; Thinned == true ) -> ForceClk = false, KOpts = []
     ;   Async == true -> ForceClk = true, KOpts = [kernel(auto)]
     ;   Kernel == clocked -> ForceClk = true, KOpts = []
     ;   Kernel == auto, Timed == false, OwnClocks == none, \+ uniformized_only(Opts)
@@ -96,7 +106,7 @@ compile(Model, Out, Opts) :-
     ;   ForceClk = false, KOpts = [] ),
     compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, [force(ForceClk)], ClockSpec),
     ( model_dir_rclauses(M, _) -> DirBits = [dir_bits(true)] ; DirBits = [] ),
-    append([[dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site), bonds(BondSpec)], DirBits, COpts0], COpts),
+    append([[dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site), bonds(BondSpec)], HoodOpts, DirBits, COpts0], COpts),
     append(COpts, KOpts, COpts2),
     ( BondSpec == none -> LiveReport = [] ; rd_progress(bonds), live_report(M, CT, IR, LiveReport) ),
     rd_progress(tables), ir_wasm(IR, COpts2, Bytes, Meta0),
