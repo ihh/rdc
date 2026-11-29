@@ -110,8 +110,9 @@ case_table_size(case(_,_,_,_,KCs,_,_,_), S) :- kcs_size(KCs, 1, S).
 % the product of the key components' radices
 kcs_size([], S, S).
 kcs_size([kc(_,_,_,R,_)|Ks], S0, S) :- S1 is S0 * R, kcs_size(Ks, S1, S).
-case_outcome_count(case(_,_,_,_,_,Rows,_,_), N) :-
-    foldl([_-Os,N0,N1]>>(length(Os,L), N1 is N0+L), Rows, 0, N).
+case_outcome_count(case(_,_,_,_,_,Rows,_,_), N) :- rows_outcomes(Rows, 0, N).
+rows_outcomes([], N, N).
+rows_outcomes([_-Os|Rs], N0, N) :- length(Os, L), N1 is N0 + L, rows_outcomes(Rs, N1, N).
 
 %% ---------------------------------------------------------------------------
 %% Matching input patterns against the cell type (nondeterministic: one

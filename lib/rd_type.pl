@@ -387,11 +387,16 @@ alt_count(alt(_,Fs,_), N) :- foldl([fld(_,_,FT),N0,N1]>>(field_type_count(FT,C),
 field_type_count(sub(CT), N) :- ct_count(CT, N).
 field_type_count(joint(_,Ts), N) :- length(Ts, N).
 
-ct_maxcode(ct(_,TagW,Alts), Max) :-
-    foldl([alt(_,Fs,_), I-M0, I1-M1]>>(
-              foldl([fld(_,Off,FT),S0,S1]>>(field_type_maxcode(FT,FM), S1 is S0 + (FM << (TagW+Off))), Fs, I, S),
-              M1 is max(M0,S), I1 is I+1),
-          Alts, 0-0, _-Max).
+ct_maxcode(ct(_,TagW,Alts), Max) :- alts_maxcode(Alts, TagW, 0, 0, Max).
+% (plain recursion: the analysis asks for this for every key field)
+alts_maxcode([], _, _, M, M).
+alts_maxcode([alt(_,Fs,_)|As], TagW, I, M0, M) :-
+    flds_maxcode(Fs, TagW, I, S), M1 is max(M0, S), I1 is I + 1,
+    alts_maxcode(As, TagW, I1, M1, M).
+flds_maxcode([], _, S, S).
+flds_maxcode([fld(_,Off,FT)|Fs], TagW, S0, S) :-
+    field_type_maxcode(FT, FM), S1 is S0 + (FM << (TagW+Off)),
+    flds_maxcode(Fs, TagW, S1, S).
 field_type_maxcode(sub(CT), M) :- ct_maxcode(CT, M).
 field_type_maxcode(joint(_,Ts), M) :- length(Ts, N), M is N-1.
 

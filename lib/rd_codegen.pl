@@ -3458,8 +3458,16 @@ refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBoun
                     refine_alt(AI, OC, OIds, Classes, GIs, Groups, GroupMaxes, AltBounds, ACls) ), PerAlt),
     findall(Cl, ( member(at(_, Vals), PerAlt), member(Cl, Vals) ), All0),
     list_to_set(All0, Classes1),
-    maplist({Classes1}/[at(Comps, Vals), alt(Comps, Ids)]>>
-                maplist({Classes1}/[V, I]>>nth0(I, Classes1, V), Vals, Ids), PerAlt, Alts1).
+    % (each class's index from an assoc, not a search of the list)
+    findall(Cl-I, nth0(I, Classes1, Cl), CIs0), keysort(CIs0, CIs1), first_per_key(CIs1, CIs), list_to_assoc(CIs, ClIx),
+    maplist(alt_class_ids(ClIx), PerAlt, Alts1).
+
+alt_class_ids(ClIx, at(Comps, Vals), alt(Comps, Ids)) :- maplist(class_id(ClIx), Vals, Ids).
+class_id(ClIx, V, I) :- get_assoc(V, ClIx, I).
+first_per_key([], []).
+first_per_key([K-V|T], [K-V|Out]) :- skip_key(T, K, T1), first_per_key(T1, Out).
+skip_key([K2-_|T], K, T1) :- K2 == K, !, skip_key(T, K, T1).
+skip_key(T, _, T).
 
 alt_group_indices(none, _, _, _, [0]) :- !.
 alt_group_indices(a(_, Labels), _, _, AI, [G]) :- !, nth0(AI, Labels, G).

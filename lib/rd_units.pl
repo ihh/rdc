@@ -127,10 +127,12 @@ merge_by_origin(G1, G2, G) :-
 % from their tests (the br_table already established them).
 group_units(TagW, Units, TA-TB, Out) :-
     TM is (1 << TagW) - 1,
-    include({TM,TA,TB}/[u(t(MA,VA,MB,VB),_,_,_,_,_)]>>(
-                (TA == any ; MA /\ TM =:= 0 ; VA /\ TM =:= TA),
-                (TB == any ; MB /\ TM =:= 0 ; VB /\ TM =:= TB)), Units, Us),
+    include(key_compatible(TM, TA, TB), Units, Us),
     maplist(strip(TM, TA, TB), Us, Out).
+
+key_compatible(TM, TA, TB, u(t(MA,VA,MB,VB),_,_,_,_,_)) :-
+    (TA == any ; MA /\ TM =:= 0 ; VA /\ TM =:= TA), !,
+    (TB == any ; MB /\ TM =:= 0 ; VB /\ TM =:= TB), !.
 
 strip(TM, TA, TB, u(t(MA,VA,MB,VB),C,S,R,P,O), u(t(MA1,VA1,MB1,VB1),C,S,R,P,O)) :-
     NotTM is \TM,
@@ -302,12 +304,12 @@ merge_units(U1, U2, u(t(0,0,0,0), Comps, Size, Rows, Progs, Origins)) :-
     fast_unit(U1, F1), fast_unit(U2, F2),
     append(P1, P2, Progs0), length(P1, Shift),
     dedupe_progs(Progs0, Progs, Map),
-    S1 is Size - 1,
+    F1 = fu(_, _, _, _, _, RowT1), F2 = fu(_, _, _, _, _, RowT2),
+    maplist(digit_tables(F1, F2), Comps, Digits0), reverse(Digits0, Digits),
     findall(K-Os,
-            ( between(0, S1, K),
-              key_words(Comps, K, 0, 0, A, B),
-              unit_outcomes(F1, A, B, 0, Os1),
-              unit_outcomes(F2, A, B, Shift, Os2),
+            ( merged_key(Digits, 0, 0, 0, K, X1, X2),
+              unit_row(X1, RowT1, 0, Os1),
+              unit_row(X2, RowT2, Shift, Os2),
               append(Os1, Os2, Os0), Os0 \== [],
               renumber_progs(Os0, Map, Os) ),
             Rows),
@@ -323,17 +325,40 @@ fast_comp(k(S,O,W,R,St,M), fk(S,O,Mask,R,St,CT)) :-
     Mask is (1 << W) - 1,
     ( M = map(Cls, _) -> CT =.. [cls|Cls] ; CT = id ).
 
-key_words([], _, A, B, A, B).
-key_words([k(S,O,_,R,St,id)|Cs], K, A0, B0, A, B) :-
-    V is (K // St) mod R,
-    ( S == a -> A1 is A0 \/ (V << O), B1 = B0 ; B1 is B0 \/ (V << O), A1 = A0 ),
-    key_words(Cs, K, A1, B1, A, B).
+% The merged keys in ascending order, most significant component first,
+% each with each unit's own key (-1 where its tests fail or a field is out
+% of its range): a component's digit d adds d * St to the merged key and a
+% fixed amount to each unit's key, read from that component's tables
+% (digit_tables), so no key is decoded from scratch.
+merged_key([], K, X1, X2, K, X1, X2).
+merged_key([dg(R, St, T1, T2)|Ds], K0, X10, X20, K, X1, X2) :-
+    R1 is R - 1, between(0, R1, D),
+    K1 is K0 + D * St, A1 is D + 1,
+    arg(A1, T1, C1), arg(A1, T2, C2),
+    ( X10 < 0 -> X11 = -1 ; C1 < 0 -> X11 = -1 ; X11 is X10 + C1 ),
+    ( X20 < 0 -> X21 = -1 ; C2 < 0 -> X21 = -1 ; X21 is X20 + C2 ),
+    merged_key(Ds, K1, X11, X21, K, X1, X2).
 
-unit_outcomes(fu(MA, VA, MB, VB, FCs, RowT), A, B, Shift, Os) :-
-    (   A /\ MA =:= VA, B /\ MB =:= VB,
-        fast_key(FCs, A, B, 0, Key)
-    ->  K1 is Key + 1, arg(K1, RowT, Os0), shift_progs(Os0, Shift, Os)
-    ;   Os = [] ).
+unit_row(X, RowT, Shift, Os) :-
+    (   X < 0 -> Os = []
+    ;   X1 is X + 1, arg(X1, RowT, Os0), shift_progs(Os0, Shift, Os) ).
+
+% For a merged component (a bit range of A or B), each unit's part of its
+% key for each value of the range: the unit's tests on those bits must
+% pass, and each of its components inside the range contributes its class
+% times its stride (-1: the tests fail or a value is out of range). Every
+% bit a unit tests or keys on lies in some merged component.
+digit_tables(F1, F2, k(S, O, W, R, St, id), dg(R, St, T1, T2)) :-
+    digit_table(F1, S, O, W, R, T1),
+    digit_table(F2, S, O, W, R, T2).
+digit_table(fu(MA, VA, MB, VB, FCs, _), S, O, W, R, T) :-
+    ( S == a -> M0 = MA, V0 = VA ; M0 = MB, V0 = VB ),
+    Range is ((1 << W) - 1) << O, M is M0 /\ Range, V is V0 /\ Range,
+    include({S, O, W}/[fk(S1, O1, _, _, _, _)]>>( S1 == S, O1 >= O, O1 < O + W ), FCs, In),
+    R1 is R - 1,
+    findall(C, ( between(0, R1, D), X is D << O,
+                 (   X /\ M =:= V, fast_key(In, X, X, 0, C0) -> C = C0 ; C = -1 ) ), Cs),
+    T =.. [t|Cs].
 
 fast_key([], _, _, K, K).
 fast_key([fk(S,O,Mask,R,St,CT)|Cs], A, B, K0, K) :-
@@ -546,10 +571,12 @@ sig_rows([B|Bs], VSt, IdT, [Os|L]) :- K is B + VSt + 1, arg(K, IdT, Os), sig_row
 
 % Class numbers in order of first occurrence.
 number_classes(Pairs, part(Classes, N)) :-
-    foldl([Sig-_, M0-L0, M1-[C|L0]]>>( ( memberchk(Sig-C0, M0) -> C = C0, M1 = M0
-                                        ; length(M0, C), M1 = [Sig-C|M0] ) ),
-          Pairs, []-[], Final-ClsRev),
-    length(Final, N), reverse(ClsRev, Classes).
+    empty_assoc(E), number_classes(Pairs, E, 0, N, Classes).
+number_classes([], _, N, N, []).
+number_classes([Sig-_|Ps], A0, N0, N, [C|Cs]) :-
+    (   get_assoc(Sig, A0, C0) -> C = C0, A1 = A0, N1 = N0
+    ;   C = N0, put_assoc(Sig, A0, C, A1), N1 is N0 + 1 ),
+    number_classes(Ps, A1, N1, N, Cs).
 
 new_comp(k(S,O,W,R,_,id), none, k(S,O,W,R,_,id)) :- !.
 new_comp(k(S,O,W,R,_,id), part(Cls, N), K) :-

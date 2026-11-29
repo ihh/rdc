@@ -76,42 +76,47 @@ data(data(Off, Bytes)) --> [0x00], instr(i32_const(Off)), [0x0B], { length(Bytes
 instrs([]) --> [].
 instrs([I|Is]) --> instr(I), instrs(Is).
 
-%% Structured control (block type: empty, or a single result type)
-instr(block(B))     --> [0x02, 0x40], instrs(B), [0x0B].
-instr(block(T, B))  --> [0x02], valtype(T), instrs(B), [0x0B].
-instr(loop(B))      --> [0x03, 0x40], instrs(B), [0x0B].
-instr(if(Th))       --> [0x04, 0x40], instrs(Th), [0x0B].
-instr(if(Th, El))   --> [0x04, 0x40], instrs(Th), [0x05], instrs(El), [0x0B].
-instr(br(L))        --> [0x0C], uleb(L).
-instr(br_if(L))     --> [0x0D], uleb(L).
-instr(br_table(Ls, D)) --> [0x0E], vec(uleb, Ls), uleb(D).
-instr(return)       --> [0x0F].
-instr(unreachable)  --> [0x00].
-instr(call(F))      --> [0x10], uleb(F).
-instr(drop)         --> [0x1A].
-instr(select)       --> [0x1B].
-instr(local_get(I)) --> [0x20], uleb(I).
-instr(local_set(I)) --> [0x21], uleb(I).
-instr(local_tee(I)) --> [0x22], uleb(I).
-instr(global_get(I)) --> [0x23], uleb(I).
-instr(global_set(I)) --> [0x24], uleb(I).
-instr(i32_load(O))  --> [0x28, 0x02], uleb(O).
-instr(i64_load(O))  --> [0x29, 0x03], uleb(O).
-instr(i32_load8_u(O)) --> [0x2D, 0x00], uleb(O).
-instr(i32_load16_u(O)) --> [0x2F, 0x01], uleb(O).
-instr(f64_load(O))  --> [0x2B, 0x03], uleb(O).
-instr(i32_store(O)) --> [0x36, 0x02], uleb(O).
-instr(i64_store(O)) --> [0x37, 0x03], uleb(O).
-instr(i32_store8(O)) --> [0x3A, 0x00], uleb(O).
-instr(f64_store(O)) --> [0x39, 0x03], uleb(O).
-instr(memory_size)  --> [0x3F, 0x00].
-instr(memory_grow)  --> [0x40, 0x00].
-instr(i32_const(N)) --> [0x41], sleb32(N).
-instr(i64_const(N)) --> [0x42], sleb64(N).
-instr(f64_const(F)) --> [0x44], { f64_bytes(F, Bs) }, list(Bs).
+% One instruction, deterministically: the encodings below are tried by the
+% instruction's functor, then the simple ones, and an instruction none of
+% them knows is the code generator's error. (No choice point is left per
+% instruction: they kept every module's frames alive until the end.)
+instr(Op) --> instr1(Op), !.
 instr(Op) --> { simple(Op, Code) }, !, [Code].
-% (an instruction this encoder does not know is the code generator's error)
 instr(Op) --> { throw(rd(unknown_wasm_instruction, Op)) }.
+
+%% Structured control (block type: empty, or a single result type)
+instr1(block(B))     --> [0x02, 0x40], instrs(B), [0x0B].
+instr1(block(T, B))  --> [0x02], valtype(T), instrs(B), [0x0B].
+instr1(loop(B))      --> [0x03, 0x40], instrs(B), [0x0B].
+instr1(if(Th))       --> [0x04, 0x40], instrs(Th), [0x0B].
+instr1(if(Th, El))   --> [0x04, 0x40], instrs(Th), [0x05], instrs(El), [0x0B].
+instr1(br(L))        --> [0x0C], uleb(L).
+instr1(br_if(L))     --> [0x0D], uleb(L).
+instr1(br_table(Ls, D)) --> [0x0E], vec(uleb, Ls), uleb(D).
+instr1(return)       --> [0x0F].
+instr1(unreachable)  --> [0x00].
+instr1(call(F))      --> [0x10], uleb(F).
+instr1(drop)         --> [0x1A].
+instr1(select)       --> [0x1B].
+instr1(local_get(I)) --> [0x20], uleb(I).
+instr1(local_set(I)) --> [0x21], uleb(I).
+instr1(local_tee(I)) --> [0x22], uleb(I).
+instr1(global_get(I)) --> [0x23], uleb(I).
+instr1(global_set(I)) --> [0x24], uleb(I).
+instr1(i32_load(O))  --> [0x28, 0x02], uleb(O).
+instr1(i64_load(O))  --> [0x29, 0x03], uleb(O).
+instr1(i32_load8_u(O)) --> [0x2D, 0x00], uleb(O).
+instr1(i32_load16_u(O)) --> [0x2F, 0x01], uleb(O).
+instr1(f64_load(O))  --> [0x2B, 0x03], uleb(O).
+instr1(i32_store(O)) --> [0x36, 0x02], uleb(O).
+instr1(i64_store(O)) --> [0x37, 0x03], uleb(O).
+instr1(i32_store8(O)) --> [0x3A, 0x00], uleb(O).
+instr1(f64_store(O)) --> [0x39, 0x03], uleb(O).
+instr1(memory_size)  --> [0x3F, 0x00].
+instr1(memory_grow)  --> [0x40, 0x00].
+instr1(i32_const(N)) --> [0x41], sleb32(N).
+instr1(i64_const(N)) --> [0x42], sleb64(N).
+instr1(f64_const(F)) --> [0x44], { f64_bytes(F, Bs) }, list(Bs).
 
 simple(i32_lt_s,0x48). simple(i32_gt_s,0x4A). simple(i32_ge_s,0x4E). simple(i64_shr_s,0x87).
 simple(f64_neg,0x9A). simple(f64_floor,0x9C). simple(f64_sqrt,0x9F).
@@ -171,7 +176,9 @@ le_bytes(0, _, []) :- !.
 le_bytes(K, N, [B|Bs]) :- B is N /\ 0xFF, N1 is N >> 8, K1 is K-1, le_bytes(K1, N1, Bs).
 
 %% Static instruction count (structured bodies counted once).
-instr_count(Is, N) :- foldl([I,N0,N1]>>(icount(I,C), N1 is N0+C), Is, 0, N).
+instr_count(Is, N) :- instr_count(Is, 0, N).
+instr_count([], N, N).
+instr_count([I|Is], N0, N) :- icount(I, C), N1 is N0 + C, instr_count(Is, N1, N).
 icount(block(B), N) :- !, instr_count(B, M), N is M+1.
 icount(block(_,B), N) :- !, instr_count(B, M), N is M+1.
 icount(loop(B), N) :- !, instr_count(B, M), N is M+1.
