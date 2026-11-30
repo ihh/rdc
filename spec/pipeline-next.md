@@ -2,15 +2,23 @@
 
 Requested after the five steps of the current batch (death throes and
 burning segments, the Moore world, projectiles, arrows, directed castle
-walls; spec/pipeline-snake.md). To be built once that batch is merged.
-Everything stays a reaction between a cell and one neighbor, or a site
-reaction.
+walls; spec/pipeline-snake.md). Everything stays a reaction between a cell
+and one neighbor, or a site reaction. Hit points, buffs and debuffs are
+now built, with 4-bit slots for the time being (spec/pipeline-snake.md,
+"Lights, gases, hit points and snake senses (built)"); class and level,
+and the rest of this page, are still to come.
 
 ## Prerequisite: the bond legality bitmap (done)
 
 The compiler no longer enumerates every legal state for the bond checks:
 a structural legality test reads the cell type instead (lib/rd_bond.pl,
 rdc-compiler-perf branch).
+
+(Hit points and one buff or debuff, 6 bits, were built without it: with
+15 objects in two 4-bit slots the runner has about 65,000 states on foot.
+With 18 objects in 5-bit slots it had about 92,000 and the native compile
+still fitted, but the browser's compiler did not; see "Compiler notes"
+below. Class and level would multiply the runner's states by 16.)
 
 ## Pipes
 
@@ -54,8 +62,15 @@ that cuts (pick-axe, sword) cuts a stick from wood. A flask of oil poured
 on broken wood makes it burn hot, on a stick makes a torch, on a quiver
 makes a fire quiver (fire arrows).
 
-Slots have 5 bits (decided): 31 objects plus none. The list, 23 objects
-(25 with bombs in three strengths), 8 spare:
+Slots have 5 bits (decided): 31 objects plus none. Built so far: 15, in
+4-bit slots for now (a red key; potions of strength, health, fire
+resistance, berserker and an unknown potion; apple; wrench, pick-axe,
+full and empty bucket, match, bow, quiver; a coil of rope, which took the
+antidote's place, see "Rope (built)"). Meat, a potion of
+invisibility and a secret poison were built and left out again (their
+effects are defined), since 5-bit slots made the tables too large for the
+browser's compiler. The list, 23 objects (25 with bombs in three
+strengths), 8 spare:
 
 - keys of 4 colors (4);
 - potions: strength (pushes boulders), health (restores every hit point)
@@ -75,7 +90,178 @@ Slots have 5 bits (decided): 31 objects plus none. The list, 23 objects
   Snakes have none of these.
 - **Damage.** Some damage takes hit points before death (at 0), some
   kills outright, and some does both (takes hit points, with a chance of
-  killing outright). Which hazard does which is to be decided per hazard.
+  killing outright). Built, per hazard: spikes and walking into a fire
+  kill outright; flames take 3 and set the runner burning; plasma takes 2
+  with a chance of killing outright; a snake's bite takes 2; burning and
+  poison take them over time.
 - **Class and level**: abilities to be decided; many will be shortcuts,
   for example a ranger fires arrows with only a quiver, as if the bow were
   built in.
+
+## Rope (built)
+
+Requested: the runner gets incoming and outgoing rope-tying ports; a coil
+of rope is an object; rope is a Moore polymer with taut and loose units
+that wriggles, taut rope preferring to be straight; moving away from a
+loose rope makes taut rope, taut rope pulls the character back, and a
+character cannot make taut rope while tied to taut rope; tension commutes
+rapidly; crates and stone blocks are tieable and are pulled onto taut rope
+(conserving length); a bend at a corner snaps unless threaded through a
+pulley (a heavy pushable, not pullable object, which becomes a rope
+monomer); tying uses a coil and each further coil adds a loose monomer
+when moving; rope burns and breaks at once; taut free ends decay like
+snake tails; snakes break loose rope and bunch at taut rope; blades and
+arrows break rope.
+
+Built as asked, with these changes, each to keep the states and cases
+affordable (with fumble tied as well, about 500,000 states, the native
+compiler ran out of its 1 GB stack listing the legal states):
+
+- **The antidote made way for the coil.** With the coil as a 16th object
+  the slots took 5 bits and Pipeline had 351,847 states; the native
+  compiler and a fresh browser instance both built it, but in
+  `tests/test_web_compiler.mjs --all` the batch's instance then ran out of
+  memory on `models/test/replicate.pl`, a later model in the same
+  instance. Without the antidote (its effects stay defined) the slots stay
+  at 4 bits, and the batch passes. Poison still wears off by itself.
+
+- **No ports on the runner.** The runner's fifth field is its tie: none,
+  loose or taut. Ports on the runner (9 values each, two of them) would
+  have multiplied its 65,000 states on foot by 81. The rope's last unit
+  points its out port at the runner instead, and a step lays a unit with
+  a null in port, which the unit still pointing at the vacated cell links
+  to at once (300 a second). The tie's tension is that of one more unit,
+  held by the runner: a step lays its loose unit and leaves it taut, so a
+  taut runner cannot step, and tension swaps between the runner and its
+  last unit as along the rope.
+- **Tying needs a free cell behind.** u with a coil steps the runner back
+  a cell and leaves the first unit in the cell it left, pointing at what
+  it faced; anything that is not a crate or a stone block lets go of it,
+  which leaves a rope with a free end. u with an empty first slot unties.
+- **Coils pay out when taut.** A coil in the first slot (not any slot)
+  is used up when the runner is taut and makes it loose again, one more
+  loose unit; checked in the step itself, it keyed the step's tables on
+  the first slot beside the hit points and buff (about 1 MB of tables).
+- **Threaded pulleys** are the kind sheave of a unit: they swap tension
+  but never snap, haul, pull, wriggle or burn; a taut sheave at a free end
+  slips off and leaves the pulley. Threading happens when a loose tied
+  runner walks into a pulley (they change places). A threaded pulley
+  cannot be pushed.
+- **Snapping** is a taut unit (not a sheave) whose ports are a right angle
+  apart with a wall, rock, castle wall or wooden wall in the cell between
+  them, at 3 a second.
+- **Fumbling lets go.** The fumble state carries no tie (that would have
+  added 220,000 states): a tied runner that fumbles a tool lets go of its
+  rope, as does one that enters a pipe or dies. A tied runner opens no
+  doors.
+- **Ports let go of a short list:** floor, a snake's segment, fixtures,
+  untied runners and units that do not point back. Every kind listed made
+  some 500 cases; a port left pointing at, say, a gas lets go only when
+  that cell becomes floor.
+- **A pick-axe cuts rope only in hand** (a thrown one lands beside it),
+  keeping the pick-axe; rope burns from fire on any of its 8 sides, at 40
+  a second (as fast as flammable gas), so a burning rope burns along.
+- **A runner tied to nothing** (its rope cut or burnt at its end) still
+  lays a unit as it steps, which frays away: it drags a short stub until
+  untied.
+- **Rope is a top-level kind, and pushed objects in motion are fixtures.**
+  Bond ports must be fields of a top-level alternative (lib/rd_bond.pl
+  reads each alternative's ports from one legal state of it), so rope
+  could not be a fixture; imp(K, D) became fixed(imp(K, D)) to keep the
+  kinds at 16.
+
+States, cases and tables: 181,198 states in 20 bits, 2,157 cases,
+1,944,376 table bytes and 156 s before rope; 312,762 states in 22 bits,
+2,528 cases, 1,997,136 table bytes and 146 s with it (351,847 states in
+24 bits, 2,145,424 table bytes and 162 s with the antidote kept).
+
+## Compiler notes
+
+Limits met while building lights, gases, hit points and snake senses,
+worked around in the model (lib/ was not changed):
+
+- **Constant first arguments split alternatives.** `cell(busy(push, ...))`
+  and `cell(busy(fumble, ...))` were two top-level alternatives, which
+  made 17 kinds: dispatch fell back from A and B to A alone, the compile
+  took 659 s instead of 356 s and the worst case rose from 11,001 to
+  19,736 instructions an attempt. That build also measured puddles beside
+  a drain 12% of the time where every other build measures 50%, so the A
+  dispatch may have a correctness bug worth a look. A single clause with
+  the mode as a field (`busy(M, ...) :- busy_mode(M), ...`) is one kind.
+- **Negation over a neighbor grounds it.** `stalls(X, O), \+ way_in(X, D)`
+  enumerated every runner state once a runner had 92,000 of them
+  (`compile_budget_exceeded`); the turn rule now uses a list without
+  pipes and a separate rule for pipes.
+- **A helper that only calls another helper is not unfolded.**
+  `stalls(X, O) :- stalls_solid(X, O)` left the neighbor whole in the key,
+  8,278,681 codes (`case_table_over_budget`); each list is now written out
+  flat. The same held for `\+ swallowed(P, _, _)` and
+  `\+ ( O == none, mouth(P) )` inside a step's helper: positive helpers
+  replace them.
+- **Large tables overflow the stack.** `process_rows/7` in
+  `lib/rd_analyze.pl` is not tail recursive; a case with about 320,000
+  rows exceeds the default 1 GB stack (an early experiment that read a
+  64-valued field beside the inventory).
+- **Character keys enumerate a state per class of icon reads.**
+  `character_keys/6` falls back to one state for each combination of the
+  fields the reactions' patterns test and the icons read. With the held
+  objects drawn on the runner that was 92,416 states and ran out of stack,
+  so the runner's icons read only hit points, buff and facing (256). A
+  constant in a runner pattern counts the same way: `me([pickaxe|T], ...)`
+  made it 4,864 and ran out of stack again, so the blade is named in the
+  body (`blade/1`).
+- **Release in a pair reaction is costly.** A cut written with
+  `release(neighbor)`, as the flare's `release(home)`, took the worst case
+  from 17,000 to 24,000 instructions an attempt, and the compiler ran out
+  of stack writing the module; the cut leaves floor, and the partners let
+  go of it by ordinary rules (the doom for the out port, and a new rule
+  that nulls an in port pointing at floor).
+- **A negative value read beside a whole neighbor.** Clearing the
+  tail-proximity points (`S0 is max(0, S)`) in the rules that stall a
+  head made S part of a key beside the whole fixture field, 454,936
+  entries a case in four directions; a stalled head now keeps the field
+  and counts up from its points.
+- **Meters credit only the source.** `gain/2` adds to the meter of the
+  terminal at the source cell, and most damage comes from the other cell
+  (a flame, plasma, gas, a bite), so hit points are drawn as pips rather
+  than kept in a meter.
+- **A fire placed in a fresh scene sometimes lights nothing.** In the
+  test of fumes catching from a fire, two scenes in twenty saw no
+  ignition at all in 20 ticks, where a single fumes particle beside the
+  same fire catches 60 times in 100; the test plays the scene again.
+- **Taps and clocks.** A tap stays latched 250 ms by default, less than
+  the beat of a clock slower than 4 a second, so a sedated runner (a beat
+  of 1/3 s) never took a tap; the model sets `key_latch(_, 400)`. A
+  moving snake head's step reads the arrow keys, and an outcome that
+  reads a key releases the cell's latched taps, so the step used up a tap
+  of b before the breath could fire. Even with b active while held (no
+  latch), a moving head never breathed in our trials, though the step and
+  the breath had the same rate on the same bond; holding b now holds the
+  head's step back (`ahead/3` reads it), and the head breathes instead.
+- **Table size and the module writer.** `instrs/3` in `lib/rd_wasm.pl`
+  is not tail recursive either: with 3.7 MB of tables (the snake's
+  wetness at three levels on 23-bit runner codes) it ran out of the 1 GB
+  stack while writing the module; with 6 GB it finished in 804 s.
+- **The browser's compiler has less room.** `node
+  tests/test_web_compiler.mjs` compiled the model with 2.3 MB of tables but
+  ran out of memory at 2.6 MB (in `rd_wasm:data/3`), where the native
+  compiler still fits in its 1 GB stack. The snake's step was cut down to
+  fit (objects are dealt with in place, before the step).
+- **An unchanged source keeps its clock.** A clocked cell whose reaction
+  leaves its own state as it was (a runner pushing a crate, a head biting
+  or breathing) stays armed and acts again at once, at the beat rate:
+  without the waiting state, a held arrow pushed a crate on and on. The
+  model adds `reset_clock(home)` to those reactions.
+- **Pipeline in the browser's compiler test (resolved).** Before the
+  compiler round merged, Pipeline ran out of memory in its batch of
+  `node tests/test_web_compiler.mjs --all`. With it merged the batch
+  passes (Pipeline about 155 s in the instance). The instance's memory
+  still grows with each model: a Pipeline of 351,847 states passed but left
+  too little for `models/test/replicate.pl` after it (see "Rope (built)").
+- **Bond ports on top-level alternatives only.** `bond_tables/4` and
+  `bond_styles/4` take each alternative's ports from one legal state of
+  it, so a port nested in a fixture (`fixed(rope(I, O))`) is not seen
+  (`bond_style_unknown_pair`).
+- **Legal states and memory.** At about 500,000 legal states (the runner
+  and its fumble state each tied) the native compiler ran out of its 1 GB
+  stack in a findall before the analysis; at 351,847 it fits (162 s).
