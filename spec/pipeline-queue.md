@@ -78,3 +78,31 @@ once the batch is merged.
 - Rope units are pushable, and an impulse a rope unit takes travels along
   the rope like a taut pulse. (The rope batch, Pipeline B, was briefed
   before this; this is a follow-up on its rope.)
+
+## Objects, revised
+
+Supersedes the object list in spec/pipeline-next.md (Pipeline A built 15
+objects in 4-bit slots; this is the target, in 5-bit slots).
+
+- **Potions with side effects**, by probability when drunk:
+  - strength, and berserker half the time;
+  - fire resistance, and berserker a third of the time;
+  - healing (every hit point back), and antidote two thirds of the time;
+  - unknown: invisibility, sedation or poison, drawn when drunk.
+  There is no separate antidote, invisibility or berserker potion;
+  invisibility and sedation come only from the unknown potion.
+- **Food**: any food picked up (an apple, a three-course banquet) becomes
+  the one object "food", worth +1, +2 or 0 hit points when eaten (a good
+  meal, an excellent meal, spoiled). The outcome could be shown with the
+  terminal message popup later.
+- **Weapons**: the wrench is folded into the pick-axe (which also turns
+  pipes and breaks walls). Damage to monsters: pick-axe +2 (can break when
+  used as a weapon), sword +3 (a new object, not easily broken), stick +1
+  (breaks all too easily), bare hands 0. Class and level adjustments may
+  come. Combat with monsters is not designed yet (only water on flames so
+  far); monsters are to come, and combat with snakes works differently.
+- **The list**, 23 objects (24 with a crafted secret poison) of 31: keys
+  of 4 colors (4); potions of strength, fire resistance, healing, and
+  unknown (4); food (1); pick-axe, sword, stick, torch (4); full and empty
+  bucket (2); match, flask of oil (2); bow, quiver, fire quiver (3); bomb
+  (1); magic scrolls, 2 kinds (2).
