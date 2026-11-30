@@ -284,8 +284,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   ProfOff = 0, GridOff0 = End ),
     GridOff is (GridOff0 + 7) // 8 * 8, nb_setval(rd_grid_off, GridOff),
     Pages is GridOff // 65536 + 1,
-    findall(Bs, (member(G, Placed), member(PU, G), unit_data(PU, Bs)), DataLists),
-    append(DataLists, TableBytes), rd_stage(table_bytes),
+    % (the units' bytes as one open list, each unit's appended in turn and
+    % the list spliced into the module without a copy: rd_wasm, data/3)
+    placed_bytes(Placed, TableBytes, TableTail), rd_stage(table_bytes),
     (   memberchk(world(world(WName, K, Offs, facts(_, _, Bnd))), Opts) -> true
     ;   WName = vn, K = 4, Offs = [d(1,0),d(0,1),d(-1,0),d(0,-1)], Bnd = periodic ),
     ( Bnd = sheared(ShearN) -> nb_setval(rd_world_shear, ShearN) ; ShearN = 0, nb_setval(rd_world_shear, none) ),
@@ -476,7 +477,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 export(cos, func, 22), export(eval_rate, func, 23), export(set_now, func, 24),
                 export(exp1, func, 27), export(epoch_batch, func, 28) | SwitchExports1x ],
     append(SwitchExports, SweepExports, SwitchExports1x),
-    Data0 = [ data(DB, DirBytes), data(TB, TableBytes) ],
+    Data0 = [ data(DB, DirBytes), data(TB, dl(TableBytes, TableTail)) ],
     ( DirBytes0 == [] -> Data1 = Data0 ; append(Data0, [data(DirOff, DirBytes0)], Data1) ),
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
     append(Data2, [data(MathOff, MathBytes)], Data3),
@@ -659,6 +660,11 @@ harmonic_row_peak(Os, T) :-
 outcome_slot(P, R, Slot) :-
     (   R = x(_, E) -> nb_getval(rd_texprs, Es), nth1(EI, Es, E0), E0 == E, ! ; EI = 0 ),
     Slot is P \/ (EI << 32).
+
+placed_bytes([], T, T).
+placed_bytes([G|Gs], L, T) :- group_bytes(G, L, T1), placed_bytes(Gs, T1, T).
+group_bytes([], T, T).
+group_bytes([PU|PUs], L, T) :- unit_data(PU, Bs), append(Bs, T1, L), group_bytes(PUs, T1, T).
 
 unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
     U0 = u(_,Comps,Size,Rows,_,_),
@@ -3501,14 +3507,28 @@ refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBoun
                     nb_getval(rd_clock_degree, CDg),
                     cached(refine(AI, OC, OIds, Classes, GIs, AGs, AltBounds, DTW, DBs, CDg),
                            refine_alt(AI, OC, OIds, Classes, GIs, Groups, GroupMaxes, AltBounds, ACls), ACls) ), PerAlt),
-    findall(Cl, ( member(at(_, Vals), PerAlt), member(Cl, Vals) ), All0),
+    % (each alternative gives its distinct classes, in order of first
+    % occurrence, and each key's index among them: the classes of every key
+    % as terms would be the largest structure of the compile)
+    findall(Cl, ( member(at(_, D, _), PerAlt), member(Cl, D) ), All0),
     list_to_set(All0, Classes1),
     % (each class's index from an assoc, not a search of the list)
     findall(Cl-I, nth0(I, Classes1, Cl), CIs0), keysort(CIs0, CIs1), first_per_key(CIs1, CIs), list_to_assoc(CIs, ClIx),
     maplist(alt_class_ids(ClIx), PerAlt, Alts1).
 
-alt_class_ids(ClIx, at(Comps, Vals), alt(Comps, Ids)) :- maplist(class_id(ClIx), Vals, Ids).
+alt_class_ids(ClIx, at(Comps, D, LIs), alt(Comps, Ids)) :-
+    maplist(class_id(ClIx), D, GD), GDT =.. [g|GD], maplist(global_id(GDT), LIs, Ids).
 class_id(ClIx, V, I) :- get_assoc(V, ClIx, I).
+global_id(GDT, L, I) :- L1 is L + 1, arg(L1, GDT, I).
+
+% the distinct classes of a list of keys' classes, in order of first
+% occurrence, and each key's index among them
+vals_compact(Vals, D, LIs) :- empty_assoc(A), vals_compact(Vals, A, 0, [], DR, LIs), reverse(DR, D).
+vals_compact([], _, _, DR, DR, []).
+vals_compact([V|Vs], A0, N0, DR0, DR, [I|Is]) :-
+    (   get_assoc(V, A0, I) -> A1 = A0, N1 = N0, DR1 = DR0
+    ;   I = N0, put_assoc(V, A0, I, A1), N1 is N0 + 1, DR1 = [V|DR0] ),
+    vals_compact(Vs, A1, N1, DR1, DR, Is).
 first_per_key([], []).
 first_per_key([K-V|T], [K-V|Out]) :- skip_key(T, K, T1), first_per_key(T1, Out).
 skip_key([K2-_|T], K, T1) :- K2 == K, !, skip_key(T, K, T1).
@@ -3544,7 +3564,7 @@ a_index_of_word([ac(O, Mask, R, CT, M)|Cs], A, I0, I) :-
 tab_get(arr(T), I, C) :- I1 is I + 1, arg(I1, T, C).
 tab_get(assoc(A), I, C) :- ( get_assoc(I, A, C0) -> C = C0 ; C = 0.0 ).
 
-refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps, Vals)) :-
+refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps, D, LIs)) :-
     nb_getval(rd_dir_tagw, TagW), TM is (1 << TagW) - 1, NotTM is \TM,
     findall(r(O,W,kc(R)), member(k(a,O,W,R,_), OC), R1),
     findall(r(O,W,K), ( member(G, GIs), nth0(G, Groups, Us), member(u(t(MA,_,_,_),Cs,_,_,_,_), Us),
@@ -3558,18 +3578,15 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
     foldl([k(_,_,_,R,_),P0,P1]>>(P1 is P0*R), Comps0, 1, Size),
     (   Size =< 65536, Comps0 \== []
     ->  Comps = Comps0, S1 is Size - 1,
-        findall(UMs, ( member(G, GIs), nth0(G, Groups, Us), maplist(unit_amax_on(Comps), Us, UMs) ), GroupUMs),
-        dir_group_ums(Comps, GIs, Groups, DirUMs),
+        alt_tables(Comps, AI, GIs, Groups, BT, DTs),
+        % (the tables leave much garbage, and the classes of every key are
+        % collected next: without a collection here the global stack grows
+        % past 320 MB on Pipeline with hit points, and past the browser's
+        % memory)
+        garbage_collect,
         OIdT =.. [ids|OIds], ClassT =.. [classes|Classes],
-        CompT =.. [comps|Comps],
-        family_tables(CompT, AI, [GroupUMs], [], Memo, [BT]),
-        ( DirUMs == none -> DTs = none ; family_tables(CompT, AI, DirUMs, Memo, _, DTs) ),
-        findall(cl(Sh, Mn, BndD),
-                ( between(0, S1, Key), rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
-                  old_class_t(OC, OIdT, A, ClassT, Sh, Mn),
-                  ft_value(BT, Key, Bnd),
-                  % (r/6: the bound of each direction's bonds)
-                  ( DTs == none -> BndD = Bnd ; ft_values(DTs, Key, DB), BndD = Bnd-DB ) ), Vals)
+        empty_assoc(VA),
+        key_classes(0, S1, Comps, AI, OC, OIdT, ClassT, BT, DTs, VA, 0, [], DR, LIs), reverse(DR, D)
     ;   Comps = OC, nth0(AI, AltBounds, B),
         (   nb_current(rd_dir_bits, true)
         ->  nb_getval(rd_clock_degree, K), K1 is K - 1,
@@ -3579,12 +3596,39 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
                           max_list([0.0|Ss], BD0), BD is float(min(BD0, B)) ), DB),
             BD1 = B-DB
         ;   BD1 = B ),
-        findall(cl(Sh, Mn, BD1), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals) ).
+        findall(cl(Sh, Mn, BD1), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals),
+        vals_compact(Vals, D, LIs) ).
+
+% each key's class, cl(Shape, Mean, Bound) (with r/6, Bound-DirectionBounds),
+% numbered in order of first occurrence (DR, newest first) as the keys are
+% visited in order
+key_classes(Key, S1, _, _, _, _, _, _, _, _, _, DR, DR, []) :- Key > S1, !.
+key_classes(Key, S1, Comps, AI, OC, OIdT, ClassT, BT, DTs, VA0, N0, DR0, DR, [I|Is]) :-
+    rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
+    old_class_t(OC, OIdT, A, ClassT, Sh, Mn),
+    ft_value(BT, Key, Bnd),
+    % (r/6: the bound of each direction's bonds)
+    ( DTs == none -> BndD = Bnd ; ft_values(DTs, Key, DB), BndD = Bnd-DB ),
+    V = cl(Sh, Mn, BndD),
+    (   get_assoc(V, VA0, I) -> VA1 = VA0, N1 = N0, DR1 = DR0
+    ;   I = N0, put_assoc(V, VA0, I, VA1), N1 is N0 + 1, DR1 = [V|DR0] ),
+    Key1 is Key + 1,
+    key_classes(Key1, S1, Comps, AI, OC, OIdT, ClassT, BT, DTs, VA1, N1, DR1, DR, Is).
 
 % the sum of the units' largest row totals consistent with A (a plain
 % predicate: it runs for every key of every alternative)
 ums_sum([], _, S, S).
 ums_sum([UM|UMs], A, S0, S) :- um_contrib(UM, A, C), S1 is S0 + C, ums_sum(UMs, A, S1, S).
+
+% The family tables of an alternative's groups and of each direction's
+% (a predicate of its own, so that the units' tables are garbage once it
+% returns and the keys are enumerated with only the families' tables alive)
+alt_tables(Comps, AI, GIs, Groups, BT, DTs) :-
+    findall(UMs, ( member(G, GIs), nth0(G, Groups, Us), maplist(unit_amax_on(Comps), Us, UMs) ), GroupUMs),
+    dir_group_ums(Comps, GIs, Groups, DirUMs),
+    CompT =.. [comps|Comps],
+    family_tables(CompT, AI, [GroupUMs], [], Memo, [BT]),
+    ( DirUMs == none -> DTs = none ; family_tables(CompT, AI, DirUMs, Memo, _, DTs) ).
 
 % The bound of a family of groups (each a list of um's, the units of one
 % dispatch group) for every key of the chosen components: the largest of
@@ -3612,13 +3656,22 @@ family_table(CompT, AI, Groups, UA0, UA, ft(Ds, Tab)) :-
     findall(H-U, ( member(G, Groups), member(U, G), variant_sha1(U, H), \+ get_assoc(H, UA0, _) ), HUs0), sort(1, @<, HUs0, HUs),
     foldl(unit_entry(CompT, AI), HUs, UA0, UA),
     findall(GS-HG, ( member(G, Groups), maplist(variant_sha1, G, HG), group_space(HG, UA, GS) ), GSs0), sort(GSs0, GSs),
-    findall(gt(S, T), ( member(S-HG, GSs),
-                        findall(ut(US, UT), ( member(H, HG), get_assoc(H, UA, ut(US, UT)) ), Cs),
-                        accumulate(CompT, S, Cs, sum, T) ), GTs),
-    findall(J, ( member(gt(S, _), GTs), member(J, S) ), Js0), sort(Js0, FS),
-    findall(ut(S, T), member(gt(S, T), GTs), GCs0), sort(GCs0, GCs),
-    accumulate(CompT, FS, GCs, max, Tab),
+    findall(J, ( member(S-_, GSs), member(J, S) ), Js0), sort(Js0, FS),
+    % (each group's table is made, taken into the family's maxima and
+    % dropped, so that one group's table is alive at a time)
+    child_mults(FS, CompT, 1, FMs), space_size(FS, CompT, P),
+    length(L, P), maplist(=(0.0), L), Tab =.. [t|L],
+    family_groups(GSs, UA, CompT, FS, FMs, P, Tab),
     space_digits(CompT, FS, 1, Ds).
+
+family_groups([], _, _, _, _, _, _).
+family_groups([S-HG|GSs], UA, CompT, FS, FMs, P, Tab) :-
+    maplist(unit_table(UA), HG, Cs),
+    accumulate(CompT, S, Cs, sum, T),
+    add_child(CompT, FS, FMs, S, T, max, P, Tab),
+    family_groups(GSs, UA, CompT, FS, FMs, P, Tab).
+
+unit_table(UA, H, ut(US, UT)) :- get_assoc(H, UA, ut(US, UT)).
 
 unit_entry(CompT, AI, H-U, UA0, UA) :-
     unit_space(CompT, U, S), space_table(CompT, AI, S, unit(U), T),
@@ -3674,7 +3727,14 @@ accumulate(CompT, U, Children, Op, Acc) :-
     child_mults(U, CompT, 1, UMs),
     space_size(U, CompT, P),
     length(L, P), maplist(=(0.0), L), Acc =.. [t|L],
-    forall(member(ut(S, T), Children), add_child(CompT, U, UMs, S, T, Op, P, Acc)).
+    add_children(Children, CompT, U, UMs, Op, P, Acc).
+
+% (plain recursion; nb_setarg/3, unlike setarg/3, leaves nothing on the
+% trail, and each replaced value is garbage)
+add_children([], _, _, _, _, _, _).
+add_children([ut(S, T)|Cs], CompT, U, UMs, Op, P, Acc) :-
+    add_child(CompT, U, UMs, S, T, Op, P, Acc),
+    add_children(Cs, CompT, U, UMs, Op, P, Acc).
 
 space_size([], _, 1).
 space_size([J|Js], CompT, P) :- space_size(Js, CompT, P0), arg(J, CompT, k(_, _, _, R, _)), P is P0 * R.

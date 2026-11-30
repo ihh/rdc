@@ -2240,6 +2240,54 @@ plain predicates now. The other changes, all keeping the output:
   kept every earlier frame alive: Pipeline compiles within a 384 MB Prolog
   stack, where it needed between 384 and 512 MB.
 
+The second round aimed at the models the games are growing into. Pipeline
+with hit points, buffs, 5-bit object slots and gases has 181,198 states in
+20 bits and 2,157 cases; copies of it with a 2-bit and a 4-bit field added
+to every runner state (a level the rules carry from input to output) have
+697,294 and 2,761,678. User CPU and peak resident memory of a native
+compile (one machine, with other work running alongside; "cached" is a
+second compile, everything from the cache):
+
+| Model | States | Before | After, cold | After, cached |
+|---|---:|---:|---:|---:|
+| Pipeline | 12,389 | 78.6 s, 688 MB | 69.5 s, 472 MB | 10.7 s |
+| Pipeline with hit points | 181,198 | 151.3 s, 886 MB | 83.5 s, 872 MB | 16.9 s |
+| the same, 2-bit field | 697,294 | 160.0 s, 1,094 MB | 84.3 s, 873 MB | 17.6 s |
+| the same, 4-bit field | 2,761,678 | 169.4 s, 2,126 MB | 84.0 s, 866 MB | 17.6 s |
+| circuits | 38,555 | 33.3 s, 236 MB | 34.6 s, 211 MB | 3.3 s |
+| cavern_large | 263,680 | 1.9 s | 1.9 s | 0.8 s |
+| world | 2,613,140 | 3.8 s | 3.5 s | 1.9 s |
+
+The added fields now cost nothing: compile time and memory grow with the
+fields the rules read, not with the state count. Before, two stages grew
+with the states. Legality checks (`inputs_can_be_legal`, bond fix-ups,
+site classes, keyed tables) called the tabled `cell/1` on partly bound
+states, and each such call tabled every legal state it matched (2.1 GB at
+2.8 M states); they now go through `'$rd_legal'/1`, tabled with one answer
+per call variant (whether some legal state matches), over an untabled copy
+of `cell/1`. And the per-state clock bounds (`refine_clocks`, 69 s of the
+hit-point model's 151) summed, for each of up to 65,536 keys of each
+alternative, every unit of every dispatch group and of each direction's
+groups; each unit's contribution is now tabulated over the few key
+components it reads, each group's sums and each direction family's maxima
+over the union of theirs, visiting only positive entries (the floats are
+summed in unit order, so they are the same), and a key costs one lookup
+per family (69 s to about 16 s, 10.1 s to 3.1 s on Pipeline).
+
+In the browser compiler under Node, Pipeline compiles in 80.3 s (87.6 s
+before, peak resident memory 916 MB against 1,273 MB); the same instance
+recompiles it after a one-rule edit in 11.5 s, and a fresh instance given
+the cache the viewer keeps in IndexedDB in 12.8 s. Pipeline with hit
+points: WEBBENCH.
+
+With the cache (see "How it compiles"), a rebuild after an edit to one
+rule's rate re-analyzes that rule in each direction and re-merges the
+groups it reaches; the rest of a cached compile is the link, the reading
+of the cache and the game metadata: EDITTIME for Pipeline. A cold compile
+of the hit-point model now spends about 22 s analyzing (tabulating each
+clause in each of the Moore world's directions), 26 s compressing and
+merging units, 16 s on clock bounds and 11 s on the game's character keys.
+
 ## Food webs and mean field
 
 The world will be assembled from parts that sit near equilibria we can

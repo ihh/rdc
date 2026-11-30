@@ -34,7 +34,13 @@ wasm_module_bytes(module(Types, Funcs, mem(Pages), Globals, Exports, Data), Byte
              section(10, vec(code, Funcs)),
              section(11, vec(data, Data)) ), Bytes).
 
-section(Id, Body) --> { phrase(Body, Bs), length(Bs, N) }, [Id], uleb(N), list(Bs).
+% (a section's body and a function's code are built as open lists, their
+% lengths counted, and spliced into the output after the length: no copy)
+section(Id, Body, S0, S) :-
+    phrase(Body, Bs, T), open_length(Bs, T, 0, N),
+    S0 = [Id|S1], phrase(uleb(N), S1, Bs), S = T.
+
+open_length(L, T, N0, N) :- ( L == T -> N = N0 ; L = [_|L1], N1 is N0 + 1, open_length(L1, T, N1, N) ).
 
 byte(C) --> [C].
 local_group(N-T) --> uleb(N), valtype(T).
@@ -60,9 +66,9 @@ export(export(Name, Kind, Idx)) -->
     { atom_codes(Name, Cs) }, vec(byte, Cs), kind(Kind), uleb(Idx).
 kind(func) --> [0]. kind(memory) --> [2]. kind(global) --> [3].
 
-code(fn(_, Locals, Body)) -->
-    { phrase(( locals(Locals), instrs(Body), [0x0B] ), Bs), length(Bs, N) },
-    uleb(N), list(Bs).
+code(fn(_, Locals, Body), S0, S) :-
+    phrase(( locals(Locals), instrs(Body), [0x0B] ), Bs, T), open_length(Bs, T, 0, N),
+    phrase(uleb(N), S0, Bs), S = T.
 
 % Locals are run-length grouped by type.
 locals(Ls) --> { group_locals(Ls, Gs) }, vec(local_group, Gs).
@@ -71,6 +77,10 @@ group_locals([T|Ts], [N-T|Gs]) :- take_same(T, Ts, 1, N, Rest), group_locals(Res
 take_same(T, [T2|Ts], N0, N, Rest) :- T2 == T, !, N1 is N0+1, take_same(T, Ts, N1, N, Rest).
 take_same(_, Rest, N, N, Rest).
 
+% (dl(List, Tail): an open list of bytes, spliced in without a copy)
+data(data(Off, dl(Bs, T)), S0, S) :- !,
+    phrase(( [0x00], instr(i32_const(Off)), [0x0B] ), S0, S1),
+    open_length(Bs, T, 0, N), phrase(uleb(N), S1, Bs), S = T.
 data(data(Off, Bytes)) --> [0x00], instr(i32_const(Off)), [0x0B], { length(Bytes, N) }, uleb(N), list(Bytes).
 
 instrs([]) --> [].
