@@ -6,14 +6,11 @@ walls; spec/pipeline-snake.md). To be built once that batch is merged.
 Everything stays a reaction between a cell and one neighbor, or a site
 reaction.
 
-## Prerequisite: the bond legality bitmap
+## Prerequisite: the bond legality bitmap (done)
 
-Pipeline has bonds, and the compiler builds a bitmap of every legal state
-code for the bond checks (lib/rd_bond.pl), which enumerates every legal
-state. Hit points, class and level (below) add 7 bits to every runner
-state, multiplying them by 128, so that enumeration would grow past a
-million states. Replace the bitmap with a structural legality check
-first.
+The compiler no longer enumerates every legal state for the bond checks:
+a structural legality test reads the cell type instead (lib/rd_bond.pl,
+rdc-compiler-perf branch).
 
 ## Pipes
 

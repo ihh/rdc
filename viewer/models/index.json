@@ -6,6 +6,7 @@
  {"name":"keys","title":"Game: Keys (a generated dungeon; one key at a time)","source":"models/games/keys.pl"},
  {"name":"snake","title":"Game: Snake (arrows steer; eat apples)","source":"models/games/snake.pl"},
  {"name":"pipeline","title":"Game: Pipeline (a runner or a snake; arrows move; g gets/drops, t throws, u uses, f fires)","source":"models/games/pipeline.pl"},
+ {"name":"circuits","title":"Circuits: gates, a latch, an oscillator and perceptrons built from polymers (arrows walk, space flips a switch)","source":"models/circuits/circuits.pl"},
  {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},
  {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},
  {"name":"sand","title":"Falling sand (side-view world)","profile":true},
