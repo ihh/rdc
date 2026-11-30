@@ -154,13 +154,15 @@
 % --- the snake -------------------------------------------------------------
 %
 % The second character is a snake, built as a polymer: a chain of segments
-% sn(In, Out, L, W) joined by bonds (bond_dir/4), each segment's in port
+% sn(In, Out, L, W, Pu) joined by bonds (bond_dir/4), each segment's in port
 % pointing at the one behind it and its out port at the one ahead, so the
 % two ports of a bond point at each other and the viewer draws the chain.
-% L is a stored unit (0 or 1) and W is dry, wet or burning. The front of
-% the chain is the head, hd(In, Mode, S, O, Wh), its in port pointing back
-% at the last segment (it faces the other way), Mode go or stall, S its
-% stored length, O the one object it carries and Wh dry or wet. A lone head, with no body, is lh(Face, Mode, S, O), Mode go or
+% L is a stored unit (0 or 1), W is dry, wet or burning, and Pu a pulse
+% from the tail (see "snake senses"). The front of the chain is the head,
+% hd(In, Mode, S, O, Wh), its in port pointing back at the last segment (it
+% faces the other way), Mode go or stall, S its stored length (or, below
+% 0, its tail-proximity points), O the one object it carries and Wh dry
+% or wet. A lone head, with no body, is lh(Face, Mode, S, O), Mode go or
 % fumble, and always dry. Head and tail run on clocks of the same pace.
 %
 % The snake moves by the slithering-snake move, and only by it (no segment
@@ -364,6 +366,13 @@ meat_units(8).                              % meat
 health_units(4).                            % a health potion
 guard_units(2).                             % fire resistance, berserker, invisibility, an antidote
 head_drying(0.2).                           % the chance a wet head dries with a step
+pulse_emit(1).                              % the segment ahead of the tail taking up a pulse, a second
+pulse_rate(60).                             % a pulse passing on or dying, a second
+pulse_pass(0.5).                            % the chance a segment passes a pulse on (q)
+point_fade(0.01).                           % the chance a tail-proximity point fades with a step
+long_shove(0.8). short_shove(0.3).          % a push a beat succeeding, in a snake that is not short and one that is
+long_bite(0.5). short_bite(0.15).           % a bite at a runner in front, a beat
+bite_hp(2).                                 % what a bite costs
 
 % the death throes
 doom_rate(60).                              % a segment behind a skull or a doomed cell becoming doomed
@@ -411,9 +420,11 @@ cell(fumble(I, H, B, F)) :- inventory(I), hp(H), buff(B), orth(F).   % a use tha
 cell(gas(K)) :- gaseous(K, _, _, _, _).                % a particle of gas
 cell(pp(S, I, H, D)) :- rider_at(S), inventory(I), hp(H), orth(D).   % (the segment and the traversal state as one field: jl and jb a junction left_tried and both_tried)
 rider_at(h). rider_at(v). rider_at(j). rider_at(jl). rider_at(jb).
-cell(hd(I, M, S, O, Wh)) :- orth(I), tied_mode(M), stored(S), mouth(O), soak(Wh).   % the snake's head
+cell(hd(I, M, S, O, Wh)) :- orth(I), tied_mode(M), head_count(S), mouth(O), soak(Wh).   % the snake's head
+head_count(S) :- stored(S).
+head_count(S) :- near(S).
 cell(lh(F, M, S, O)) :- orth(F), lone_mode(M), stored(S), mouth(O).   % a lone head
-cell(sn(I, O, L, W)) :- port(I), port(O), between(0, 1, L), wetness(W).   % a segment of a snake
+cell(sn(I, O, L, W, Pu)) :- port(I), port(O), between(0, 1, L), wetness(W), between(0, 1, Pu).   % a segment of a snake
 cell(ph(S, T, Z, O, D)) :- traversal(S, T), stored(Z), mouth(O), orth(D).   % a lone head in a pipe
 cell(pj(K, M, A, T)) :- pj_kind(K), pj_mode(M), direction(A), pj_turn(K, T).   % a projectile, in any of the 8 directions
 
@@ -457,6 +468,10 @@ facing(I, F) :- back(F, I).                 % a head faces away from its in port
 % 2^(N+K) by doubling
 stored(S) :- linear_top(L), between(0, L, S).
 stored(S) :- doubled(S).
+% a head that has nothing stored counts tail-proximity points instead, as
+% negative values of the same field: -1 and -2 (see "snake senses")
+near(-1). near(-2).
+short(S) :- near(S).
 linear_top(L) :- bunch_n(N), L is 2 ^ N.
 doubled(S) :- bunch_n(N), bunch_k(K), between(1, K, J), S is 2 ^ (N + J).
 
@@ -489,15 +504,15 @@ take(O, [X|T], [X|I]) :- X \== O, take(O, T, I).
 % the snake's bonds: every segment's in port points at the segment behind
 % it (toward the tail) and its out port at the one ahead (toward the head);
 % the head has only an in port, and a lone head none
-bond_dir(b, sn(I, _, _, _), I, in).
-bond_dir(b, sn(_, O, _, _), O, out).
+bond_dir(b, sn(I, _, _, _, _), I, in).
+bond_dir(b, sn(_, O, _, _, _), O, out).
 bond_dir(b, hd(I, _, _, _, _), I, in).
 bond_type(b, snake).
 
 % kinds of neighbor, by pattern (see "fixtures" above)
 harmless(imp(_, _)). harmless(fly(_, _, _)).           % moving, but not a flame
 harmless(me(_, _, _, _)). harmless(fumble(_, _, _, _)). harmless(pp(_, _, _, _)).
-harmless(hd(_, _, _, _, _)). harmless(lh(_, _, _, _)). harmless(sn(_, _, _, _)). harmless(ph(_, _, _, _, _)).
+harmless(hd(_, _, _, _, _)). harmless(lh(_, _, _, _)). harmless(sn(_, _, _, _, _)). harmless(ph(_, _, _, _, _)).
 harmless(pj(_, _, _, _)).
 % lethal(X, B): what kills a runner with buff B who walks in (a flame
 % hurts instead, see "hit points")
@@ -727,14 +742,14 @@ immovable(vent(_)).
 immovable(dw(_, _)).
 halts(pipe(_)). halts(imp(_, _)). halts(m(_)). halts(fly(_, _, _)).
 halts(me(_, _, _, _)). halts(fumble(_, _, _, _)). halts(pp(_, _, _, _)).
-halts(hd(_, _, _, _, _)). halts(lh(_, _, _, _)). halts(sn(_, _, _, _)). halts(ph(_, _, _, _, _)).
+halts(hd(_, _, _, _, _)). halts(lh(_, _, _, _)). halts(sn(_, _, _, _, _)). halts(ph(_, _, _, _, _)).
 halts(pj(_, _, _, _)).
 % strain(K, B, Q): a push of K leaves the pusher's strength B with chance Q
 strain(K, strength, Q) :- push_wear(K, W), Q is 1 - W.
 strain(K, none, W) :- push_wear(K, W).
 stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)). stays(puddle). stays(gas(plasma)).   % occupied, but no impulse
 stays(me(_, _, _, _)). stays(fumble(_, _, _, _)). stays(pp(_, _, _, _)).
-stays(hd(_, _, _, _, _)). stays(lh(_, _, _, _)). stays(sn(_, _, _, _)). stays(ph(_, _, _, _, _)).
+stays(hd(_, _, _, _, _)). stays(lh(_, _, _, _)). stays(sn(_, _, _, _, _)). stays(ph(_, _, _, _, _)).
 stays(pj(_, _, _, _)).
 
 % --- thrown objects -------------------------------------------------------------
@@ -803,7 +818,7 @@ closed(floor, _). closed(puddle, _). closed(fixed(_), _). closed(gas(_), _).
 closed(pipe(Q), D) :- orth(D), segment(Q), \+ aligned(Q, D).
 closed(imp(_, _), _). closed(m(_), _). closed(fly(_, _, _), _).
 closed(me(_, _, _, _), _). closed(fumble(_, _, _, _), _). closed(pp(_, _, _, _), _).
-closed(hd(_, _, _, _, _), _). closed(lh(_, _, _, _), _). closed(sn(_, _, _, _), _). closed(ph(_, _, _, _, _), _).
+closed(hd(_, _, _, _, _), _). closed(lh(_, _, _, _), _). closed(sn(_, _, _, _, _), _). closed(ph(_, _, _, _, _), _).
 closed(pj(_, _, _, _), _).
 
 % --- flames ---------------------------------------------------------------------
@@ -821,13 +836,13 @@ m(D) + X => m(L) + X @ R :- dir(D), blocks_flame(X), left(D, L), flame_beat(R).
 prey(hd(_, _, _, _, _)). prey(lh(_, _, _, _)).
 blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(imp(_, _)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _)).
 blocks_flame(fumble(_, _, _, _)).   % (a runner caught for an instant between beats)
-blocks_flame(sn(_, _, _, _)). blocks_flame(ph(_, _, _, _, _)). blocks_flame(pj(_, _, _, _)).
+blocks_flame(sn(_, _, _, _, _)). blocks_flame(ph(_, _, _, _, _)). blocks_flame(pj(_, _, _, _)).
 blocks_flame(gas(K)) :- flammable_gas(K).   % (the fumes catch, from their side)
 blocks_flame(gas(plasma)).
 
 % --- the snake --------------------------------------------------------------------
 
-% The snake is a polymer, a chain of segments sn(In, Out, L, W) ending in a
+% The snake is a polymer, a chain of segments sn(In, Out, L, W, Pu) ending in a
 % head hd(In, Mode, S, O, Wh), joined by the bonds of the pair b. The head
 % steps into the cell ahead and the cell it leaves becomes a segment, its in
 % port the head's and its out port the step's direction; the head's in port
@@ -894,6 +909,8 @@ eat(A, S, S) :- A > 0, doubled(S).
 % payout(S, S2, L, Q): a step lays a segment holding L, leaving S2 of the
 % stored length S, with chance Q
 payout(0, 0, 0, 1).
+payout(S, S, 0, Q) :- near(S), point_fade(F), Q is 1 - F.   % a point fades with a step
+payout(S, S1, 0, F) :- near(S), point_fade(F), S1 is S + 1.
 payout(S, S1, 1, 1) :- linear_top(T), between(1, T, S), S1 is S - 1.
 payout(S, H, 1, Q) :- doubled(S), H is S // 2, Q is 2 / S.
 payout(S, S, 1, Q) :- doubled(S), Q is 1 - 2 / S.
@@ -910,24 +927,26 @@ steer(D, Q, R) :- snake_beat(B), key_dir(K, D), key(K, G), BQ is B * Q, R = BQ *
 % A head with a body behind it, hd(In, Mode, S, O, Wh), faces away from its in
 % port. It steps forward every beat; a side arrow turns it and steps it
 % that way, as in snake.pl.
-hd(I, go, S, O, Wh) + X => sn(I, H, L, W) + hd(B, go, S3, O2, Wh2) @ R :-
+hd(I, go, S, O, Wh) + X => sn(I, H, L, W, 0) + hd(B, go, S3, O2, Wh2) @ R :-
     facing(I, H), dir(H), enter(X, O, O2, W0, A, Soak), payout(S, S2, L, Q0), eat(A, S2, S3), soaks(Wh, Soak, W0, W, Wh2, Q1), Q is Q0 * Q1, back(H, B), swap, ahead(H, Q, R).
-hd(I, go, S, O, Wh) + X => sn(I, D, L, W) + hd(B, go, S3, O2, Wh2) @ R :-
+hd(I, go, S, O, Wh) + X => sn(I, D, L, W, 0) + hd(B, go, S3, O2, Wh2) @ R :-
     facing(I, H), dir(D), side(H, D), enter(X, O, O2, W0, A, Soak), payout(S, S2, L, Q0), eat(A, S2, S3), soaks(Wh, Soak, W0, W, Wh2, Q1), Q is Q0 * Q1, back(D, B), swap, steer(D, Q, R).
 % its own body, another snake, spikes, a flame or a fire kill it
 hd(I, go, _, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(H), kills_snake(X), remove(source), ahead(H, 1, R).
 hd(I, go, _, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), kills_snake(X), remove(source), steer(D, 1, R).
-kills_snake(sn(_, _, _, _)). kills_snake(hd(_, _, _, _, _)). kills_snake(lh(_, _, _, _)).
+kills_snake(sn(_, _, _, _, _)). kills_snake(hd(_, _, _, _, _)). kills_snake(lh(_, _, _, _)).
 kills_snake(fixed(spikes)). kills_snake(fixed(fire(_))). kills_snake(m(_)). kills_snake(gas(plasma)).
 
 % A directed wall ahead bounces it (see "directed walls"): the reflected
 % heading is to its left or right, and it veers that way on its next step,
 % or straight back, and it stalls.
-hd(I, go, S, O, Wh) + fixed(dw(K, N)) => hd(I, M, S, O, Wh) + fixed(dw(K, N)) @ R :- facing(I, H), dir(H), bounced(N, H, M), ahead(H, 1, R).
+hd(I, go, S, O, Wh) + fixed(dw(K, N)) => hd(I, M, S2, O, Wh) + fixed(dw(K, N)) @ R :- facing(I, H), dir(H), bounced(N, H, M), bounce_count(M, S, S2), ahead(H, 1, R).
+bounce_count(stall, S, S) :- head_count(S).
+bounce_count(veer(V), S, S) :- head_count(S), member(V, [left, right]).
 bounced(N, H, veer(left)) :- reflect(N, H, D), left(H, D).
 bounced(N, H, veer(right)) :- reflect(N, H, D), right(H, D).
 bounced(N, H, stall) :- reflect(N, H, D), back(H, D).
-hd(I, veer(V), S, O, Wh) + X => sn(I, D, L, W) + hd(B, go, S3, O2, Wh2) @ R :-
+hd(I, veer(V), S, O, Wh) + X => sn(I, D, L, W, 0) + hd(B, go, S3, O2, Wh2) @ R :-
     facing(I, H), veers(V, H, D), dir(D), enter(X, O, O2, W0, A, Soak), payout(S, S2, L, Q0), eat(A, S2, S3), soaks(Wh, Soak, W0, W, Wh2, Q1), back(D, B), swap, snake_beat(SB), R is SB * Q0 * Q1.
 hd(I, veer(V), _, _, _) + X => fixed(dead) + X @ R :- facing(I, H), veers(V, H, D), dir(D), kills_snake(X), remove(source), snake_beat(R).
 hd(I, veer(V), S, O, Wh) + X => hd(I, stall, S, O, Wh) + X @ R :- facing(I, H), veers(V, H, D), dir(D), stalls(X, O), snake_beat(R).
@@ -939,7 +958,29 @@ veers(right, H, D) :- right(H, D).
 % contracts a cell a beat, and counts the beats into S: one a beat up to
 % 2^N, then doubling at 1/(S - 1) of the beat rate (S beats on average, the
 % clock's delay included), up to 2^(N+K).
-hd(I, go, S, O, Wh) + X => hd(I, stall, S, O, Wh) + X @ R :- facing(I, H), dir(H), stalls(X, O), ahead(H, 1, R).
+hd(I, go, S, O, Wh) + X => hd(I, stall, S, O, Wh) + X @ R :- facing(I, H), dir(H), blocks_head(X, O, S, Q), ahead(H, Q, R).
+% blocks_head(X, O, S, Q): X stops a moving head holding O, with S stored,
+% with chance Q: what stalls it, but a pushable object only when the push
+% fails and a runner only when it does not bite (see "snake senses")
+% (stalls/2 without pushable objects and runners, written out flat so that
+% the compiler unfolds it)
+blocks_head(fixed(K), _, _, 1) :- snake_wall(K), \+ pushable(K).
+blocks_head(fixed(door(C)), O, _, 1) :- mouth(O), O \== key(C).
+blocks_head(pipe(_), _, _, 1).
+blocks_head(imp(_, _), _, _, 1).
+blocks_head(fly(_, _, _), _, _, 1).
+blocks_head(fumble(_, _, _, _), _, _, 1).
+blocks_head(pp(_, _, _, _), _, _, 1).
+blocks_head(ph(_, _, _, _, _), _, _, 1).
+blocks_head(pj(_, _, _, _), _, _, 1).
+blocks_head(fixed(K), _, S, Q) :- pushable(K), shove(S, Q0), Q is 1 - Q0.
+blocks_head(me(_, _, _, _), _, S, Q) :- bite(S, Q0), Q is 1 - Q0.
+% pushing and biting, as chances a beat: weaker in a short snake
+shove(S, Q) :- head_count(S), ( short(S) -> short_shove(Q) ; long_shove(Q) ).
+bite(S, Q) :- head_count(S), ( short(S) -> short_bite(Q) ; long_bite(Q) ).
+hd(I, go, S, O, Wh) + fixed(K) => hd(I, go, S, O, Wh) + imp(K, H) @ R :- facing(I, H), dir(H), pushable(K), shove(S, Q), ahead(H, Q, R).
+hd(I, go, S, O, Wh) + me(J, H, B, F) => hd(I, go, S, O, Wh) + me(J, H2, B, F) @ R :- facing(I, Hd), dir(Hd), bite(S, Q), bite_hp(N), hurt(B, H, N, H2), ahead(Hd, Q, R).
+hd(I, go, S, _, _) + me(_, H, B, _) => hd(I, go, S, none, dry) + fixed(dead) @ R :- facing(I, Hd), dir(Hd), bite(S, Q), bite_hp(N), slain(B, H, N), remove(target), ahead(Hd, Q, R).
 hd(I, stall, S, O, Wh) + X => hd(I, stall, S1, O, Wh) + X @ R :- dir(I), linear_top(L), S < L, S1 is S + 1, snake_beat(R).
 hd(I, stall, S, O, Wh) + X => hd(I, stall, S2, O, Wh) + X @ R :- dir(I), doubled(S2), S is S2 // 2, snake_pace(P), R is P / (S - 1).
 % stalls(X, O): what stops a head holding O
@@ -967,9 +1008,9 @@ snake_wall(vent(_)).
 % keep the same beat, so a tail just behind a moving head waits for the
 % head's step, which puts a segment between them; contracting into the
 % moving head would leave a lone head that waits for an arrow.)
-sn(null, D, 0, _) + sn(E, O, L, W) => floor + sn(null, O, L, W) @ R :- dir(D), back(D, E), snake_beat(R).
-sn(null, D, 0, _) + hd(E, stall, S, O, _) => floor + lh(F, go, S, O) @ R :- dir(D), back(D, E), facing(E, F), snake_beat(R).
-sn(null, O, 1, W) + X => sn(null, O, 0, W) + X @ R :- dir(0), snake_beat(R).
+sn(null, D, 0, _, _) + sn(E, O, L, W, _) => floor + sn(null, O, L, W, 0) @ R :- dir(D), back(D, E), snake_beat(R).
+sn(null, D, 0, _, _) + hd(E, stall, S, O, _) => floor + lh(F, go, S0, O) @ R :- dir(D), back(D, E), facing(E, F), S0 is max(0, S), snake_beat(R).
+sn(null, O, 1, W, Pu) + X => sn(null, O, 0, W, Pu) + X @ R :- dir(0), snake_beat(R).
 
 % A segment that flares into fire releases its bonds as it goes
 % (release(home)): the ports pointing at it become null in the same event,
@@ -978,7 +1019,7 @@ sn(null, O, 1, W) + X => sn(null, O, 0, W) + X @ R :- dir(0), snake_beat(R).
 % the death throes below. The release is best effort, and a head is left
 % pointing at the fire (a head with a null in port is not a head but a
 % lone head, lh, another state): it lets go on its next beat and is lone.
-hd(I, _, S, O, _) + X => lh(F, go, S, O) + X @ R :- dir(I), broken(X), facing(I, F), snake_beat(R).
+hd(I, _, S, O, _) + X => lh(F, go, S0, O) + X @ R :- dir(I), broken(X), facing(I, F), S0 is max(0, S), snake_beat(R).
 % broken(X): what a port can be left pointing at when its partner burns,
 % dies or goes
 broken(fixed(fire(_))). broken(fixed(dead)). broken(floor). broken(puddle). broken(gas(_)).
@@ -993,8 +1034,8 @@ broken(fixed(fire(_))). broken(fixed(dead)). broken(floor). broken(puddle). brok
 % through doom(0) to doom(5) on a fast clock, flickering red and black
 % (color/2), and becomes a burst, which throws fragments onto the floor
 % next to it and becomes a fragment itself. Fragments wander and fade.
-sn(_, O, _, _) + X => fixed(doom(0)) + X @ R :- dir(O), gone(X), doom_rate(R).
-sn(_, null, _, _) + X => fixed(doom(0)) + X @ R :- dir(0), doom_rate(R).
+sn(_, O, _, _, _) + X => fixed(doom(0)) + X @ R :- dir(O), gone(X), doom_rate(R).
+sn(_, null, _, _, _) + X => fixed(doom(0)) + X @ R :- dir(0), doom_rate(R).
 fixed(doom(N)) + X => fixed(doom(N1)) + X @ R :- dir(0), N < 5, N1 is N + 1, doom_beat(R).
 fixed(doom(5)) + X => fixed(burst) + X @ R :- dir(0), doom_beat(R).
 fixed(burst) + floor => fixed(burst) + fixed(frag) @ R :- dir(Dn), orth(Dn), throw_frag(R).
@@ -1009,7 +1050,7 @@ gone(fixed(fire(_))). gone(floor). gone(puddle). gone(gas(_)).
 % it, which costs a unit of S, and is a head with a body again. With S = 0
 % it dies on its next beat. Blocked, it turns to face the way. It throws
 % its object with t and uses it with u, as the runner does.
-lh(_, go, S, O) + X => sn(null, D, 0, W) + hd(B, go, S3, O2, Wh2) @ R :-
+lh(_, go, S, O) + X => sn(null, D, 0, W, 0) + hd(B, go, S3, O2, Wh2) @ R :-
     dir(D), S > 0, enter(X, O, O2, W0, A, Soak), payout(S, S2, _, Q0), eat(A, S2, S3), soaks(dry, Soak, W0, W, Wh2, Q1), Q is Q0 * Q1, back(D, B), swap, steer(D, Q, R).
 lh(_, go, 0, _) + X => fixed(dead) + X @ R :- dir(0), remove(source), snake_beat(R).
 lh(_, go, _, _) + X => fixed(dead) + X @ R :- dir(D), kills_snake(X), remove(source), steer(D, 1, R).
@@ -1026,8 +1067,72 @@ lh(F, go, S, O) + X => lh(F, fumble, S, O) + X @ R :- dir(F), acts_on(O, X), fai
 lh(F, fumble, S, O) + X => lh(F, go, S, O) + X @ R :- dir(F), fast(R).
 % b, held: a head breathes puffs of venom onto the floor in front, a
 % flammable poison gas (see "gases") that billows into a cloud
-hd(I, M, S, O, Wh) + floor => hd(I, M, S, O, Wh) + gas(venom) @ R :- facing(I, H), dir(H), pressed(breathe, R).
+hd(I, M, S, O, Wh) + floor => hd(I, M, S, O, Wh) + gas(venom) @ R :- facing(I, H), dir(H), S >= 0, pressed(breathe, R).   % (not when short)
 lh(F, go, S, O) + floor => lh(F, go, S, O) + gas(venom) @ R :- dir(F), pressed(breathe, R).
+
+% --- snake senses ---------------------------------------------------------------
+%
+% Now and then (pulse_emit/1, once a second) the segment just ahead of the
+% tail takes up a pulse from it (sn's last field; the tail itself is
+% clocked, and a pulse held there would take its beats). A segment passes
+% its pulse on to the segment its out port points at with chance q =
+% pulse_pass/1 (0.5) and drops it otherwise, both at pulse_rate/1, so a
+% pulse reaches the head of a snake of n cells with chance about
+% q^(n - 2). A head with nothing stored (S = 0) that receives
+% one gains a tail-proximity point, S = -1 and then -2, and each step
+% fades a point with chance point_fade/1. A point gained changes the
+% head's state, which starts its clock's delay again: the head loses the
+% part of a beat it had waited, half a beat on average, while the tail
+% keeps contracting. So that the snake keeps its length on average, the
+% segment that passed the pulse takes a unit (L = 1) half the time, and
+% the tail pauses a beat for it when it gets there (from a neck already
+% holding a unit the pulse is spent). A pulse
+% reaching a head that has
+% units stored, or two points already, is spent. The snake is short while
+% it holds a point: at q = 0.5, a snake of 4 or 5 cells is short most of
+% the time and one of 8 seldom. A short snake cannot breathe venom, its
+% head lights only the next cell, and it pushes and bites less often
+% (shove/2, bite/2). A stalled head counts its beats up from its points,
+% and a head going lone forgets them.
+%
+% A snake that is not short pushes any pushable object in front of it (a
+% push a beat with chance long_shove/1, else it stalls, so a blocked object
+% does not hold it forever) and bites a runner in front (bite_hp/1 hit
+% points with chance long_bite/1 a beat, else it stalls).
+%
+% A runner holding a pick-axe in the first slot cuts the snake segment in
+% front with u (the pick-axe's odds; it is kept): the segment is gone, and
+% its partners let go of the floor left behind, so the snake splits as a
+% flare splits it, the part with the head gaining a tail and the part
+% behind going through the death throes. A lone head holding a pick-axe
+% cuts the same way. (A release/1 in the cut, as the flare has, made the
+% compiled attempt half as long again, 24,000 instructions at worst, and
+% the compiler ran out of stack writing it.)
+sn(I, O, L, W, 0) + sn(null, O2, L2, W2, P2) => sn(I, O, L, W, 1) + sn(null, O2, L2, W2, P2) @ R :- dir(I), back(I, O2), pulse_emit(R).
+sn(I, O, L, W, 1) + sn(J, O2, L2, W2, 0) => sn(I, O, L, W, 0) + sn(J, O2, L2, W2, 1) @ R :- dir(O), back(O, J), pulse_rate(R0), pulse_pass(Q), R is R0 * Q.
+sn(I, O, 0, W, 1) + hd(J, M, S, Ob, Wh) => sn(I, O, L, W, 0) + hd(J, M, S2, Ob, Wh) @ R :- dir(O), back(O, J), sensed(M, S, S2), S2 \== S, between(0, 1, L), pulse_rate(R0), pulse_pass(Q), R is R0 * Q / 2.
+sn(I, O, L, W, 1) + hd(J, M, S, Ob, Wh) => sn(I, O, L, W, 0) + hd(J, M, S, Ob, Wh) @ R :- dir(O), back(O, J), spent(L, M, S), pulse_rate(R0), pulse_pass(Q), R is R0 * Q.
+% spent(L, M, S): a pulse that changes nothing at the head, from a neck
+% holding L
+spent(L, M, S) :- between(0, 1, L), sensed(M, S, S).
+spent(1, M, S) :- sensed(M, S, S2), S2 \== S.
+sn(I, O, L, W, 1) + X => sn(I, O, L, W, 0) + X @ R :- dir(0), pulse_rate(R0), pulse_pass(Q), R is R0 * (1 - Q).
+% (a stalled head is bunching: it spends the pulse)
+sensed(M, S, S2) :- tied_mode(M), M \== stall, head_count(S), S =< 0, S2 is max(-2, S - 1).
+sensed(M, S, S) :- tied_mode(M), head_count(S), ( S > 0 ; M == stall ).
+me([O|T], H, B, F) + sn(_, _, _, _, _) => me([O|T], H, B, F) + floor @ R :- dir(F), blade(O), odds(O, B, Q), pressed(use, Q, R).
+me([P|T], H, B, F) + sn(I, O, L, W, Pu) => fumble([P|T], H, B, F) + sn(I, O, L, W, Pu) @ R :- dir(F), blade(P), odds(P, B, Q), Q < 1, Q1 is 1 - Q, pressed(use, Q1, R).
+% (the blade is named in the body, not the pattern: the compiler works out
+% the runner's keys from one state per value of every field a pattern
+% tests, and a slot named there would make that 19 times as many)
+blade(pickaxe).
+lh(F, go, S, pickaxe) + sn(_, _, _, _, _) => lh(F, go, S, pickaxe) + floor @ R :- dir(F), odds(pickaxe, Q), pressed(use, Q, R).
+% the partners of a cut segment let go: the one behind, its out port
+% pointing at the floor left, does the death throes (see "the snake"), and
+% the one ahead, its in port pointing there, becomes a tail
+sn(I, O, L, W, Pu) + X => sn(null, O, L, W, Pu) + X @ R :- dir(I), cut_off(X), doom_rate(R).
+cut_off(floor).
+lh(F, go, S, pickaxe) + sn(I, O, L, W, Pu) => lh(F, fumble, S, pickaxe) + sn(I, O, L, W, Pu) @ R :- dir(F), odds(pickaxe, Q), Q1 is 1 - Q, pressed(use, Q1, R).
 
 % --- fire -------------------------------------------------------------------------
 
@@ -1035,7 +1140,7 @@ lh(F, go, S, O) + floor => lh(F, go, S, O) + gas(venom) @ R :- dir(F), pressed(b
 % sets it alight, at ignite_rate/1 per burning neighbor; a burning fixture
 % is fire(K), K what burns, and burns out to floor once its clock
 % (burn_time/1) is up. A dry snake segment catches the same way but stays
-% a live segment, with its ports and its unit: sn(In, Out, L, burning). It
+% a live segment, with its ports and its unit: sn(In, Out, L, burning, Pu). It
 % lights its own dry neighbors (along the body, across a coil, a wooden
 % wall), dries out against a wet segment (which stays wet), goes out by
 % itself at burn_out/1 a second, and flares into real fire,
@@ -1043,23 +1148,23 @@ lh(F, go, S, O) + floor => lh(F, go, S, O) + gas(venom) @ R :- dir(F), pressed(b
 % splits the snake there (see "the snake"). A wet segment does not catch.
 % A head next to a fire or a burning segment dies, leaving a skull.
 fixed(K) + X => fixed(fire(K)) + X @ R :- dir(Dn), orth(Dn), flammable(K), igniter(X), ignite_rate(R).
-sn(I, O, L, dry) + X => sn(I, O, L, burning) + X @ R :- dir(Dn), orth(Dn), igniter(X), ignite_rate(R).
-sn(I, O, L, burning) + X => sn(I, O, L, dry) + X @ R :- dir(Dn), orth(Dn), wet_segment(X), quench_rate(R).
+sn(I, O, L, dry, Pu) + X => sn(I, O, L, burning, Pu) + X @ R :- dir(Dn), orth(Dn), igniter(X), ignite_rate(R).
+sn(I, O, L, burning, Pu) + X => sn(I, O, L, dry, Pu) + X @ R :- dir(Dn), orth(Dn), wet_segment(X), quench_rate(R).
 % (one cell changes, so these two are site reactions: the flare's release
 % then reaches every partner, where a pair reaction's could not reach its
 % other cell)
-sn(I, O, L, burning) => sn(I, O, L, dry) @ R :- burn_out(R).
-sn(_, _, _, burning) => fixed(fire(snake)) @ R :- release(home), flare(R).
+sn(I, O, L, burning, Pu) => sn(I, O, L, dry, Pu) @ R :- burn_out(R).
+sn(_, _, _, burning, _) => fixed(fire(snake)) @ R :- release(home), flare(R).
 hd(_, _, _, _, dry) + X => fixed(dead) + X @ R :- dir(Dn), orth(Dn), igniter(X), remove(source), ignite_rate(R).
 hd(I, M, S, O, Wh) + X => hd(I, M, S, O, Wh2) + X @ R :- dir(Dn), orth(Dn), igniter(X), damp(Wh, Wh2), ignite_rate(R).   % (a wet head steams)
 % (a head keeps its clock busy, so a burning segment, which has none, also
 % kills the head next to it from its side)
-sn(I, O, L, burning) + X => sn(I, O, L, burning) + fixed(dead) @ R :- dir(Dn), orth(Dn), snake_head(X), remove(target), ignite_rate(R).
-sn(I, O, L, burning) + hd(J, M, S, Ob, Wh) => sn(I, O, L, burning) + hd(J, M, S, Ob, Wh2) @ R :- dir(Dn), orth(Dn), damp(Wh, Wh2), ignite_rate(R).
+sn(I, O, L, burning, Pu) + X => sn(I, O, L, burning, Pu) + fixed(dead) @ R :- dir(Dn), orth(Dn), snake_head(X), remove(target), ignite_rate(R).
+sn(I, O, L, burning, Pu) + hd(J, M, S, Ob, Wh) => sn(I, O, L, burning, Pu) + hd(J, M, S, Ob, Wh2) @ R :- dir(Dn), orth(Dn), damp(Wh, Wh2), ignite_rate(R).
 lh(_, _, _, _) + X => fixed(dead) + X @ R :- dir(Dn), orth(Dn), igniter(X), remove(source), ignite_rate(R).
 fixed(fire(K)) + X => floor + X @ R :- dir(0), burns(K), beat(R).
-igniter(m(_)). igniter(fixed(fire(_))). igniter(sn(_, _, _, burning)). igniter(gas(plasma)).
-wet_segment(sn(_, _, _, wet)).
+igniter(m(_)). igniter(fixed(fire(_))). igniter(sn(_, _, _, burning, _)). igniter(gas(plasma)).
+wet_segment(sn(_, _, _, wet, _)).
 snake_head(hd(_, _, _, _, dry)). snake_head(lh(_, _, _, _)).   % (a wet head only steams)
 burns(K) :- flammable(K).
 burns(snake).
@@ -1170,7 +1275,7 @@ pj(_, _, _, _) => floor @ R :- pj_decay(R).
 % a flame it is not flying into) it waits, until the cell clears or it
 % falls to the floor. (Listing every kind would cost about 15 cases per
 % rule and direction instead of 5.)
-pj_wall(fixed(K)) :- undirected(K). pj_wall(puddle). pj_wall(pipe(_)). pj_wall(sn(_, _, _, _)). pj_wall(pj(_, _, _, _)).
+pj_wall(fixed(K)) :- undirected(K). pj_wall(puddle). pj_wall(pipe(_)). pj_wall(sn(_, _, _, _, _)). pj_wall(pj(_, _, _, _)).
 turn8(D, K, E) :- direction(D), E is (D + K) mod 8.
 % the fixtures without a direction (all but dw/2)
 undirected(wall). undirected(rock). undirected(gem). undirected(spikes). undirected(dead).
@@ -1246,7 +1351,7 @@ clock(m(_), 1000, M) :- flame_pace(P), M is 1 / P.
 clock(fixed(fire(_)), 10, M) :- burn_time(M).
 clock(hd(_, _, _, _, _), 1000, T) :- snake_pace(P), T is 1 / P.
 clock(lh(_, go, _, _), 1000, T) :- snake_pace(P), T is 1 / P.
-clock(sn(null, _, _, _), 1000, T) :- snake_pace(P), T is 1 / P.   % the tail
+clock(sn(null, _, _, _, _), 1000, T) :- snake_pace(P), T is 1 / P.   % the tail
 clock(fixed(doom(_)), 10, T) :- doom_phase(T).
 clock(ph(_, _, _, _, _), 1000, M) :- pipe_pace(P), M is 1 / P.
 
@@ -1290,7 +1395,7 @@ color(fixed(dw(_, _)), '#2a2622').
 color(fixed(doom(N)), '#ff2a1a') :- N mod 2 =:= 0.
 color(fixed(doom(_)), '#140404').
 color(fixed(burst), '#ff6a3a').
-color(sn(_, _, _, _), '#24502a'). color(hd(_, _, _, _, _), '#24502a'). color(lh(_, _, _, _), '#24502a').
+color(sn(_, _, _, _, _), '#24502a'). color(hd(_, _, _, _, _), '#24502a'). color(lh(_, _, _, _), '#24502a').
 color(_, '#17140f').
 
 pipe_hue('#7fa8c4').
@@ -1359,9 +1464,9 @@ icon(hd(_, _, _, _, wet), 'lorc/drop', [color('#5fb4f0'), scale(0.3), at(-0.3, 0
 segment_look(null, _, '#8fd16a', 0.35).
 segment_look(D, 0, '#8fd16a', 0.5) :- orth(D).
 segment_look(D, 1, '#c8f08a', 0.7) :- orth(D).
-icon(sn(I, _, L, _), 'delapouite/plain-circle', [color(C), scale(Sc)]) :- segment_look(I, L, C, Sc).
-icon(sn(_, _, _, wet), 'lorc/drop', [color('#5fb4f0'), scale(0.3)]).
-icon(sn(_, _, _, burning), 'lorc/small-fire', [color('#ff8a3d'), scale(0.6)]).
+icon(sn(I, _, L, _, _), 'delapouite/plain-circle', [color(C), scale(Sc)]) :- segment_look(I, L, C, Sc).
+icon(sn(_, _, _, wet, _), 'lorc/drop', [color('#5fb4f0'), scale(0.3)]).
+icon(sn(_, _, _, burning, _), 'lorc/small-fire', [color('#ff8a3d'), scale(0.6)]).
 icon(fixed(burst), 'lorc/explosion-rays', [color('#ffd27f'), scale(0.8)]).
 icon(fixed(frag), 'delapouite/plain-square', [color('#ff5a3a'), scale(0.25)]).
 bond_style(b, [color('#8fd16a'), width(0.3), radius(0.3)]).
@@ -1408,8 +1513,9 @@ light(fixed(lamp), 3, '#ffd890', flicker(0.06, 0.6)).
 light(fixed(fire(_)), 3, '#ff4a20', flicker(0.45, 0.15)).
 light(m(_), 3, '#ff5a20', flicker(0.45, 0.15)).
 light(gas(plasma), 2, '#ff9a30', flicker(0.6, 0.08)).
-light(sn(_, _, _, burning), 2, '#ff5a20', flicker(0.45, 0.15)).
-light(sn(_, _, _, _), 1, '#4a6a9a').
+light(sn(_, _, _, burning, _), 2, '#ff5a20', flicker(0.45, 0.15)).
+light(sn(_, _, _, _, _), 1, '#4a6a9a').
+light(hd(_, _, S, _, _), 1, '#b8d0ff') :- short(S).   % (a short snake's head: one cell)
 light(hd(_, _, _, _, _), 2, '#b8d0ff').
 light(lh(_, _, _, _), 2, '#b8d0ff').
 light(ph(_, _, _, _, _), 2, '#b8d0ff').
