@@ -218,19 +218,103 @@ Built in step 5 of the batch of 2026-11-30:
   browser's compiler builds it in 165 s (1.39 GB resident), close to its
   limit.
 
-### Shoved runners keep their buff (queued, after derived keys)
+## Hands, classes, pushable crafting (requested 2026-11-30)
 
-Requested 2026-11-30. A shoved runner stays a runner instead of becoming
-`pp(shove, Inv, HP, D)`: the tie field gets a fourth value,
-`tie(none | loose | taut | shoved)`, and the shove's direction is the
-runner's facing (the landing already turns it that way). Only untied
-runners are shoved, so the value never meets a rope, and the buff is kept
-through the shove. Rules that match the tie field generically need a guard
-so a shoved runner does not walk, drink or fight mid-shove; rules that
-match `none` already exclude it. Cost: 65,536 runner states for the new
-value less the 8,192 shove riders, about 315,000 states in all. Waits for
-the derived keys (compiler round 4) to free browser headroom, since the
-shove rules would then read the buff field.
+Supersedes "Objects, revised" below and the queued idea of a `shoved` tie
+value. Compiler support: derived keys (compiler round 4) key combat on
+sums; the tables index fields by their true radix, so a field need not
+have a power-of-two number of values.
+
+### Pushable runners
+
+A runner carries an impulse field, `imp(none | n | e | s | w)`, as a
+crate does, in place of the shove rider `pp(shove, ...)`. A runner with
+an impulse moves a cell in its direction and stops; its facing, buff and
+inventory are untouched. Rules for walking, using and fighting match
+`imp = none` (a test, not a key); only the shove rules key on the
+direction. Tied runners are not shoved (the runner has no port; see
+below).
+
+### Two hands
+
+The inventory is two slots: the dominant hand and the non-dominant hand.
+Some objects go only in one of them. Only the object in the dominant hand
+is a weapon. Keys:
+
+- rotate the dominant hand with the cell in front;
+- rotate the non-dominant hand with the cell in front;
+- rotate all: the cell in front, the dominant hand and the non-dominant
+  hand in turn, where the hand restrictions allow.
+
+The buff field and the hands are one field of legal triples (buff,
+dominant, non-dominant), not three bit fields. Berserker and poisoned are
+debuffs that live in the non-dominant hand: becoming berserk or poisoned
+loses what that hand held. They stay exclusive with the other buffs, so
+a triple holds at most one buff or debuff. The derived keys read the
+triple as one field, so attack and defense remain sums of one-field
+lookups.
+
+### The rope end
+
+The tie field goes. A tied runner holds the rope end as an object,
+`rope_end(loose)` or `rope_end(taut)`, carrying the runner's share of the
+rope's tension as the tie field did. u with a coil turns the coil into a
+rope end (the coil becomes the rope's first unit); u with the rope end
+lets go. A tied runner fights with what its other hand allows.
+
+### Inventory objects
+
+Inventory is kept for multipurpose tools, keys, and the class objects.
+Everything else lies in the level as a pushable cell state.
+
+- empty;
+- food (diverse as a cell state, generic once picked up: +1, +2 or 0);
+- pick-axe (dominant only): turns pipes and works other cells, and is a
+  blade;
+- shield (non-dominant only);
+- stick; torch (a burning stick, also the match);
+- coil of rope; rope end (carried rope);
+- empty bucket; full bucket;
+- bomb;
+- class weapons: dagger (thief or magic user, a blade), bow (fighter),
+  poisoned quiver (ranger);
+- class objects: sword (fighter, dominant only, a blade), lock-pick set
+  (thief), wand (magic user), quiver (ranger);
+- healing potion; unidentified potion (picking up a potion turns it into
+  this);
+- keys: copper, brass and iron, each a skeleton key for its own kind of
+  door.
+
+Debuffs in the non-dominant hand: berserker, poisoned.
+
+### Classes
+
+Runners carry a class (fighter, ranger, thief, magic user). An object of
+another class is not picked up: to that runner it is a pushable.
+
+### Pushables and crafting
+
+Most things in the level are pushable cell states: scrolls and potions of
+every kind, herbs, magnets, crates. A crafting reaction is a pair
+reaction in which A reacts with B only while A carries an impulse onto
+B's cell (pushing a potion onto a potion mixes them). A magic user makes
+the first potions by using a full bucket on herbs cut from plants.
+
+A magnet sends invisible directed particles out in the four directions;
+they pass through some walls and give ferromagnetic pushables an impulse
+toward the magnet. Characters can rotate magnets.
+
+Keys stay inventory objects because pushables cannot go through pipes;
+other key and door pairs may be pushable where a puzzle never needs a key
+pushed through a pipe.
+
+### Doors that lock again
+
+An open door is a pipe segment, one kind per key (copper, brass, iron):
+the key opens a locked door into its door pipe, and a door pipe can be
+locked again. Cheaper alternatives (a door displaced by whoever passes
+and snapping back, by bonds or a snap-back direction) need more careful
+level design; start with door pipes.
 
 ### Combat between characters (queued, not built)
 
