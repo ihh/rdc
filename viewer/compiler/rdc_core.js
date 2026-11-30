@@ -18,7 +18,7 @@
 
   // onProgress({stage, done, total}): called as the compiler reports its
   // stages (lib/rd_load.pl rd_progress), while it runs.
-  async function create({ SWIPL, locateFile, sources, onProgress }) {
+  async function create({ SWIPL, locateFile, sources, onProgress, stages }) {
     let log = [];
     const out = x => {
       const m = onProgress && /^%%rdc-progress (\S+) (\d+) (\d+)/.exec(x);
@@ -34,7 +34,17 @@
     swipl.prolog.query("asserta(user:file_search_path(library, '/rdc/viewer/compiler/extra'))").once();
     const loaded = swipl.prolog.query("working_directory(_, '/rdc'), consult('/rdc/rdc.pl'), consult('/rdc/web_helper.pl')").once();
     if (!loaded.success) throw new Error('could not load rdc: ' + log.slice(-5).join('\n'));
+    // The global stack is resized to fit what a garbage collection leaves
+    // (factor 1) rather than three times it, the default. WebAssembly
+    // memory never shrinks, and a stack grows by copying into a new block,
+    // so each growth leaves its old block behind as a hole: the memory a
+    // compile takes is near the sum of the sizes its stack passes through.
+    // On Pipeline with hit points this halves the peak (1,006 to 624 MB
+    // under Node) at no cost in time.
+    swipl.prolog.query('set_prolog_stack(global, factor(1))').once();
     if (onProgress) swipl.prolog.query('nb_setval(rd_progress, true)').once();
+    // stages: CPU time and memory per stage in the log (lib/rd_load.pl rd_stage)
+    if (stages) swipl.prolog.query("setenv('RDC_STAGES', 1)").once();
 
     // Compile `text` as the file at `path` (relative to the project, so its
     // include/1 paths resolve). world: a world name, or '' for the model's own.

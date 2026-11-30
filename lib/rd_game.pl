@@ -251,7 +251,10 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
     rd_keyed:keyed_classes(CT, KCs0, CAs),
     aggregate_all(sum(Sz), ( member(ca(AI, _, _, Sz), CAs), CT = ct(_, _, Alts), nth0(AI, Alts, alt(Sk, _, _)), functor(Sk, F, Ar) ), NK),
     ( NK =< 4096 -> KCs = KCs0 ; KCs = KCs1 ),
-    keyed_states(Model, CT, KCs, Reps),
+    % (the kind's states depend on the cell type, cell/1 and the helpers it
+    % reaches, and the clauses' patterns: looked up in the compile cache)
+    cell_reach(Model, HCs, CellH),
+    cached(keyed_states(CT, CellH, KCs, F/Ar), keyed_states(Model, CT, KCs, F/Ar, Reps), Reps),
     findall(S, ( member(S, Reps), functor(S, F, Ar) ), Kind0), sort(Kind0, Kind),
     model_world(Model, world(_, _, Offs, _)),
     % each clause with its direction (any: an r/5 or site reaction; an r/6
@@ -261,7 +264,9 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
                           ; nth1(J, Sites, sc(H, B, _)), Dir = any, Id is -1000 - J ), Cls0),
     % (only a clause that can call key/2 can have a rate that reads a key)
     key_readers(HCs, KPs), include({KPs}/[_-_-(H-B)]>>may_read_key(KPs, H-B), Cls0, Cls),
-    model_context(Model, CT, [], Ctx), variant_sha1(Kind, KH),
+    % (a clause's runs on the kind's states read the states, not their
+    % codes: the context leaves the cell type out)
+    rd_unfold:raw_context(Model, [], Ctx), variant_sha1(Kind, KH),
     % what each key does: f(State, Dir, Swaps, NewState, Clause), NewState
     % the state the source becomes
     findall(KN-f(T, Dir, Moves, New, Id),
@@ -280,6 +285,15 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
               ; Mv = true, findall(Id, member(KN-f(_, _, true, _, Id), KFs), Ids0) ),
               sort(Ids0, Ids) ),
             Keys).
+
+% a hash of cell/1's clauses and the helper clauses they reach
+cell_reach(Model, HCs, H) :-
+    findall(c(S, B), member(hc(cell(S), B, _), HCs), Cs),
+    findall(B, member(c(_, B), Cs), Bs), list_conj(Bs, Conj),
+    rd_unfold:reach_hash(Model, Conj, RH),
+    variant_sha1(Cs-RH, H).
+list_conj([], true).
+list_conj([B|Bs], (B, C)) :- list_conj(Bs, C).
 
 % (a clause's runs on a kind's states depend on them, the helper clauses
 % its body reaches and the model's context: they are looked up in the
@@ -319,6 +333,7 @@ clause_run(M, H-B, T, HA, REs) :-
 % (1 - G), "while it is not pressed", does not act in that reaction (snake's
 % forward step slows while a side arrow is held). A rate that does not
 % evaluate this way (time, a basis) counts as raised.
+:- table key_raises/2.
 key_raises(Rt, KN) :-
     findall(I, ( sub_term(X, Rt), ( X == '$idle' -> I = '$idle' ; compound(X), X = '$key'(I), I \== KN ) ), Is0),
     sort(Is0, Is), length(Is, NI),

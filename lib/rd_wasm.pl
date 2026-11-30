@@ -24,6 +24,12 @@ loop(Body), if(Then), if(Then, Else), br_if(1), i64_load(Offset).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 
+% The module is a string of bytes (code points 0..255), which a binary
+% stream writes as they are: a list of 2.8 million byte codes is 67 MB of
+% Prolog terms, the string 2.8 MB. Sections are built as open lists of
+% items, each a byte or str(String), a run of bytes made compact as it is
+% made (each function's code, each data segment's), and the items joined
+% into one string at the end.
 wasm_module_bytes(module(Types, Funcs, mem(Pages), Globals, Exports, Data), Bytes) :-
     phrase(( [0x00,0x61,0x73,0x6d, 0x01,0x00,0x00,0x00],
              section(1, vec(functype, Types)),
@@ -32,7 +38,15 @@ wasm_module_bytes(module(Types, Funcs, mem(Pages), Globals, Exports, Data), Byte
              section(6, vec(global, Globals)),
              section(7, vec(export, Exports)),
              section(10, vec(code, Funcs)),
-             section(11, vec(data, Data)) ), Bytes).
+             section(11, vec(data, Data)) ), Items),
+    items_strings(Items, Strs), atomics_to_string(Strs, Bytes).
+
+% runs of bytes as strings, and the strings among them as they are
+items_strings([], []).
+items_strings([str(S)|T], [S|Ss]) :- !, items_strings(T, Ss).
+items_strings(L, [S|Ss]) :- byte_run(L, Run, Rest), string_codes(S, Run), items_strings(Rest, Ss).
+byte_run([X|T], [X|R], Rest) :- integer(X), !, byte_run(T, R, Rest).
+byte_run(Rest, [], Rest).
 
 % (a section's body and a function's code are built as open lists, their
 % lengths counted, and spliced into the output after the length: no copy)
@@ -40,7 +54,11 @@ section(Id, Body, S0, S) :-
     phrase(Body, Bs, T), open_length(Bs, T, 0, N),
     S0 = [Id|S1], phrase(uleb(N), S1, Bs), S = T.
 
-open_length(L, T, N0, N) :- ( L == T -> N = N0 ; L = [_|L1], N1 is N0 + 1, open_length(L1, T, N1, N) ).
+% the number of bytes in an open list of items
+open_length(L, T, N0, N) :-
+    (   L == T -> N = N0
+    ;   L = [X|L1], ( X = str(S) -> string_length(S, K), N1 is N0 + K ; N1 is N0 + 1 ),
+        open_length(L1, T, N1, N) ).
 
 byte(C) --> [C].
 local_group(N-T) --> uleb(N), valtype(T).
@@ -67,8 +85,8 @@ export(export(Name, Kind, Idx)) -->
 kind(func) --> [0]. kind(memory) --> [2]. kind(global) --> [3].
 
 code(fn(_, Locals, Body), S0, S) :-
-    phrase(( locals(Locals), instrs(Body), [0x0B] ), Bs, T), open_length(Bs, T, 0, N),
-    phrase(uleb(N), S0, Bs), S = T.
+    phrase(( locals(Locals), instrs(Body), [0x0B] ), Bs), string_codes(Str, Bs), string_length(Str, N),
+    phrase(uleb(N), S0, [str(Str)|S]).
 
 % Locals are run-length grouped by type.
 locals(Ls) --> { group_locals(Ls, Gs) }, vec(local_group, Gs).
@@ -77,11 +95,17 @@ group_locals([T|Ts], [N-T|Gs]) :- take_same(T, Ts, 1, N, Rest), group_locals(Res
 take_same(T, [T2|Ts], N0, N, Rest) :- T2 == T, !, N1 is N0+1, take_same(T, Ts, N1, N, Rest).
 take_same(_, Rest, N, N, Rest).
 
-% (dl(List, Tail): an open list of bytes, spliced in without a copy)
-data(data(Off, dl(Bs, T)), S0, S) :- !,
+% (strs(Strings): the segment's bytes as strings, in order)
+data(data(Off, strs(Ss)), S0, S) :- !,
     phrase(( [0x00], instr(i32_const(Off)), [0x0B] ), S0, S1),
-    open_length(Bs, T, 0, N), phrase(uleb(N), S1, Bs), S = T.
+    strs_length(Ss, 0, N),
+    phrase(uleb(N), S1, S2), str_items(Ss, S2, S).
 data(data(Off, Bytes)) --> [0x00], instr(i32_const(Off)), [0x0B], { length(Bytes, N) }, uleb(N), list(Bytes).
+
+strs_length([], N, N).
+strs_length([X|Xs], N0, N) :- string_length(X, K), N1 is N0 + K, strs_length(Xs, N1, N).
+str_items([], S, S).
+str_items([X|Xs], [str(X)|S0], S) :- str_items(Xs, S0, S).
 
 instrs([]) --> [].
 instrs([I|Is]) --> instr(I), instrs(Is).

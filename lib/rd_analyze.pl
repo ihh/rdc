@@ -9,6 +9,7 @@
                         merge_direction_irs/2, % +[IR per direction], -IR
                         dir_shift/1,        % -Shift: direction bits sit at b >> Shift (models with r/6)
                         print_ir_summary/1,
+                        raw_new/2,          % ?TabKey, ?Pairs: the tabulations of the clause being analyzed (rd_unfold)
                         match/6, classify/7, key_comp/2, strides/3, enum_keys/4
                       ]).
 
@@ -96,7 +97,9 @@ analysis_finish(Opts, CT, W, Cases0, ir(CT, W, Cases, Bound, stats(NCases, Total
     CT = ct(_, TopTagW, _),
     TopMask is (1 << TopTagW) - 1,
     nb_setval(rd_top_tag_mask, TopMask), nb_setval(rd_width, W),
-    uniformization_bound(Cases, Bound).
+    % (bound(false): one direction's IR, merged with the others' before
+    % its bound is wanted)
+    ( memberchk(bound(false), Opts) -> Bound = 0.0 ; uniformization_bound(Cases, Bound) ).
 
 % With --trace (env RDC_TRACE=1), report each clause's tabulation time and
 % table sizes, to find the clauses that dominate compilation.
@@ -254,7 +257,9 @@ classify_recs([R|Rs], AllIn, BodyVars, OutVars, Keys, Pass) :-
     classify_recs(Rs, AllIn, BodyVars, OutVars, K1, P1).
 
 is_set_of_vars(Hs) :- maplist(var, Hs), term_variables(Hs, Vs), length(Hs, N), length(Vs, N).
-occurrences(V, L, N) :- aggregate_all(count, (member(X, L), X == V), N).
+occurrences(V, L, N) :- occurrences(L, V, 0, N).
+occurrences([], _, N, N).
+occurrences([X|Xs], V, N0, N) :- ( X == V -> N1 is N0 + 1 ; N1 = N0 ), occurrences(Xs, V, N1, N).
 member_eq(X, [Y|T]) :- ( X == Y -> true ; member_eq(X, T) ).
 
 %% ---------------------------------------------------------------------------
@@ -291,17 +296,22 @@ tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I
         rd_error(case_table_over_budget, clause(I, Line, Desc, key(KN, Radices), size(TableSize, MaxT))) ),
     maplist([whole(V,_,_,_),V]>>true, PassRecs, PVs),
     model_module(Model, M), cell_check_for(Model),
+    raw_memo(t(PA,PB,PC,PD,PR-TVs,Body), KeyRecs, PVs, TabKey, Old),
+    nb_setval(rd_raw_reused, 0), statistics(inferences, J0),
     % With time(T) in the body, T stays unbound: using it outside the rate
     % (in a guard) raises an instantiation error, reported as such.
     catch(run_bounded(Model,
-              findall(Key-Outs,
+              findall(Key-Vals-N-Outs,
                       ( enum_keys(KeyRecs, KCs, 0, Key), inputs_can_be_legal(PA, PB),
-                        findall(o(PVs, PA, PB, PC, PD, PR-TVs, Gs), with_effects(M:Body, Gs), Outs) ),
-                      Raw),
+                        rec_values(KeyRecs, Vals),
+                        raw_outs(Old, Vals, M, Body, o(PVs, PA, PB, PC, PD, PR-TVs), N, Outs) ),
+                      Raw0),
               clause(I, Line)),
           error(instantiation_error, _),
           ( TVs \== [] -> rd_error(time_used_outside_rate, clause(I, Line, Desc))
           ; rd_error(instantiation_error_in_body, clause(I, Line, Desc)) )),
+    statistics(inferences, J1), raw_budget(Model, J1 - J0, clause(I, Line)),
+    raw_keep(TabKey, Raw0, Raw),
     forall(( member(_-Outs1, Raw), member(o(_,_,_,_,_,_,Gs1), Outs1) ), no_game_effects(Gs1, clause(I, Line))),
     process_rows(Raw, CT, PassRecs, I-Line-Desc, Rows0, CopySets, Demote),
     (   Demote \== [] -> sort(Demote, Idxs), Result = demote(Idxs)
@@ -309,6 +319,63 @@ tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I
         (   Bad \== [] -> Result = demote(Bad)
         ;   exclude([_-[]]>>true, Rows0, Rows1), keysort(Rows1, Rows),
             Result = ok(KCs, Rows, Copies) ) ).
+
+% The raw memo (rd_unfold, clause_entry): the outcomes of the body for each
+% tuple of key values, as terms, kept with the clause in the compile cache
+% apart from the cell type. An edit to cell/1 changes every code and so
+% every case, but rarely what a body gives for given inputs: a clause's
+% cases are re-made under the new type with the old outcomes of each tuple
+% they share, and the body runs only for tuples it has not seen (the new
+% values of a field it reads). A tabulation is known by the clause with its
+% patterns as matched (each field a hole), which holes are keys and which
+% are passed through (TabKey); a tuple by its key values. Each tuple keeps
+% the inferences its run took, which a reuse counts toward the budget.
+% rd_raw_old: memo(Assoc) of TabKey to the old pairs Vals-(N-Outs), or off
+% (no memo: a tabulation outside a clause's analysis).
+raw_memo(T, KeyRecs, PVs, TabKey, Old) :-
+    (   nb_current(rd_raw_old, memo(A))
+    ->  maplist(rec_vars, KeyRecs, KVs), variant_sha1(T-KVs-PVs, TabKey),
+        ( get_assoc(TabKey, A, Pairs) -> ord_list_to_assoc(Pairs, Old) ; Old = none )
+    ;   TabKey = none, Old = none ).
+
+rec_values([], []).
+rec_values([R|Rs], [V|Vs]) :- rec_value(R, V), rec_values(Rs, Vs).
+rec_value(whole(V, _, _, _), V).
+rec_value(joint(Hs, _, _, _, _), Hs).
+
+raw_outs(Old, Vals, M, Body, o(PVs, PA, PB, PC, PD, PRT), N, Outs) :-
+    (   Old \== none, get_assoc(Vals, Old, N-Kept)
+    ->  unkept(Kept, PA, PB, Outs),
+        nb_getval(rd_raw_reused, R0), R1 is R0 + N, nb_setval(rd_raw_reused, R1)
+    ;   statistics(inferences, I0),
+        findall(o(PVs, PA, PB, PC, PD, PRT, Gs), with_effects(M:Body, Gs), Outs),
+        statistics(inferences, I1), N is I1 - I0 ).
+
+% An outcome is kept without its inputs, which the tuple's key values give
+% and which only messages read: k(PVs, C, D, Rate-TimeVars, Effects)
+kept([], []).
+kept([o(PVs, _, _, PC, PD, PRT, Gs)|Os], [k(PVs, PC, PD, PRT, Gs)|Ks]) :- kept(Os, Ks).
+unkept([], _, _, []).
+unkept([k(PVs, PC, PD, PRT, Gs)|Ks], PA, PB, [o(PVs, PA, PB, PC, PD, PRT, Gs)|Os]) :- unkept(Ks, PA, PB, Os).
+
+% the reused tuples' inferences count as if they had run: toward the
+% clause's limit and the compile's
+raw_budget(Model, Actual, What) :-
+    nb_getval(rd_raw_reused, R),
+    (   R =:= 0 -> true
+    ;   Model = model(_, _, _, MOpts, _),
+        ( memberchk(inference_limit(Lim), MOpts) -> true ; Lim = 50_000_000 ),
+        ( Actual + R =< Lim -> true ; rd_error(compile_budget_exceeded, What-Lim) ),
+        add_inferences(R, What) ).
+
+% the rows Key-Outs, and the tuples kept for the clause's memo
+:- dynamic raw_new/2.
+raw_keep(TabKey, Raw0, Raw) :-
+    raw_split(Raw0, Raw, Ps0),          % (no findall: it would copy every outcome twice)
+    (   TabKey == none -> true
+    ;   keysort(Ps0, Ps), retractall(raw_new(TabKey, _)), assertz(raw_new(TabKey, Ps)) ).
+raw_split([], [], []).
+raw_split([Key-Vals-N-Outs|T], [Key-Outs|R], [Vals-(N-Kept)|P]) :- kept(Outs, Kept), raw_split(T, R, P).
 
 % Models with bonds: a port is a field of its own (rd_type), so the type
 % holds some states cell/1 forbids; rows whose inputs cannot be legal are
@@ -444,14 +511,19 @@ encode_field(PVs, Off, TagW, Dst, fld(Hs, FOff, FT), B0-C0, B-C) :-
 consistent_copies([], _, [], []) :- !.
 consistent_copies([First|Rest], PassRecs, Copies, Bad) :-
     maplist(copy_key, First, FirstKey),
-    findall(K, ( member(Other, Rest),
-                 maplist(copy_key, Other, OtherKey),
+    % (each distinct list once: the outcomes of a case mostly copy alike)
+    copy_keys(Rest, Keys0), sort(Keys0, Keys),
+    findall(K, ( member(OtherKey, Keys),
                  OtherKey \== FirstKey,
                  ( member(C, FirstKey) ; member(C, OtherKey) ), arg(1, C, K) ), Bad1),
     findall(K, ( member(cp(K,_,_,DstCT), First), nth0(K, PassRecs, whole(_,_,_,SrcCT)),
                  \+ SrcCT =@= DstCT ), Bad2),
     append(Bad1, Bad2, Bad0), sort(Bad0, Bad),
     findall(Cp, ( member(C0, First), located_copy(C0, PassRecs, Cp) ), Copies).
+copy_keys([], []).
+copy_keys([Cs|Css], [Ks|Kss]) :- copy_key_list(Cs, Ks), copy_keys(Css, Kss).
+copy_key_list([], []).
+copy_key_list([C|Cs], [K|Ks]) :- copy_key(C, K), copy_key_list(Cs, Ks).
 copy_key(cp(K, D, O, _), cp(K, D, O)).
 copy_key(mp(K, D, O, _, Map), mp(K, D, O, Map)).
 located_copy(cp(K, Dst, DOff, _), PassRecs, cp(Src, SOff, W, Dst, DOff)) :-

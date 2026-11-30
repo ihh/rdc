@@ -112,18 +112,22 @@ compile(Model, Out, Opts) :-
     append([[dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site), bonds(BondSpec)], HoodOpts, DirBits, COpts0], COpts),
     append(COpts, KOpts, COpts2),
     ( BondSpec == none -> LiveReport = [] ; rd_progress(bonds), live_report(M, CT, IR, LiveReport) ), rd_stage(live_report),
+    ( model_directional(M) -> Dirl = true ; Dirl = false ),
+    mf_class_ir(Dirl, ClockSpec, IR, SiteTimed, MF0), rd_stage(mean_field),
+    % (the IR is not used after the tables unless an option asks for it: it
+    % is then garbage while the module and the game metadata are made)
+    ( ir_kept(Opts) -> nb_setval(rd_kept_ir, IR) ; true ),
     rd_progress(tables), ir_wasm(IR, COpts2, Bytes, Meta0), rd_stage(ir_wasm_rest),
     make_directory_path(Out),
     directory_file_path(Out, 'model.wasm', WF),
-    setup_call_cleanup(open(WF, write, S, [type(binary)]), maplist(put_byte(S), Bytes), close(S)),
+    setup_call_cleanup(open(WF, write, S, [type(binary)]), write(S, Bytes), close(S)),   % (Bytes: a string of byte codes)
     findall(L, ( member(unfolded(I,Line,G,NB,S0,S1), Log),
                  format(string(L), "clause ~w (line ~w): unfolded ~w into ~w branch(es), est. table ~D -> ~D",
                         [I,Line,G,NB,S0,S1]) ), LogS),
     file_base_name(Model, MB),
     compile_colors(M, CT, Colors), compile_init(M, CT, Init), rd_stage(colors_init),
     rd_progress(game), compile_tools(M, CT, Tools), rd_stage(tools), compile_game(M, CT, Game), rd_stage(game), compile_icons(M, CT, Icons), rd_stage(icons), bond_styles(M, CT, KDeg, BondStyles),
-    ( model_directional(M) -> Dirl = true ; Dirl = false ), _ = WName,
-    mf_class_ir(Dirl, ClockSpec, IR, SiteTimed, MF0), rd_stage(mean_field),
+    _ = WName,
     % (the mean-field closures read the pair generator; site reactions are not in them yet)
     (   Site == none -> MF = MF0
     ;   Spike \== none
@@ -149,7 +153,7 @@ compile(Model, Out, Opts) :-
     (   Agents == null -> true
     ;   directory_file_path(Out, 'agent.json', AF),
         setup_call_cleanup(open(AF, write, AS), json_write_dict(AS, Agents, [width(100)]), close(AS)) ),
-    ( memberchk(summary(true), Opts) -> print_ir_summary(IR), forall(member(L, LogS), format("  ~s~n", [L])) ; true ),
+    ( memberchk(summary(true), Opts) -> nb_getval(rd_kept_ir, IR1), print_ir_summary(IR1), forall(member(L, LogS), format("  ~s~n", [L])) ; true ),
     Cert = Meta.certificate,
     Plan = Meta.plan,
     format("compiled ~w: ~D states in ~w bits, ~w cases -> ~w units in ~w groups (~w dispatch), ~D table bytes, M = ~4g, worst case ~w instrs/attempt~n",
@@ -164,9 +168,13 @@ compile(Model, Out, Opts) :-
            ( CIn > 0, P is 100 * CLive / CIn,
              format("  bonds: the clause at line ~w can happen for ~1f% of the legal states it matches (~D of ~D)~n", [CLine, P, CLive, CIn]) )),
     ( Agents == null -> true ; print_agents(Agents) ),
-    ( memberchk(check(true), Opts) -> self_check(M, IR) ; true ),
-    ( memberchk(vectors(V), Opts) -> write_vectors(M, IR, CT, V, Out) ; true ),
-    ( memberchk(vectors_from(F), Opts) -> vectors_from(M, IR, CT, F, Out) ; true ).
+    ( memberchk(check(true), Opts) -> nb_getval(rd_kept_ir, IR2), self_check(M, IR2) ; true ),
+    ( memberchk(vectors(V), Opts) -> nb_getval(rd_kept_ir, IR3), write_vectors(M, IR3, CT, V, Out) ; true ),
+    ( memberchk(vectors_from(F), Opts) -> nb_getval(rd_kept_ir, IR4), vectors_from(M, IR4, CT, F, Out) ; true ),
+    ( nb_current(rd_kept_ir, _) -> nb_delete(rd_kept_ir) ; true ).
+
+% options that read the IR after the module is made
+ir_kept(Opts) :- ( memberchk(summary(true), Opts) ; memberchk(check(true), Opts) ; memberchk(vectors(_), Opts) ; memberchk(vectors_from(_), Opts) ), !.
 
 % one line per policy: its input, parameters and memory
 print_agents(Agents) :-

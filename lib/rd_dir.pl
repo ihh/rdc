@@ -162,13 +162,18 @@ take_overlapping([r(O,W,K)|T], End, [r(O,W,K)|G], Rest) :- O < End, !,
     End1 is max(End, O+W), take_overlapping(T, End1, G, Rest).
 take_overlapping(Rest, _, [], Rest).
 
-component(Group, k(a, O, W, R, _)) :-
-    aggregate_all(min(X), member(r(X,_,_), Group), O),
-    aggregate_all(max(E), (member(r(X,Y,_), Group), E is X+Y), End),
+% (one pass over the group: its span, and whether every range is the same
+% key component, whose largest radix is then the component's)
+component([r(O0,W0,K0)|Rs], k(a, O, W, R, _)) :-
+    E0 is O0 + W0, ( K0 = kc(R00) -> Same0 = R00 ; Same0 = no ),
+    span(Rs, O0, W0, O0, E0, Same0, O, End, Same),
     W is End - O,
-    (   forall(member(r(O2,W2,K2), Group), (O2 == O, W2 == W, K2 = kc(_)))
-    ->  aggregate_all(max(R0), member(r(_,_,kc(R0)), Group), R)
-    ;   R is 1 << W ).
+    ( Same == no -> R is 1 << W ; R = Same ).
+span([], _, _, O, E, S, O, E, S).
+span([r(O1,W1,K1)|Rs], OF, WF, O0, E0, S0, O, E, S) :-
+    Oa is min(O0, O1), Ea is max(E0, O1 + W1),
+    (   S0 \== no, O1 == OF, W1 == WF, K1 = kc(R1) -> Sa is max(S0, R1) ; Sa = no ),
+    span(Rs, OF, WF, Oa, Ea, Sa, O, E, S).
 
 kstrides([], _, []).
 kstrides([k(S,O,W,R,St)|T], St, [k(S,O,W,R,St)|T2]) :- St2 is St*R, kstrides(T, St2, T2).
