@@ -2014,6 +2014,33 @@ bunches (stalls) at taut rope or a sheave. Ports let go (become null) of
 floor, a snake's segment, fixtures, untied runners and units that do not
 point back; listing every kind of cell instead made some 500 cases.
 
+The objects were revised (spec/pipeline-queue.md, "Objects, buffs and
+combat (built)"). The full list is 25 objects in 5-bit slots; with them
+Pipeline had 638,355 states, which the native compiler built in 199 s and
+the browser's compiler could not (it ran out of its 1 GB stack), so 15 are
+carried in 4-bit slots: the red key, potions of strength, fire
+resistance, healing and an unknown potion, food, the pick-axe (which turns
+pipes now; the wrench is gone), sword, shield, full and empty buckets, a
+match, a bow, a quiver and a coil. The other ten (three more key colors,
+stick, torch, flask of oil, fire quiver, bomb, two scrolls) keep their
+rules behind `full_objects/0`. A runner has one buff at a time, so a
+potion's side effect replaces its main effect (strength is berserker rage
+half the time; fire resistance is speed or rage a third of the time each;
+healing cures poison two times in three; the unknown potion is
+invisibility or poison). Speed is a buff that halves the clock's delay;
+a poisoned, burning or berserk runner cannot enter a pipe. Fights resolve
+as P(hit) = 1/(1 + exp(-(A - D))) over helper sums of attack and defense
+bonuses (weapon in the first slot, shield worn in the last, buffs; class
+and level are not fields yet, so every runner counts as a thief of level
+1): a runner cutting a snake, a lone head cutting with its mouth's weapon,
+and a snake's bite. A weapon may break at a blow. A failed use spends the
+beat with `reset_clock(home)` instead of a fumbling state. g facing a unit
+inside a rope picks it up: the runner steps into its cell, the rope behind
+holds the runner, the rope ahead lets go, and a loose unit becomes a coil.
+With these, Pipeline has 247,261 states in 22 bits, 2,492 cases and
+1,611,064 table bytes, compiled cold in 124 s natively and 129 s in the
+browser's compiler under Node.
+
 With gases Pipeline has 12,798 states, 2,095 cases and 1,055,088 table
 bytes (363 s); with hit points and buffs 272,174 states in 23 bits, 2,199
 cases and 3,015,320 table bytes (578 s), then 249,070 in 22 bits (2,138

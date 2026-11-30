@@ -16,7 +16,7 @@
 //   (g) a flame moves forward and turns left at a wall;
 //   (h) walking into spikes kills the runner and ends its run;
 //   (i) thrown objects: a pick-axe breaks the wall it lands before, a
-//       bucket puts out a flame, a wrench turns a pipe; a key just lands;
+//       bucket puts out a flame, a pick-axe turns a pipe; a key just lands;
 //   (j) an eye sends a pulse down its wire and shuts the gate;
 //   (k) collecting the last gem finishes the level; the level itself
 //       starts with seven gems and runs without script errors;
@@ -24,7 +24,7 @@
 //       drinks a strength, breaks into the gem pocket with the pick-axe, pushes
 //       the crate, takes the key, opens the door, is shut into the vault by
 //       the eye, leaves by the pipe for the chamber, rides the pipe back up
-//       to the start room, and turns its top segment with the wrench to ride
+//       to the start room, and turns its top segment with a pick-axe to ride
 //       down again for the last gem;
 //   (m) a match lights a wooden wall, the fire spreads along it and burns
 //       out, opening the way; fire kills, crates and barrels catch fire and
@@ -36,13 +36,13 @@
 //   (o) an impulse passes between pushable objects with
 //       p = min(1, 2 m1/(m1 + m2)) (1 - mu), measured over 400 trials per
 //       pair of masses; a push that passes on leaves the runner its pushes;
-//   (p) a pick-axe fails 2 times in 10 (kept, the runner fumbles), a wrench
-//       1 in 10 (kept), a match 3 in 10 (used up);
+//   (p) a pick-axe fails 2 times in 10 (kept, the beat spent), on a pipe
+//       2 in 10 as well (kept either way), a match 3 in 10 (used up);
 //   (q) the runner and the snake both join; a lone head steps on an arrow,
 //       laying its tail, and moves on by itself, regrowing to its stored
 //       length plus one, one list from the tail to the head with every bond
 //       mutual after every tick; a side arrow turns it; a tail contracts a
-//       cell a beat, and one holding a unit pauses a beat first; an apple
+//       cell a beat, and one holding a unit pauses a beat first; food
 //       adds four units and the snake grows four cells;
 //   (r) a snake that runs into a wall stalls: it cannot move, its tail
 //       contracts a cell a beat and its head counts the beats, one a beat
@@ -79,7 +79,13 @@
 //   (y) directed walls: rays and line followers reflect off all 8 normals in
 //       one reaction (specularly against the normal, reversed along it, a
 //       line follower's program mirrored whole); a snake heading east
-//       veers south or north off diagonal faces and stalls head on.
+//       veers south or north off diagonal faces and stalls head on;
+//   (ee) poisoned, burning and berserk runners stay out of pipes, other
+//       buffs are lost in them; potions and food have their side effects at
+//       their chances; a fast runner steps twice as often; cuts and bites
+//       land with the logistic of attack less defense (weapons, a shield
+//       worn, buffs) and weapons break at their rates; picking up a middle
+//       unit of a rope ties the runner to the rope behind it.
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -274,20 +280,20 @@ const pos = S => S.xy(S.me.site).join(',');
   S.arena();
   for (let x = 6; x <= 10; x++) S.put(x, 9, 'pipe(h)');
   S.put(11, 9, 'fixed(wall)');
-  S.place(5, 9, 'me([key(red),none],8,strength,0,none)');
+  S.place(5, 9, 'me([red_key,none],8,strength,0,none)');
   const path = [];
   let last = -1;
   S.game.keyDown('ArrowRight', S.id);
   for (let k = 0; k < 30 && !S.term(S.me.site).startsWith('pp('); k++) S.game.tick();
   S.game.keyUp('ArrowRight', S.id);
-  assert.match(S.term(S.me.site), /^pp\(h,\[key\(red\),none\],8,0\)$/, 'the runner is in the pipe, heading east, with its inventory');
+  assert.match(S.term(S.me.site), /^pp\(h,\[red_key,none\],8,0\)$/, 'the runner is in the pipe, heading east, with its inventory');
   for (let k = 0; k < 300 && S.term(S.me.site).startsWith('pp('); k++) {
     S.game.tick();
     if (S.me.site !== last) { path.push(S.xy(S.me.site)[0]); last = S.me.site; }
   }
   const expect = [6, 7, 8, 9, 10, 9, 8, 7, 6, 5];
   assert.deepEqual(path.slice(path.indexOf(6)), expect, `the path along the pipe ${path.join(' ')}`);
-  assert.equal(S.term(S.me.site), 'me([key(red),none],8,none,4,none)', 'out where it came in, facing west, its pushes gone');
+  assert.equal(S.term(S.me.site), 'me([red_key,none],8,none,4,none)', 'out where it came in, facing west, its pushes gone');
   for (let x = 6; x <= 10; x++) assert.equal(S.term(S.at(x, 9)), 'pipe(h)', 'the pipe is whole again');
   console.log('pipeline: a pipe carries the runner to the wall, bounces it, and lets it out');
 }
@@ -345,11 +351,11 @@ async function junction(north, south, east, seed) {
 // --- (d) the inventory ------------------------------------------------------------
 {
   const S = await setup(8);
-  S.arena(); S.put(6, 9, 'fixed(obj(wrench))'); S.place(5, 9, 'me([none,none],8,none,0,none)');
+  S.arena(); S.put(6, 9, 'fixed(obj(sword))'); S.place(5, 9, 'me([none,none],8,none,0,none)');
   const inv = () => S.term(S.me.site), front = () => S.term(S.at(6, 9));
-  S.tap('g'); assert.equal(inv(), 'me([wrench,none],8,none,0,none)'); assert.equal(front(), 'floor', 'g picks the wrench up');
-  S.tap('g'); assert.equal(inv(), 'me([none,wrench],8,none,0,none)'); assert.equal(front(), 'floor', 'g rotates the slots');
-  S.tap('g'); assert.equal(inv(), 'me([none,none],8,none,0,none)'); assert.equal(front(), 'fixed(obj(wrench))', 'and puts the last slot down');
+  S.tap('g'); assert.equal(inv(), 'me([sword,none],8,none,0,none)'); assert.equal(front(), 'floor', 'g picks the sword up');
+  S.tap('g'); assert.equal(inv(), 'me([none,sword],8,none,0,none)'); assert.equal(front(), 'floor', 'g rotates the slots');
+  S.tap('g'); assert.equal(inv(), 'me([none,none],8,none,0,none)'); assert.equal(front(), 'fixed(obj(sword))', 'and puts the last slot down');
   S.put(6, 9, 'fixed(obj(strength))'); S.tap('g');
   S.put(6, 9, 'fixed(obj(pickaxe))'); S.tap('g');
   assert.equal(inv(), 'me([pickaxe,strength],8,none,0,none)', 'two objects held, the newest first');
@@ -365,7 +371,7 @@ async function junction(north, south, east, seed) {
   S.hold('ArrowRight', () => false, 40);
   assert.equal(S.term(S.at(6, 9)), 'fixed(door(red))', 'no key: the door stays shut');
   assert.equal(S.term(S.me.site), 'me([none,none],8,none,0,none)', 'and the runner only faces it');
-  S.place(5, 9, 'me([strength,key(red)],8,none,0,none)');
+  S.place(5, 9, 'me([strength,red_key],8,none,0,none)');
   S.hold('ArrowRight', () => S.me.site === S.at(6, 9));
   assert.equal(S.term(S.me.site), 'me([strength,none],8,none,0,none)', 'the key opens the door and is used up');
   console.log('pipeline: a key opens its door');
@@ -438,30 +444,31 @@ async function junction(north, south, east, seed) {
 {
   const S = await setup(14);
   S.arena();
-  S.put(8, 9, 'fixed(wall)'); S.place(5, 9, 'me([pickaxe,key(red)],8,none,0,none)');
+  S.put(8, 9, 'fixed(wall)'); S.place(5, 9, 'me([pickaxe,red_key],8,none,0,none)');
   S.tap('t'); S.ticks(20);
   // a pick-axe fails one time in five: it then lies before the wall, to be
   // picked up and thrown again
   for (let k = 0; k < 20 && S.term(S.at(7, 9)) === 'fixed(obj(pickaxe))'; k++) {
-    S.put(7, 9, 'floor'); S.place(5, 9, 'me([pickaxe,key(red)],8,none,0,none)'); S.tap('t'); S.ticks(20);
+    S.put(7, 9, 'floor'); S.place(5, 9, 'me([pickaxe,red_key],8,none,0,none)'); S.tap('t'); S.ticks(20);
   }
   assert.equal(S.term(S.at(8, 9)), 'floor', 'a thrown pick-axe breaks the wall it lands before');
   assert.equal(S.term(S.at(7, 9)), 'floor', 'and is used up');
-  assert.equal(S.term(S.me.site), 'me([key(red),none],8,none,0,none)', 'the next object moves up');
+  assert.equal(S.term(S.me.site), 'me([red_key,none],8,none,0,none)', 'the next object moves up');
   S.tap('t'); S.ticks(20);
-  assert.equal(S.term(S.at(8, 9)), 'fixed(obj(key(red)))', 'a key flies its three cells and lands');
-  S.put(8, 9, 'floor'); S.put(7, 9, 'pipe(v)'); S.place(5, 9, 'me([wrench,none],8,none,0,none)');
+  assert.equal(S.term(S.at(8, 9)), 'fixed(obj(red_key))', 'a key flies its three cells and lands');
+  S.put(8, 9, 'floor'); S.put(7, 9, 'pipe(v)'); S.place(5, 9, 'me([pickaxe,none],8,none,0,none)');
   S.tap('t'); S.ticks(20);
-  for (let k = 0; k < 20 && S.term(S.at(6, 9)) === 'fixed(obj(wrench))'; k++) {      // a slip: try again
-    S.put(6, 9, 'floor'); S.place(5, 9, 'me([wrench,none],8,none,0,none)'); S.tap('t'); S.ticks(20);
+  for (let k = 0; k < 20 && S.term(S.at(7, 9)) === 'pipe(v)'; k++) {      // a slip: try again
+    S.put(6, 9, 'floor'); S.place(5, 9, 'me([pickaxe,none],8,none,0,none)'); S.tap('t'); S.ticks(20);
   }
-  assert.equal(S.term(S.at(7, 9)), 'pipe(h)', 'a thrown wrench turns the pipe it lands before');
-  S.put(7, 9, 'floor'); S.put(8, 9, 'm(2)'); S.put(8, 10, 'fixed(wall)');
+  assert.equal(S.term(S.at(7, 9)), 'pipe(h)', 'a thrown pick-axe turns the pipe it lands before');
+  assert.equal(S.term(S.at(6, 9)), 'fixed(obj(pickaxe))', 'and lies there, kept');
+  S.put(6, 9, 'floor'); S.put(7, 9, 'floor'); S.put(8, 9, 'm(2)'); S.put(8, 10, 'fixed(wall)');
   S.place(5, 9, 'me([water,none],8,none,0,none)');
   S.tap('t'); S.ticks(20);
   assert.ok(![...S.sim.grid()].some(c => decode(meta.cell_type, c).startsWith('m(')), 'a thrown bucket puts out the flame');
   assert.equal(S.term(S.at(7, 9)), 'fixed(obj(bucket))', 'and lands empty before it');
-  console.log('pipeline: thrown pick-axe, key, wrench and bucket');
+  console.log('pipeline: thrown pick-axe (a wall, a pipe), key and bucket');
 }
 
 // --- (j) eye, wire and gate ---------------------------------------------------------------------
@@ -491,7 +498,8 @@ async function junction(north, south, east, seed) {
   // and, sparingly, the objects and fixtures added since the original
   for (const t of ['fixed(lamp)', 'fixed(drain)', 'puddle', 'fixed(wood)', 'fixed(barrel)', 'fixed(crate)', 'fixed(block)',
                    'fixed(obj(bow))', 'fixed(obj(quiver))', 'fixed(obj(match))', 'fixed(obj(bucket))', 'fixed(obj(water))',
-                   'fixed(dw(outer,4))', 'fixed(dw(inner,5))', 'fixed(obj(apple))', 'fixed(vent(fumes))', 'fixed(obj(health))'])
+                   'fixed(dw(outer,4))', 'fixed(dw(inner,5))', 'fixed(obj(food))', 'fixed(vent(fumes))', 'fixed(obj(health))',
+                   'fixed(obj(sword))', 'fixed(obj(shield))'])
     assert.ok(g.includes(t), `the level has ${t}`);
   assert.equal(S.term(S.me.site), 'me([none,none],8,none,6,none)', 'the runner starts with empty hands');
   S.ticks(600);
@@ -544,28 +552,31 @@ async function junction(north, south, east, seed) {
   // strength off (one time in five), and then the second potion is fetched
   walkTo(2, 1); face(1); S.tap('g');
   walkTo(7, 4); face(0); S.tap('u');
-  assert.equal(term(me.site), 'me([none,none],8,strength,0,none)', 'drank the potion');
+  // (strength is berserker rage half the time, which pushes as well)
+  assert.match(term(me.site), /^me\(\[none,none\],8,(strength|berserk),0,none\)$/, 'drank the potion');
   for (let k = 0; k < 4 && term(at(10, 4)) !== 'fixed(crate)'; k++) {
-    if (!term(me.site).includes(',strength,')) {
+    if (!/,(strength|berserk),/.test(term(me.site))) {
       const [x0, y0] = here(); walkTo(6, 5); face(1); S.tap('g'); walkTo(x0, y0); face(0); S.tap('u');
-      assert.ok(term(me.site).includes(',strength,'), 'drank the second potion');
+      assert.ok(/,(strength|berserk),/.test(term(me.site)), 'drank the second potion');
     }
     arrow(0); S.ticks(10);
   }
   assert.equal(term(at(10, 4)), 'fixed(crate)', 'two pushes moved the crate into the hall');
   walkTo(11, 4); face(0); S.tap('g');
-  assert.match(term(me.site), /^me\(\[key\(red\),none\],8,\w+,0,none\)$/, 'took the key');
+  assert.match(term(me.site), /^me\(\[red_key,none\],8,\w+,0,none\)$/, 'took the key');
   walkTo(11, 3); walkTo(13, 6); walkTo(16, 2);
   arrow(0);
   assert.deepEqual(here(), [17, 2], 'the key opened the door');
   walkTo(19, 5); walkTo(22, 2); S.ticks(60);
   assert.equal(term(at(18, 2)), 'fixed(bars)', 'the eye shut the gate behind');
+  // (a berserker cannot enter a pipe: wait for the rage to wear off)
+  for (let k = 0; k < 60 * 120 && term(me.site).includes(',berserk,'); k++) S.game.tick();
   walkTo(20, 6); arrow(1);
   for (let k = 0; k < 600 && !term(me.site).startsWith('me('); k++) S.game.tick();
   assert.deepEqual(here(), [12, 16], 'the pipe let the runner out in the chamber');
   walkTo(13, 16);
   assert.equal(S.game.over, null, 'one gem left');
-  // back up the pipe, then down again with the wrench, for the last gem
+  // back up the pipe, then down again with the second pick-axe, for the last gem
   walkTo(12, 16); arrow(3);
   for (let k = 0; k < 600 && !term(me.site).startsWith('me('); k++) S.game.tick();
   assert.deepEqual(here(), [4, 8], 'the pipe from the chamber leads up into the start room');
@@ -573,8 +584,8 @@ async function junction(north, south, east, seed) {
   assert.deepEqual(here(), [4, 8], 'its top segment lies the wrong way to walk into');
   walkTo(2, 3); face(1); S.tap('g');
   walkTo(4, 8); face(1);
-  for (let k = 0; k < 20 && term(at(4, 9)) !== 'pipe(v)'; k++) S.tap('u');   // it slips one time in ten
-  assert.equal(term(at(4, 9)), 'pipe(v)', 'the wrench turned it');
+  for (let k = 0; k < 20 && term(at(4, 9)) !== 'pipe(v)'; k++) S.tap('u');   // it slips one time in five
+  assert.equal(term(at(4, 9)), 'pipe(v)', 'the pick-axe turned it');
   arrow(1);
   for (let k = 0; k < 600 && !term(me.site).startsWith('me('); k++) S.game.tick();
   assert.deepEqual(here(), [12, 16], 'and the pipe leads down to the chamber');
@@ -690,27 +701,26 @@ async function junction(north, south, east, seed) {
   const S = await setup(24);
   S.arena();
   const trials = 300, rate = {};
-  // a pick-axe fails 2 times in 10 and is kept; the runner fumbles for a moment
-  let fails = 0, fumbled = 0;
+  // a pick-axe fails 2 times in 10 and is kept (the failure spends the beat)
+  let fails = 0;
   for (let t = 0; t < trials; t++) {
     S.put(6, 9, 'fixed(wall)'); S.place(5, 9, 'me([pickaxe,none],8,none,0,none)');
     S.game.keyDown('u', S.id); S.game.tick(); S.game.keyUp('u', S.id);
-    let saw = false; for (let k = 0; k < 40; k++) { S.game.tick(); if (S.term(S.me.site).startsWith('fumble(')) saw = true; }
-    if (S.term(S.at(6, 9)) === 'fixed(wall)') { fails++; assert.equal(S.term(S.me.site), 'me([pickaxe,none],8,none,0,none)', `a failed pick-axe is kept (${t} ${S.term(S.me.site)} ${S.xy(S.me.site)})`); if (saw) fumbled++; }
+    S.ticks(40);
+    if (S.term(S.at(6, 9)) === 'fixed(wall)') { fails++; assert.equal(S.term(S.me.site), 'me([pickaxe,none],8,none,0,none)', `a failed pick-axe is kept (${t} ${S.term(S.me.site)} ${S.xy(S.me.site)})`) }
     else assert.equal(S.term(S.me.site), 'me([none,none],8,none,0,none)', 'a pick-axe that works is used up');
   }
   rate.pickaxe = fails / trials;
   assert.ok(Math.abs(rate.pickaxe - 0.2) < 4 * Math.sqrt(0.16 / trials), `pick-axe failed ${rate.pickaxe}`);
-  assert.ok(fumbled > fails / 4, `failures fumble (${fumbled} of ${fails} seen between ticks)`);
-  // a wrench slips 1 time in 10 and is kept
+  // a pick-axe turning a pipe slips 2 times in 10 and is kept either way
   fails = 0;
   for (let t = 0; t < trials; t++) {
-    S.put(6, 9, 'pipe(h)'); S.place(5, 9, 'me([wrench,none],8,none,0,none)'); S.tap('u');
-    for (let k = 0; k < 30 && S.term(S.me.site).startsWith('fumble('); k++) S.game.tick();   // (a slip fumbles for a moment)
-    if (S.term(S.at(6, 9)) === 'pipe(h)') { fails++; assert.equal(S.term(S.me.site), 'me([wrench,none],8,none,0,none)', 'a slipped wrench is kept'); }
+    S.put(6, 9, 'pipe(h)'); S.place(5, 9, 'me([pickaxe,none],8,none,0,none)'); S.tap('u');
+    assert.equal(S.term(S.me.site), 'me([pickaxe,none],8,none,0,none)', 'a pick-axe turning a pipe is kept');
+    if (S.term(S.at(6, 9)) === 'pipe(h)') fails++;
   }
-  rate.wrench = fails / trials;
-  assert.ok(Math.abs(rate.wrench - 0.1) < 4 * Math.sqrt(0.09 / trials), `wrench slipped ${rate.wrench}`);
+  rate.turn = fails / trials;
+  assert.ok(Math.abs(rate.turn - 0.2) < 4 * Math.sqrt(0.16 / trials), `pick-axe slipped on a pipe ${rate.turn}`);
   // a match fails 3 times in 10 and is used up all the same
   fails = 0;
   for (let t = 0; t < trials; t++) {
@@ -720,7 +730,7 @@ async function junction(north, south, east, seed) {
   }
   rate.match = fails / trials;
   assert.ok(Math.abs(rate.match - 0.3) < 4 * Math.sqrt(0.21 / trials), `match failed ${rate.match}`);
-  console.log(`pipeline: uses fail at their odds: pick-axe ${rate.pickaxe.toFixed(2)} (0.2), wrench ${rate.wrench.toFixed(2)} (0.1), match ${rate.match.toFixed(2)} (0.3)`);
+  console.log(`pipeline: uses fail at their odds: pick-axe ${rate.pickaxe.toFixed(2)} (0.2), on a pipe ${rate.turn.toFixed(2)} (0.2), match ${rate.match.toFixed(2)} (0.3)`);
 }
 
 // --- (q) the snake joins, steps, steers, contracts and grows -----------------------------------------------
@@ -771,7 +781,8 @@ const watchBonds = S => {
   assert.match(headOf(S), /^hd\(6,go,/, 'down turns it south (its in port points north)');
   const [tx, ty] = S.xy(S.snake.site);
   S.ticks(25);
-  assert.deepEqual(S.xy(S.snake.site), [tx, ty + 2], 'and it carries on south, two steps in 2.5 beats');
+  // (two steps in 2.5 beats, or one when a tail-proximity point restarts its clock)
+  assert.ok(S.xy(S.snake.site)[0] === tx && [ty + 1, ty + 2].includes(S.xy(S.snake.site)[1]), `and it carries on south (${S.xy(S.snake.site)} from ${tx},${ty})`);
   assert.ok([3, 4, 5].includes(S.chain().length), 'four cells still (give or take one, a point gained)');
   // a tail contracts a cell a beat; one holding a unit drops it on its
   // first beat and contracts on the next, and the snake is a cell longer
@@ -791,19 +802,19 @@ const watchBonds = S => {
   // (give or take one: a tail-proximity point costs or adds a unit, see (dd))
   assert.ok([3, 4, 5].includes(m0.len), `the plain snake keeps its four cells (${m0.len})`);
   assert.ok([4, 5, 6].includes(m1.len), `the one whose tail held a unit grew to five (${m1.len})`);
-  // an apple adds four units, which the snake spends growing four cells
+  // food adds four units, which the snake spends growing four cells
   const A = await setup(55, { snake: true });
   A.arena(); A.place(2, 20, 'me([none,none],8,none,0,none)');
-  A.put(4, 12, 'fixed(obj(apple))');
+  A.put(4, 12, 'fixed(obj(food))');
   A.lay([[1, 12], [2, 12], [3, 12]]);
   let k = 0;
   for (; k < 60 && A.snake.site !== A.at(4, 12); k++) A.game.tick();
-  assert.equal(headOf(A), 'hd(4,go,4,none,dry)', 'the head ate the apple: four units');
+  assert.equal(headOf(A), 'hd(4,go,4,none,dry)', 'the head ate the food: four units');
   const alen = [];
   A.ticks(150, () => { const c = A.chain(); assert.ok(c, 'one list'); alen.push(c.length); });
   assert.ok(stored(headOf(A)) <= 0, 'spent');
   assert.equal(settled(alen), 7, `three cells and four units make seven (${alen.slice(-20)})`);
-  console.log(`pipeline: both characters join; the snake regrows its stored length, steers, contracts a cell a beat (pausing for a held unit) and grows on apples`);
+  console.log(`pipeline: both characters join; the snake regrows its stored length, steers, contracts a cell a beat (pausing for a held unit) and grows on food`);
 }
 
 // --- (r) stalling and bunching ----------------------------------------------------------------------------
@@ -892,12 +903,12 @@ async function bunch(L, seed, cells, strict) {
   // lone head holding the first
   let V = await setup(44, { snake: true });
   V.arena(); V.place(2, 22, 'me([none,none],8,none,0,none)');
-  V.put(6, 5, 'fixed(obj(match))'); V.put(7, 5, 'fixed(obj(wrench))'); V.put(9, 5, 'fixed(wood)');
+  V.put(6, 5, 'fixed(obj(match))'); V.put(7, 5, 'fixed(obj(sword))'); V.put(9, 5, 'fixed(wood)');
   V.lay([[1, 5], [2, 5], [3, 5], [4, 5], [5, 5]]);
   for (let k = 0; k < 200 && !headOf(V).startsWith('lh('); k++) V.game.tick();
   assert.match(headOf(V), /^lh\(0,go,[1-9]\d*,match\)$/, `it picked the match up and bunched (${headOf(V)})`);
-  assert.ok(V.snake.site === V.at(8, 5), `holding a match, it went over the wrench to the wall (${V.xy(V.snake.site)})`);
-  assert.equal(V.term(V.at(7, 5)), 'floor', 'and the wrench is gone');
+  assert.ok(V.snake.site === V.at(8, 5), `holding a match, it went over the sword to the wall (${V.xy(V.snake.site)})`);
+  assert.equal(V.term(V.at(7, 5)), 'floor', 'and the sword is gone');
   // it lights a wooden wall with the match
   V.put(7, 5, 'floor'); V.placeSnake(8, 5, 'lh(0,go,3,match)');
   for (let k = 0; k < 10 && V.term(V.at(9, 5)) === 'fixed(wood)' && headOf(V).includes('match'); k++) V.stap('u');
@@ -909,8 +920,8 @@ async function bunch(L, seed, cells, strict) {
   V.ticks(120);
   assert.ok(V.snake.removed, 'and the fire beside it killed the head');
   V = await setup(57, { snake: true }); V.arena(); V.place(2, 22, 'me([none,none],8,none,0,none)');
-  V.placeSnake(4, 12, 'lh(0,go,3,key(red))'); V.stap('t'); V.ticks(20);
-  assert.equal(V.term(V.at(7, 12)), 'fixed(obj(key(red)))', 'it throws its object');
+  V.placeSnake(4, 12, 'lh(0,go,3,red_key)'); V.stap('t'); V.ticks(20);
+  assert.equal(V.term(V.at(7, 12)), 'fixed(obj(red_key))', 'it throws its object');
   // stepping into a puddle lays a wet segment, in the cell it steps from
   V.put(10, 14, 'puddle'); V.placeSnake(8, 14, 'lh(0,go,4,none)');
   V.shold('ArrowRight', () => headOf(V).startsWith('hd('), 30);
@@ -1479,9 +1490,9 @@ const gasCells = S => [...S.sim.grid()].map((c, i) => [i, decode(meta.cell_type,
   S.hold('ArrowRight', () => S.term(S.at(8, 5)) === 'fixed(crate)', 60);
   assert.equal(S.term(S.at(8, 5)), 'fixed(crate)', 'a crate slides into gas');
   // a thrown key flies through gas its full range
-  S.place(6, 7, 'me([key(red),none],8,none,0,none)'); fill(7, 7, 11);
+  S.place(6, 7, 'me([red_key,none],8,none,0,none)'); fill(7, 7, 11);
   S.tap('t'); S.ticks(10);
-  assert.equal(S.term(S.at(9, 7)), 'fixed(obj(key(red)))', `a thrown object flies through gas (${[7, 8, 9, 10].map(x => S.term(S.at(x, 7)))})`);
+  assert.equal(S.term(S.at(9, 7)), 'fixed(obj(red_key))', `a thrown object flies through gas (${[7, 8, 9, 10].map(x => S.term(S.at(x, 7)))})`);
   // an arrow flies through gas
   // (an arrow may fall short, and steam thins fast: fire up to five times)
   let reached = false;
@@ -1614,29 +1625,41 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d),(\w+)\)$/);
   assert.match(S.term(S.me.site), /^me\(\[none,none\],\d,none,0,none\)$/, 'a puddle puts out burning');
   // poison gas poisons (the antidote, which cured it, is left out for now:
   // see "rope" in spec/pipeline-next.md)
-  S.place(5, 9, 'me([apple,apple],8,strength,0,none)'); S.put(6, 9, 'gas(poison(dense))');
+  S.place(5, 9, 'me([food,food],8,strength,0,none)'); S.put(6, 9, 'gas(poison(dense))');
   for (let k = 0; k < 120 && !S.term(S.me.site).includes(',poisoned,'); k++) { S.put(6, 9, 'gas(poison(dense))'); S.game.tick(); }
-  assert.match(S.term(S.me.site), /^me\(\[apple,apple\],\d,poisoned,0,none\)$/, 'poison gas poisons, replacing strength');
-  // the other potions and food
-  for (const [inv, H, B, wantH, wantB] of [['health', 3, 'poisoned', 8, 'poisoned'], ['fireres', 8, 'burning', 8, 'fireres'],
-                                            ['berserk', 8, 'none', 8, 'berserk'],
-                                            ['strength', 6, 'none', 6, 'strength'],
-                                            ['apple', 5, 'none', 6, 'none'], ['apple', 8, 'sedated', 8, 'sedated'], ['apple', 3, 'none', 4, 'none']]) {
-    // (a sedated runner's beat is a third of a second: wait for the drink)
-    S.place(5, 9, `me([${inv},none],${H},${B},0,none)`);
-    S.game.keyDown('u', S.id); S.game.tick(); S.game.keyUp('u', S.id);
-    for (let k = 0; k < 60 && S.term(S.me.site).startsWith(`me([${inv},`); k++) S.game.tick();
-    assert.equal(S.term(S.me.site), `me([none,none],${wantH},${wantB},0,none)`, `${inv} at ${H} hit points with ${B}`);
+  assert.match(S.term(S.me.site), /^me\(\[food,food\],\d,poisoned,0,none\)$/, 'poison gas poisons, replacing strength');
+  // potions and food, with their side effects as chances (one buff at a
+  // time, so a side effect replaces the main one): strength is berserker
+  // rage half the time; fire resistance is fire resistance, speed or
+  // berserker rage, a third each; healing restores every hit point and
+  // cures poison two times in three; the unknown potion is invisibility
+  // or poison; food is +1 half the time, +2 a quarter, nothing a quarter
+  const drinks = (inv, H, B, n) => {
+    const seen = {};
+    for (let t = 0; t < n; t++) {
+      S.place(5, 9, `me([${inv},none],${H},${B},0,none)`);
+      S.game.keyDown('u', S.id); S.game.tick(); S.game.keyUp('u', S.id);
+      for (let k = 0; k < 60 && S.term(S.me.site).startsWith(`me([${inv},`); k++) S.game.tick();
+      const m = meOf(S.term(S.me.site)); assert.ok(m && m.inv === '[none,none]', `${inv} is used up (${S.term(S.me.site)})`);
+      const e = `${m.H},${m.B}`; seen[e] = (seen[e] || 0) + 1;
+    }
+    return seen;
+  };
+  const near = (seen, e, p, n) => Math.abs((seen[e] || 0) / n - p) < 4 * Math.sqrt(p * (1 - p) / n) + 0.01;
+  const report = {};
+  for (const [inv, H, B, want] of [['strength', 6, 'none', { '6,strength': 0.5, '6,berserk': 0.5 }],
+                                   ['fireres', 8, 'burning', { '8,fireres': 1 / 3, '8,speed': 1 / 3, '8,berserk': 1 / 3 }],
+                                   ['health', 3, 'poisoned', { '8,none': 2 / 3, '8,poisoned': 1 / 3 }],
+                                   ['health', 3, 'speed', { '8,speed': 1 }],
+                                   ['unknown', 4, 'none', { '4,invis': 0.5, '4,poisoned': 0.5 }],
+                                   ['food', 5, 'none', { '6,none': 0.5, '7,none': 0.25, '5,none': 0.25 }],
+                                   ['food', 8, 'strength', { '8,strength': 1 }]]) {
+    const n = 150, seen = drinks(inv, H, B, n);
+    for (const [e, p] of Object.entries(want)) assert.ok(near(seen, e, p, n), `${inv} at ${H} with ${B}: ${e} ${seen[e] || 0} of ${n} (${p.toFixed(2)})`);
+    assert.equal(Object.values(seen).reduce((a, b) => a + b, 0), Object.entries(want).reduce((a, [e]) => a + (seen[e] || 0), 0), `${inv}: no other outcome (${JSON.stringify(seen)})`);
+    report[`${inv}/${B}`] = seen;
   }
-  // an unknown potion: each of seven effects, 1/7 of the time
-  const seen = {}; const n = 350;
-  for (let t = 0; t < n; t++) {
-    S.place(5, 9, 'me([unknown,none],4,none,0,none)'); S.tap('u');
-    const m = meOf(S.term(S.me.site)), e = m.H === 8 ? 'health' : m.B;
-    seen[e] = (seen[e] || 0) + 1;
-  }
-  for (const e of ['strength', 'fireres', 'berserk', 'invis', 'health', 'poisoned', 'sedated'])
-    assert.ok(Math.abs((seen[e] || 0) / n - 1 / 7) < 4 * Math.sqrt((1 / 7) * (6 / 7) / n), `an unknown potion was ${e} ${seen[e]} times of ${n}`);
+  const seen = report['unknown/none'];
   console.log(`pipeline: burning walkers lose ${(lost / trials).toFixed(2)} hit points in 2 s; puddles put out burning; poison gas poisons; potions and food work; unknown potions ${JSON.stringify(seen)}`);
 }
 {
@@ -1659,15 +1682,15 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d),(\w+)\)$/);
   }
   // hit points ride through a pipe; the buff does not
   S.arena(); S.put(10, 12, 'pipe(v)'); S.put(10, 13, 'pipe(v)');
-  S.place(10, 11, 'me([none,none],5,berserk,2,none)');
+  S.place(10, 11, 'me([none,none],5,strength,2,none)');
   S.hold('ArrowDown', () => S.term(S.me.site).startsWith('pp('));
   assert.equal(S.term(S.me.site), 'pp(v,[none,none],5,2)', 'in the pipe with its hit points');
   S.ticks(120);
   assert.equal(S.term(S.me.site), 'me([none,none],5,none,2,none)', 'and out, the buff gone');
-  // a sedated runner walks at half the pace
-  const pace = B => { S.arena(); S.place(2, 9, `me([none,none],8,${B},0,none)`); let n = 0, last = S.me.site; S.game.keyDown('ArrowRight', S.id); S.ticks(120, () => { if (S.me.site !== last) { n++; last = S.me.site; } }); S.game.keyUp('ArrowRight', S.id); S.game.tick(); return n; };
-  const fast = pace('invis'), slow = pace('sedated');
-  assert.ok(slow >= 4 && slow <= 8 && fast >= 9, `sedated: ${slow} steps in two seconds against ${fast}`);
+  // a fast runner walks at twice the pace
+  const pace = B => { S.arena(); S.place(2, 9, `me([none,none],8,${B},0,none)`); let n = 0, last = S.me.site; S.game.keyDown('ArrowRight', S.id); S.ticks(60, () => { if (S.me.site !== last) { n++; last = S.me.site; } }); S.game.keyUp('ArrowRight', S.id); S.game.tick(); return n; };
+  const slow = pace('invis'), fast = pace('speed');
+  assert.ok(slow >= 4 && slow <= 7 && fast >= 10 && fast <= 14, `speed: ${fast} steps in a second against ${slow}`);
   // an eye does not see an invisible runner
   S.arena();
   S.put(10, 5, 'fixed(eye(4,1,armed))'); S.put(9, 5, 'fixed(wire(2,off))'); S.put(9, 6, 'floor');
@@ -1680,7 +1703,7 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d),(\w+)\)$/);
   let broke = 0;
   for (let t = 0; t < 60; t++) { S.put(6, 9, 'fixed(wall)'); S.place(5, 9, 'me([pickaxe,none],8,berserk,0,none)'); S.tap('u'); if (S.term(S.at(6, 9)) === 'floor') broke++; }
   assert.equal(broke, 60, `a berserker's pick-axe broke the wall ${broke} times of 60`);
-  console.log(`pipeline: pushes wear strength off by mass: ${report.join(', ')}; hit points ride pipes; sedated runners are slow; eyes miss invisible runners; berserkers' pick-axes never fail`);
+  console.log(`pipeline: pushes wear strength off by mass: ${report.join(', ')}; hit points ride pipes; fast runners are fast; eyes miss invisible runners; berserkers' pick-axes never fail`);
 }
 {
   // plasma next to a runner: 2 hit points at 6 a second, death at 1 a
@@ -1733,16 +1756,17 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d),(\w+)\)$/);
     return S.piece(S.snake.site);
   };
   for (const [obj, units, wet] of [['strength', 0, 'wet'], ['unknown', 0, 'wet'], ['health', 4, 'wet'], ['fireres', 2, 'wet'],
-                                   ['berserk', 2, 'wet'], ['apple', 4, 'dry']]) {
+                                   ['food', 4, 'dry']]) {
     const t = S.term(S.snake.site), p = eat(obj), t2 = S.term(S.snake.site);
     const m = t2.match(/^hd\(\d,\w+,(-?\d+),(.+),(\w+)\)$/);
     // (a head may hold a tail-proximity point or two, which eating spends: up to 2 less)
     assert.ok(m && +m[1] <= units && +m[1] >= units - 2 && (m[3] === wet || (wet === 'wet' && m[3] === 'dry')), `swallowing ${obj}: ${units} units, ${wet} (${t2})`);
   }
   // other objects: picked up into an empty mouth if carried, else destroyed
-  let p = eat('wrench'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,wrench,dry\)$/, 'an empty mouth picks up a wrench');
+  let p = eat('sword'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,sword,dry\)$/, 'an empty mouth picks up a sword');
   p = eat('bow'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,none,dry\)$/, 'a bow is destroyed');
-  p = eat('wrench', 'match'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,match,dry\)$/, 'a wrench is destroyed when the mouth is full');
+  p = eat('shield'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,none,dry\)$/, 'a shield is destroyed');
+  p = eat('sword', 'match'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,match,dry\)$/, 'a sword is destroyed when the mouth is full');
   // a wet head lays wet segments for a while
   S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
   for (let x = 2; x <= 21; x++) S.put(x, 8, 'fixed(wall)');
@@ -2115,6 +2139,133 @@ const col = (x, y0, y1) => { const out = []; for (let y = y0; y0 <= y1 ? y <= y1
   for (let k = 0; k < 60 && !stalled; k++) { S.game.tick(); if (/^hd\(4,stall,/.test(term(at(9, 9))) && ropeOf(term(at(10, 9)))?.T === 'taut') stalled = true; }
   assert.ok(stalled, 'it bunches at a taut rope');
   console.log('pipeline: a snake breaks through loose rope and bunches at taut rope');
+}
+
+// --- (ee) objects, buffs and combat --------------------------------------------------------------
+{
+  // a pipe keeps out a poisoned, burning or berserk runner (it turns to
+  // face the pipe instead); any other buff is lost on the way in
+  const S = await setup(301);
+  for (const B of ['poisoned', 'burning', 'berserk']) {
+    S.arena(); S.put(10, 12, 'pipe(v)'); S.put(10, 13, 'pipe(v)');
+    S.place(10, 11, `me([none,none],8,${B},0,none)`);
+    S.hold('ArrowDown', () => S.term(S.me.site).startsWith('pp('), 20);
+    assert.ok(S.term(S.me.site).startsWith('me(') && S.me.site === S.at(10, 11), `${B}: kept out of the pipe (${S.term(S.me.site)})`);
+    assert.ok(/^me\(\[none,none\],\d,\w+,2,none\)$/.test(S.term(S.me.site)), `${B}: and facing it`);
+  }
+  for (const B of ['strength', 'fireres', 'invis', 'speed']) {
+    S.arena(); S.put(10, 12, 'pipe(v)'); S.put(10, 13, 'pipe(v)');
+    S.place(10, 11, `me([none,none],8,${B},0,none)`);
+    S.hold('ArrowDown', () => S.term(S.me.site).startsWith('pp('), 30);
+    assert.equal(S.term(S.me.site), 'pp(v,[none,none],8,2)', `${B}: into the pipe, the buff gone`);
+  }
+  console.log('pipeline: poisoned, burning and berserk runners cannot enter pipes; other buffs are lost in them');
+}
+{
+  // combat: a runner cutting a snake segment hits with chance
+  // 1 / (1 + exp(-(A - D))): a sword (+3) 0.95, a pick-axe (+2) 0.88, a
+  // poisoned runner's pick-axe (0) 0.5, a sword with fire resistance (+2)
+  // 0.88, a stick (+1, when sticks are in the build) 0.73; a weapon breaks
+  // at each blow, a stick a quarter of the time
+  const S = await setup(302, { snake: true });
+  const logistic = x => 1 / (1 + Math.exp(-x));
+  const report = [];
+  const fights = [['sword', 'none', 3, 0.01], ['pickaxe', 'none', 2, 0.05], ['pickaxe', 'poisoned', 0, 0.05], ['sword', 'fireres', 2, 0.01]];
+  if (CODES.has('me([stick,none],8,none,6,none)')) fights.push(['stick', 'none', 1, 0.25]);
+  for (const [O, B, A, brk] of fights) {
+    let hit = 0, broke = 0; const n = 200;
+    for (let t = 0; t < n; t++) {
+      S.arena(); for (let x = 2; x <= 21; x++) S.put(x, 8, 'fixed(wall)');
+      S.lay(row(3, 12, 9), { m: 'stall', S: 3 });
+      S.place(8, 10, `me([${O},none],8,${B},6,none)`);
+      S.game.keyDown('u', S.id); S.game.tick(); S.game.keyUp('u', S.id);
+      for (let k = 0; k < 30 && S.term(S.me.site) === `me([${O},none],8,${B},6,none)` && S.term(S.at(8, 9)).startsWith('sn('); k++) S.game.tick();
+      if (!S.term(S.at(8, 9)).startsWith('sn(')) hit++;
+      if (S.term(S.me.site).startsWith('me([none,')) broke++;
+    }
+    const p = logistic(A);
+    assert.ok(Math.abs(hit / n - p) < 4 * Math.sqrt(p * (1 - p) / n) + 0.02, `${O} with ${B}: hit ${hit} of ${n} (${p.toFixed(2)})`);
+    assert.ok(Math.abs(broke / n - brk) < 4 * Math.sqrt(brk * (1 - brk) / n) + 0.02, `${O}: broke ${broke} of ${n} (${brk})`);
+    report.push(`${O}/${B} ${(hit / n).toFixed(2)} (${p.toFixed(2)})`);
+  }
+  // a snake's bite (attack 0) lands half the time a beat on a runner with
+  // no bonuses, 0.27 with a shield worn in the last slot (+1), 0.05 on a
+  // fast runner (+3), 0.73 on a poisoned one (-1)
+  const bites = [];
+  for (const [inv, B, D] of [['[none,none]', 'none', 0], ['[none,shield]', 'none', 1], ['[none,none]', 'speed', 3], ['[none,none]', 'poisoned', -1]]) {
+    let bit = 0; const n = 200;
+    for (let t = 0; t < n; t++) {
+      S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)'); S.put(9, 10, `me(${inv},8,${B},0,none)`);
+      S.lay(row(5, 8, 10));
+      const runner = () => S.term(S.at(9, 10));
+      for (let k = 0; k < 40 && runner() === `me(${inv},8,${B},0,none)` && !S.term(S.at(8, 10)).startsWith('hd(4,stall'); k++) S.game.tick();
+      if (runner().startsWith(`me(${inv},6,`)) bit++;
+    }
+    const p = logistic(-D);
+    assert.ok(Math.abs(bit / n - p) < 4 * Math.sqrt(p * (1 - p) / n) + 0.03, `a bite on ${inv} ${B} landed ${bit} of ${n} (${p.toFixed(2)})`);
+    bites.push(`${inv}/${B} ${(bit / n).toFixed(2)} (${p.toFixed(2)})`);
+  }
+  console.log(`pipeline: combat by the logistic of attack less defense: cuts ${report.join(', ')}; bites ${bites.join(', ')}`);
+}
+if (CODES.has('fixed(obj(torch))')) {
+  // (the objects past the first 15 are left out of the build for now, see
+  // full_objects/0 in the model; these checks run when they are in)
+  // the new objects: a sword cuts a stick from a wooden wall; oil makes a
+  // stick a torch and a quiver a fire quiver; a torch lights wood and is
+  // kept; a match sets off a bomb (a burst of plasma); a bow with a fire
+  // quiver shoots fire arrows, which light the wood they fly into
+  const S = await setup(303);
+  S.arena(); S.put(6, 9, 'fixed(wood)');
+  for (let k = 0; k < 20 && S.term(S.at(6, 9)) === 'fixed(wood)'; k++) { S.place(5, 9, 'me([sword,none],8,none,0,none)'); S.tap('u'); }
+  assert.equal(S.term(S.at(6, 9)), 'fixed(obj(stick))', 'a sword cuts a stick from a wooden wall');
+  assert.equal(S.term(S.me.site), 'me([sword,none],8,none,0,none)', 'and is kept');
+  S.place(5, 9, 'me([oil,none],8,none,0,none)'); S.tap('u');
+  assert.equal(S.term(S.at(6, 9)), 'fixed(obj(torch))', 'oil makes the stick a torch');
+  S.put(6, 9, 'fixed(obj(quiver))'); S.place(5, 9, 'me([oil,none],8,none,0,none)'); S.tap('u');
+  assert.equal(S.term(S.at(6, 9)), 'fixed(obj(firequiver))', 'and a quiver a fire quiver');
+  S.put(6, 9, 'fixed(wood)'); S.place(5, 9, 'me([torch,none],8,none,0,none)'); S.tap('u');
+  assert.match(S.term(S.at(6, 9)), /^(fixed\(fire\(wood\)\)|floor)$/, 'a torch lights wood');
+  assert.equal(S.term(S.me.site), 'me([torch,none],8,none,0,none)', 'and is kept');
+  S.arena(); S.put(6, 9, 'fixed(obj(bomb))'); S.place(5, 9, 'me([match,none],8,fireres,0,none)'); S.tap('u');
+  assert.ok(S.term(S.at(6, 9)) !== 'fixed(obj(bomb))', `a match sets off a bomb (${S.term(S.at(6, 9))})`);
+  // a bomb lying next to fire goes off
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)'); S.put(10, 10, 'fixed(obj(bomb))'); S.put(11, 10, 'fixed(fire(wood))');
+  for (let k = 0; k < 60 && S.term(S.at(10, 10)) === 'fixed(obj(bomb))'; k++) S.game.tick();
+  assert.notEqual(S.term(S.at(10, 10)), 'fixed(obj(bomb))', 'a bomb next to fire goes off');
+  let lit = 0;
+  for (let t = 0; t < 20; t++) {
+    S.arena(); S.put(12, 9, 'fixed(wood)'); S.place(5, 9, 'me([bow,firequiver],8,none,0,none)');
+    S.game.keyDown('f', S.id); S.game.tick(); S.game.keyUp('f', S.id);
+    let saw = false;
+    for (let k = 0; k < 40; k++) { S.game.tick(); if ([...Array(12).keys()].some(x => S.term(S.at(x, 9)).startsWith('pj(fire,'))) saw = true; }
+    assert.ok(saw, 'a fire quiver shoots fire arrows');
+    if (S.term(S.at(12, 9)) !== 'fixed(wood)') lit++;
+  }
+  assert.ok(lit >= 12, `fire arrows lit the wood ${lit} times of 20 (0.8)`);
+  console.log(`pipeline: a sword cuts sticks; oil makes torches and fire quivers; torches, matches and fire arrows light wood and bombs (${lit} of 20)`);
+} else console.log('pipeline: (the ten objects past the first fifteen are left out of this build)');
+{
+  // picking up a middle unit of a rope: the runner steps into its cell,
+  // the unit behind holds the runner now, the unit ahead lets go, and a
+  // loose unit becomes a coil in the first empty slot (a taut one does not)
+  const S = await setup(304), R = ropeTools(S), { at, term, me } = S;
+  for (const T of ['loose', 'taut']) {
+    // (a taut rope frays, pulls its crate and hauls its runner within a
+    // second: the runner's clock is armed first, then the rope is laid and
+    // g pressed at once)
+    S.arena(); S.place(6, 10, 'me([none,none],8,none,4,none)'); S.ticks(20);
+    S.put(5, 5, 'fixed(crate)');
+    R.lay(col(5, 6, 14), { inTo: [5, 5], Ts: col(5, 6, 14).map(() => T) });
+    S.game.keyDown('g', S.id); for (let k = 0; k < 5 && me.site !== at(5, 10); k++) S.game.tick(); S.game.keyUp('g', S.id);
+    if (T === 'loose') S.ticks(5);
+    assert.equal(me.site, at(5, 10), `${T}: the runner stepped into the unit's cell (${term(me.site)}; ${col(5, 5, 14).map(([x, y]) => term(at(x, y))).join(' ')})`);
+    assert.equal(term(me.site), `me([${T === 'loose' ? 'coil' : 'none'},none],8,none,4,${T})`, `${T}: tied with the unit's tension (${term(me.site)})`);
+    assert.equal(ropeOf(term(at(5, 9)))?.out, 2, `${T}: the unit behind points at the runner`);
+    if (T === 'taut') continue;
+    assert.deepEqual(R.bad(), [], `${T}: every port of both pieces is mutual`);
+    assert.equal(ropeOf(term(at(5, 11)))?.in, null, `${T}: the unit ahead let go`);
+  }
+  console.log('pipeline: picking up a middle unit of a rope ties its incoming end to the runner (a coil from a loose unit)');
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

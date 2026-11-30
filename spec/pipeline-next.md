@@ -265,3 +265,31 @@ worked around in the model (lib/ was not changed):
 - **Legal states and memory.** At about 500,000 legal states (the runner
   and its fumble state each tied) the native compiler ran out of its 1 GB
   stack in a findall before the analysis; at 351,847 it fits (162 s).
+
+Met in the batch of 2026-11-30 (objects, buffs and combat; neck and body;
+terrain; day and night; wind), worked around in the model:
+
+- **5-bit slots still do not fit the browser.** With 25 objects in 5-bit
+  slots (638,355 states once the fumbling state was dropped) the native
+  compiler built Pipeline cold in 199 s (2.1 GB peak resident), and the
+  browser's compiler ran out of its 1 GB stack at about 80 s every time.
+  Live data after the analysis was 145 MB natively against 62 MB for the
+  312,762-state model, and the clock bounds' family tables of the runner
+  and the head had 32,768 keys where they had 16,384; the memo of unit
+  tables that `family_table/6` keeps across an alternative's families
+  grew by about 90 MB a family. The same build with a `garbage_collect`
+  before each alternative's refinement fitted in 1 GB natively, so part of
+  the overflow is garbage the stack limit counts. Back at 15 objects in
+  4-bit slots (247,261 states) the browser compiles Pipeline in 129 s,
+  1.37 GB resident.
+- **Sparse codes for structured objects.** `key(C)` with four colors made
+  a slot a tagged union whose codes ran to 105 for 26 objects, and the g
+  rule's table (two slots and an object) went over the case budget; the
+  objects are atoms now.
+- **The bite read the whole inventory.** A shield counted in any slot made
+  the head's blocking rule enumerate every inventory beside the head's
+  stored length and object (`compile_budget_exceeded`); the shield counts
+  in the last slot, which the pattern names (`me([_, Sh], ...)`).
+- **A fourth bit in the head's mouth** doubled the head's clock-bound
+  tables (16,384 to 32,768 keys) and helped push the cold compile over the
+  stack; the mouth keeps to 8 values.

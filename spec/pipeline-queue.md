@@ -116,3 +116,64 @@ objects in 4-bit slots; this is the target, in 5-bit slots).
   unknown (4); food (1); pick-axe, sword, stick, torch, shield (5); full and empty
   bucket (2); match, flask of oil (2); bow, quiver, fire quiver (3); bomb
   (1); magic scrolls, 2 kinds (2).
+
+### Objects, buffs and combat (built)
+
+Built in Pipeline step 1 of the batch of 2026-11-30, with these
+deviations:
+
+- **15 objects carried, not 25.** With all 25 in 5-bit slots Pipeline had
+  638,355 states; the native compiler built it in 199 s, but the
+  browser's compiler ran out of its 1 GB stack in every attempt. The
+  build carries 15 (`core_object/1`, 4-bit slots): the red key; the four
+  potions; food; the pick-axe, sword and shield; both buckets; the match;
+  bow and quiver; the coil. The other ten (keys of three more colors,
+  stick, torch, flask of oil, fire quiver, bomb, two scrolls) are defined
+  with their rules and looks (`extra_object/1`, enabled by
+  `full_objects/0`), and tests for them run when they are in. Doors of
+  all four colors exist.
+- **Objects are atoms** (`red_key`, `gold_scroll`): `key(C)` made each slot
+  a tagged union with sparse codes (105 values for 26 objects).
+- **The wrench is gone**: the pick-axe turns pipes (kept, 2 failures in
+  10) and still breaks walls (used up). The level's wrench is a second
+  pick-axe.
+- **One buff at a time**, so a potion's side effect replaces its main
+  effect: strength is berserker rage half the time; fire resistance is
+  fire resistance, speed or berserker rage, a third each; healing restores
+  every hit point and cures poison two times in three; the unknown potion
+  is invisibility or poison, half and half (sedation dropped, as the user
+  asked). A berserker pushes as if strong (its rage does not wear off by
+  pushing). Food is +1 half the time, +2 a quarter, nothing a quarter.
+- **Speed** is a buff (8 buffs in 3 bits: none, strength, fire resistance,
+  berserker, invisibility, speed, poisoned, burning): a fast runner's clock
+  has half the mean delay. A poisoned, burning or berserk runner cannot
+  enter a pipe (it turns to face it); any other buff is lost on the way in.
+- **Combat**: P(hit) = 1 / (1 + exp(-(A - D))), with attack/3 and
+  defense/3 as helper sums. Class and level are not fields: every runner is
+  a thief of level 1 (`class_level/2`), so they add 0. The weapon in the
+  first slot adds to attack (pick-axe +2, sword +3, stick +1); a shield
+  counts only when worn in the last slot (+1 defense): a shield in any slot
+  made the bite's analysis enumerate every inventory beside the head's
+  fields, past the compile budget. Buffs (attack, defense): strength +1, +1;
+  fire resistance -1, +2; berserker +2, -1; invisibility +3, +2; speed +2,
+  +3; poisoned -2, -1; burning -1, -2. Terrain arrives with step 3. The
+  fights: a runner cutting a snake segment (snake defense 0), a lone head
+  cutting with the weapon in its mouth, and a snake biting a runner (snake
+  attack 0, tried every beat by a long snake and 0.3 of the beats by a
+  short one, which keeps the old rates against a runner with no bonuses).
+  A weapon breaks at a blow with chance 0.25 (stick), 0.05 (pick-axe) or
+  0.01 (sword).
+- **No fumbling state.** A kept object that fails, and a missed blow,
+  leave the runner as it was with `reset_clock(home)`, which spends the
+  beat; `fumble/4` had about 170,000 states with 5-bit slots.
+- **The snake's mouth** holds at most 8 values (the keys carried, pick-axe,
+  sword, buckets, match): a fourth bit doubled the head's clock-bound
+  tables.
+- **Rope subtlety** as asked: g facing a line unit of a rope steps the
+  runner into its cell, unties it from its own rope, the unit behind holds
+  it (tied with the unit's tension; untied if there was none) and the unit
+  ahead lets go; a loose unit becomes a coil in the first empty slot (none
+  with no empty slot).
+- **New objects in the level**: a sword at the head of the hall and a
+  shield in the vault.
+
