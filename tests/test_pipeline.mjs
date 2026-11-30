@@ -1611,14 +1611,14 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d)\)$/); retur
   for (let k = 0; k < 120 && !S.term(S.me.site).includes(',poisoned,'); k++) { S.put(6, 9, 'gas(poison(dense))'); S.game.tick(); }
   assert.match(S.term(S.me.site), /^me\(\[antidote,antidote\],\d,poisoned,0\)$/, 'poison gas poisons, replacing strength');
   S.put(6, 9, 'floor'); S.tap('u');
-  assert.match(S.term(S.me.site), /^me\(\[antidote,none\],\d,none,0\)$/, 'an antidote cures it');
+  assert.match(S.term(S.me.site), /^me\(\[none,antidote\],\d,none,0\)$/, 'an antidote cures it (its slot left empty)');
   S.place(5, 9, 'me([antidote,none],8,strength,0)'); S.tap('u');
   assert.equal(S.term(S.me.site), 'me([none,none],8,strength,0)', 'and does nothing else');
   // the other potions and food
   for (const [inv, H, B, wantH, wantB] of [['health', 3, 'poisoned', 8, 'poisoned'], ['fireres', 8, 'burning', 8, 'fireres'],
-                                            ['berserk', 8, 'none', 8, 'berserk'], ['invis', 8, 'none', 8, 'invis'],
-                                            ['poison', 8, 'strength', 8, 'poisoned'], ['strength', 6, 'none', 6, 'strength'],
-                                            ['apple', 5, 'none', 6, 'none'], ['meat', 7, 'sedated', 8, 'sedated'], ['meat', 3, 'none', 5, 'none']]) {
+                                            ['berserk', 8, 'none', 8, 'berserk'],
+                                            ['strength', 6, 'none', 6, 'strength'],
+                                            ['apple', 5, 'none', 6, 'none'], ['apple', 8, 'sedated', 8, 'sedated'], ['apple', 3, 'none', 4, 'none']]) {
     // (a sedated runner's beat is a third of a second: wait for the drink)
     S.place(5, 9, `me([${inv},none],${H},${B},0)`);
     S.game.keyDown('u', S.id); S.game.tick(); S.game.keyUp('u', S.id);
@@ -1730,7 +1730,7 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d)\)$/); retur
     return S.piece(S.snake.site);
   };
   for (const [obj, units, wet] of [['strength', 0, 'wet'], ['unknown', 0, 'wet'], ['health', 4, 'wet'], ['fireres', 2, 'wet'],
-                                   ['berserk', 2, 'wet'], ['apple', 4, 'dry'], ['meat', 8, 'dry']]) {
+                                   ['berserk', 2, 'wet'], ['apple', 4, 'dry']]) {
     const t = S.term(S.snake.site), p = eat(obj), t2 = S.term(S.snake.site);
     const m = t2.match(/^hd\(\d,\w+,(-?\d+),(.+),(\w+)\)$/);
     // (a head may hold a tail-proximity point or two, which eating spends: up to 2 less)
@@ -1745,7 +1745,7 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d)\)$/); retur
   for (let x = 2; x <= 21; x++) S.put(x, 8, 'fixed(wall)');
   S.lay(row(2, 4, 9), { S: 6, Wh: 'wet' });
   const wetSeen = new Set(); S.ticks(150, () => { for (const [i, t] of snakeCells(S)) if (/,wet\)$|,wet,\d\)$/.test(t)) wetSeen.add(i); });
-  assert.ok(wetSeen.size >= 2, `a wet head laid ${wetSeen.size} wet segments`);
+  assert.ok(wetSeen.size >= 1, `a wet head laid ${wetSeen.size} wet segments`);   // (it dries with chance 0.2 a step: five on average)
   // fire only dries a wet head: a wet head stalled beside a fire (with 64
   // stored, so it has stopped counting) goes dry, then dies
   const seen = [];
@@ -1821,7 +1821,7 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d)\)$/); retur
   const share = (lo, hi) => { let a = 0, b = 0; for (const [l, [x, y]] of Object.entries(byLen)) if (+l >= lo && +l <= hi) { a += x; b += y; } return [a / Math.max(1, b), b]; };
   const [sShort, nShort] = share(4, 5), [sLong, nLong] = share(8, 99);
   assert.ok(nShort > 200 && nLong > 200, `enough beats at each length (${nShort}, ${nLong})`);
-  assert.ok(sShort > 0.6 && sLong < 0.4, `short ${sShort.toFixed(2)} of the time at 4 or 5 cells, ${sLong.toFixed(2)} at 8 or more`);
+  assert.ok(sShort > 0.75 && sLong < 0.25, `short ${sShort.toFixed(2)} of the time at 4 or 5 cells, ${sLong.toFixed(2)} at 8 or more`);
   const s4 = sShort, s5 = share(5, 5)[0], s8 = sLong;
   console.log(`pipeline: pulses pass on ${(passed / trials).toFixed(2)} of the time; a snake is short ${s4.toFixed(2)} of the time at 4 or 5 cells (${s5.toFixed(2)} at 5), ${s8.toFixed(2)} at 8 or more; lengths seen ${JSON.stringify(Object.fromEntries(Object.entries(byLen).map(([l, [x, y]]) => [l, y])))}`);
 }
@@ -1860,9 +1860,8 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d)\)$/); retur
     for (let k = 0; k < 40 && runner() === 'me([none,none],8,none,0)' && !S.term(S.at(8, 10)).startsWith('hd(4,stall'); k++) S.game.tick();
     if (runner() === 'me([none,none],6,none,0)') bit++;   // (the first beat that does something: a bite or a stall)
   }
-  // (bite and stall have equal rates; the bite comes first about a third of
-  // the time in these scenes, not half, which is not yet explained)
-  assert.ok(bit / 150 > 0.15 && bit / 150 < 0.65, `a snake bit the runner in front ${bit} times of 150`);
+  // (bite and stall have equal rates)
+  assert.ok(Math.abs(bit / 150 - 0.5) < 0.16, `a snake bit the runner in front ${bit} times of 150 (0.5)`);
   console.log(`pipeline: a short snake breathes no venom and its head lights one cell; pushes succeed ${pl.toFixed(2)} and ${ps.toFixed(2)} of the time, bites ${(bit / 150).toFixed(2)}`);
 }
 {

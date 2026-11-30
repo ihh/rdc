@@ -37,10 +37,9 @@
 % first slot, ready to throw or use.
 %
 % The objects are keys (one per color), potions (strength, health, an
-% antidote, fire resistance, berserker, invisibility, a secret poison and
-% an unknown potion), food (apples and meat), wrenches, pick-axes, full and
-% empty buckets, matches, bows and quivers, object/1 below: 18 kinds in
-% 5-bit slots. Potions and food are used with u (see "hit points"). A
+% antidote, fire resistance, berserker and an unknown potion), apples,
+% wrenches, pick-axes, full and empty buckets, matches, bows and quivers,
+% object/1 below: 15 kinds in 4-bit slots. Potions and food are used with u (see "hit points"). A
 % wrench turns a straight pipe segment in front from
 % horizontal to vertical or back. A pick-axe breaks the wall (or wooden
 % wall) in front into floor; the outer rock does not break. A full bucket
@@ -172,10 +171,10 @@
 % tail holding a unit spends its beat dropping it, so the snake grows a
 % cell for each unit. In the doubling range S halves with chance 2/S a step,
 % so the units laid average S. A head steps forward on its own; a side
-% arrow turns it. It picks up a key or a tool by stepping onto it with
-% nothing in its mouth, swallows potions and food (see enter/6), destroys
-% any other object it moves over, scores gems, and opens a door with its
-% key. A step into a puddle, or any step of a wet head, lays a wet
+% arrow turns it. An object ahead it deals with in place, taking a beat:
+% it picks up a key or a tool with nothing in its mouth, swallows potions
+% and food, and destroys any other object (gulp/5); then it steps on. It
+% scores gems and opens a door with its key. A step into a puddle, or any step of a wet head, lays a wet
 % segment, which does not burn. Its own body, another snake, spikes, a
 % flame, a fire or plasma kill it.
 %
@@ -280,7 +279,6 @@ key_color(red).                                % one key and door per color
 object(key(C)) :- key_color(C).
 object(O) :- potion(O).
 object(apple).                              % food: one hit point
-object(meat).                               % two hit points
 object(wrench).
 object(pickaxe).
 object(water).                              % a full bucket
@@ -289,11 +287,16 @@ object(match).
 object(bow).
 object(quiver).
 % potions: strength (pushes heavy objects), health (every hit point back),
-% an antidote (cures poison), fire resistance, berserker, invisibility, a
-% secret poison (drawn as an unknown potion; crafting is to come) and an
-% unknown potion (its effect is drawn when it is drunk)
+% an antidote (cures poison), fire resistance, berserker and an unknown
+% potion (its effect, invisibility, poison and sedation among them, is
+% drawn when it is drunk). That makes 15 objects, so a slot takes 4 bits
+% and the runner's codes 20: with 18 objects in 5-bit slots (meat, a
+% potion of invisibility and a secret poison as well) the compiled tables
+% grew past what the browser's compiler could write (spec/pipeline-next.md,
+% "Compiler notes"). Meat, invisibility and the secret poison have their
+% effects defined below (drink/6, swallowed/3) for when they come back.
 potion(strength). potion(health). potion(antidote). potion(fireres).
-potion(berserk). potion(invis). potion(poison). potion(unknown).
+potion(berserk). potion(unknown).
 food(apple, 1). food(meat, 2).              % the hit points a food restores
 
 % hit points, and the one buff or debuff a runner has at a time
@@ -549,7 +552,7 @@ me(I, H, B, _) + fixed(gem) => floor + me(I, H2, B2, D) @ R :- dir(D), swap, gai
 me(_, H, B, _) + X => fixed(dead) + X @ R :- dir(D), open(X), fatal(B, H, Q), remove(source), arrow(D, Q, R).
 me(I, H, _, _) + pipe(S) => floor + pp(S, I, H, D) @ R :- dir(D), enters(S, D), swap, arrow(D, R).   % (every buff and debuff gone)
 me(I, H, B, _) + fixed(door(C)) => floor + me(I2, H, B, D) @ R :- dir(D), take(key(C), I, I2), swap, arrow(D, R).
-me(I, H, B, _) + fixed(K) => me(I, H, B2, D) + imp(K, D) @ R :- dir(D), pushable(K), B == strength, strain(K, B2, Q), arrow(D, Q, R).
+me(I, H, B, _) + fixed(K) => me(I, H, B2, D) + imp(K, D) @ R :- dir(D), pushable(K), B == strength, strain(K, B2, Q), reset_clock(home), arrow(D, Q, R).   % (a push takes the beat even when the runner's state stays as it was)
 me(_, _, B, _) + X => fixed(dead) + X @ R :- dir(D), lethal(X, B), remove(source), arrow(D, R).
 % a flame in the way burns (see "hit points"), and a runner with fire
 % resistance walking into a fire is burned for a hit point and kept out
@@ -594,7 +597,7 @@ me([O|T], H, B, F) + X => me(I2, H, B, F) + fly(O, F, N) @ R :- dir(F), open(X),
 % the object's odds/3; a failure is used up or kept as failed/2 says, and
 % a kept one leaves the player fumbling. (Drinking ignores the cell in
 % front, so its rule names one direction, dir(0), rather than the four.)
-me([O|T], H, B, F) + X => me(I2, H2, B2, F) + X @ R :- dir(0), drink(O, H, B, H2, B2, Q), snoc(T, none, I2), pressed(use, Q, R).
+me([O|T], H, B, F) + X => me([none|T], H2, B2, F) + X @ R :- dir(0), drink(O, H, B, H2, B2, Q), pressed(use, Q, R).   % (the slot is left empty: moving the rest up would key the table on them)
 me([O|T], H, B, F) + X => me(I2, H, B, F) + Y @ R :- dir(F), works(O, F, X, Y, L), in_hand(L, T, I2), odds(O, B, Q), pressed(use, Q, R).
 me([O|T], H, B, F) + X => me(I2, H, B, F) + X @ R :- dir(F), acts_on(O, X), failed(O, none), snoc(T, none, I2), odds(O, B, Q), Q1 is 1 - Q, pressed(use, Q1, R).
 me([O|T], H, B, F) + X => fumble([O|T], H, B, F) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, B, Q), Q < 1, Q1 is 1 - Q, pressed(use, Q1, R).
@@ -603,7 +606,7 @@ fumble(I, H, B, F) + X => me(I, H, B, F) + X @ R :- dir(F), fast(R).
 % f: with a bow and a quiver in the inventory (any slots), fire an arrow
 % onto the floor in front, a projectile flying the way the runner faces
 % (see "projectiles"). One arrow in ten uses up the quiver (quiver_wear/1).
-me(I, H, B, F) + X => me(I, H, B, F) + pj(ray, go, F, 0) @ R :- dir(F), open(X), armed(I), quiver_wear(Q), Q1 is 1 - Q, pressed(fire, Q1, R).
+me(I, H, B, F) + X => me(I, H, B, F) + pj(ray, go, F, 0) @ R :- dir(F), open(X), armed(I), quiver_wear(Q), Q1 is 1 - Q, reset_clock(home), pressed(fire, Q1, R).   % (a shot takes the beat)
 me(I, H, B, F) + X => me(I2, H, B, F) + pj(ray, go, F, 0) @ R :- dir(F), open(X), armed(I), take(quiver, I, I2), quiver_wear(Q), pressed(fire, Q, R).
 armed(I) :- member(bow, I), member(quiver, I).
 % what is left in the first slot after a use: the object it became, or the
@@ -662,19 +665,19 @@ doused(snake, floor).
 %   - poison gas next to the runner poisons it (toxic/2).
 % Any damage that takes the last hit point kills.
 %
-% Potions and food are used with u: strength, fire resistance, berserker
-% and invisibility give that buff; health restores every hit point; an
-% antidote cures poison (and does nothing else); the secret poison
-% poisons; an unknown potion is any of the other seven effects, each with
-% chance 1/7 (poisoned and sedated among them). An apple restores a hit
-% point and meat two. Strength lets the runner push any pushable object
+% Potions and food are used with u: strength, fire resistance and
+% berserker give that buff; health restores every hit point; an antidote
+% cures poison (and does nothing else); an unknown potion is any of seven
+% effects, each with chance 1/7 (strength, fire resistance, berserker,
+% invisibility, health, poisoned and sedated). An apple restores a hit
+% point (meat would restore two). Strength lets the runner push any pushable object
 % (see "pushing"); each push wears it off with push_wear/2, more often for
 % heavier objects. A berserker's pick-axe never fails, and an invisible
 % runner is not seen by eyes. A sedated runner's clock runs at half pace.
 %
-% (Hit points are drawn as pips over the runner and the buff as a small
-% icon; a game meter can only count what its owner's own reactions gain,
-% and most damage comes from the other cell's side.)
+% (Hit points are drawn as pips over the runner and the buff tints it; a
+% game meter can only count what its owner's own reactions gain, and most
+% damage comes from the other cell's side.)
 fate(B, H, B, H, Q) :- hp(H), buff(B), fade(B, Q0), bleed(B, Q1), Q is 1 - Q0 - Q1.
 fate(B, H, none, H, Q) :- hp(H), wears_off(B, Q).
 fate(B, H, B, H2, Q) :- hp(H), H > 1, bleeds(B, Q), H2 is H - 1.
@@ -877,6 +880,21 @@ enter(fixed(obj(P)), O, O, dry, 0, dry) :- crushed(P, O).
 crushed(P, O) :- archery(P), mouth(O).
 crushed(P, O) :- mouth(P), P \== none, mouth(O), O \== none.
 enter(fixed(door(C)), key(C), none, dry, 0, dry).
+% walk_in/6: the same without objects, for a head with a body, which deals
+% with an object ahead in place before it steps (gulp/5 below)
+walk_in(floor, O, O, dry, 0, dry).
+walk_in(gas(K), O, O, dry, 0, dry) :- thin(K).
+walk_in(puddle, O, O, wet, 0, dry).
+walk_in(fixed(gem), O, O, dry, 0, dry) :- gain(gems, 1).
+walk_in(fixed(door(C)), key(C), none, dry, 0, dry).
+% gulp(P, O, O2, A, Soak): a head holding O meets object P ahead and holds
+% O2, eats A units and is soaked to Soak; the object is gone, and the head
+% steps into its cell on its next beat (one beat for the swallowing; doing
+% it within the step made the step's tables several times as large, and
+% the browser's compiler ran out of memory)
+gulp(P, O, O, A, Soak) :- mouth(O), swallowed(P, A, Soak).
+gulp(P, none, P, 0, dry) :- mouth(P), P \== none.
+gulp(P, O, O, 0, dry) :- crushed(P, O).
 % swallowed(P, A, Soak): a potion wets the head like a drink of water;
 % food, health and the protections add units of stored length (a head is
 % wet or dry, so the protections do not make it wetter than other
@@ -928,9 +946,12 @@ steer(D, Q, R) :- snake_beat(B), key_dir(K, D), key(K, G), BQ is B * Q, R = BQ *
 % port. It steps forward every beat; a side arrow turns it and steps it
 % that way, as in snake.pl.
 hd(I, go, S, O, Wh) + X => sn(I, H, L, W, 0) + hd(B, go, S3, O2, Wh2) @ R :-
-    facing(I, H), dir(H), enter(X, O, O2, W0, A, Soak), payout(S, S2, L, Q0), eat(A, S2, S3), soaks(Wh, Soak, W0, W, Wh2, Q1), Q is Q0 * Q1, back(H, B), swap, ahead(H, Q, R).
+    facing(I, H), dir(H), walk_in(X, O, O2, W0, A, Soak), payout(S, S2, L, Q0), eat(A, S2, S3), soaks(Wh, Soak, W0, W, Wh2, Q1), Q is Q0 * Q1, back(H, B), swap, ahead(H, Q, R).
 hd(I, go, S, O, Wh) + X => sn(I, D, L, W, 0) + hd(B, go, S3, O2, Wh2) @ R :-
-    facing(I, H), dir(D), side(H, D), enter(X, O, O2, W0, A, Soak), payout(S, S2, L, Q0), eat(A, S2, S3), soaks(Wh, Soak, W0, W, Wh2, Q1), Q is Q0 * Q1, back(D, B), swap, steer(D, Q, R).
+    facing(I, H), dir(D), side(H, D), walk_in(X, O, O2, W0, A, Soak), payout(S, S2, L, Q0), eat(A, S2, S3), soaks(Wh, Soak, W0, W, Wh2, Q1), Q is Q0 * Q1, back(D, B), swap, steer(D, Q, R).
+% an object ahead is swallowed, picked up or destroyed in place, on a beat
+% (with a unit more to store, which pays the tail back for the beat)
+hd(I, go, S, O, Wh) + fixed(obj(P)) => hd(I, go, S2, O2, Wh2) + floor @ R :- facing(I, H), dir(H), gulp(P, O, O2, A, Soak), A1 is A + 1, eat(A1, S, S2), wettest(Wh, Soak, Wh2), ahead(H, 1, R).
 % its own body, another snake, spikes, a flame or a fire kill it
 hd(I, go, _, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(H), kills_snake(X), remove(source), ahead(H, 1, R).
 hd(I, go, _, _, _) + X => fixed(dead) + X @ R :- facing(I, H), dir(D), side(H, D), kills_snake(X), remove(source), steer(D, 1, R).
@@ -946,8 +967,13 @@ bounce_count(veer(V), S, S) :- head_count(S), member(V, [left, right]).
 bounced(N, H, veer(left)) :- reflect(N, H, D), left(H, D).
 bounced(N, H, veer(right)) :- reflect(N, H, D), right(H, D).
 bounced(N, H, stall) :- reflect(N, H, D), back(H, D).
-hd(I, veer(V), S, O, Wh) + X => sn(I, D, L, W, 0) + hd(B, go, S3, O2, Wh2) @ R :-
-    facing(I, H), veers(V, H, D), dir(D), enter(X, O, O2, W0, A, Soak), payout(S, S2, L, Q0), eat(A, S2, S3), soaks(Wh, Soak, W0, W, Wh2, Q1), back(D, B), swap, snake_beat(SB), R is SB * Q0 * Q1.
+hd(I, veer(V), S, O, Wh) + floor => sn(I, D, L, W, 0) + hd(B, go, S2, O, Wh2) @ R :-
+    facing(I, H), veers(V, H, D), dir(D), payout(S, S2, L, Q0), soaks(Wh, dry, dry, W, Wh2, Q1), back(D, B), swap, snake_beat(SB), R is SB * Q0 * Q1.
+% (a veer takes the head onto bare floor only: anything else it could step
+% into stalls it, which keeps the veer's tables small)
+hd(I, veer(V), S, O, Wh) + X => hd(I, stall, S, O, Wh) + X @ R :- facing(I, H), veers(V, H, D), dir(D), veer_blocked(X), snake_beat(R).
+veer_blocked(puddle). veer_blocked(gas(K)) :- thin(K).
+veer_blocked(fixed(gem)). veer_blocked(fixed(obj(_))). veer_blocked(fixed(door(_))).
 hd(I, veer(V), _, _, _) + X => fixed(dead) + X @ R :- facing(I, H), veers(V, H, D), dir(D), kills_snake(X), remove(source), snake_beat(R).
 hd(I, veer(V), S, O, Wh) + X => hd(I, stall, S, O, Wh) + X @ R :- facing(I, H), veers(V, H, D), dir(D), stalls(X, O), snake_beat(R).
 hd(I, veer(V), S, O, Wh) + fixed(dw(K, N)) => hd(I, stall, S, O, Wh) + fixed(dw(K, N)) @ R :- facing(I, H), veers(V, H, D), dir(D), snake_beat(R).
@@ -978,8 +1004,8 @@ blocks_head(me(_, _, _, _), _, S, Q) :- bite(S, Q0), Q is 1 - Q0.
 % pushing and biting, as chances a beat: weaker in a short snake
 shove(S, Q) :- head_count(S), ( short(S) -> short_shove(Q) ; long_shove(Q) ).
 bite(S, Q) :- head_count(S), ( short(S) -> short_bite(Q) ; long_bite(Q) ).
-hd(I, go, S, O, Wh) + fixed(K) => hd(I, go, S, O, Wh) + imp(K, H) @ R :- facing(I, H), dir(H), pushable(K), shove(S, Q), ahead(H, Q, R).
-hd(I, go, S, O, Wh) + me(J, H, B, F) => hd(I, go, S, O, Wh) + me(J, H2, B, F) @ R :- facing(I, Hd), dir(Hd), bite(S, Q), bite_hp(N), hurt(B, H, N, H2), ahead(Hd, Q, R).
+hd(I, go, S, O, Wh) + fixed(K) => hd(I, go, S, O, Wh) + imp(K, H) @ R :- facing(I, H), dir(H), pushable(K), shove(S, Q), reset_clock(home), ahead(H, Q, R).
+hd(I, go, S, O, Wh) + me(J, H, B, F) => hd(I, go, S, O, Wh) + me(J, H2, B, F) @ R :- facing(I, Hd), dir(Hd), bite(S, Q), bite_hp(N), hurt(B, H, N, H2), reset_clock(home), ahead(Hd, Q, R).
 hd(I, go, S, _, _) + me(_, H, B, _) => hd(I, go, S, none, dry) + fixed(dead) @ R :- facing(I, Hd), dir(Hd), bite(S, Q), bite_hp(N), slain(B, H, N), remove(target), ahead(Hd, Q, R).
 hd(I, stall, S, O, Wh) + X => hd(I, stall, S1, O, Wh) + X @ R :- dir(I), linear_top(L), S < L, S1 is S + 1, snake_beat(R).
 hd(I, stall, S, O, Wh) + X => hd(I, stall, S2, O, Wh) + X @ R :- dir(I), doubled(S2), S is S2 // 2, snake_pace(P), R is P / (S - 1).
@@ -1067,8 +1093,8 @@ lh(F, go, S, O) + X => lh(F, fumble, S, O) + X @ R :- dir(F), acts_on(O, X), fai
 lh(F, fumble, S, O) + X => lh(F, go, S, O) + X @ R :- dir(F), fast(R).
 % b, held: a head breathes puffs of venom onto the floor in front, a
 % flammable poison gas (see "gases") that billows into a cloud
-hd(I, M, S, O, Wh) + floor => hd(I, M, S, O, Wh) + gas(venom) @ R :- facing(I, H), dir(H), S >= 0, pressed(breathe, R).   % (not when short)
-lh(F, go, S, O) + floor => lh(F, go, S, O) + gas(venom) @ R :- dir(F), pressed(breathe, R).
+hd(I, M, S, O, Wh) + floor => hd(I, M, S, O, Wh) + gas(venom) @ R :- facing(I, H), dir(H), S >= 0, reset_clock(home), pressed(breathe, R).   % (not when short)
+lh(F, go, S, O) + floor => lh(F, go, S, O) + gas(venom) @ R :- dir(F), reset_clock(home), pressed(breathe, R).
 
 % --- snake senses ---------------------------------------------------------------
 %
@@ -1197,11 +1223,13 @@ puddle + fixed(fire(K)) => gas(steam) + fixed(fire(K)) @ R :- dir(Dn), orth(Dn),
 % (the cell they leave is bare floor). Steam comes from a flame going out
 % in a puddle and from a fire boiling a puddle next to it. Vents,
 % fixed(vent(K)), cracks in the rock, puff gas K onto their floor
-% neighbors. Flammable fumes next to a flame, a fire, a burning segment or
-% plasma catch and become plasma, gas(plasma): a hot, brief burning gas
-% that lights what is next to it (so a cloud of fumes goes up all at
-% once), kills the runner or a snake that walks into it, and kills a head
-% next to it as fire does.
+% neighbors. Flammable gases (fumes, venom) next to a flame, a fire, a burning segment or
+% plasma catch, at gas_ignite/1, and become plasma, gas(plasma): a hot,
+% brief burning gas that lights fumes and wooden fixtures next to it as
+% fast (so a cloud of fumes goes up all at once), hurts a runner next to
+% it (see "hit points"), kills the runner or a snake that walks into it,
+% and kills a dry head next to it as fire does. Poison gases and venom
+% poison a runner next to them.
 gas(K) + floor => floor + gas(K) @ R :- dir(Dn), orth(Dn), gaseous(K, _, _, R, _).
 gas(K) + floor => gas(K) + gas(K) @ R :- dir(Dn), orth(Dn), gaseous(K, R, _, _, _).
 gas(K) + X => floor + X @ R :- dir(0), gaseous(K, _, R, _, _).
@@ -1250,21 +1278,21 @@ pj(ray, go, A, 0) + gas(_) => floor + pj(ray, go, A, 0) @ V :- dir(A), pj_speed(
 pj(K, go, A, T) + m(_) => floor + floor @ V :- dir(A), pj_turn(K, T), pj_speed(V).
 pj(ray, go, A, 0) + X => pj(ray, stall, A, 0) + X @ V :- dir(A), pj_wall(X), pj_speed(V).
 pj(ray, stall, A, 0) + floor => pj(ray, open, A, 0) + floor @ S :- dir(L), ray_sides(A, L, _), pj_scan(S).
-pj(ray, stall, A, 0) + X => pj(ray, seen, A, 0) + X @ S :- dir(L), ray_sides(A, L, _), pj_wall(X), pj_scan(S).
+pj(ray, stall, A, 0) + X => pj(ray, seen, A, 0) + X @ S :- dir(L), ray_sides(A, L, _), pj_seen(X), pj_scan(S).
 pj(ray, open, A, 0) + floor => pj(ray, go, E, 0) + floor @ S :- dir(R), ray_sides(A, _, R), ray_bounce(A, o, o, E), pj_scan(S).
-pj(ray, open, A, 0) + X => pj(ray, go, E, 0) + X @ S :- dir(R), ray_sides(A, _, R), pj_wall(X), ray_bounce(A, o, w, E), pj_scan(S).
+pj(ray, open, A, 0) + X => pj(ray, go, E, 0) + X @ S :- dir(R), ray_sides(A, _, R), pj_seen(X), ray_bounce(A, o, w, E), pj_scan(S).
 pj(ray, seen, A, 0) + floor => pj(ray, go, E, 0) + floor @ S :- dir(R), ray_sides(A, _, R), ray_bounce(A, w, o, E), pj_scan(S).
-pj(ray, seen, A, 0) + X => pj(ray, go, E, 0) + X @ S :- dir(R), ray_sides(A, _, R), pj_wall(X), ray_bounce(A, w, w, E), pj_scan(S).
+pj(ray, seen, A, 0) + X => pj(ray, go, E, 0) + X @ S :- dir(R), ray_sides(A, _, R), pj_seen(X), ray_bounce(A, w, w, E), pj_scan(S).
 pj(bres, go, A, T) + floor => floor + pj(bres, go, B, T2) @ V :- dir(A), bres_move(A, T, B, T2), pj_speed(V).
 pj(bres, go, A, T) + gas(_) => floor + pj(bres, go, B, T2) @ V :- dir(A), bres_move(A, T, B, T2), pj_speed(V).
 pj(bres, go, A, T) + X => pj(bres, go, A2, T2) + X @ V :- dir(A), pj_wall(X), bres_square(A, T, A2, T2), pj_speed(V).
 pj(bres, go, A, T) + X => pj(bres, stall, A, T) + X @ V :- dir(A), pj_wall(X), diagonal(A), pj_turn(bres, T), pj_speed(V).
 pj(bres, stall, A, T) + floor => pj(bres, open, A, T) + floor @ S :- dir(L), bres_left(A, L), pj_turn(bres, T), pj_scan(S).
-pj(bres, stall, A, T) + X => pj(bres, seen, A, T) + X @ S :- dir(L), bres_left(A, L), pj_turn(bres, T), pj_wall(X), pj_scan(S).
+pj(bres, stall, A, T) + X => pj(bres, seen, A, T) + X @ S :- dir(L), bres_left(A, L), pj_turn(bres, T), pj_seen(X), pj_scan(S).
 pj(bres, open, A, T) + floor => pj(bres, go, A2, T2) + floor @ S :- dir(R), bres_off(A, T, o, o, R, A2, T2), pj_scan(S).
-pj(bres, open, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_wall(X), bres_off(A, T, o, w, R, A2, T2), pj_scan(S).
+pj(bres, open, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_seen(X), bres_off(A, T, o, w, R, A2, T2), pj_scan(S).
 pj(bres, seen, A, T) + floor => pj(bres, go, A2, T2) + floor @ S :- dir(R), bres_off(A, T, w, o, R, A2, T2), pj_scan(S).
-pj(bres, seen, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_wall(X), bres_off(A, T, w, w, R, A2, T2), pj_scan(S).
+pj(bres, seen, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_seen(X), bres_off(A, T, w, w, R, A2, T2), pj_scan(S).
 % a directed wall reflects a projectile in one reaction (see "directed walls")
 pj(ray, go, A, 0) + fixed(dw(K, N)) => pj(ray, go, A2, 0) + fixed(dw(K, N)) @ V :- dir(A), reflect(N, A, A2), pj_speed(V).
 pj(bres, go, A, T) + fixed(dw(K, N)) => pj(bres, go, A2, T2) + fixed(dw(K, N)) @ V :- dir(A), reflect_program(N, A, T, A2, T2), pj_speed(V).
@@ -1276,6 +1304,10 @@ pj(_, _, _, _) => floor @ R :- pj_decay(R).
 % falls to the floor. (Listing every kind would cost about 15 cases per
 % rule and direction instead of 5.)
 pj_wall(fixed(K)) :- undirected(K). pj_wall(puddle). pj_wall(pipe(_)). pj_wall(sn(_, _, _, _, _)). pj_wall(pj(_, _, _, _)).
+% pj_seen(X): what a stalled projectile's looks take for an obstacle: the
+% same, with every fixture (a directed wall too) one case, which keeps the
+% looks' tables from keying on the fixture
+pj_seen(fixed(_)). pj_seen(puddle). pj_seen(pipe(_)). pj_seen(sn(_, _, _, _, _)). pj_seen(pj(_, _, _, _)).
 turn8(D, K, E) :- direction(D), E is (D + K) mod 8.
 % the fixtures without a direction (all but dw/2)
 undirected(wall). undirected(rock). undirected(gem). undirected(spikes). undirected(dead).
@@ -1364,11 +1396,8 @@ item_icon(health, 'lorc/heart-bottle', '#e5534b').
 item_icon(antidote, 'lorc/round-bottom-flask', '#7fe0a0').
 item_icon(fireres, 'lorc/bubbling-flask', '#ff8a3d').
 item_icon(berserk, 'lorc/fizzing-flask', '#d04040').
-item_icon(invis, 'lorc/drink-me', '#c0d8e8').
-item_icon(poison, 'lorc/standing-potion', '#c8b060').     % (drawn as an unknown potion)
 item_icon(unknown, 'lorc/standing-potion', '#c8b060').
 item_icon(apple, 'lorc/shiny-apple', '#e5484d').
-item_icon(meat, 'lorc/meat', '#c86a5a').
 item_icon(wrench, 'sbed/wrench', '#c9ccd1').
 item_icon(pickaxe, 'lorc/mining', '#d9a066').
 item_icon(water, 'delapouite/full-wood-bucket', '#5fb4f0').
@@ -1506,7 +1535,7 @@ icon(pj(_, _, A, _), Ic, Opts) :- pointer(A, '#ffe08a', Ic, Opts).
 % steady warm light with a slight flicker; fire and flames a bright red one
 % that flickers hard; a burning snake segment glows like fire. Snake
 % segments glow pale blue a cell around, and a snake's head bluish white two
-% cells around. Walls and rock glow a very faint green. (There is no torch
+% cells around (one when the snake is short, see "snake senses"). Walls and rock glow a very faint green. (There is no torch
 % object yet; when there is, it gets a flickering light here.)
 ambient_light(0.25).
 light(fixed(lamp), 3, '#ffd890', flicker(0.06, 0.6)).
@@ -1559,9 +1588,10 @@ happen(inf, terminal(lost), 20) :- self(T), removed(T), finish('You died').
 % The rest is there to play with and lies off that route: a bow and a
 % quiver, a match and a stone block in the start room; a lamp in the wall
 % between the start room and the hall, castle walls along the hall's east
-% side (and its inner corner), and a puddle on its floor, which puts the
-% flame out if it walks in; an empty bucket, a barrel, a drain and a lamp
-% in the vault; an apple and a lamp in the chamber.
+% side (and its inner corner), a puddle on its floor, which puts the
+% flame out if it walks in, and a vent of fumes in its south wall, which
+% the flame may set off; an empty bucket, a barrel, a drain, a health
+% potion and a lamp in the vault; an apple and a lamp in the chamber.
 
 include('../lib/rows.pl').   % draw_rows/1, find_in_rows/4
 world_size(24, 19).
