@@ -19,10 +19,11 @@
 %
 % --- the player ------------------------------------------------------------
 %
-% On foot the player is me(Inv, HP, Buff, Face). Inv is a list of
+% On foot the player is me(Inv, HP, Buff, Face, Tie). Inv is a list of
 % inv_size/1 slots, each holding an object or none; HP its hit points and
 % Buff its one buff or debuff (see "hit points"); Face is the direction the
-% player last moved or tried to move. The player runs on a clock of pace/1 beats a
+% player last moved or tried to move; Tie is none, or loose or taut when
+% the player is tied to a rope (see "rope"). The player runs on a clock of pace/1 beats a
 % second and acts at most once a beat: the arrows step (or turn the player
 % to face whatever blocks the way), g rotates the inventory with the cell in
 % front, t throws the first object forward, u uses it, and f fires an
@@ -39,7 +40,7 @@
 % The objects are keys (one per color), potions (strength, health, an
 % antidote, fire resistance, berserker and an unknown potion), apples,
 % wrenches, pick-axes, full and empty buckets, matches, bows and quivers,
-% object/1 below: 15 kinds in 4-bit slots. Potions and food are used with u (see "hit points"). A
+% and coils of rope, object/1 below: 16 kinds in 5-bit slots. Potions and food are used with u (see "hit points"). A
 % wrench turns a straight pipe segment in front from
 % horizontal to vertical or back. A pick-axe breaks the wall (or wooden
 % wall) in front into floor; the outer rock does not break. A full bucket
@@ -62,7 +63,7 @@
 % in 10 and is used up all the same, a pick-axe 2 in 10 and a wrench 1 in
 % 10, both kept. The two outcomes are two reactions at the key's rate times
 % each chance. A kept object that fails leaves the player fumbling,
-% fumble(Inv, HP, Buff, Face), which turns back into me at once; the change
+% fumble(Inv, HP, Buff, Face), which turns back into me at once (untied); the change
 % of state is what makes a failure cost the beat, since an outcome that
 % changed nothing would not count as an event at all.
 %
@@ -241,9 +242,10 @@
 %
 % Everything that stays where it is until something acts on it (walls,
 % gems, spikes, crates, doors, objects lying on the floor, eyes, wires,
-% drains and burning fixtures) is a fixture, fixed(K), and so is the
+% drains and burning fixtures) is a fixture, fixed(K), and so are the
 % debris of the death throes, whose fragments wander but block like a
-% wall. The grouping is for
+% wall, and a pushed object in motion, fixed(imp(K, D)) (which made room
+% for rope among the 16 top-level kinds). The grouping is for
 % the compiler. A rule that looks at whatever is next to it would otherwise
 % be tabulated over every neighbor state, and the player's states run into
 % the thousands. Such rules call helpers like harmless/1 below instead, which
@@ -286,14 +288,15 @@ object(bucket).                             % an empty one
 object(match).
 object(bow).
 object(quiver).
+object(coil).                               % a coil of rope (see "rope")
 % potions: strength (pushes heavy objects), health (every hit point back),
 % an antidote (cures poison), fire resistance, berserker and an unknown
 % potion (its effect, invisibility, poison and sedation among them, is
-% drawn when it is drunk). That makes 15 objects, so a slot takes 4 bits
-% and the runner's codes 20: with 18 objects in 5-bit slots (meat, a
-% potion of invisibility and a secret poison as well) the compiled tables
-% grew past what the browser's compiler could write (spec/pipeline-next.md,
-% "Compiler notes"). Meat, invisibility and the secret poison have their
+% drawn when it is drunk). With the coil that makes 16 objects, so a slot
+% takes 5 bits. With 18 objects (meat, a potion of invisibility and a
+% secret poison as well) the compiled tables once grew past what the
+% browser's compiler could write (spec/pipeline-next.md, "Compiler
+% notes"). Meat, invisibility and the secret poison have their
 % effects defined below (drink/6, swallowed/3) for when they come back.
 potion(strength). potion(health). potion(antidote). potion(fireres).
 potion(berserk). potion(unknown).
@@ -312,7 +315,7 @@ wears_off(sedated, 0.03).
 wears_off(burning, 0.05). wears_off(poisoned, 0.025).
 bleeds(burning, 0.16). bleeds(poisoned, 0.08).
 % the chance a push of each mass wears strength off
-push_wear(barrel, 0.1). push_wear(crate, 0.2). push_wear(block, 0.4).
+push_wear(barrel, 0.1). push_wear(crate, 0.2). push_wear(block, 0.4). push_wear(pulley, 0.4).
 toxic(poison(dense), 3.0). toxic(poison(light), 1.5). toxic(venom, 1.5).   % poisoning a runner next to it, per bond
 scorch_hp(3).                               % a flame's damage (fire resistance: 1; a berserker takes one less)
 plasma_hp(2).                               % plasma's damage, per contact
@@ -392,8 +395,8 @@ pj_scan(60).                                % each of a stalled projectile's two
 pj_decay(0.5).                              % a projectile falling to the floor, a second (2 s of flight on average)
 
 % pushing: masses, and the floor's friction
-pushable(barrel). pushable(crate). pushable(block).
-mass(barrel, 1). mass(crate, 2). mass(block, 4).
+pushable(barrel). pushable(crate). pushable(block). pushable(pulley).
+mass(barrel, 1). mass(crate, 2). mass(block, 4). mass(pulley, 4).
 friction(0.1).
 
 % the chance that a use works; a failure still costs the beat
@@ -415,10 +418,10 @@ cell(floor).
 cell(puddle).                                          % water on the floor
 cell(fixed(K)) :- fixture(K).
 cell(pipe(S)) :- segment(S).
-cell(imp(K, D)) :- pushable(K), orth(D).          % a crate, barrel or block pushed toward D
+fixture(imp(K, D)) :- pushable(K), orth(D).       % a crate, barrel, block or pulley pushed toward D
 cell(m(D)) :- orth(D).                            % a flame heading D
 cell(fly(O, D, N)) :- object(O), orth(D), throw_range(K), between(1, K, N).
-cell(me(I, H, B, F)) :- inventory(I), hp(H), buff(B), orth(F).
+cell(me(I, H, B, F, Tie)) :- inventory(I), hp(H), buff(B), orth(F), tie(Tie).
 cell(fumble(I, H, B, F)) :- inventory(I), hp(H), buff(B), orth(F).   % a use that failed
 cell(gas(K)) :- gaseous(K, _, _, _, _).                % a particle of gas
 cell(pp(S, I, H, D)) :- rider_at(S), inventory(I), hp(H), orth(D).   % (the segment and the traversal state as one field: jl and jb a junction left_tried and both_tried)
@@ -443,6 +446,7 @@ fixture(obj(O)) :- object(O).                          % an object lying on the 
 fixture(door(C)) :- key_color(C).
 fixture(wire(D, S)) :- orth(D), pulse(S).
 fixture(eye(D, N, Ph)) :- orth(D), eye_pulses(K), between(0, K, N), phase(Ph).
+cell(rope(K, I, O, T)) :- rope_kind(K), rport(I), rport(O), tension(T), ( I == null ; I \== O ).   % a unit of rope (see "rope")
 
 segment(h). segment(v). segment(j).
 traversal(h, entered). traversal(v, entered).
@@ -459,6 +463,13 @@ soak(dry). soak(wet).                            % whether a snake's head is wet
 debris(doom(N)) :- between(0, 5, N).
 debris(burst).
 debris(frag).
+% rope (see "rope"): a runner's tie, and the units of a rope
+tie(none). tie(loose). tie(taut).
+roped(loose). roped(taut).
+tension(loose). tension(taut).
+rope_kind(line). rope_kind(end). rope_kind(sheave).
+rport(null).
+rport(D) :- direction(D).                   % (rope bonds in all 8 directions)
 % a head with a body behind it goes, is stalled, or veers left or right on
 % its next step (bounced off a directed wall); a lone head goes or fumbles
 tied_mode(go). tied_mode(stall). tied_mode(veer(left)). tied_mode(veer(right)).
@@ -511,10 +522,16 @@ bond_dir(b, sn(I, _, _, _, _), I, in).
 bond_dir(b, sn(_, O, _, _, _), O, out).
 bond_dir(b, hd(I, _, _, _, _), I, in).
 bond_type(b, snake).
+% the rope's bonds, the pair r: in ports toward the end tied to an object,
+% out ports toward the runner
+bond_dir(r, rope(_, I, _, _), I, in).
+bond_dir(r, rope(_, _, O, _), O, out).
+bond_type(r, rope).
 
 % kinds of neighbor, by pattern (see "fixtures" above)
-harmless(imp(_, _)). harmless(fly(_, _, _)).           % moving, but not a flame
-harmless(me(_, _, _, _)). harmless(fumble(_, _, _, _)). harmless(pp(_, _, _, _)).
+harmless(fixed(imp(_, _))). harmless(fly(_, _, _)).    % moving, but not a flame
+harmless(rope(_, _, _, _)).
+harmless(me(_, _, _, _, _)). harmless(fumble(_, _, _, _)). harmless(pp(_, _, _, _)).
 harmless(hd(_, _, _, _, _)). harmless(lh(_, _, _, _)). harmless(sn(_, _, _, _, _)). harmless(ph(_, _, _, _, _)).
 harmless(pj(_, _, _, _)).
 % lethal(X, B): what kills a runner with buff B who walks in (a flame
@@ -546,26 +563,26 @@ arrow(D, Q, R) :- key_dir(K, D), beat(B), key(K, G), BQ is B * Q, R = BQ * G.
 
 % A step is a beat of the runner's clock, so what a beat may do to its
 % buff or hit points (fate/5, see "hit points") happens with the step.
-me(I, H, B, _) + X => X + me(I, H2, B2, D) @ R :- dir(D), open(X), swap, fate(B, H, B2, H2, Q), arrow(D, Q, R).
-me(I, H, B, _) + puddle => floor + me(I, H2, B2, D) @ R :- dir(D), swap, doused(B, B1), fate(B1, H, B2, H2, Q), arrow(D, Q, R).   % (water puts out burning)
-me(I, H, B, _) + fixed(gem) => floor + me(I, H2, B2, D) @ R :- dir(D), swap, gain(gems, 1), fate(B, H, B2, H2, Q), arrow(D, Q, R).
-me(_, H, B, _) + X => fixed(dead) + X @ R :- dir(D), open(X), fatal(B, H, Q), remove(source), arrow(D, Q, R).
-me(I, H, _, _) + pipe(S) => floor + pp(S, I, H, D) @ R :- dir(D), enters(S, D), swap, arrow(D, R).   % (every buff and debuff gone)
-me(I, H, B, _) + fixed(door(C)) => floor + me(I2, H, B, D) @ R :- dir(D), take(key(C), I, I2), swap, arrow(D, R).
-me(I, H, B, _) + fixed(K) => me(I, H, B2, D) + imp(K, D) @ R :- dir(D), pushable(K), B == strength, strain(K, B2, Q), reset_clock(home), arrow(D, Q, R).   % (a push takes the beat even when the runner's state stays as it was)
-me(_, _, B, _) + X => fixed(dead) + X @ R :- dir(D), lethal(X, B), remove(source), arrow(D, R).
+me(I, H, B, _, none) + X => X + me(I, H2, B2, D, none) @ R :- dir(D), open(X), swap, fate(B, H, B2, H2, Q), arrow(D, Q, R).
+me(I, H, B, _, none) + puddle => floor + me(I, H2, B2, D, none) @ R :- dir(D), swap, doused(B, B1), fate(B1, H, B2, H2, Q), arrow(D, Q, R).   % (water puts out burning)
+me(I, H, B, _, none) + fixed(gem) => floor + me(I, H2, B2, D, none) @ R :- dir(D), swap, gain(gems, 1), fate(B, H, B2, H2, Q), arrow(D, Q, R).
+me(_, H, B, _, _) + X => fixed(dead) + X @ R :- dir(D), open(X), fatal(B, H, Q), remove(source), arrow(D, Q, R).
+me(I, H, _, _, _) + pipe(S) => floor + pp(S, I, H, D) @ R :- dir(D), enters(S, D), swap, arrow(D, R).   % (every buff and debuff gone)
+me(I, H, B, _, none) + fixed(door(C)) => floor + me(I2, H, B, D, none) @ R :- dir(D), take(key(C), I, I2), swap, arrow(D, R).
+me(I, H, B, _, Tie) + fixed(K) => me(I, H, B2, D, Tie) + fixed(imp(K, D)) @ R :- dir(D), pushable(K), \+ threads(K, Tie), B == strength, strain(K, B2, Q), reset_clock(home), arrow(D, Q, R).   % (a push takes the beat even when the runner's state stays as it was)
+me(_, _, B, _, _) + X => fixed(dead) + X @ R :- dir(D), lethal(X, B), remove(source), arrow(D, R).
 % a flame in the way burns (see "hit points"), and a runner with fire
 % resistance walking into a fire is burned for a hit point and kept out
-me(I, H, B, _) + m(E) => me(I, H2, B2, D) + m(E) @ R :- dir(D), scorched(B, H, B2, H2), arrow(D, R).
-me(_, H, B, _) + m(E) => fixed(dead) + m(E) @ R :- dir(D), scorch_kills(B, H), remove(source), arrow(D, R).
-me(I, H, B, _) + fixed(fire(K)) => me(I, H2, B, D) + fixed(fire(K)) @ R :- dir(D), B == fireres, H > 1, H2 is H - 1, arrow(D, R).
-me(_, H, B, _) + fixed(fire(K)) => fixed(dead) + fixed(fire(K)) @ R :- dir(D), B == fireres, H == 1, remove(source), arrow(D, R).
+me(I, H, B, _, Tie) + m(E) => me(I, H2, B2, D, Tie) + m(E) @ R :- dir(D), scorched(B, H, B2, H2), arrow(D, R).
+me(_, H, B, _, _) + m(E) => fixed(dead) + m(E) @ R :- dir(D), scorch_kills(B, H), remove(source), arrow(D, R).
+me(I, H, B, _, Tie) + fixed(fire(K)) => me(I, H2, B, D, Tie) + fixed(fire(K)) @ R :- dir(D), B == fireres, H > 1, H2 is H - 1, arrow(D, R).
+me(_, H, B, _, _) + fixed(fire(K)) => fixed(dead) + fixed(fire(K)) @ R :- dir(D), B == fireres, H == 1, remove(source), arrow(D, R).
 % blocked: turn to face the obstacle
-me(I, H, B, F) + pipe(S) => me(I, H, B, D) + pipe(S) @ R :- dir(D), F \== D, \+ enters(S, D), arrow(D, R).
-me(I, H, B, F) + fixed(door(C)) => me(I, H, B, D) + fixed(door(C)) @ R :- dir(D), F \== D, \+ member(key(C), I), arrow(D, R).
-me(I, H, B, F) + fixed(K) => me(I, H, B, D) + fixed(K) @ R :- dir(D), F \== D, pushable(K), B \== strength, arrow(D, R).
-me(I, H, B, F) + fixed(K) => me(I, H, B, D) + fixed(K) @ R :- dir(D), F \== D, solid(K), arrow(D, R).
-me(I, H, B, F) + X => me(I, H, B, D) + X @ R :- dir(D), F \== D, harmless(X), arrow(D, R).
+me(I, H, B, F, Tie) + pipe(S) => me(I, H, B, D, Tie) + pipe(S) @ R :- dir(D), F \== D, \+ enters(S, D), arrow(D, R).
+me(I, H, B, F, Tie) + fixed(door(C)) => me(I, H, B, D, Tie) + fixed(door(C)) @ R :- dir(D), F \== D, \+ member(key(C), I), arrow(D, R).
+me(I, H, B, F, Tie) + fixed(K) => me(I, H, B, D, Tie) + fixed(K) @ R :- dir(D), F \== D, pushable(K), \+ threads(K, Tie), B \== strength, arrow(D, R).
+me(I, H, B, F, Tie) + fixed(K) => me(I, H, B, D, Tie) + fixed(K) @ R :- dir(D), F \== D, solid(K), arrow(D, R).
+me(I, H, B, F, Tie) + X => me(I, H, B, D, Tie) + X @ R :- dir(D), F \== D, harmless(X), arrow(D, R).
 solid(wall). solid(rock). solid(dead). solid(bars). solid(obj(_)). solid(wire(_, _)). solid(eye(_, _, _)).
 solid(wood). solid(drain). solid(lamp).
 solid(K) :- debris(K).
@@ -584,30 +601,30 @@ pressed(K, R) :- beat(B), key(K, G), R = B * G.
 pressed(K, Q, R) :- beat(B), key(K, G), BQ is B * Q, R = BQ * G.
 
 % g: rotate [front | slots] by one; the front is bare floor (none) or an object
-me(I, H, B, F) + floor => me(I2, H, B, F) + Y @ R :- dir(F), split_last([none|I], I2, Out), lying(Y, Out), I2 \== I, pressed(get, R).
-me(I, H, B, F) + fixed(obj(O)) => me(I2, H, B, F) + Y @ R :- dir(F), split_last([O|I], I2, Out), lying(Y, Out), pressed(get, R).
+me(I, H, B, F, Tie) + floor => me(I2, H, B, F, Tie) + Y @ R :- dir(F), split_last([none|I], I2, Out), lying(Y, Out), I2 \== I, pressed(get, R).
+me(I, H, B, F, Tie) + fixed(obj(O)) => me(I2, H, B, F, Tie) + Y @ R :- dir(F), split_last([O|I], I2, Out), lying(Y, Out), pressed(get, R).
 lying(floor, none).
 lying(fixed(obj(O)), O) :- object(O).
 
 % t: the first object flies off from the cell in front
-me([O|T], H, B, F) + X => me(I2, H, B, F) + fly(O, F, N) @ R :- dir(F), open(X), object(O), snoc(T, none, I2), throw_range(N), pressed(throw, R).
+me([O|T], H, B, F, Tie) + X => me(I2, H, B, F, Tie) + fly(O, F, N) @ R :- dir(F), open(X), object(O), snoc(T, none, I2), throw_range(N), pressed(throw, R).
 
 % u: drink the potion or eat the food in the first slot (see "hit
 % points"), or use the first object on the cell in front. A use works with
 % the object's odds/3; a failure is used up or kept as failed/2 says, and
 % a kept one leaves the player fumbling. (Drinking ignores the cell in
 % front, so its rule names one direction, dir(0), rather than the four.)
-me([O|T], H, B, F) + X => me([none|T], H2, B2, F) + X @ R :- dir(0), drink(O, H, B, H2, B2, Q), pressed(use, Q, R).   % (the slot is left empty: moving the rest up would key the table on them)
-me([O|T], H, B, F) + X => me(I2, H, B, F) + Y @ R :- dir(F), works(O, F, X, Y, L), in_hand(L, T, I2), odds(O, B, Q), pressed(use, Q, R).
-me([O|T], H, B, F) + X => me(I2, H, B, F) + X @ R :- dir(F), acts_on(O, X), failed(O, none), snoc(T, none, I2), odds(O, B, Q), Q1 is 1 - Q, pressed(use, Q1, R).
-me([O|T], H, B, F) + X => fumble([O|T], H, B, F) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, B, Q), Q < 1, Q1 is 1 - Q, pressed(use, Q1, R).
-fumble(I, H, B, F) + X => me(I, H, B, F) + X @ R :- dir(F), fast(R).
+me([O|T], H, B, F, Tie) + X => me([none|T], H2, B2, F, Tie) + X @ R :- dir(0), drink(O, H, B, H2, B2, Q), pressed(use, Q, R).   % (the slot is left empty: moving the rest up would key the table on them)
+me([O|T], H, B, F, Tie) + X => me(I2, H, B, F, Tie) + Y @ R :- dir(F), works(O, F, X, Y, L), in_hand(L, T, I2), odds(O, B, Q), pressed(use, Q, R).
+me([O|T], H, B, F, Tie) + X => me(I2, H, B, F, Tie) + X @ R :- dir(F), acts_on(O, X), failed(O, none), snoc(T, none, I2), odds(O, B, Q), Q1 is 1 - Q, pressed(use, Q1, R).
+me([O|T], H, B, F, _) + X => fumble([O|T], H, B, F) + X @ R :- dir(F), acts_on(O, X), failed(O, O), odds(O, B, Q), Q < 1, Q1 is 1 - Q, pressed(use, Q1, R).
+fumble(I, H, B, F) + X => me(I, H, B, F, none) + X @ R :- dir(F), fast(R).
 
 % f: with a bow and a quiver in the inventory (any slots), fire an arrow
 % onto the floor in front, a projectile flying the way the runner faces
 % (see "projectiles"). One arrow in ten uses up the quiver (quiver_wear/1).
-me(I, H, B, F) + X => me(I, H, B, F) + pj(ray, go, F, 0) @ R :- dir(F), open(X), armed(I), quiver_wear(Q), Q1 is 1 - Q, reset_clock(home), pressed(fire, Q1, R).   % (a shot takes the beat)
-me(I, H, B, F) + X => me(I2, H, B, F) + pj(ray, go, F, 0) @ R :- dir(F), open(X), armed(I), take(quiver, I, I2), quiver_wear(Q), pressed(fire, Q, R).
+me(I, H, B, F, Tie) + X => me(I, H, B, F, Tie) + pj(ray, go, F, 0) @ R :- dir(F), open(X), armed(I), quiver_wear(Q), Q1 is 1 - Q, reset_clock(home), pressed(fire, Q1, R).   % (a shot takes the beat)
+me(I, H, B, F, Tie) + X => me(I2, H, B, F, Tie) + pj(ray, go, F, 0) @ R :- dir(F), open(X), armed(I), take(quiver, I, I2), quiver_wear(Q), pressed(fire, Q, R).
 armed(I) :- member(bow, I), member(quiver, I).
 % what is left in the first slot after a use: the object it became, or the
 % next object moved up when it was used up
@@ -623,6 +640,7 @@ works(wrench, _, pipe(h), pipe(v), none).
 works(wrench, _, pipe(v), pipe(h), none).
 works(pickaxe, _, fixed(wall), floor, none).
 works(pickaxe, _, fixed(wood), floor, none).
+works(pickaxe, _, rope(K, _, _, _), Y, pickaxe) :- cut_rope(K, Y).   % (cutting rope keeps the pick-axe)
 works(water, _, m(D), floor, bucket) :- orth(D).
 works(water, _, fixed(fire(K)), Y, bucket) :- doused(K, Y).
 works(bucket, _, puddle, floor, water).
@@ -632,6 +650,7 @@ works(match, F, floor, m(F), none) :- orth(F).
 acts_on(O, X) :- works(O, _, X, _, _).
 doused(K, fixed(K)) :- flammable(K).
 doused(snake, floor).
+doused(rope, floor).
 
 % --- hit points -----------------------------------------------------------------
 %
@@ -688,8 +707,8 @@ doused(burning, none).
 doused(B, B) :- buff(B), B \== burning.
 % the changes alone, for the ticks of a runner standing still
 changes(B, H, B2, H2, Q) :- fate(B, H, B2, H2, Q), ( B2 \== B ; H2 \== H ).
-me(I, H, B, F) + X => me(I, H2, B2, F) + X @ R :- dir(0), changes(B, H, B2, H2, Q), pace(P), R is P * Q.
-me(_, H, B, _) + X => fixed(dead) + X @ R :- dir(0), fatal(B, H, Q), remove(source), pace(P), R is P * Q.
+me(I, H, B, F, Tie) + X => me(I, H2, B2, F, Tie) + X @ R :- dir(0), changes(B, H, B2, H2, Q), pace(P), R is P * Q.
+me(_, H, B, _, _) + X => fixed(dead) + X @ R :- dir(0), fatal(B, H, Q), remove(source), pace(P), R is P * Q.
 % hurt(B, H, N, H2): N hit points of damage, one less for a berserker,
 % leave H2 of H; slain(B, H, N): they take the last one
 hurt(B, H, N, H2) :- hp(H), buff(B), cut(B, N, N1), H2 is H - N1, H2 >= 1.
@@ -702,13 +721,13 @@ scorched(B, H, burning, H2) :- buff(B), B \== fireres, scorch_hp(N), hurt(B, H, 
 scorch_kills(fireres, H) :- slain(fireres, H, 1).
 scorch_kills(B, H) :- buff(B), B \== fireres, scorch_hp(N), slain(B, H, N).
 % plasma: two hit points (one with fire resistance), and a chance of death
-gas(plasma) + me(I, H, B, F) => gas(plasma) + me(I, H2, B, F) @ R :- dir(Dn), orth(Dn), plasma_hp(N0), resisted(B, N0, N), hurt(B, H, N, H2), plasma_rate(R).
-gas(plasma) + me(_, H, B, _) => gas(plasma) + fixed(dead) @ R :- dir(Dn), orth(Dn), plasma_hp(N0), resisted(B, N0, N), slain(B, H, N), remove(target), plasma_rate(R).
-gas(plasma) + me(_, _, B, _) => gas(plasma) + fixed(dead) @ R :- dir(Dn), orth(Dn), buff(B), B \== fireres, remove(target), plasma_kill(R).
+gas(plasma) + me(I, H, B, F, Tie) => gas(plasma) + me(I, H2, B, F, Tie) @ R :- dir(Dn), orth(Dn), plasma_hp(N0), resisted(B, N0, N), hurt(B, H, N, H2), plasma_rate(R).
+gas(plasma) + me(_, H, B, _, _) => gas(plasma) + fixed(dead) @ R :- dir(Dn), orth(Dn), plasma_hp(N0), resisted(B, N0, N), slain(B, H, N), remove(target), plasma_rate(R).
+gas(plasma) + me(_, _, B, _, _) => gas(plasma) + fixed(dead) @ R :- dir(Dn), orth(Dn), buff(B), B \== fireres, remove(target), plasma_kill(R).
 resisted(fireres, N, N1) :- N1 is max(1, N // 2).
 resisted(B, N, N) :- buff(B), B \== fireres.
 % poison gas
-gas(K) + me(I, H, B, F) => gas(K) + me(I, H, poisoned, F) @ R :- dir(Dn), orth(Dn), toxic(K, R), buff(B), B \== poisoned.
+gas(K) + me(I, H, B, F, Tie) => gas(K) + me(I, H, poisoned, F, Tie) @ R :- dir(Dn), orth(Dn), toxic(K, R), buff(B), B \== poisoned.
 % drink(O, H, B, H2, B2, Q): drinking or eating O takes hit points H and
 % buff B to H2 and B2, with chance Q
 drink(O, H, _, H, O, 1) :- hp(H), buffing(O).
@@ -729,11 +748,11 @@ surprise(strength). surprise(fireres). surprise(berserk). surprise(invis). surpr
 % pushable object ahead takes the impulse on with chance passes/3, and with
 % the rest of the chance it fizzles. Anything else stops it. The player
 % follows into the gap (one push spent), or stays.
-imp(K, D) + X => floor + fixed(K) @ R :- dir(D), slides(X), fast(R).
-imp(K, D) + fixed(J) => fixed(K) + imp(J, D) @ R :- dir(D), passes(K, J, Q), fast(F), R is F * Q.
-imp(K, D) + fixed(J) => fixed(K) + fixed(J) @ R :- dir(D), passes(K, J, Q), fast(F), R is F * (1 - Q).
-imp(K, D) + fixed(J) => fixed(K) + fixed(J) @ R :- dir(D), pushable(K), immovable(J), fast(R).
-imp(K, D) + X => fixed(K) + X @ R :- dir(D), pushable(K), halts(X), fast(R).
+fixed(imp(K, D)) + X => floor + fixed(K) @ R :- dir(D), slides(X), fast(R).
+fixed(imp(K, D)) + fixed(J) => fixed(K) + fixed(imp(J, D)) @ R :- dir(D), passes(K, J, Q), fast(F), R is F * Q.
+fixed(imp(K, D)) + fixed(J) => fixed(K) + fixed(J) @ R :- dir(D), passes(K, J, Q), fast(F), R is F * (1 - Q).
+fixed(imp(K, D)) + fixed(J) => fixed(K) + fixed(J) @ R :- dir(D), pushable(K), immovable(J), fast(R).
+fixed(imp(K, D)) + X => fixed(K) + X @ R :- dir(D), pushable(K), halts(X), fast(R).
 % the share of velocity an elastic collision passes from mass M1 to M2,
 % at most all of it, less the friction
 passes(K, J, Q) :- mass(K, M1), mass(J, M2), friction(Mu), Q is min(1, 2 * M1 / (M1 + M2)) * (1 - Mu).
@@ -743,15 +762,16 @@ immovable(door(_)). immovable(wire(_, _)). immovable(eye(_, _, _)).
 immovable(K) :- debris(K).
 immovable(vent(_)).
 immovable(dw(_, _)).
-halts(pipe(_)). halts(imp(_, _)). halts(m(_)). halts(fly(_, _, _)).
-halts(me(_, _, _, _)). halts(fumble(_, _, _, _)). halts(pp(_, _, _, _)).
+immovable(imp(_, _)).
+halts(pipe(_)). halts(m(_)). halts(fly(_, _, _)). halts(rope(_, _, _, _)).
+halts(me(_, _, _, _, _)). halts(fumble(_, _, _, _)). halts(pp(_, _, _, _)).
 halts(hd(_, _, _, _, _)). halts(lh(_, _, _, _)). halts(sn(_, _, _, _, _)). halts(ph(_, _, _, _, _)).
 halts(pj(_, _, _, _)).
 % strain(K, B, Q): a push of K leaves the pusher's strength B with chance Q
 strain(K, strength, Q) :- push_wear(K, W), Q is 1 - W.
 strain(K, none, W) :- push_wear(K, W).
 stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)). stays(puddle). stays(gas(plasma)).   % occupied, but no impulse
-stays(me(_, _, _, _)). stays(fumble(_, _, _, _)). stays(pp(_, _, _, _)).
+stays(me(_, _, _, _, _)). stays(fumble(_, _, _, _)). stays(pp(_, _, _, _)).
 stays(hd(_, _, _, _, _)). stays(lh(_, _, _, _)). stays(sn(_, _, _, _, _)). stays(ph(_, _, _, _, _)).
 stays(pj(_, _, _, _)).
 
@@ -779,7 +799,7 @@ straight(h). straight(v).
 % out(L, D, X, C): carrying L, a rider heading D leaves the pipe into X
 % (floor, a puddle or a gem) as C: the runner on foot with no buff, or a
 % lone head
-out(runner(I, H), D, X, me(I, H, none, D)) :- landing(X).
+out(runner(I, H), D, X, me(I, H, none, D, none)) :- landing(X).
 out(snake(Z, O), D, X, lh(D, go, Z, O)) :- landing(X).
 landing(floor).
 landing(puddle).
@@ -819,8 +839,8 @@ ph(j, both_tried, Z, O, D) + X => ph(j, both_tried, Z, O, B) + X @ R :- dir(D), 
 % closed(X, D): a junction cannot leave toward D into X
 closed(floor, _). closed(puddle, _). closed(fixed(_), _). closed(gas(_), _).
 closed(pipe(Q), D) :- orth(D), segment(Q), \+ aligned(Q, D).
-closed(imp(_, _), _). closed(m(_), _). closed(fly(_, _, _), _).
-closed(me(_, _, _, _), _). closed(fumble(_, _, _, _), _). closed(pp(_, _, _, _), _).
+closed(m(_), _). closed(fly(_, _, _), _).
+closed(me(_, _, _, _, _), _). closed(fumble(_, _, _, _), _). closed(pp(_, _, _, _), _).
 closed(hd(_, _, _, _, _), _). closed(lh(_, _, _, _), _). closed(sn(_, _, _, _, _), _). closed(ph(_, _, _, _, _), _).
 closed(pj(_, _, _, _), _).
 
@@ -833,11 +853,11 @@ m(D) + puddle => gas(steam) + floor @ R :- dir(D), flame_beat(R).      % (a puff
 m(D) + gas(K) => floor + m(D) @ R :- dir(D), inert(K), flame_beat(R).
 m(D) + X => m(D) + fixed(dead) @ R :- dir(D), prey(X), remove(target), flame_beat(R).
 % a flame that walks into a runner burns it (see "hit points") and turns left
-m(D) + me(I, H, B, F) => m(L) + me(I, H2, B2, F) @ R :- dir(D), left(D, L), scorched(B, H, B2, H2), flame_beat(R).
-m(D) + me(_, H, B, _) => m(D) + fixed(dead) @ R :- dir(D), scorch_kills(B, H), remove(target), flame_beat(R).
+m(D) + me(I, H, B, F, Tie) => m(L) + me(I, H2, B2, F, Tie) @ R :- dir(D), left(D, L), scorched(B, H, B2, H2), flame_beat(R).
+m(D) + me(_, H, B, _, _) => m(D) + fixed(dead) @ R :- dir(D), scorch_kills(B, H), remove(target), flame_beat(R).
 m(D) + X => m(L) + X @ R :- dir(D), blocks_flame(X), left(D, L), flame_beat(R).
 prey(hd(_, _, _, _, _)). prey(lh(_, _, _, _)).
-blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(imp(_, _)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _)).
+blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _)).
 blocks_flame(fumble(_, _, _, _)).   % (a runner caught for an instant between beats)
 blocks_flame(sn(_, _, _, _, _)). blocks_flame(ph(_, _, _, _, _)). blocks_flame(pj(_, _, _, _)).
 blocks_flame(gas(K)) :- flammable_gas(K).   % (the fumes catch, from their side)
@@ -878,8 +898,10 @@ enter(fixed(obj(P)), O, O, dry, 0, dry) :- crushed(P, O).
 % crushed(P, O): a head holding O destroys P: the bow and the quiver, and
 % an object it could carry when its mouth is full
 crushed(P, O) :- archery(P), mouth(O).
+crushed(coil, O) :- mouth(O).
 crushed(P, O) :- mouth(P), P \== none, mouth(O), O \== none.
 enter(fixed(door(C)), key(C), none, dry, 0, dry).
+enter(rope(K, _, _, loose), O, O, dry, 0, dry) :- frail(K).
 % walk_in/6: the same without objects, for a head with a body, which deals
 % with an object ahead in place before it steps (gulp/5 below)
 walk_in(floor, O, O, dry, 0, dry).
@@ -887,6 +909,7 @@ walk_in(gas(K), O, O, dry, 0, dry) :- thin(K).
 walk_in(puddle, O, O, wet, 0, dry).
 walk_in(fixed(gem), O, O, dry, 0, dry) :- gain(gems, 1).
 walk_in(fixed(door(C)), key(C), none, dry, 0, dry).
+walk_in(rope(K, _, _, loose), O, O, dry, 0, dry) :- frail(K).   % (it breaks through loose rope)
 % gulp(P, O, O2, A, Soak): a head holding O meets object P ahead and holds
 % O2, eats A units and is soaked to Soak; the object is gone, and the head
 % steps into its cell on its next beat (one beat for the swallowing; doing
@@ -993,35 +1016,39 @@ hd(I, go, S, O, Wh) + X => hd(I, stall, S, O, Wh) + X @ R :- facing(I, H), dir(H
 blocks_head(fixed(K), _, _, 1) :- snake_wall(K), \+ pushable(K).
 blocks_head(fixed(door(C)), O, _, 1) :- mouth(O), O \== key(C).
 blocks_head(pipe(_), _, _, 1).
-blocks_head(imp(_, _), _, _, 1).
+blocks_head(fixed(imp(_, _)), _, _, 1).
 blocks_head(fly(_, _, _), _, _, 1).
 blocks_head(fumble(_, _, _, _), _, _, 1).
 blocks_head(pp(_, _, _, _), _, _, 1).
 blocks_head(ph(_, _, _, _, _), _, _, 1).
 blocks_head(pj(_, _, _, _), _, _, 1).
+blocks_head(rope(_, _, _, taut), _, _, 1).      % (taut rope bunches it)
+blocks_head(rope(sheave, _, _, loose), _, _, 1).
 blocks_head(fixed(K), _, S, Q) :- pushable(K), shove(S, Q0), Q is 1 - Q0.
-blocks_head(me(_, _, _, _), _, S, Q) :- bite(S, Q0), Q is 1 - Q0.
+blocks_head(me(_, _, _, _, _), _, S, Q) :- bite(S, Q0), Q is 1 - Q0.
 % pushing and biting, as chances a beat: weaker in a short snake
 shove(S, Q) :- head_count(S), ( short(S) -> short_shove(Q) ; long_shove(Q) ).
 bite(S, Q) :- head_count(S), ( short(S) -> short_bite(Q) ; long_bite(Q) ).
-hd(I, go, S, O, Wh) + fixed(K) => hd(I, go, S, O, Wh) + imp(K, H) @ R :- facing(I, H), dir(H), pushable(K), shove(S, Q), reset_clock(home), ahead(H, Q, R).
-hd(I, go, S, O, Wh) + me(J, H, B, F) => hd(I, go, S, O, Wh) + me(J, H2, B, F) @ R :- facing(I, Hd), dir(Hd), bite(S, Q), bite_hp(N), hurt(B, H, N, H2), reset_clock(home), ahead(Hd, Q, R).
-hd(I, go, S, _, _) + me(_, H, B, _) => hd(I, go, S, none, dry) + fixed(dead) @ R :- facing(I, Hd), dir(Hd), bite(S, Q), bite_hp(N), slain(B, H, N), remove(target), ahead(Hd, Q, R).
+hd(I, go, S, O, Wh) + fixed(K) => hd(I, go, S, O, Wh) + fixed(imp(K, H)) @ R :- facing(I, H), dir(H), pushable(K), shove(S, Q), reset_clock(home), ahead(H, Q, R).
+hd(I, go, S, O, Wh) + me(J, H, B, F, Tie) => hd(I, go, S, O, Wh) + me(J, H2, B, F, Tie) @ R :- facing(I, Hd), dir(Hd), bite(S, Q), bite_hp(N), hurt(B, H, N, H2), reset_clock(home), ahead(Hd, Q, R).
+hd(I, go, S, _, _) + me(_, H, B, _, _) => hd(I, go, S, none, dry) + fixed(dead) @ R :- facing(I, Hd), dir(Hd), bite(S, Q), bite_hp(N), slain(B, H, N), remove(target), ahead(Hd, Q, R).
 hd(I, stall, S, O, Wh) + X => hd(I, stall, S1, O, Wh) + X @ R :- dir(I), linear_top(L), S < L, S1 is S + 1, snake_beat(R).
 hd(I, stall, S, O, Wh) + X => hd(I, stall, S2, O, Wh) + X @ R :- dir(I), doubled(S2), S is S2 // 2, snake_pace(P), R is P / (S - 1).
 % stalls(X, O): what stops a head holding O
 stalls(fixed(K), _) :- snake_wall(K).
 stalls(fixed(door(C)), O) :- mouth(O), O \== key(C).
-stalls(pipe(_), _). stalls(imp(_, _), _). stalls(fly(_, _, _), _).
-stalls(me(_, _, _, _), _). stalls(fumble(_, _, _, _), _). stalls(pp(_, _, _, _), _).
+stalls(pipe(_), _). stalls(fixed(imp(_, _)), _). stalls(fly(_, _, _), _).
+stalls(me(_, _, _, _, _), _). stalls(fumble(_, _, _, _), _). stalls(pp(_, _, _, _), _).
 stalls(ph(_, _, _, _, _), _). stalls(pj(_, _, _, _), _).
+stalls(rope(_, _, _, _), _).
 % (the same without pipes, for the lone head's turn below; each list is
 % flat, so that the compiler unfolds it)
 stalls_solid(fixed(K), _) :- snake_wall(K).
 stalls_solid(fixed(door(C)), O) :- mouth(O), O \== key(C).
-stalls_solid(imp(_, _), _). stalls_solid(fly(_, _, _), _).
-stalls_solid(me(_, _, _, _), _). stalls_solid(fumble(_, _, _, _), _). stalls_solid(pp(_, _, _, _), _).
+stalls_solid(fixed(imp(_, _)), _). stalls_solid(fly(_, _, _), _).
+stalls_solid(me(_, _, _, _, _), _). stalls_solid(fumble(_, _, _, _), _). stalls_solid(pp(_, _, _, _), _).
 stalls_solid(ph(_, _, _, _, _), _). stalls_solid(pj(_, _, _, _), _).
+stalls_solid(rope(_, _, _, taut), _). stalls_solid(rope(sheave, _, _, loose), _).
 snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain). snake_wall(lamp).
 snake_wall(wire(_, _)). snake_wall(eye(_, _, _)).
 snake_wall(K) :- pushable(K).
@@ -1146,8 +1173,8 @@ sn(I, O, L, W, 1) + X => sn(I, O, L, W, 0) + X @ R :- dir(0), pulse_rate(R0), pu
 % (a stalled head is bunching: it spends the pulse)
 sensed(M, S, S2) :- tied_mode(M), M \== stall, head_count(S), S =< 0, S2 is max(-2, S - 1).
 sensed(M, S, S) :- tied_mode(M), head_count(S), ( S > 0 ; M == stall ).
-me([O|T], H, B, F) + sn(_, _, _, _, _) => me([O|T], H, B, F) + floor @ R :- dir(F), blade(O), odds(O, B, Q), pressed(use, Q, R).
-me([P|T], H, B, F) + sn(I, O, L, W, Pu) => fumble([P|T], H, B, F) + sn(I, O, L, W, Pu) @ R :- dir(F), blade(P), odds(P, B, Q), Q < 1, Q1 is 1 - Q, pressed(use, Q1, R).
+me([O|T], H, B, F, Tie) + sn(_, _, _, _, _) => me([O|T], H, B, F, Tie) + floor @ R :- dir(F), blade(O), odds(O, B, Q), pressed(use, Q, R).
+me([P|T], H, B, F, _) + sn(I, O, L, W, Pu) => fumble([P|T], H, B, F) + sn(I, O, L, W, Pu) @ R :- dir(F), blade(P), odds(P, B, Q), Q < 1, Q1 is 1 - Q, pressed(use, Q1, R).
 % (the blade is named in the body, not the pattern: the compiler works out
 % the runner's keys from one state per value of every field a pattern
 % tests, and a slot named there would make that 19 times as many)
@@ -1194,6 +1221,7 @@ wet_segment(sn(_, _, _, wet, _)).
 snake_head(hd(_, _, _, _, dry)). snake_head(lh(_, _, _, _)).   % (a wet head only steams)
 burns(K) :- flammable(K).
 burns(snake).
+burns(rope).
 
 % --- water --------------------------------------------------------------------------
 
@@ -1297,6 +1325,9 @@ pj(bres, seen, A, T) + X => pj(bres, go, A2, T2) + X @ S :- dir(R), pj_seen(X), 
 pj(ray, go, A, 0) + fixed(dw(K, N)) => pj(ray, go, A2, 0) + fixed(dw(K, N)) @ V :- dir(A), reflect(N, A, A2), pj_speed(V).
 pj(bres, go, A, T) + fixed(dw(K, N)) => pj(bres, go, A2, T2) + fixed(dw(K, N)) @ V :- dir(A), reflect_program(N, A, T, A2, T2), pj_speed(V).
 pj(_, _, _, _) => floor @ R :- pj_decay(R).
+% an arrow cuts the rope it flies into, and flies on (see "rope")
+pj(ray, go, A, 0) + rope(K, _, _, _) => pj(ray, go, A, 0) + Y @ V :- dir(A), cut_rope(K, Y), pj_speed(V).
+pj(bres, go, A, T) + rope(K, _, _, _) => pj(bres, go, A, T) + Y @ V :- dir(A), pj_turn(bres, T), cut_rope(K, Y), pj_speed(V).
 % pj_wall(X): what a projectile bounces off, and what a stalled one sees
 % as an obstacle: fixtures, puddles, pipes, snake segments and other
 % projectiles. Next to anything else that is not floor (a player, a head,
@@ -1363,10 +1394,175 @@ apart(N, X, K) :- direction(N), direction(X), K0 is (X - N) mod 8, K is min(K0, 
 against(N, X) :- apart(N, X, K), K >= 3.
 along(N, X) :- apart(N, X, K), K =< 2.
 
+% --- rope ----------------------------------------------------------------------
+%
+% A coil of rope is an object (coil). A rope is a polymer on all 8
+% directions, a chain of units rope(Kind, In, Out, Tension) joined
+% by the bonds of the pair r: each unit's in port points at the unit behind
+% it, toward the end that may be tied to an object, and its out port at the
+% unit ahead, toward the runner. Kind is line (a unit inside the rope), end
+% (a unit whose in port holds an object or whose out port holds a runner:
+% neither points back, so these units keep still) or sheave (a pulley the
+% rope is threaded through). Tension is loose or taut.
+%
+% The runner's fifth field is its tie: none, or the tension of one more
+% unit of the rope, held in the runner itself (loose or taut). The rope's
+% last unit points its out port at the runner; the runner has no port and
+% does not know where its rope is.
+%
+% Tying: u with a coil in the first slot, facing anything, steps the runner
+% back a cell (onto floor) and leaves a unit in the cell it left, its in
+% port toward what the runner faced and its out port toward the runner,
+% which is now tied (loose). A crate or a stone block there holds the rope
+% (tieable/1); anything else lets go of it at once, and the rope has a
+% free end. u with an empty first slot unties the runner, and the rope
+% lets go of it.
+%
+% Walking: a tied runner leaves rope behind it, and only a loose one
+% walks. A step lays a unit in the cell it leaves, its out port toward the
+% runner and its in port null for the moment; the unit the step left
+% behind still points its out port at that cell, and links to the new unit
+% (sets its in port) at link_rate/1, far faster than anything else here.
+% The new unit takes the runner's loose tension and the runner becomes
+% taut, so each step adds one unit of extension, and a taut runner cannot
+% step: it cannot make taut rope while a taut rope holds it. A taut runner
+% with a coil in its first slot pays the coil out at once, which makes it
+% loose: the coil is used up and the rope has one more loose unit, so with
+% coils in hand each step adds a loose unit. A tied runner that walks into
+% a pulley threads the rope through it, the same way: the two change places
+% and the pulley joins the rope as a sheave. A tied runner opens no doors;
+% entering a pipe, dying or fumbling a tool lets go of the rope.
+%
+% Tension: neighboring units swap their tensions at commute/1 (fast), and so
+% do the last unit and the runner, so the extension wanders along the rope
+% and a mostly loose rope pulls back little; it takes a while for the
+% tension to even out. A taut unit uses up its extension in one of three
+% ways:
+%   - the last unit, when the runner holding it is taut, hauls the runner
+%     back into its cell (haul/1) and is gone, the runner taking its tension;
+%   - the first unit, tied to a crate or a stone block, pulls the object
+%     into its cell (pull_rate/1 divided by the mass) and is gone;
+%   - a taut unit at a free end frays away like a snake's tail
+%     (fray_rate/1, no clock), or, for a sheave, slips off and leaves the
+%     pulley behind.
+% Every one of these removes one unit and one unit of extension, so the
+% loose units of a rope (the runner's own counted) stay as many as they
+% were: pulling a crate a cell takes back a cell of what the runner added.
+%
+% Movement: loose units inside the rope wriggle into floor at wriggle/1
+% per bond, carrying their bonds (carry/2: the move must leave both
+% partners in reach). Taut units move only when the move straightens them
+% (straighten/1 per bond), so taut rope pulls straight. Ends and sheaves
+% keep still.
+%
+% Breaking: a taut unit bent through a right angle around a corner (a
+% wall, rock or other solid cell at the inside of the bend, corner/1)
+% snaps (snap_rate/1); a sheave never does. Rope burns: fire next to a unit
+% sets it alight at once and it is fire(rope), which burns along the rope
+% (a sheave's pulley does not burn). A pick-axe in hand cuts a unit (and is
+% kept), an arrow cuts the unit it flies into, and a snake's head breaks
+% through loose rope (a taut rope or a sheave bunches it). A unit whose
+% partner is gone lets go of it (its port becomes null) at let_go/1.
+
+commute(30).                                % tensions swapping along a bond, a second
+link_rate(300).                             % a laid unit linking to the rope
+let_go(60).                                 % a port letting go of what is not its partner
+haul(12).                                   % a taut rope hauling its taut runner back, a second
+pull_rate(12).                              % pulling a tied object, divided by its mass
+fray_rate(6).                               % a taut free end fraying
+wriggle(0.1).                               % a loose unit wriggling, per bond
+straighten(2).                              % a taut unit straightening, per bond
+snap_rate(3).                               % a taut unit snapping at a corner, per corner
+tieable(crate). tieable(block).             % what holds a rope (and can be pulled by it)
+threads(pulley, loose).                     % a runner tied loose threads a pulley it walks into
+frail(line). frail(end).                    % units a snake breaks through, a blade or fire cuts
+hauls(line). hauls(end).                    % units that haul, pull and snap (not sheaves)
+cut_rope(line, floor). cut_rope(end, floor). cut_rope(sheave, fixed(pulley)).
+frays(line, floor). frays(end, floor). frays(sheave, fixed(pulley)).
+% what a runner treads on with a step that lays rope, and what it does to
+% its buff
+tread(floor, B, B) :- buff(B).
+tread(gas(K), B, B) :- thin(K), buff(B).
+tread(puddle, B, B1) :- doused(B, B1).
+tread(fixed(gem), B, B) :- buff(B), gain(gems, 1).
+
+% tying and untying
+me([O|T], H, B, F, none) + X => rope(end, F, Bk, loose) + me([none|T], H, B, F, loose) @ R :- dir(Bk), back(F, Bk), O == coil, open(X), swap, pressed(use, R).
+me([O|T], H, B, F, Tie) + X => me([O|T], H, B, F, none) + X @ R :- dir(0), O == none, roped(Tie), pressed(use, R).
+% a loose tied runner's step lays its loose unit and leaves it taut (a
+% unit of extension); into a pulley, the unit laid is a sheave
+me(I, H, B, _, loose) + X => rope(end, null, D, loose) + me(I, H2, B2, D, taut) @ R :- dir(D), tread(X, B, B1), swap, fate(B1, H, B2, H2, Q), arrow(D, Q, R).
+me(I, H, B, _, loose) + fixed(pulley) => rope(sheave, null, D, loose) + me(I, H, B, D, taut) @ R :- dir(D), swap, arrow(D, R).
+
+% a laid unit links to the unit whose out port points at it (which is no
+% longer an end, unless it holds an object, which the next rule settles)
+rope(K, I, O, T) + rope(K2, null, O2, T2) => rope(K1, I, O, T) + rope(K2, Bk, O2, T2) @ R :- dir(O), back(O, Bk), O2 \== Bk, inside(K, K1), link_rate(R).
+inside(line, line). inside(end, line). inside(sheave, sheave).
+% a unit holding an object or a tied runner is an end
+rope(line, I, O, T) + X => rope(end, I, O, T) + X @ R :- dir(O), holder(X), link_rate(R).
+rope(line, I, O, T) + fixed(C) => rope(end, I, O, T) + fixed(C) @ R :- dir(I), tieable(C), link_rate(R).
+holder(me(_, _, _, _, Tie)) :- roped(Tie).
+% ports let go of what a partner leaves behind when it goes: an in port
+% of floor, a snake's segment (a head broke through) or a fixture that
+% holds no rope (fire, a skull, a pulley, an object being pushed away); an
+% out port of floor, a snake's segment, any fixture, or a runner that is
+% not tied (untied, or fumbling); either of a unit that
+% does not point back. (Only these: listing every kind of cell a port
+% might be left pointing at made a case for each kind in each of the 8
+% directions, some 500 cases in all. A port left pointing at anything
+% else lets go when that cell becomes one of these, or when its unit
+% moves.)
+rope(K, I, O, T) + floor => rope(K, null, O, T) + floor @ R :- dir(I), let_go(R).
+rope(K, I, O, T) + fixed(J) => rope(K, null, O, T) + fixed(J) @ R :- dir(I), \+ tieable(J), let_go(R).
+rope(K, I, O, T) + sn(A, B, C, D, E) => rope(K, null, O, T) + sn(A, B, C, D, E) @ R :- dir(I), let_go(R).
+rope(K, I, O, T) + rope(K2, I2, O2, T2) => rope(K, null, O, T) + rope(K2, I2, O2, T2) @ R :- dir(I), back(I, Bk), O2 \== Bk, let_go(R).
+rope(K, I, O, T) + floor => rope(K, I, null, T) + floor @ R :- dir(O), let_go(R).
+rope(K, I, O, T) + fixed(J) => rope(K, I, null, T) + fixed(J) @ R :- dir(O), let_go(R).
+rope(K, I, O, T) + sn(A, B, C, D, E) => rope(K, I, null, T) + sn(A, B, C, D, E) @ R :- dir(O), let_go(R).
+rope(K, I, O, T) + me(J, H, B, F, none) => rope(K, I, null, T) + me(J, H, B, F, none) @ R :- dir(O), let_go(R).
+rope(K, I, O, T) + fumble(J, H, B, F) => rope(K, I, null, T) + fumble(J, H, B, F) @ R :- dir(O), let_go(R).
+rope(K, I, O, T) + rope(K2, I2, O2, T2) => rope(K, I, null, T) + rope(K2, I2, O2, T2) @ R :- dir(O), I2 \== null, back(O, Bk), I2 \== Bk, let_go(R).
+
+% a taut runner with a coil in its first slot pays it out at once: the
+% coil is used up and the runner is loose, one more loose unit. (Written
+% from the rope's side, which has no clock, so that it does not wait for
+% the runner's beat; with the coil checked in the step itself, the step's
+% tables keyed on the first slot as well as the hit points and buff.)
+rope(K, I, O, T) + me([C|Rest], H, B, F, taut) => rope(K, I, O, T) + me([none|Rest], H, B, F, loose) @ R :- dir(O), C == coil, link_rate(R).
+% tension swaps along the rope, and between the last unit and its runner
+rope(K, I, O, T) + rope(K2, I2, O2, T2) => rope(K, I, O, T2) + rope(K2, I2, O2, T) @ R :- dir(O), back(O, I2), T \== T2, commute(R).
+rope(K, I, O, T) + me(J, H, B, F, Tie) => rope(K, I, O, Tie) + me(J, H, B, F, T) @ R :- dir(O), roped(Tie), tension(T), T \== Tie, commute(R).
+
+% a taut rope hauls its taut runner back, and pulls a tied crate or block
+rope(K, I, O, T) + me(J, H, B, F, taut) => me(J, H, B, F, T) + floor @ R :- dir(O), hauls(K), tension(T), swap, haul(R).
+rope(K, I, O, taut) + fixed(C) => fixed(C) + floor @ R :- dir(I), hauls(K), tieable(C), mass(C, M), pull_rate(P), R is P / M.
+% a taut free end frays (one rule for a null in port, one for a null out port)
+rope(K, null, O, taut) + X => Y + X @ R :- dir(0), frays(K, Y), fray_rate(R).
+rope(K, I, null, taut) + X => Y + X @ R :- dir(0), I \== null, frays(K, Y), fray_rate(R).
+
+% loose units wriggle; taut ones straighten
+rope(line, _, _, loose) + floor => floor + rope(line, _, _, loose) @ R :- dir(_), carry(home:r, neighbor:r), wriggle(R).
+rope(line, I, O, taut) + floor => floor + rope(line, _, _, taut) @ R :- dir(D), straighter(I, O, D), carry(home:r, neighbor:r), straighten(R).
+% straighter(I, O, D): a unit with ports I and O that moves a cell toward D
+% keeps both partners in reach and opens the angle between its ports
+straighter(I, O, D) :- direction(I), direction(O), shifted(I, D, I2), shifted(O, D, O2), apart(I, O, K), apart(I2, O2, K2), K2 > K.
+shifted(P, D, P2) :- offset(P, d(X1, Y1)), offset(D, d(X2, Y2)), X is X1 - X2, Y is Y1 - Y2, offset(P2, d(X, Y)).
+
+% a taut unit bent through a right angle around a corner snaps
+rope(K, I, O, taut) + X => floor + X @ R :- dir(M), hauls(K), bend_mid(I, O, M), corner(X), snap_rate(R).
+bend_mid(I, O, M) :- direction(I), direction(O), (O - I) mod 8 =:= 2, M is (I + 1) mod 8.
+bend_mid(I, O, M) :- direction(I), direction(O), (I - O) mod 8 =:= 2, M is (O + 1) mod 8.
+corner(fixed(wall)). corner(fixed(rock)). corner(fixed(dw(_, _))). corner(fixed(wood)).
+
+% fire next to rope, on any of the 8 sides (rope bonds diagonally too),
+% catches as fast as flammable gas and burns it through (a sheave's
+% pulley does not burn)
+rope(K, _, _, _) + X => fixed(fire(rope)) + X @ R :- dir(_), frail(K), igniter(X), gas_ignite(R).
+
 % --- eyes and wires -------------------------------------------------------------
 
 % (an invisible runner is not seen)
-fixed(eye(D, N, armed)) + me(I, H, B, F) => fixed(eye(D, N, seen)) + me(I, H, B, F) @ R :- dir(Dn), orth(Dn), N > 0, B \== invis, fast(R).
+fixed(eye(D, N, armed)) + me(I, H, B, F, Tie) => fixed(eye(D, N, seen)) + me(I, H, B, F, Tie) @ R :- dir(Dn), orth(Dn), N > 0, B \== invis, fast(R).
 fixed(eye(D, N, seen)) + fixed(wire(E, off)) => fixed(eye(D, N1, spent)) + fixed(wire(E, on)) @ R :-
     dir(D), orth(E), N > 0, N1 is N - 1, fast(R).
 fixed(eye(D, N, spent)) + floor => fixed(eye(D, N, armed)) + floor @ R :- dir(Dn), orth(Dn), orth(D), N > 0, fast(R).
@@ -1376,8 +1572,8 @@ fixed(wire(D, on)) + fixed(bars) => fixed(wire(D, off)) + floor @ R :- dir(D), f
 
 % --- clocks ---------------------------------------------------------------------
 
-clock(me(_, _, B, _), 1000, M) :- buff(B), B \== sedated, pace(P), M is 1 / P.
-clock(me(_, _, sedated, _), 1000, M) :- pace(P), M is 2 / P.   % sedated: half the pace
+clock(me(_, _, B, _, _), 1000, M) :- buff(B), B \== sedated, pace(P), M is 1 / P.
+clock(me(_, _, sedated, _, _), 1000, M) :- pace(P), M is 2 / P.   % sedated: half the pace
 clock(pp(_, _, _, _), 1000, M) :- pipe_pace(P), M is 1 / P.
 clock(m(_), 1000, M) :- flame_pace(P), M is 1 / P.
 clock(fixed(fire(_)), 10, M) :- burn_time(M).
@@ -1405,9 +1601,11 @@ item_icon(bucket, 'delapouite/empty-wood-bucket', '#b08a5a').
 item_icon(match, 'lorc/match-tip', '#f2a65a').
 item_icon(bow, 'lorc/pocket-bow', '#d9b26a').
 item_icon(quiver, 'delapouite/quiver', '#b0773f').
+item_icon(coil, 'delapouite/rope-coil', '#d0aa6a').
 heavy_icon(barrel, 'delapouite/barrel', '#b0773f').
 heavy_icon(crate, 'delapouite/wooden-crate', '#a0703a').
 heavy_icon(block, 'lorc/stone-block', '#a8a39a').
+heavy_icon(pulley, 'delapouite/pulley-hook', '#b8c0c8').
 fixture_icon(K, Ic, H) :- heavy_icon(K, Ic, H).
 fixture_icon(wood, 'delapouite/packed-planks', '#b0773f').
 
@@ -1454,7 +1652,7 @@ icon(fixed(fire(_)), 'lorc/small-fire', [color('#ff8a3d'), scale(0.8)]).
 icon(fixed(drain), 'delapouite/brick-wall', [color('#7d756c')]).
 icon(fixed(drain), 'delapouite/hole', [color('#5fb4f0'), scale(0.6)]).
 icon(puddle, 'lorc/droplet-splash', [color('#5fb4f0'), scale(0.7)]).
-icon(imp(K, _), Ic, [color(H)]) :- heavy_icon(K, Ic, H).
+icon(fixed(imp(K, _)), Ic, [color(H)]) :- heavy_icon(K, Ic, H).
 icon(fixed(door(_)), 'delapouite/locked-door', [color('#1a1714')]).
 icon(fixed(obj(O)), Ic, [color(H)]) :- item_icon(O, Ic, H).
 icon(fly(O, _, _), Ic, [color(H), scale(0.6)]) :- item_icon(O, Ic, H).
@@ -1474,10 +1672,13 @@ icon(m(D), Ic, Opts) :- pointer(D, '#ffd27f', Ic, Opts).
 body_hue(none, '#7fe0ff'). body_hue(strength, '#c8a0ff'). body_hue(fireres, '#ffb070').
 body_hue(berserk, '#ff7070'). body_hue(invis, '#26343c'). body_hue(poisoned, '#9ad04a').
 body_hue(sedated, '#8090c0'). body_hue(burning, '#ff6a2a').
-icon(me(_, _, B, _), 'delapouite/person', [color(C)]) :- body_hue(B, C).
-icon(me(_, _, B, F), Ic, Opts) :- body_hue(B, C), pointer(F, C, Ic, Opts).
+icon(me(_, _, B, _, _), 'delapouite/person', [color(C)]) :- body_hue(B, C).
+icon(me(_, _, B, F, _), Ic, Opts) :- body_hue(B, C), pointer(F, C, Ic, Opts).
 icon(fumble(_, _, _, _), 'delapouite/person', [color('#c0a0ff')]).
-icon(me(_, H, _, _), 'delapouite/plain-circle', [color('#e5534b'), scale(0.1), at(X, -0.44)]) :- between(1, H, K), X is -0.42 + 0.12 * (K - 1).
+% a knot at the runner's shoulder when it is tied, red when taut
+tie_hue(loose, '#d0aa6a'). tie_hue(taut, '#ff7a4a').
+icon(me(_, _, _, _, Tie), 'delapouite/knot', [color(C), scale(0.4), at(-0.3, 0.3)]) :- tie_hue(Tie, C).
+icon(me(_, H, _, _, _), 'delapouite/plain-circle', [color('#e5534b'), scale(0.1), at(X, -0.44)]) :- between(1, H, K), X is -0.42 + 0.12 * (K - 1).
 icon(fixed(dead), 'lorc/dread-skull', [color('#ff8080')]).
 % the snake's head points down in its art: turn/1 turns it to face up
 head_hue(go, '#b8f07a'). head_hue(stall, '#e0d070'). head_hue(veer(_), '#b8f07a').
@@ -1499,6 +1700,13 @@ icon(sn(_, _, _, burning, _), 'lorc/small-fire', [color('#ff8a3d'), scale(0.6)])
 icon(fixed(burst), 'lorc/explosion-rays', [color('#ffd27f'), scale(0.8)]).
 icon(fixed(frag), 'delapouite/plain-square', [color('#ff5a3a'), scale(0.25)]).
 bond_style(b, [color('#8fd16a'), width(0.3), radius(0.3)]).
+% rope: a thin line through its units, each a knot (red when taut); a
+% sheave is its pulley
+bond_style(r, [color('#d0aa6a'), width(0.14), radius(0.2)]).
+icon(rope(K, _, _, T), 'delapouite/plain-circle', [color(C), scale(Sc)]) :- frail(K), tie_hue(T, C), rope_size(K, Sc).
+rope_size(line, 0.24). rope_size(end, 0.34).
+icon(rope(sheave, _, _, _), 'delapouite/pulley-hook', [color('#b8c0c8')]).
+icon(rope(sheave, _, _, T), 'delapouite/plain-circle', [color(C), scale(0.2)]) :- tie_hue(T, C).
 icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).
 icon(fixed(lamp), 'lorc/lantern-flame', [color('#ffd27f')]).
@@ -1553,11 +1761,11 @@ light(fixed(rock), 1, '#0a240e').
 
 % --- game layer -----------------------------------------------------------------
 
-character(runner, me(I, H, none, 6)) :- empty_inventory(I), max_hp(H).
+character(runner, me(I, H, none, 6, none)) :- empty_inventory(I), max_hp(H).
 character(snake, lh(0, go, S, none)) :- start_length(S).
 spawn(runner, X, Y) :- rows(Rows), find_in_rows(Rows, '@', X, Y).
 spawn(snake, X, Y) :- rows(Rows), find_in_rows(Rows, '&', X, Y).
-view(me(_, _, _, _), 9). view(pp(_, _, _, _), 9). view(fumble(_, _, _, _), 9).
+view(me(_, _, _, _, _), 9). view(pp(_, _, _, _), 9). view(fumble(_, _, _, _), 9).
 view(hd(_, _, _, _, _), 9). view(lh(_, _, _, _), 9). view(ph(_, _, _, _, _), 9).
 
 meter(gems, stock(0, 0, 999)).
@@ -1591,7 +1799,7 @@ happen(inf, terminal(lost), 20) :- self(T), removed(T), finish('You died').
 % side (and its inner corner), a puddle on its floor, which puts the
 % flame out if it walks in, and a vent of fumes in its south wall, which
 % the flame may set off; an empty bucket, a barrel, a drain, a health
-% potion and a lamp in the vault; an apple and a lamp in the chamber.
+% potion and a lamp in the vault; an apple and a lamp in the chamber; a pulley and a coil of rope at the foot of the hall.
 
 include('../lib/rows.pl').   % draw_rows/1, find_in_rows/4
 world_size(24, 19).
@@ -1605,7 +1813,7 @@ rows(['RRRRRRRRRRRRRRRRRRRRRRRR',
       'Rq      #       [# *  UR',
       'R  b xp L x  *  [#u   LR',
       'RSa     #   M   [###|d#R',
-      'R &   o #     ~ [###|##R',
+      'R &   o #P c  ~ [###|##R',
       'R###=######f####JRRR|##R',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
@@ -1652,3 +1860,5 @@ legend(h, fixed(obj(health))).
 legend('[', fixed(dw(outer, 4))).        % castle walls facing west, into the hall
 legend('J', fixed(dw(inner, 5))).        % and the hall's inner corner, facing north-west
 legend(f, fixed(vent(fumes))).           % a vent puffing fumes into the hall, where the flame may set them off
+legend(c, fixed(obj(coil))).             % a coil of rope, and a pulley to thread it through
+legend('P', fixed(pulley)).
