@@ -1256,10 +1256,32 @@ IndexedDB, so that a reload recompiles from it. `--no-cache` turns it off. An r/
 in every direction, so with r/6 it is analyzed once rather than once per
 direction. Editing one rule re-analyzes that rule (in each direction, for
 an r/6 rule) and re-merges the dispatch groups its cases reach. Editing a
-helper re-analyzes the clauses that reach it; editing `cell/1` changes the
-cell type, and with it every key. A result taken from the cache counts the
-inferences its computation counted toward the compile's budget, so whether
-a model compiles within budget does not depend on what the cache holds.
+helper re-analyzes the clauses that reach it. A result taken from the cache
+counts the inferences its computation counted toward the compile's budget,
+so whether a model compiles within budget does not depend on what the cache
+holds. Entries are kept serialized (`fast_term_serialized/2`, about a third
+of their size as terms), and an entry the compile does not use, one read
+from the file included, is dropped at its end.
+
+Editing `cell/1` changes the cell type, and with it every code and every
+clause's key. What a body gives for given inputs rarely changes with it,
+so each clause's tabulations are also kept as terms, under a key that
+leaves out the cell type and `cell/1` (it holds the clause, the helper
+clauses it reaches, the world, the time bases, the bond declarations and
+the options): for each case, known by the clause with its patterns as
+matched (each field a hole) and which holes are keys and which pass
+through, the outcomes the body gave for each tuple of key values, and the
+inferences each run took. When a clause's entry misses, its cases are made
+again under the new cell type, and the body runs only for the tuples it
+has not seen, the new values of a field it reads; matching, classifying
+and encoding run as in a cold compile, so the result is the same. A reused
+tuple's inferences count toward the clause's limit and the compile's.
+Compressing a unit and merging a group read the cell type only for the
+layout of the outputs they relink (the tag width, each field's offset and
+width), and are keyed by that; so are a character's representative
+states, by the cell type, `cell/1` and the helpers it reaches, and its
+keys by the states alone. On Pipeline, adding a fixture value re-runs the
+body for 912 of 285,679 tuples.
 
 ## Monitoring worst-case and measured cost
 
@@ -2325,6 +2347,16 @@ and models with more than 256 states.
   reproduce the Markov decay curve on all three topologies; shape-10 renewal
   counts have the theoretical mean and variance (variance 20.2 against 20.0;
   exponential clocks would give 200).
+* `tests/test_rates.mjs`. Every kernel fires each outcome at its table's
+  rate. For states drawn at random and from short runs, and every
+  direction (with r/6, the direction bits of b), each pair's row total in
+  the uniformized kernel's tables (`enumerate`, which `test_wasm.mjs`
+  checks against the reference) must be at most M, at most the bound the
+  clocked and sum kernels thin the source's attempts against in that
+  direction (a lower bound would cap the pair's rate), and equal to the
+  direct kernel's `pair_total`. `make test` runs it on models with merged
+  units and directional rules, Pipeline among them; with the second
+  round's direction bug restored it fails on `models/test/dir_merged.pl`.
 * The fuzzer picks a topology per model and adds random `r/6` clauses (fixed
   directions, directions from the state, computed rates, the direction
   built-ins) and `clock/2,3` clauses, checked against the reference in every
@@ -2512,6 +2544,87 @@ hit-point model (user CPU, native). A cold compile
 of the hit-point model now spends about 22 s analyzing (tabulating each
 clause in each of the Moore world's directions), 26 s compressing and
 merging units, 16 s on clock bounds and 11 s on the game's character keys.
+
+The third round began with the browser's memory. Its SWI-Prolog grows a
+stack by allocating a larger block and copying, and WebAssembly memory
+never shrinks, so each growth leaves the old block as a hole that only
+smaller allocations can reuse: the memory a compile takes is near the sum
+of the last few sizes its global stack passes through, not the largest.
+SWI-Prolog sizes the stack after a garbage collection to three times what
+the collection leaves (the stack's `factor`); the browser's compiler sets
+the factor to 1, so that the stack follows the live data, which on its
+own takes Pipeline with hit points from 1,006 to 624 MB at no measurable
+cost in time there (natively it costs about a tenth of the compile, and
+rdc keeps the default). The stack grows with the data alive at a stage's
+peak, so the rest of the work was to keep less alive at once:
+
+* the per-state clock bounds kept, while an alternative's family tables
+  were made, each unit's largest row totals once for every group and
+  direction (findall copies them), and each unit's table over the chosen
+  components dense, a float for each of up to 65,536 keys: 200 MB for
+  Pipeline's runners. A unit's table is now made once, as it is first
+  met, from its row totals, which are garbage at once, and kept sparse
+  (only its positive entries are ever read);
+* the module's bytes are a string: a list of 2.8 million byte codes is
+  67 MB of terms, the string 2.8 MB, and each unit's table bytes, each
+  function's code and each data segment are made compact as they are
+  made;
+* the cases' metadata is taken before the units are planned, and the IR
+  is not referred to after the tables unless an option reads it, so that
+  it is garbage while the module and the game's metadata are made;
+* choice points kept work alive: `nth0/3` with an unbound index searches,
+  and leaves one, and it ran for every outcome of every case as the
+  units were made and for every candidate merge; `retract/1` left one in
+  the cache's hit counter, in the loop over the clauses. A choice point
+  keeps the frames below it, and with them all that a loop made. Each
+  direction of an `r/6` model is also analyzed under `once/1`, its cases
+  equal to another direction's share one term (an `r/5` clause's cases
+  recur in all eight directions of the Moore world, which held eight
+  copies until they were merged), and only the merged IR's uniformization
+  bound is computed;
+* a legality test of a ground state calls the untabled copy of `cell/1`
+  directly: the game's keys tested a quarter of a million of Pipeline's
+  states, each a table of its own (78 MB);
+* the cache keeps its entries serialized.
+
+Native user CPU and peak resident memory (one machine, other work
+alongside), and the browser's compiler under Node; round 2 against now
+("warm": a second compile, everything from the cache; the next Pipeline
+is the Pipeline agent's model with neck and body segments, 248,905
+states, 2,573 cases):
+
+| Model | Native cold | Native warm | Browser |
+|---|---:|---:|---:|
+| Pipeline | 100.0 s, 803 MB -> 84.9 s, 454 MB | 26.6 s -> 13.8 s | 113.2 s, 1,165 MB -> 94.6 s, 527 MB |
+| Pipeline with hit points | 84.8 s, 782 MB -> 78.3 s, 503 MB | 17.5 s -> 11.6 s | 99.5 s, 1,486 MB -> 88.7 s, 624 MB |
+| the next Pipeline | 126.1 s, 1,045 MB -> 112.2 s, 995 MB | 31.0 s -> 17.7 s | out of stack (1 GB) at 2,092 MB -> 123.4 s, 845 MB |
+
+The next Pipeline would not compile in the browser before this round.
+Natively it still peaks near 1 GB: its stack reaches 776 MB in the clock
+bounds of the runner's 65,536 keys, and the cache holds 94 MB of the raw
+outcomes described below.
+
+An edit to `cell/1` used to miss every entry of the cache, since it
+changes every code; now each clause's raw outcomes, the merged groups
+whose units keep their bits and the game's keys survive it (see "How it
+compiles"). A rebuild of Pipeline from the cache after adding a fixture
+value (`fixture(moss).`, which shifts the codes of every fixture after it)
+takes 49.6 s natively (113.4 s before), after adding a state (`cell(moss).`)
+60.0 s, and in the browser's instance, from one compile to the next,
+58.5 s (108.0 s before; peak 810 MB against 1,270 MB). The body runs for
+912 of the 285,679 tuples; what is left is the work that reads the codes:
+unfolding's choices and matching (about 10 s), encoding the outcomes
+(5 s), re-merging the groups whose units changed (11 s, 22 s for the new
+state, which adds dispatch groups) and the clock bounds of every
+alternative whose groups changed (9 s).
+
+A cold compile of Pipeline now spends about 25 s analyzing, 29 s
+compressing and merging units (half the candidate pairs fail the cap, and
+each costs a merged table and its classes), 10 s on clock bounds and 10 s
+on the game's character keys (13.8 s warm). The game stage had made the
+representative states of every class of every alternative for each
+character, 35% of a warm compile; it makes those of the character's own
+alternatives, cached, and the test whether a key raises a rate is tabled.
 
 ## Food webs and mean field
 

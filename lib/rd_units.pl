@@ -57,8 +57,9 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     % type and the options: both are looked up in the compile cache,
     % lib/rd_cache.pl)
     nb_getval(rd_units_classes, Cls),
+    ct_layout(CT, Lay),
     findall(U, ( nth1(IU, Units1, U1), rd_progress(tables, IU, NU1),
-                 cached(compress(CT, Cls, U1), compress(U1, U), U) ), Units0),
+                 cached(compress(Lay, Cls, U1), compress(U1, U), U) ), Units0),
     length(Alts, NA),
     opt(Opts, max_merge, 256, MaxMerge),
     opt(Opts, merge, true, DoMerge),
@@ -72,7 +73,7 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     length(UniqGroups0, NUG),
     (   DoMerge == true
     ->  retractall(pair_memo(_, _)), retractall(size_memo(_, _, _)),
-        findall(G, ( nth1(IG, UniqGroups0, G0), rd_progress(units, IG, NUG), cached(merge(CT, Cls, MaxMerge, G0), merge_group(MaxMerge, G0, G), G) ), Groups),
+        findall(G, ( nth1(IG, UniqGroups0, G0), rd_progress(units, IG, NUG), cached(merge(Lay, Cls, MaxMerge, G0), merge_group(MaxMerge, G0, G), G) ), Groups),
         retractall(pair_memo(_, _)), retractall(size_memo(_, _, _))
     ;   Groups = UniqGroups0 ),
     length(Groups, NG),
@@ -87,19 +88,39 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     Stats = _{ dispatch: Mode, groups: NG, cases: NC, units: NU, max_units_per_group: MaxU,
                table_entries: Entries, analyser_bound: IRBound, group_bound: GB }.
 
+% What compressing and merging read of the cell type (the links of
+% relative outcomes, link_offsets/6): the tag width and each alternative's
+% field offsets and widths, not the values the fields hold, so that an edit
+% to cell/1 that keeps the layout keeps their cache entries.
+ct_layout(ct(W, TagW, Alts), lay(W, TagW, Ls)) :- maplist(alt_layout, Alts, Ls).
+alt_layout(alt(_, Fs, PW), PW-FLs) :- maplist(fld_layout, Fs, FLs).
+fld_layout(fld(_, Off, sub(ct(W, _, _))), s(Off, W)) :- !.
+fld_layout(fld(_, Off, joint(W, _)), j(Off, W)).
+
 % An outcome's side effects ride in its program as gain(Meter, N) and
 % move(Cursor) entries, which copying ignores and the code that fires
 % the outcome turns into counter and cursor-slot updates: one program per
 % distinct list of effects in the case.
 case_unit(case(Id,_,_,tests(MA,VA,MB,VB),KCs,Rows,Copies,_),
           u(t(MA,VA,MB,VB), Comps, Size, Rows1, Progs, [Id])) :-
-    maplist([kc(S,O,W,R,St), k(S,O,W,R,St,id)]>>true, KCs, Comps),
+    kcs_comps(KCs, Comps),
     comps_size(Comps, 1, Size),
     findall(G, ( member(_-Os, Rows), member(o(_,_,_,G), Os) ), Gs0),
     ( Gs0 == [] -> GainLists = [[]] ; sort(Gs0, GainLists) ),   % (a case may have no outcomes: a basis channel)
     findall(P, ( member(G, GainLists), append(Copies, G, P) ), Progs),
-    maplist({GainLists}/[K-Os, K-Os1]>>maplist({GainLists}/[o(R,C,D,G), o(R,C,D,I)]>>nth0(I, GainLists, G), Os, Os1),
-            Rows, Rows1).
+    rows_gain_index(Rows, GainLists, Rows1).
+
+% (plain predicates: nth0/3 with the index unbound searches, and the
+% choice point it left in every outcome kept every case's unit, and all
+% the garbage made beside it, alive until all were made)
+kcs_comps([], []).
+kcs_comps([kc(S,O,W,R,St)|Ks], [k(S,O,W,R,St,id)|Cs]) :- kcs_comps(Ks, Cs).
+rows_gain_index([], _, []).
+rows_gain_index([K-Os|Rs], GLs, [K-Os1|Rs1]) :- outs_gain_index(Os, GLs, Os1), rows_gain_index(Rs, GLs, Rs1).
+outs_gain_index([], _, []).
+outs_gain_index([o(R,C,D,G)|Os], GLs, [o(R,C,D,I)|Os1]) :- index_of(GLs, G, 0, I), outs_gain_index(Os, GLs, Os1).
+% the index of the first element of a list equal to X
+index_of([Y|Ys], X, I0, I) :- ( Y == X -> I = I0 ; I1 is I0 + 1, index_of(Ys, X, I1, I) ).
 
 dispatch_mode(0, _, none) :- !.
 dispatch_mode(TagW, _, ab) :- 1 << (2*TagW) =< 256, !.
@@ -386,7 +407,7 @@ dedupe_progs(Progs0, Progs, Map) :-
     prog_indices(Progs0, Progs, Map).
 
 prog_indices([], _, []).
-prog_indices([P|Ps], Progs, [I|Is]) :- nth0(I, Progs, P), prog_indices(Ps, Progs, Is).
+prog_indices([P|Ps], Progs, [I|Is]) :- index_of(Progs, P, 0, I), prog_indices(Ps, Progs, Is).
 
 %% ---------------------------------------------------------------------------
 %% Equivalence classes and relative outcomes

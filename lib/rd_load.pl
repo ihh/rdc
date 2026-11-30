@@ -848,18 +848,27 @@ rd_progress(Stage) :-
     ->  format(user_error, "%%rdc-progress ~w 0 0~n", [Stage]), flush_output(user_error), nb_setval(rd_progress_step, -1)
     ;   true ).
 % legal_state(+M, +S): some state cell/1 allows matches S (through
-% '$rd_legal'/1 when there is one; it binds nothing)
+% '$rd_legal'/1 when there is one; it binds nothing). A ground state is
+% tested by the untabled '$rd_cell'/1 directly: a table per ground state
+% is a table per state (the game's keys visit a quarter of a million of
+% Pipeline's, 78 MB of tables), and a test of a ground state is a check
+% rather than a search.
 legal_state(M, S) :-
-    (   current_predicate(M:'$rd_legal'/1) -> \+ \+ M:'$rd_legal'(S)
+    (   current_predicate(M:'$rd_legal'/1)
+    ->  ( ground(S) -> \+ \+ M:'$rd_cell'(S) ; \+ \+ M:'$rd_legal'(S) )
     ;   \+ \+ M:cell(S) ).
 
 % rd_stage(Label): with the environment variable RDC_STAGES set, the CPU
 % seconds since the previous mark and the global stack in use, on stderr
 rd_stage(Label) :-
     (   getenv('RDC_STAGES', _)
-    ->  statistics(cputime, T), ( nb_current(rd_stage_t, T0) -> true ; T0 = 0 ), nb_setval(rd_stage_t, T),
+    ->  ( getenv('RDC_STAGES', gc) -> garbage_collect ; true ),
+        statistics(cputime, T), ( nb_current(rd_stage_t, T0) -> true ; T0 = 0 ), nb_setval(rd_stage_t, T),
         statistics(globalused, G), D is T - T0, GM is G / 1048576,
-        format(user_error, "%%rdc-stage ~w ~3f s (global ~1f MB)~n", [Label, D, GM])
+        statistics(stack, St), StM is St / 1048576,
+        ( catch(statistics(table_space_used, TS), _, fail) -> TSM is TS / 1048576 ; TSM = 0 ),
+        get_time(Now), Wall is integer(Now),
+        format(user_error, "%%rdc-stage ~w ~3f s (global ~1f MB, stacks ~1f MB, tables ~1f MB, at ~w)~n", [Label, D, GM, StM, TSM, Wall])
     ;   true ).
 rd_progress(Stage, Done, Total) :-
     (   nb_current(rd_progress, true), Total > 0
