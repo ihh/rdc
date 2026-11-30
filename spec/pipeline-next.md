@@ -265,3 +265,73 @@ worked around in the model (lib/ was not changed):
 - **Legal states and memory.** At about 500,000 legal states (the runner
   and its fumble state each tied) the native compiler ran out of its 1 GB
   stack in a findall before the analysis; at 351,847 it fits (162 s).
+
+Met in the batch of 2026-11-30 (objects, buffs and combat; neck and body;
+terrain; day and night; wind), worked around in the model:
+
+- **5-bit slots still do not fit the browser.** With 25 objects in 5-bit
+  slots (638,355 states once the fumbling state was dropped) the native
+  compiler built Pipeline cold in 199 s (2.1 GB peak resident), and the
+  browser's compiler ran out of its 1 GB stack at about 80 s every time.
+  Live data after the analysis was 145 MB natively against 62 MB for the
+  312,762-state model, and the clock bounds' family tables of the runner
+  and the head had 32,768 keys where they had 16,384; the memo of unit
+  tables that `family_table/6` keeps across an alternative's families
+  grew by about 90 MB a family. The same build with a `garbage_collect`
+  before each alternative's refinement fitted in 1 GB natively, so part of
+  the overflow is garbage the stack limit counts. Back at 15 objects in
+  4-bit slots (247,261 states) the browser compiles Pipeline in 129 s,
+  1.37 GB resident.
+- **Sparse codes for structured objects.** `key(C)` with four colors made
+  a slot a tagged union whose codes ran to 105 for 26 objects, and the g
+  rule's table (two slots and an object) went over the case budget; the
+  objects are atoms now.
+- **The bite read the whole inventory.** A shield counted in any slot made
+  the head's blocking rule enumerate every inventory beside the head's
+  stored length and object (`compile_budget_exceeded`); the shield counts
+  in the last slot, which the pattern names (`me([_, Sh], ...)`).
+- **A fourth bit in the head's mouth** doubled the head's clock-bound
+  tables (16,384 to 32,768 keys) and helped push the cold compile over the
+  stack; the mouth keeps to 8 values.
+- **Diagonal bonds in every snake rule.** Letting segments bond in all 8
+  directions (for splices) took the browser's compiler to its 2 GB of
+  memory (`rd_units:link_offsets`); restricting the pulse and neck rules
+  to orthogonal bonds and the relink to diagonal ones brought it back
+  (134 s, 1.29 GB resident).
+- **A clocked head misses slow reactions.** A head acts only on its beats,
+  and its stall counting fires at the beat rate, so a reaction of the head
+  at 60 a second (dying when its in port points at a doomed cell) fired
+  about one beat in ten; it runs at ten times the beat rate.
+- **Terrain on the movers.** Every mover carrying its terrain (runner,
+  snake, gases, projectiles, puddles) gave 1,171,172 classes in the game's
+  per-state tables, past their budget of 2^20 (`state_table_over_budget`,
+  `lib/rd_keyed.pl`); the runner's tie and terrain as two fields, or as one
+  field nesting a term (`on(G)`), had sparse codes. With only the runner
+  (6 values: four terrains untied, loose, taut) and puddles carrying it,
+  445,519 states, the native compiler built Pipeline in 195 s (2.7 GB
+  resident; the analysis alone 158 s, live data 321 MB after it), and the
+  browser's compiler ran out of its 1 GB stack. A bite whose key held the
+  runner's terrain had 98,784 rows, and the uniformization bound
+  (`case_top_profile/2`) ran out of the native stack first.
+- **A rule body that only calls helpers is not unfolded on the neighbor.**
+  `entered(X, G, Y, G2) :- bare(X, G2), under(G, Y)` left the neighbor
+  whole in the step's key (`case_table_over_budget`); its clauses name the
+  neighbor's pattern.
+- **The browser's compiler at its limit.** After step 4 (248,923 states,
+  1.44 GB resident in the browser's compiler under Node) every version of
+  step 5 ran out of the 1 GB stack: with four wind directions and shoved
+  runners, without the strong runner's shove, without wind, and with one
+  wind direction and no shoving. Leaving out the fire arrows' projectile
+  kind (when fire quivers are not carried) made room for all of it
+  (165 s, 1.39 GB). Builds this close to the limit may fail on another
+  run; a larger stack in the browser's Prolog, or less garbage held across
+  the clock-bound tables, would give the next batch room.
+- **Ambient light is a constant.** `ambient_light/1` is one number that
+  the viewer applies at all times (`runtime/rd_game.mjs`); a day and night
+  cycle wants an ambient level that follows a time function (a
+  `time_basis/3` name, say). Pipeline approximates it with sky windows,
+  fixtures that turn with the square wave and emit light by day.
+- **Coupled fields and the compile budget.** With the runner's terrain
+  field constrained by its tie (`footed/2`: tied runners on earth only),
+  the step rules went past the compile budget (`compile_budget_exceeded`);
+  with one field holding both they compiled.

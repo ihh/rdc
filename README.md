@@ -2036,6 +2036,76 @@ bunches (stalls) at taut rope or a sheave. Ports let go (become null) of
 floor, a snake's segment, fixtures, untied runners and units that do not
 point back; listing every kind of cell instead made some 500 cases.
 
+The objects were revised (spec/pipeline-queue.md, "Objects, buffs and
+combat (built)"). The full list is 25 objects in 5-bit slots; with them
+Pipeline had 638,355 states, which the native compiler built in 199 s and
+the browser's compiler could not (it ran out of its 1 GB stack), so 15 are
+carried in 4-bit slots: the red key, potions of strength, fire
+resistance, healing and an unknown potion, food, the pick-axe (which turns
+pipes now; the wrench is gone), sword, shield, full and empty buckets, a
+match, a bow, a quiver and a coil. The other ten (three more key colors,
+stick, torch, flask of oil, fire quiver, bomb, two scrolls) keep their
+rules behind `full_objects/0`. A runner has one buff at a time, so a
+potion's side effect replaces its main effect (strength is berserker rage
+half the time; fire resistance is speed or rage a third of the time each;
+healing cures poison two times in three; the unknown potion is
+invisibility or poison). Speed is a buff that halves the clock's delay;
+a poisoned, burning or berserk runner cannot enter a pipe. Fights resolve
+as P(hit) = 1/(1 + exp(-(A - D))) over helper sums of attack and defense
+bonuses (weapon in the first slot, shield worn in the last, buffs; class
+and level are not fields yet, so every runner counts as a thief of level
+1): a runner cutting a snake, a lone head cutting with its mouth's weapon,
+and a snake's bite. A weapon may break at a blow. A failed use spends the
+beat with `reset_clock(home)` instead of a fumbling state. g facing a unit
+inside a rope picks it up: the runner steps into its cell, the rope behind
+holds the runner, the rope ahead lets go, and a loose unit becomes a coil.
+With these, Pipeline has 247,261 states in 22 bits, 2,492 cases and
+1,611,064 table bytes, compiled cold in 124 s natively and 129 s in the
+browser's compiler under Node.
+
+Snake segments are neck or body (`sn/6`). The head lays neck, which decays
+to body from its tail end (0.25 a beat) and as tail-proximity pulses pass,
+so a moving snake keeps a short, renewed neck, drawn brighter. Cutting a
+neck segment leaves a doomed cell whose doom runs to the head as well as
+the tail, and a head that runs into a neck dies. A head that runs into a
+body segment splices, after the nematode game: in one pair reaction the
+head moves into the segment's cell and takes its in port (joining the
+body's tail side), and the cell it leaves becomes a neck segment pointing
+diagonally at the body's head-side partner, which a second reaction
+relinks. Segments may bond diagonally for this. Splicing into another
+snake swaps the snakes' tails; crossing one's own body leaves a stable
+loop. Where the partner lies straight ahead the join, and a push that
+would keep the bonds, are both impossible, and the snake crashes.
+
+Ground has a terrain: bare earth (`floor`) or `ground(T)`, paved, grass or
+mud. Puddles carry the terrain under them (`puddle(T)`): on earth a puddle
+soaks in and leaves mud, on grass it is mostly absorbed, on paving it
+stays, and mud dries to grass or earth. The runner swaps places with the
+ground it steps onto, so terrain it crosses shifts a cell back along its
+path, and a step into grass or mud goes only 0.85 or 0.5 of the beats.
+Making the runner carry its terrain took Pipeline to 445,519 states,
+which the browser's compiler could not build; the snake, gases,
+projectiles and flames keep to bare earth (spec/pipeline-queue.md,
+"Terrain underfoot (built, with deviations)").
+
+Days last 120 s: two time bases, a square wave (`night`) and a sinusoid
+peaking at noon (`sun`), drive what changes with the time of day. The
+viewer's ambient light is a constant, so daylight comes through sky
+windows, fixtures in the rock that turn to day at dawn and to night at
+dusk and light the cells around them by day. Trees and bushes spread onto
+fertile ground (not paving) faster by day than by night, mud grows bushes,
+and a blade cuts a tree into a stick and a bush into a pushable herb.
+
+Wind is a gas with a heading, `gas(wind(D), _)`, puffed by fans and drifting
+downwind; now and then it gives what is downwind an impulse: pushable
+objects move, a loose rope unit goes taut, and an untied runner is shoved.
+Runners are pushable: an impulse from wind, a moving object or a strong
+runner turns a runner into a rider out of the pipes, `pp(shove, Inv, HP,
+D)`, which goes a cell and lands on foot. With these, Pipeline has 257,091
+states in 22 bits, 2,956 cases and 2,060,608 table bytes; the browser's
+compiler builds it in 165 s at 1.39 GB resident, close to its limit (fire
+arrows exist only when fire quivers are carried, which made the room).
+
 With gases Pipeline has 12,798 states, 2,095 cases and 1,055,088 table
 bytes (363 s); with hit points and buffs 272,174 states in 23 bits, 2,199
 cases and 3,015,320 table bytes (578 s), then 249,070 in 22 bits (2,138

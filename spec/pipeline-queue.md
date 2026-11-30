@@ -35,6 +35,50 @@ once the batch is merged.
   behaviors (turning, splicing, pushing, entering pipes) wherever those are
   available.
 
+### Neck and body (built)
+
+Built in step 2 of the batch of 2026-11-30. What was chosen:
+
+- `sn/6`: a last field, neck or body. The head lays neck; a new tail (from
+  a contraction, or a lone head's first step) is body. A neck segment
+  whose in partner is body, or that is a tail, turns into body at 0.25 a
+  beat (1.5 a second); a pulse that passes into a neck segment, or is taken
+  up by one, turns it into body and is used up one time in ten (half the
+  time made a snake of 4 or 5 cells short too seldom). A moving snake keeps
+  a neck of about 3 segments. The neck is drawn a little brighter and
+  glows a little more.
+- **Cutting the neck** leaves a doomed cell instead of floor; the doom runs
+  to the tail as before and toward the head too (a segment whose in port
+  points at a doomed cell is doomed, a head whose in port does dies).
+- **Crashing into a neck kills.** A lone head, or one veering off a castle
+  wall, dies against any segment, as before.
+- **Splicing, the one-pair form.** The pair is the head (cell h, moving D)
+  and the body segment X ahead (in port Xi toward A, out port Xo toward
+  B). The head moves into X's cell with X's in port, which joins it to A
+  (A already points at that cell). The cell h becomes a neck segment with
+  the head's old in port (so the old neck still points at it) and an out
+  port at B. Only h and X are written, so B's in port, still at X's cell,
+  is relinked by a second reaction between the new neck segment and B
+  (the neck points at B and B does not point back), at 3,000 a second, so
+  that it outruns a tail's beat. B is diagonal to h exactly when Xo is at
+  right angles to D, so segments may bond diagonally (both ports of a
+  segment take all 8 directions; a head's in port stays orthogonal).
+  Splicing into another snake exchanges the two snakes' tails; a snake
+  crossing its own body closes the stretch from B to its old neck into a
+  loop with no head and no tail, which stays.
+- **Not adjacent: push or crash.** When Xo lies along D, B is two cells
+  from h, in the very cell X would be pushed into, so the push cannot keep
+  X's bonds either, and the snake crashes and dies; so does a head
+  running into a tail (no in port to take) or into a segment whose in port
+  is diagonal. Pushing a segment with diagonal bonds (which only splices
+  make) is left out.
+- To keep the tables affordable, pulses pass and necks decay only along
+  orthogonal bonds, and the relink runs only along diagonal ones. With
+  diagonal bonds in every snake rule the browser's compiler ran out of
+  memory.
+- 248,905 states in 22 bits, 2,573 cases, 1,765,568 table bytes; 129 s cold natively; the
+  browser's compiler builds it in 134 s (1.29 GB resident).
+
 ## Terrain underfoot
 
 - Four terrain states: earth, paved, grass, mud. Floor cells carry one,
@@ -49,6 +93,40 @@ once the batch is merged.
   is just absorbed. Mud becomes grass or other plants at a slow rate, and
   bare earth at about the same rate.
 - Cost: four terrain values multiply every outdoor mover's states by 4.
+
+### Terrain underfoot (built, with deviations)
+
+Built in step 3 of the batch of 2026-11-30:
+
+- Four terrains: earth (bare floor, `floor` as before), paved, grass and
+  mud (`ground(T)`, the 16th top-level kind).
+- **Who carries it.** Puddles carry the terrain under them, `puddle(T)`.
+  The runner does not: it swaps places with the ground it steps onto, as
+  with floor, so terrain it crosses shifts a cell back along its path.
+  Carrying it was built first (the runner's tie and terrain folded into one
+  field of 6 values, and the snake, gases and projectiles carrying it too):
+  1.17 million states at first, then 445,519 with only the runner and
+  puddles carrying it, which the native compiler built in 195 s and the
+  browser's compiler did not (it ran out of its 1 GB stack). The fields on
+  the snake, gases and projectiles are there but always earth: these keep
+  to bare earth (the snake stalls at other ground, gas does not spread onto
+  it, an arrow waits before it and falls). Flames turn at it, thrown
+  objects land before it, pushed objects stop at it, fragments do not
+  wander onto it, and rope laid over it leaves earth.
+- **Speed**: a step into grass goes 0.85 of the beats it is tried, into mud
+  half; a beat that does not go is spent all the same (`reset_clock/1`).
+- **Water**: a puddle on earth leaves mud at 0.2 a second; on grass it
+  leaves mud at 0.05 and is absorbed at 0.15; on mud it is absorbed at
+  0.1; on paving it stays. Mud dries to grass or to earth at 0.01 a second
+  each (plants other than grass come with step 4). Near a drain the earth
+  turns to mud and holds a puddle about a third of the time.
+- **Combat**: the terrain bonuses (mud -1 attack and defense, paved +1
+  defense) are in the helper sums, `footing/3`, but since the runner does
+  not know the ground under it its fights count earth.
+- The level has paving at the head of the hall and grass and mud by its
+  puddle.
+- 248,911 states in 22 bits, 2,702 cases, 1,831,552 table bytes; 136 s cold natively; the
+  browser's compiler builds it in 142 s (1.28 GB resident).
 
 ## Day and night
 
@@ -67,6 +145,34 @@ once the batch is merged.
   such as herbs (which can be pushed; later, crafting procedures for
   potions will use them).
 
+### Day and night, trees and plants (built, with deviations)
+
+Built in step 4 of the batch of 2026-11-30:
+
+- Two time bases on a day of 120 s (`day_length/1`): `night`, a square
+  wave (piecewise linear with short ramps at dusk and dawn, so it is
+  exact), and `sun`, a sinusoid peaking at noon and crossing its mean at
+  dusk and dawn. The clock starts at noon.
+- **Lighting**: the viewer's ambient level is a constant, so daylight
+  comes through sky windows, `fixed(sky(day))` and `fixed(sky(night))`,
+  fixtures whose site reactions follow the square wave and which give a
+  broad warm light by day. One sits in the rock above the hall. An
+  ambient level that follows a time function is a viewer and compiler
+  item ("Compiler notes").
+- **Plants**: trees and bushes (fixtures) spread onto fertile neighbors
+  (earth, grass, mud; not paving) at rates that follow the sun: per bond,
+  0.002 by night to 0.01 at noon for a tree, 0.004 to 0.02 for a bush (53
+  spreads by day against 7 by night in the test). Mud grows into a bush
+  at 0.003 a second. Plants and herbs burn.
+- **Cutting**: a blade (pick-axe or sword) cuts a tree into a stick (an
+  object, picked up with g) and a bush into a herb, a pushable fixture of
+  mass 1. The stick takes the shield's place among the 15 carried objects
+  (the shield's rules stay, behind `full_objects/0`).
+- The level has a tree at the head of the hall, a bush in the chamber and
+  a sky window above the hall; the vault's shield is a stick.
+- 248,923 states in 22 bits, 2,750 cases, 2,048,064 table bytes; 148 s cold natively; the
+  browser's compiler builds it in 155 s (1.44 GB resident).
+
 ## Wind, and more pushables
 
 - Wind: a directed, non-lethal gas (in the gas framework, with a heading)
@@ -78,6 +184,54 @@ once the batch is merged.
 - Rope units are pushable, and an impulse a rope unit takes travels along
   the rope like a taut pulse. (The rope batch, Pipeline B, was briefed
   before this; this is a follow-up on its rope.)
+
+### Wind, and more pushables (built, with deviations)
+
+Built in step 5 of the batch of 2026-11-30:
+
+- **Wind** is a gas with a heading, `gas(wind(D), _)` (4 kinds): it is born,
+  dies and spreads as gases do and drifts toward D at 12 a second per bond,
+  so a fan, `fixed(vent(wind(D)))`, sends a stream downwind. It is neither
+  poisonous nor flammable. At 0.5 a second per bond it gives what is
+  downwind an impulse toward D: pushable objects through the existing
+  impulse rules, runners (below) and rope.
+- **Runners are pushable** (snakes are not). An untied runner that takes an
+  impulse (wind, a moving pushable object with chance passes/3 for a
+  runner's mass of 3, or a strong runner walking into it) is shoved: it
+  becomes a rider out of the pipes, `pp(shove, Inv, HP, D)`, goes a cell
+  toward D on the pipe clock and lands there (or in place when stopped,
+  passing the impulse to a pushable object; spikes and fire kill it). As
+  a rider it keeps its inventory and hit points and loses its buff. The
+  rope rules that pull a runner (haul) were left as they were.
+- **Rope**: wind makes a loose rope unit taut, a tension that travels along
+  the rope as tensions do. A unit is not moved by an impulse: moving it
+  needs the cell beyond, outside the pair, and a taut pulse is what the
+  rope already carries.
+- No fan was placed in the level: a gust that shoves the runner breaks the
+  scripted route test.
+- Fire arrows now exist only when fire quivers are carried
+  (`object(firequiver)`): their projectile kind doubled the rays' cases,
+  and without that the browser's compiler did not fit this step (every
+  version of it ran out of the 1 GB stack, even with one wind direction
+  and no shoving).
+- 257,091 states in 22 bits, 2,956 cases, 2,060,608 table bytes; the
+  browser's compiler builds it in 165 s (1.39 GB resident), close to its
+  limit.
+
+### Combat between characters (queued, not built)
+
+Requested during step 5: a damaging attack on an unbuffed victim makes it
+berserk with chance 0.8 and, independently, turns it to face the attacker
+with chance 0.8; attacks go the way the attacker faces, and the victim's
+defense is -1 when it faces 90 degrees off and -2 with its back turned; an
+uncontrolled character (`idle(G)` in its rates) attacks a neighbor it
+faces now and then, more often when berserk. Not built: the browser's
+compiler is at its limit (see above), the snake's bite with the victim's
+facing in its key would have about 86,000 rows (a bite keyed on the
+runner's terrain, 98,784 rows, already ran the native compiler out of
+stack), and a runner attacking a runner keys on both runners' weapons,
+shield, hit points, buffs and facing (about half a million rows). Runners
+fight only snakes so far.
 
 ## Objects, revised
 
@@ -116,3 +270,64 @@ objects in 4-bit slots; this is the target, in 5-bit slots).
   unknown (4); food (1); pick-axe, sword, stick, torch, shield (5); full and empty
   bucket (2); match, flask of oil (2); bow, quiver, fire quiver (3); bomb
   (1); magic scrolls, 2 kinds (2).
+
+### Objects, buffs and combat (built)
+
+Built in Pipeline step 1 of the batch of 2026-11-30, with these
+deviations:
+
+- **15 objects carried, not 25.** With all 25 in 5-bit slots Pipeline had
+  638,355 states; the native compiler built it in 199 s, but the
+  browser's compiler ran out of its 1 GB stack in every attempt. The
+  build carries 15 (`core_object/1`, 4-bit slots): the red key; the four
+  potions; food; the pick-axe, sword and shield; both buckets; the match;
+  bow and quiver; the coil. The other ten (keys of three more colors,
+  stick, torch, flask of oil, fire quiver, bomb, two scrolls) are defined
+  with their rules and looks (`extra_object/1`, enabled by
+  `full_objects/0`), and tests for them run when they are in. Doors of
+  all four colors exist.
+- **Objects are atoms** (`red_key`, `gold_scroll`): `key(C)` made each slot
+  a tagged union with sparse codes (105 values for 26 objects).
+- **The wrench is gone**: the pick-axe turns pipes (kept, 2 failures in
+  10) and still breaks walls (used up). The level's wrench is a second
+  pick-axe.
+- **One buff at a time**, so a potion's side effect replaces its main
+  effect: strength is berserker rage half the time; fire resistance is
+  fire resistance, speed or berserker rage, a third each; healing restores
+  every hit point and cures poison two times in three; the unknown potion
+  is invisibility or poison, half and half (sedation dropped, as the user
+  asked). A berserker pushes as if strong (its rage does not wear off by
+  pushing). Food is +1 half the time, +2 a quarter, nothing a quarter.
+- **Speed** is a buff (8 buffs in 3 bits: none, strength, fire resistance,
+  berserker, invisibility, speed, poisoned, burning): a fast runner's clock
+  has half the mean delay. A poisoned, burning or berserk runner cannot
+  enter a pipe (it turns to face it); any other buff is lost on the way in.
+- **Combat**: P(hit) = 1 / (1 + exp(-(A - D))), with attack/3 and
+  defense/3 as helper sums. Class and level are not fields: every runner is
+  a thief of level 1 (`class_level/2`), so they add 0. The weapon in the
+  first slot adds to attack (pick-axe +2, sword +3, stick +1); a shield
+  counts only when worn in the last slot (+1 defense): a shield in any slot
+  made the bite's analysis enumerate every inventory beside the head's
+  fields, past the compile budget. Buffs (attack, defense): strength +1, +1;
+  fire resistance -1, +2; berserker +2, -1; invisibility +3, +2; speed +2,
+  +3; poisoned -2, -1; burning -1, -2. Terrain arrives with step 3. The
+  fights: a runner cutting a snake segment (snake defense 0), a lone head
+  cutting with the weapon in its mouth, and a snake biting a runner (snake
+  attack 0, tried every beat by a long snake and 0.3 of the beats by a
+  short one, which keeps the old rates against a runner with no bonuses).
+  A weapon breaks at a blow with chance 0.25 (stick), 0.05 (pick-axe) or
+  0.01 (sword).
+- **No fumbling state.** A kept object that fails, and a missed blow,
+  leave the runner as it was with `reset_clock(home)`, which spends the
+  beat; `fumble/4` had about 170,000 states with 5-bit slots.
+- **The snake's mouth** holds at most 8 values (the keys carried, pick-axe,
+  sword, buckets, match): a fourth bit doubled the head's clock-bound
+  tables.
+- **Rope subtlety** as asked: g facing a line unit of a rope steps the
+  runner into its cell, unties it from its own rope, the unit behind holds
+  it (tied with the unit's tension; untied if there was none) and the unit
+  ahead lets go; a loose unit becomes a coil in the first empty slot (none
+  with no empty slot).
+- **New objects in the level**: a sword at the head of the hall and a
+  shield in the vault.
+
