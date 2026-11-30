@@ -255,7 +255,9 @@ classify_recs([R|Rs], AllIn, BodyVars, OutVars, Keys, Pass) :-
     classify_recs(Rs, AllIn, BodyVars, OutVars, K1, P1).
 
 is_set_of_vars(Hs) :- maplist(var, Hs), term_variables(Hs, Vs), length(Hs, N), length(Vs, N).
-occurrences(V, L, N) :- aggregate_all(count, (member(X, L), X == V), N).
+occurrences(V, L, N) :- occurrences(L, V, 0, N).
+occurrences([], _, N, N).
+occurrences([X|Xs], V, N0, N) :- ( X == V -> N1 is N0 + 1 ; N1 = N0 ), occurrences(Xs, V, N1, N).
 member_eq(X, [Y|T]) :- ( X == Y -> true ; member_eq(X, T) ).
 
 %% ---------------------------------------------------------------------------

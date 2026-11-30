@@ -1,6 +1,7 @@
 :- module(rd_keyed, [ keyed_table/5,      % +Model, +CT, +Clauses, :Eval, -Json
                       keyed_value/3,      % +Json, +Code, -Value (fails for none)
-                      keyed_states/4      % +Model, +CT, +Clauses, -States (one legal state per class)
+                      keyed_states/4,     % +Model, +CT, +Clauses, -States (one legal state per class)
+                      keyed_states/5      % +Model, +CT, +Clauses, +Kind, -States (of the alternatives with functor Kind)
                     ]).
 
 /** <module> Per-state tables keyed by class.
@@ -73,11 +74,16 @@ keyed_classes(CT, Cls, CAs) :-
     reverse(CAs0, CAs),
     ( N =< 1 << 20 -> true ; rd_error(state_table_over_budget, N) ).
 
-% One legal state of each class
-keyed_states(Model, CT, Cls, States) :-
-    CT = ct(_, TagW, _), TM is (1 << TagW) - 1,
+% One legal state of each class; with Kind (F/A), of the alternatives
+% whose skeleton has functor F/A only (a character's states: the classes
+% of the other alternatives cost as much again for each character)
+keyed_states(Model, CT, Cls, States) :- keyed_states(Model, CT, Cls, _, States).
+keyed_states(Model, CT, Cls, Kind, States) :-
+    CT = ct(_, TagW, Alts), TM is (1 << TagW) - 1,
     keyed_classes(CT, Cls, CAs), model_module(Model, M),
-    findall(S, ( member(ca(AI, Comps, _, Size), CAs), S1 is Size - 1,
+    findall(S, ( member(ca(AI, Comps, _, Size), CAs),
+                 ( var(Kind) -> true ; nth0(AI, Alts, alt(Sk, _, _)), ( var(Sk) -> true ; Kind = KF/KA, functor(Sk, KF, KA) ) ),
+                 S1 is Size - 1,
                  findall(O-W, member(k(_, O, W, _, _), Comps), OWs),
                  foldl([O-W, K0, K1]>>(K1 is K0 \/ (((1 << W) - 1) << O)), OWs, TM, Known),
                  between(0, S1, Key), rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
