@@ -511,14 +511,19 @@ encode_field(PVs, Off, TagW, Dst, fld(Hs, FOff, FT), B0-C0, B-C) :-
 consistent_copies([], _, [], []) :- !.
 consistent_copies([First|Rest], PassRecs, Copies, Bad) :-
     maplist(copy_key, First, FirstKey),
-    findall(K, ( member(Other, Rest),
-                 maplist(copy_key, Other, OtherKey),
+    % (each distinct list once: the outcomes of a case mostly copy alike)
+    copy_keys(Rest, Keys0), sort(Keys0, Keys),
+    findall(K, ( member(OtherKey, Keys),
                  OtherKey \== FirstKey,
                  ( member(C, FirstKey) ; member(C, OtherKey) ), arg(1, C, K) ), Bad1),
     findall(K, ( member(cp(K,_,_,DstCT), First), nth0(K, PassRecs, whole(_,_,_,SrcCT)),
                  \+ SrcCT =@= DstCT ), Bad2),
     append(Bad1, Bad2, Bad0), sort(Bad0, Bad),
     findall(Cp, ( member(C0, First), located_copy(C0, PassRecs, Cp) ), Copies).
+copy_keys([], []).
+copy_keys([Cs|Css], [Ks|Kss]) :- copy_key_list(Cs, Ks), copy_keys(Css, Kss).
+copy_key_list([], []).
+copy_key_list([C|Cs], [K|Ks]) :- copy_key(C, K), copy_key_list(Cs, Ks).
 copy_key(cp(K, D, O, _), cp(K, D, O)).
 copy_key(mp(K, D, O, _, Map), mp(K, D, O, Map)).
 located_copy(cp(K, Dst, DOff, _), PassRecs, cp(Src, SOff, W, Dst, DOff)) :-

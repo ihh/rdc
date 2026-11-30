@@ -3890,8 +3890,10 @@ class_dirb(_, none).
 choose_ranges([], Acc, Acc).
 choose_ranges([R|Rs], Acc, Out) :-
     rd_dir:coalesce_ranges([R|Acc], Cs),
-    foldl([k(_,_,_,X,_),P0,P1]>>(P1 is P0*X), Cs, 1, Size),
+    comps_radix_product(Cs, 1, Size),
     ( Size =< 65536 -> choose_ranges(Rs, [R|Acc], Out) ; choose_ranges(Rs, Acc, Out) ).
+comps_radix_product([], P, P).
+comps_radix_product([k(_,_,_,X,_)|Cs], P0, P) :- P1 is P0 * X, comps_radix_product(Cs, P1, P).
 
 % A unit's contribution as a function of the chosen bits: its A components
 % fully inside the chosen ranges are looked up, the others maximized over;

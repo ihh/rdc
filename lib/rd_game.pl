@@ -333,6 +333,7 @@ clause_run(M, H-B, T, HA, REs) :-
 % (1 - G), "while it is not pressed", does not act in that reaction (snake's
 % forward step slows while a side arrow is held). A rate that does not
 % evaluate this way (time, a basis) counts as raised.
+:- table key_raises/2.
 key_raises(Rt, KN) :-
     findall(I, ( sub_term(X, Rt), ( X == '$idle' -> I = '$idle' ; compound(X), X = '$key'(I), I \== KN ) ), Is0),
     sort(Is0, Is), length(Is, NI),
