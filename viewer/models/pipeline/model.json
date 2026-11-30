@@ -14,7 +14,7 @@
     23884.719999999998,
     17747.5,
     21000.0,
-    624.0,
+    564.0,
     5656.0
   ],
   "bond_styles": {
@@ -718,29 +718,29 @@
     },
     {
       "clause":"20.9.1.1.1",
-      "copies":8,
+      "copies":9,
       "demoted": [],
       "head":"r(me([_,_],H,B,F,Tie),ph(_,_,_,_,_),me([_,_],H,B,0,Tie),ph(_,_,_,_,_),R)",
       "id":49,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":625,
       "max_row":1,
-      "nonempty_rows":15,
-      "table_size":20
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"20.10.1.1.1",
-      "copies":7,
+      "copies":8,
       "demoted": [],
       "head":"r(me([_,_],H,B,F,Tie),pj(_,_,_,_,earth),me([_,_],H,B,0,Tie),pj(_,_,_,_,earth),R)",
       "id":50,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":625,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"21.1.1.1.1",
@@ -1940,29 +1940,29 @@
     },
     {
       "clause":"40.11.1",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(fixed(imp(K,0)),ph(_,_,_,_,_),fixed(K),ph(_,_,_,_,_),30)",
       "id":143,
-      "key_components":2,
-      "key_fields": ["K", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["K" ],
       "line":869,
       "max_row":1,
-      "nonempty_rows":25,
-      "table_size":25
+      "nonempty_rows":5,
+      "table_size":5
     },
     {
       "clause":"40.12.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(fixed(imp(K,0)),pj(_,_,_,_,earth),fixed(K),pj(_,_,_,_,earth),30)",
       "id":144,
-      "key_components":2,
-      "key_fields": ["K", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["K" ],
       "line":869,
       "max_row":1,
-      "nonempty_rows":20,
-      "table_size":20
+      "nonempty_rows":5,
+      "table_size":5
     },
     {
       "clause":"41.1.1",
@@ -2343,29 +2343,29 @@
     },
     {
       "clause":"46.9.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(fly(O,0,_),ph(_,_,_,_,_),fixed(obj(O)),ph(_,_,_,_,_),30)",
       "id":174,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":906,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"46.10.1",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(fly(O,0,_),pj(_,_,_,_,earth),fixed(obj(O)),pj(_,_,_,_,earth),30)",
       "id":175,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":906,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"47.1",
@@ -2629,29 +2629,29 @@
     },
     {
       "clause":"52.9.1.5.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(S,[_,_],H,0),ph(_,_,_,_,_),pp(S,[_,_],H,4),ph(_,_,_,_,_),R)",
       "id":196,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":934,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":30
+      "nonempty_rows":2,
+      "table_size":6
     },
     {
       "clause":"52.10.1.5.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(S,[_,_],H,0),pj(_,_,_,_,earth),pp(S,[_,_],H,4),pj(_,_,_,_,earth),R)",
       "id":197,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":934,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":24
+      "nonempty_rows":2,
+      "table_size":6
     },
     {
       "clause":"53.1.1.5.1",
@@ -2902,29 +2902,29 @@
     },
     {
       "clause":"58.9.1.5.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(S,entered,Z,O,0),ph(_,_,_,_,_),ph(S,entered,Z,O,4),ph(_,_,_,_,_),R)",
       "id":217,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":940,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":25
+      "nonempty_rows":2,
+      "table_size":5
     },
     {
       "clause":"58.10.1.5.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(S,entered,Z,O,0),pj(_,_,_,_,earth),ph(S,entered,Z,O,4),pj(_,_,_,_,earth),R)",
       "id":218,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":940,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":20
+      "nonempty_rows":2,
+      "table_size":5
     },
     {
       "clause":"59.1.1.5.1",
@@ -3136,29 +3136,29 @@
     },
     {
       "clause":"61.14.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(j,[_,_],H,D),ph(_,_,_,_,_),pp(jl,[_,_],H,D),ph(_,_,_,_,_),R)",
       "id":235,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":950,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"61.15.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(j,[_,_],H,D),pj(_,_,_,_,earth),pp(jl,[_,_],H,D),pj(_,_,_,_,earth),R)",
       "id":236,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":950,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"62.1.1.1.1",
@@ -3344,29 +3344,29 @@
     },
     {
       "clause":"63.14.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(jl,[_,_],H,D),ph(_,_,_,_,_),pp(jb,[_,_],H,D),ph(_,_,_,_,_),R)",
       "id":251,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":952,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"63.15.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(jl,[_,_],H,D),pj(_,_,_,_,earth),pp(jb,[_,_],H,D),pj(_,_,_,_,earth),R)",
       "id":252,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":952,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"64.1.1.1",
@@ -3552,29 +3552,29 @@
     },
     {
       "clause":"65.14.1.5.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(jb,[_,_],H,0),ph(_,_,_,_,_),pp(jb,[_,_],H,4),ph(_,_,_,_,_),R)",
       "id":267,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":954,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"65.15.1.5.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(jb,[_,_],H,0),pj(_,_,_,_,earth),pp(jb,[_,_],H,4),pj(_,_,_,_,earth),R)",
       "id":268,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":954,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"66.1.1.1.1",
@@ -3760,29 +3760,29 @@
     },
     {
       "clause":"67.14.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,entered,Z,O,D),ph(_,_,_,_,_),ph(j,left_tried,Z,O,D),ph(_,_,_,_,_),R)",
       "id":283,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":956,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":100
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"67.15.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,entered,Z,O,D),pj(_,_,_,_,earth),ph(j,left_tried,Z,O,D),pj(_,_,_,_,earth),R)",
       "id":284,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":956,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":80
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"68.1.1.1.1",
@@ -3968,29 +3968,29 @@
     },
     {
       "clause":"69.14.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,left_tried,Z,O,D),ph(_,_,_,_,_),ph(j,both_tried,Z,O,D),ph(_,_,_,_,_),R)",
       "id":299,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":958,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":100
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"69.15.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,left_tried,Z,O,D),pj(_,_,_,_,earth),ph(j,both_tried,Z,O,D),pj(_,_,_,_,earth),R)",
       "id":300,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":958,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":80
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"70.1.1.1",
@@ -4176,29 +4176,29 @@
     },
     {
       "clause":"71.14.1.5.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,both_tried,Z,O,0),ph(_,_,_,_,_),ph(j,both_tried,Z,O,4),ph(_,_,_,_,_),R)",
       "id":315,
-      "key_components":2,
-      "key_fields": ["a@4(joint)", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["a@4(joint)" ],
       "line":960,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":25
+      "nonempty_rows":1,
+      "table_size":5
     },
     {
       "clause":"71.15.1.5.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,both_tried,Z,O,0),pj(_,_,_,_,earth),ph(j,both_tried,Z,O,4),pj(_,_,_,_,earth),R)",
       "id":316,
-      "key_components":2,
-      "key_fields": ["a@4(joint)", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["a@4(joint)" ],
       "line":960,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":5
     },
     {
       "clause":"72.1.1",
@@ -4371,29 +4371,29 @@
     },
     {
       "clause":"78.7.1.1.1",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(m(0),ph(_,_,_,_,_),m(L),ph(_,_,_,_,_),R)",
       "id":330,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":980,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"78.8.1.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(m(0),pj(_,_,_,_,earth),m(L),pj(_,_,_,_,earth),R)",
       "id":331,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":980,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"78.9.1.1.1",
@@ -5164,29 +5164,29 @@
     },
     {
       "clause":"92.10.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(hd(I,veer(V),S,O,Wh,earth),ph(_,_,_,_,_),hd(I,stall,S,O,Wh,earth),ph(_,_,_,_,_),R)",
       "id":391,
-      "key_components":3,
-      "key_fields": ["I", "V", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["I", "V" ],
       "line":1144,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":40
+      "nonempty_rows":2,
+      "table_size":8
     },
     {
       "clause":"92.11.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(hd(I,veer(V),S,O,Wh,earth),pj(_,_,_,_,earth),hd(I,stall,S,O,Wh,earth),pj(_,_,_,_,earth),R)",
       "id":392,
-      "key_components":3,
-      "key_fields": ["I", "V", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["I", "V" ],
       "line":1144,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":32
+      "nonempty_rows":2,
+      "table_size":8
     },
     {
       "clause":"92.12.1.1.1",
@@ -5320,29 +5320,29 @@
     },
     {
       "clause":"94.9.1.1.5",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(hd(4,go,S,O,Wh,earth),ph(_,_,_,_,_),hd(4,stall,S,O,Wh,earth),ph(_,_,_,_,_),R)",
       "id":403,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1153,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"94.10.1.1.5",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(hd(4,go,S,O,Wh,earth),pj(_,_,_,_,earth),hd(4,stall,S,O,Wh,earth),pj(_,_,_,_,earth),R)",
       "id":404,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1153,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"94.11.1.1.5",
@@ -6308,29 +6308,29 @@
     },
     {
       "clause":"117.9.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(lh(F,go,S,O,earth),ph(_,_,_,_,_),lh(0,go,S,O,earth),ph(_,_,_,_,_),R)",
       "id":479,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":1264,
       "max_row":1,
-      "nonempty_rows":15,
-      "table_size":20
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"117.10.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(lh(F,go,S,O,earth),pj(_,_,_,_,earth),lh(0,go,S,O,earth),pj(_,_,_,_,earth),R)",
       "id":480,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":1264,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"117.11.1.1.1",
@@ -7985,29 +7985,29 @@
     },
     {
       "clause":"166.13.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(shove,[_,_],H,0),ph(_,_,_,_,_),me([_,_],H,none,0,none),ph(_,_,_,_,_),R)",
       "id":608,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1594,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"166.14.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(shove,[_,_],H,0),pj(_,_,_,_,earth),me([_,_],H,none,0,none),pj(_,_,_,_,earth),R)",
       "id":609,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1594,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"167.1.1.1.1",
@@ -8310,16 +8310,16 @@
     },
     {
       "clause":"179.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,go,0,0,earth),pj(_,_,_,_,earth),pj(Kr,stall,0,0,earth),pj(_,_,_,_,earth),12)",
       "id":633,
-      "key_components":2,
-      "key_fields": ["Kr", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["Kr" ],
       "line":1682,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"180.1.1",
@@ -8401,16 +8401,16 @@
     },
     {
       "clause":"181.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,stall,A,0,earth),pj(_,_,_,_,earth),pj(Kr,seen,A,0,earth),pj(_,_,_,_,earth),60)",
       "id":640,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1684,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"182.1.4.1.1",
@@ -8492,16 +8492,16 @@
     },
     {
       "clause":"183.5.2.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,open,A,0,earth),pj(_,_,_,_,earth),pj(Kr,go,E,0,earth),pj(_,_,_,_,earth),60)",
       "id":647,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1686,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"184.1.1.1.1",
@@ -8583,16 +8583,16 @@
     },
     {
       "clause":"185.5.3.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,seen,A,0,earth),pj(_,_,_,_,earth),pj(Kr,go,E,0,earth),pj(_,_,_,_,earth),60)",
       "id":654,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1688,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"186.1.1.1.3",
@@ -8674,16 +8674,16 @@
     },
     {
       "clause":"187.5.1.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,go,0,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T2,earth),pj(_,_,_,_,earth),V)",
       "id":661,
-      "key_components":2,
-      "key_fields": ["T", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["T" ],
       "line":1690,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"189.1.1.1.1",
@@ -8765,16 +8765,16 @@
     },
     {
       "clause":"190.5.1.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,stall,A,T,earth),pj(_,_,_,_,earth),pj(bres,seen,A,T,earth),pj(_,_,_,_,earth),S)",
       "id":668,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1693,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"191.1.4.1.3",
@@ -8856,16 +8856,16 @@
     },
     {
       "clause":"192.5.2.1.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,open,A,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T2,earth),pj(_,_,_,_,earth),S)",
       "id":675,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1695,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"193.1.1.1.3",
@@ -8947,16 +8947,16 @@
     },
     {
       "clause":"194.5.3.1.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,seen,A,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T,earth),pj(_,_,_,_,earth),S)",
       "id":682,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1697,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"195.1",
@@ -9974,16 +9974,16 @@
     },
     {
       "clause":"179.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,go,1,0,earth),pj(_,_,_,_,earth),pj(Kr,stall,1,0,earth),pj(_,_,_,_,earth),12)",
       "id":761,
-      "key_components":2,
-      "key_fields": ["Kr", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["Kr" ],
       "line":1682,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"186.1.1.2.3",
@@ -10065,16 +10065,16 @@
     },
     {
       "clause":"188.5.1.2.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,go,1,T,earth),pj(_,_,_,_,earth),pj(bres,stall,1,T,earth),pj(_,_,_,_,earth),V)",
       "id":768,
-      "key_components":2,
-      "key_fields": ["T", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["T" ],
       "line":1691,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"195.1",
@@ -11092,29 +11092,29 @@
     },
     {
       "clause":"20.9.1.2.1",
-      "copies":8,
+      "copies":9,
       "demoted": [],
       "head":"r(me([_,_],H,B,F,Tie),ph(_,_,_,_,_),me([_,_],H,B,2,Tie),ph(_,_,_,_,_),R)",
       "id":847,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":625,
       "max_row":1,
-      "nonempty_rows":15,
-      "table_size":20
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"20.10.1.2.1",
-      "copies":7,
+      "copies":8,
       "demoted": [],
       "head":"r(me([_,_],H,B,F,Tie),pj(_,_,_,_,earth),me([_,_],H,B,2,Tie),pj(_,_,_,_,earth),R)",
       "id":848,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":625,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"21.1.1.1.1",
@@ -12093,29 +12093,29 @@
     },
     {
       "clause":"40.11.1",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(fixed(imp(K,2)),ph(_,_,_,_,_),fixed(K),ph(_,_,_,_,_),30)",
       "id":924,
-      "key_components":2,
-      "key_fields": ["K", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["K" ],
       "line":869,
       "max_row":1,
-      "nonempty_rows":25,
-      "table_size":25
+      "nonempty_rows":5,
+      "table_size":5
     },
     {
       "clause":"40.12.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(fixed(imp(K,2)),pj(_,_,_,_,earth),fixed(K),pj(_,_,_,_,earth),30)",
       "id":925,
-      "key_components":2,
-      "key_fields": ["K", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["K" ],
       "line":869,
       "max_row":1,
-      "nonempty_rows":20,
-      "table_size":20
+      "nonempty_rows":5,
+      "table_size":5
     },
     {
       "clause":"41.1.1",
@@ -12496,29 +12496,29 @@
     },
     {
       "clause":"46.9.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(fly(O,2,_),ph(_,_,_,_,_),fixed(obj(O)),ph(_,_,_,_,_),30)",
       "id":955,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":906,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"46.10.1",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(fly(O,2,_),pj(_,_,_,_,earth),fixed(obj(O)),pj(_,_,_,_,earth),30)",
       "id":956,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":906,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"47.1",
@@ -12782,29 +12782,29 @@
     },
     {
       "clause":"52.9.1.7.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(S,[_,_],H,2),ph(_,_,_,_,_),pp(S,[_,_],H,6),ph(_,_,_,_,_),R)",
       "id":977,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":934,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":30
+      "nonempty_rows":2,
+      "table_size":6
     },
     {
       "clause":"52.10.1.7.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(S,[_,_],H,2),pj(_,_,_,_,earth),pp(S,[_,_],H,6),pj(_,_,_,_,earth),R)",
       "id":978,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":934,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":24
+      "nonempty_rows":2,
+      "table_size":6
     },
     {
       "clause":"53.1.1.7.1",
@@ -13055,29 +13055,29 @@
     },
     {
       "clause":"58.9.1.7.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(S,entered,Z,O,2),ph(_,_,_,_,_),ph(S,entered,Z,O,6),ph(_,_,_,_,_),R)",
       "id":998,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":940,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":25
+      "nonempty_rows":2,
+      "table_size":5
     },
     {
       "clause":"58.10.1.7.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(S,entered,Z,O,2),pj(_,_,_,_,earth),ph(S,entered,Z,O,6),pj(_,_,_,_,earth),R)",
       "id":999,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":940,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":20
+      "nonempty_rows":2,
+      "table_size":5
     },
     {
       "clause":"59.1.1.7.1",
@@ -13289,29 +13289,29 @@
     },
     {
       "clause":"61.14.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(j,[_,_],H,D),ph(_,_,_,_,_),pp(jl,[_,_],H,D),ph(_,_,_,_,_),R)",
       "id":1016,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":950,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"61.15.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(j,[_,_],H,D),pj(_,_,_,_,earth),pp(jl,[_,_],H,D),pj(_,_,_,_,earth),R)",
       "id":1017,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":950,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"62.1.1.1.1",
@@ -13497,29 +13497,29 @@
     },
     {
       "clause":"63.14.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(jl,[_,_],H,D),ph(_,_,_,_,_),pp(jb,[_,_],H,D),ph(_,_,_,_,_),R)",
       "id":1032,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":952,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"63.15.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(jl,[_,_],H,D),pj(_,_,_,_,earth),pp(jb,[_,_],H,D),pj(_,_,_,_,earth),R)",
       "id":1033,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":952,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"64.1.1.1",
@@ -13705,29 +13705,29 @@
     },
     {
       "clause":"65.14.1.7.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(jb,[_,_],H,2),ph(_,_,_,_,_),pp(jb,[_,_],H,6),ph(_,_,_,_,_),R)",
       "id":1048,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":954,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"65.15.1.7.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(jb,[_,_],H,2),pj(_,_,_,_,earth),pp(jb,[_,_],H,6),pj(_,_,_,_,earth),R)",
       "id":1049,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":954,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"66.1.1.1.1",
@@ -13913,29 +13913,29 @@
     },
     {
       "clause":"67.14.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,entered,Z,O,D),ph(_,_,_,_,_),ph(j,left_tried,Z,O,D),ph(_,_,_,_,_),R)",
       "id":1064,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":956,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":100
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"67.15.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,entered,Z,O,D),pj(_,_,_,_,earth),ph(j,left_tried,Z,O,D),pj(_,_,_,_,earth),R)",
       "id":1065,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":956,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":80
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"68.1.1.1.1",
@@ -14121,29 +14121,29 @@
     },
     {
       "clause":"69.14.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,left_tried,Z,O,D),ph(_,_,_,_,_),ph(j,both_tried,Z,O,D),ph(_,_,_,_,_),R)",
       "id":1080,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":958,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":100
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"69.15.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,left_tried,Z,O,D),pj(_,_,_,_,earth),ph(j,both_tried,Z,O,D),pj(_,_,_,_,earth),R)",
       "id":1081,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":958,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":80
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"70.1.1.1",
@@ -14329,29 +14329,29 @@
     },
     {
       "clause":"71.14.1.7.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,both_tried,Z,O,2),ph(_,_,_,_,_),ph(j,both_tried,Z,O,6),ph(_,_,_,_,_),R)",
       "id":1096,
-      "key_components":2,
-      "key_fields": ["a@4(joint)", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["a@4(joint)" ],
       "line":960,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":25
+      "nonempty_rows":1,
+      "table_size":5
     },
     {
       "clause":"71.15.1.7.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,both_tried,Z,O,2),pj(_,_,_,_,earth),ph(j,both_tried,Z,O,6),pj(_,_,_,_,earth),R)",
       "id":1097,
-      "key_components":2,
-      "key_fields": ["a@4(joint)", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["a@4(joint)" ],
       "line":960,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":5
     },
     {
       "clause":"72.1.1",
@@ -14524,29 +14524,29 @@
     },
     {
       "clause":"78.7.1.1.2",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(m(2),ph(_,_,_,_,_),m(L),ph(_,_,_,_,_),R)",
       "id":1111,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":980,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"78.8.1.1.2",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(m(2),pj(_,_,_,_,earth),m(L),pj(_,_,_,_,earth),R)",
       "id":1112,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":980,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"78.9.1.1.2",
@@ -15317,29 +15317,29 @@
     },
     {
       "clause":"92.10.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(hd(I,veer(V),S,O,Wh,earth),ph(_,_,_,_,_),hd(I,stall,S,O,Wh,earth),ph(_,_,_,_,_),R)",
       "id":1172,
-      "key_components":3,
-      "key_fields": ["I", "V", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["I", "V" ],
       "line":1144,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":40
+      "nonempty_rows":2,
+      "table_size":8
     },
     {
       "clause":"92.11.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(hd(I,veer(V),S,O,Wh,earth),pj(_,_,_,_,earth),hd(I,stall,S,O,Wh,earth),pj(_,_,_,_,earth),R)",
       "id":1173,
-      "key_components":3,
-      "key_fields": ["I", "V", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["I", "V" ],
       "line":1144,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":32
+      "nonempty_rows":2,
+      "table_size":8
     },
     {
       "clause":"92.12.1.1.1",
@@ -15473,29 +15473,29 @@
     },
     {
       "clause":"94.9.1.1.7",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(hd(6,go,S,O,Wh,earth),ph(_,_,_,_,_),hd(6,stall,S,O,Wh,earth),ph(_,_,_,_,_),R)",
       "id":1184,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1153,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"94.10.1.1.7",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(hd(6,go,S,O,Wh,earth),pj(_,_,_,_,earth),hd(6,stall,S,O,Wh,earth),pj(_,_,_,_,earth),R)",
       "id":1185,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1153,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"94.11.1.1.7",
@@ -16344,29 +16344,29 @@
     },
     {
       "clause":"117.9.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(lh(F,go,S,O,earth),ph(_,_,_,_,_),lh(2,go,S,O,earth),ph(_,_,_,_,_),R)",
       "id":1251,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":1264,
       "max_row":1,
-      "nonempty_rows":15,
-      "table_size":20
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"117.10.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(lh(F,go,S,O,earth),pj(_,_,_,_,earth),lh(2,go,S,O,earth),pj(_,_,_,_,earth),R)",
       "id":1252,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":1264,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"117.11.1.1.1",
@@ -17592,29 +17592,29 @@
     },
     {
       "clause":"166.13.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(shove,[_,_],H,2),ph(_,_,_,_,_),me([_,_],H,none,2,none),ph(_,_,_,_,_),R)",
       "id":1347,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1594,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"166.14.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(shove,[_,_],H,2),pj(_,_,_,_,earth),me([_,_],H,none,2,none),pj(_,_,_,_,earth),R)",
       "id":1348,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1594,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"177.1.1",
@@ -17709,16 +17709,16 @@
     },
     {
       "clause":"179.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,go,2,0,earth),pj(_,_,_,_,earth),pj(Kr,stall,2,0,earth),pj(_,_,_,_,earth),12)",
       "id":1356,
-      "key_components":2,
-      "key_fields": ["Kr", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["Kr" ],
       "line":1682,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"180.1.1",
@@ -17800,16 +17800,16 @@
     },
     {
       "clause":"181.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,stall,A,0,earth),pj(_,_,_,_,earth),pj(Kr,seen,A,0,earth),pj(_,_,_,_,earth),60)",
       "id":1363,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1684,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"182.1.4.1.1",
@@ -17891,16 +17891,16 @@
     },
     {
       "clause":"183.5.2.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,open,A,0,earth),pj(_,_,_,_,earth),pj(Kr,go,E,0,earth),pj(_,_,_,_,earth),60)",
       "id":1370,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1686,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"184.1.1.1.1",
@@ -17982,16 +17982,16 @@
     },
     {
       "clause":"185.5.3.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,seen,A,0,earth),pj(_,_,_,_,earth),pj(Kr,go,E,0,earth),pj(_,_,_,_,earth),60)",
       "id":1377,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1688,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"186.1.1.3.3",
@@ -18073,16 +18073,16 @@
     },
     {
       "clause":"187.5.1.1.2",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,go,2,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T2,earth),pj(_,_,_,_,earth),V)",
       "id":1384,
-      "key_components":2,
-      "key_fields": ["T", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["T" ],
       "line":1690,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"189.1.1.1.1",
@@ -18164,16 +18164,16 @@
     },
     {
       "clause":"190.5.1.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,stall,A,T,earth),pj(_,_,_,_,earth),pj(bres,seen,A,T,earth),pj(_,_,_,_,earth),S)",
       "id":1391,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1693,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"191.1.4.1.3",
@@ -18255,16 +18255,16 @@
     },
     {
       "clause":"192.5.2.1.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,open,A,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T2,earth),pj(_,_,_,_,earth),S)",
       "id":1398,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1695,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"193.1.1.1.3",
@@ -18346,16 +18346,16 @@
     },
     {
       "clause":"194.5.3.1.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,seen,A,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T,earth),pj(_,_,_,_,earth),S)",
       "id":1405,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1697,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"195.1",
@@ -19308,16 +19308,16 @@
     },
     {
       "clause":"179.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,go,3,0,earth),pj(_,_,_,_,earth),pj(Kr,stall,3,0,earth),pj(_,_,_,_,earth),12)",
       "id":1479,
-      "key_components":2,
-      "key_fields": ["Kr", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["Kr" ],
       "line":1682,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"186.1.1.4.3",
@@ -19399,16 +19399,16 @@
     },
     {
       "clause":"188.5.1.4.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,go,3,T,earth),pj(_,_,_,_,earth),pj(bres,stall,3,T,earth),pj(_,_,_,_,earth),V)",
       "id":1486,
-      "key_components":2,
-      "key_fields": ["T", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["T" ],
       "line":1691,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"195.1",
@@ -20426,29 +20426,29 @@
     },
     {
       "clause":"20.9.1.3.1",
-      "copies":8,
+      "copies":9,
       "demoted": [],
       "head":"r(me([_,_],H,B,F,Tie),ph(_,_,_,_,_),me([_,_],H,B,4,Tie),ph(_,_,_,_,_),R)",
       "id":1565,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":625,
       "max_row":1,
-      "nonempty_rows":15,
-      "table_size":20
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"20.10.1.3.1",
-      "copies":7,
+      "copies":8,
       "demoted": [],
       "head":"r(me([_,_],H,B,F,Tie),pj(_,_,_,_,earth),me([_,_],H,B,4,Tie),pj(_,_,_,_,earth),R)",
       "id":1566,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":625,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"21.1.1.1.1",
@@ -21427,29 +21427,29 @@
     },
     {
       "clause":"40.11.1",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(fixed(imp(K,4)),ph(_,_,_,_,_),fixed(K),ph(_,_,_,_,_),30)",
       "id":1642,
-      "key_components":2,
-      "key_fields": ["K", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["K" ],
       "line":869,
       "max_row":1,
-      "nonempty_rows":25,
-      "table_size":25
+      "nonempty_rows":5,
+      "table_size":5
     },
     {
       "clause":"40.12.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(fixed(imp(K,4)),pj(_,_,_,_,earth),fixed(K),pj(_,_,_,_,earth),30)",
       "id":1643,
-      "key_components":2,
-      "key_fields": ["K", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["K" ],
       "line":869,
       "max_row":1,
-      "nonempty_rows":20,
-      "table_size":20
+      "nonempty_rows":5,
+      "table_size":5
     },
     {
       "clause":"41.1.1",
@@ -21830,29 +21830,29 @@
     },
     {
       "clause":"46.9.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(fly(O,4,_),ph(_,_,_,_,_),fixed(obj(O)),ph(_,_,_,_,_),30)",
       "id":1673,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":906,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"46.10.1",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(fly(O,4,_),pj(_,_,_,_,earth),fixed(obj(O)),pj(_,_,_,_,earth),30)",
       "id":1674,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":906,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"47.1",
@@ -22116,29 +22116,29 @@
     },
     {
       "clause":"52.9.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(S,[_,_],H,4),ph(_,_,_,_,_),pp(S,[_,_],H,0),ph(_,_,_,_,_),R)",
       "id":1695,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":934,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":30
+      "nonempty_rows":2,
+      "table_size":6
     },
     {
       "clause":"52.10.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(S,[_,_],H,4),pj(_,_,_,_,earth),pp(S,[_,_],H,0),pj(_,_,_,_,earth),R)",
       "id":1696,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":934,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":24
+      "nonempty_rows":2,
+      "table_size":6
     },
     {
       "clause":"53.1.1.1.1",
@@ -22389,29 +22389,29 @@
     },
     {
       "clause":"58.9.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(S,entered,Z,O,4),ph(_,_,_,_,_),ph(S,entered,Z,O,0),ph(_,_,_,_,_),R)",
       "id":1716,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":940,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":25
+      "nonempty_rows":2,
+      "table_size":5
     },
     {
       "clause":"58.10.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(S,entered,Z,O,4),pj(_,_,_,_,earth),ph(S,entered,Z,O,0),pj(_,_,_,_,earth),R)",
       "id":1717,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":940,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":20
+      "nonempty_rows":2,
+      "table_size":5
     },
     {
       "clause":"59.1.1.1.1",
@@ -22623,29 +22623,29 @@
     },
     {
       "clause":"61.14.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(j,[_,_],H,D),ph(_,_,_,_,_),pp(jl,[_,_],H,D),ph(_,_,_,_,_),R)",
       "id":1734,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":950,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"61.15.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(j,[_,_],H,D),pj(_,_,_,_,earth),pp(jl,[_,_],H,D),pj(_,_,_,_,earth),R)",
       "id":1735,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":950,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"62.1.1.1.1",
@@ -22831,29 +22831,29 @@
     },
     {
       "clause":"63.14.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(jl,[_,_],H,D),ph(_,_,_,_,_),pp(jb,[_,_],H,D),ph(_,_,_,_,_),R)",
       "id":1750,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":952,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"63.15.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(jl,[_,_],H,D),pj(_,_,_,_,earth),pp(jb,[_,_],H,D),pj(_,_,_,_,earth),R)",
       "id":1751,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":952,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"64.1.1.1",
@@ -23039,29 +23039,29 @@
     },
     {
       "clause":"65.14.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(jb,[_,_],H,4),ph(_,_,_,_,_),pp(jb,[_,_],H,0),ph(_,_,_,_,_),R)",
       "id":1766,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":954,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"65.15.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(jb,[_,_],H,4),pj(_,_,_,_,earth),pp(jb,[_,_],H,0),pj(_,_,_,_,earth),R)",
       "id":1767,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":954,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"66.1.1.1.1",
@@ -23247,29 +23247,29 @@
     },
     {
       "clause":"67.14.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,entered,Z,O,D),ph(_,_,_,_,_),ph(j,left_tried,Z,O,D),ph(_,_,_,_,_),R)",
       "id":1782,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":956,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":100
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"67.15.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,entered,Z,O,D),pj(_,_,_,_,earth),ph(j,left_tried,Z,O,D),pj(_,_,_,_,earth),R)",
       "id":1783,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":956,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":80
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"68.1.1.1.1",
@@ -23455,29 +23455,29 @@
     },
     {
       "clause":"69.14.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,left_tried,Z,O,D),ph(_,_,_,_,_),ph(j,both_tried,Z,O,D),ph(_,_,_,_,_),R)",
       "id":1798,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":958,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":100
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"69.15.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,left_tried,Z,O,D),pj(_,_,_,_,earth),ph(j,both_tried,Z,O,D),pj(_,_,_,_,earth),R)",
       "id":1799,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":958,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":80
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"70.1.1.1",
@@ -23663,29 +23663,29 @@
     },
     {
       "clause":"71.14.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,both_tried,Z,O,4),ph(_,_,_,_,_),ph(j,both_tried,Z,O,0),ph(_,_,_,_,_),R)",
       "id":1814,
-      "key_components":2,
-      "key_fields": ["a@4(joint)", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["a@4(joint)" ],
       "line":960,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":25
+      "nonempty_rows":1,
+      "table_size":5
     },
     {
       "clause":"71.15.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,both_tried,Z,O,4),pj(_,_,_,_,earth),ph(j,both_tried,Z,O,0),pj(_,_,_,_,earth),R)",
       "id":1815,
-      "key_components":2,
-      "key_fields": ["a@4(joint)", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["a@4(joint)" ],
       "line":960,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":5
     },
     {
       "clause":"72.1.1",
@@ -23858,29 +23858,29 @@
     },
     {
       "clause":"78.7.1.1.3",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(m(4),ph(_,_,_,_,_),m(L),ph(_,_,_,_,_),R)",
       "id":1829,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":980,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"78.8.1.1.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(m(4),pj(_,_,_,_,earth),m(L),pj(_,_,_,_,earth),R)",
       "id":1830,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":980,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"78.9.1.1.3",
@@ -24651,29 +24651,29 @@
     },
     {
       "clause":"92.10.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(hd(I,veer(V),S,O,Wh,earth),ph(_,_,_,_,_),hd(I,stall,S,O,Wh,earth),ph(_,_,_,_,_),R)",
       "id":1890,
-      "key_components":3,
-      "key_fields": ["I", "V", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["I", "V" ],
       "line":1144,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":40
+      "nonempty_rows":2,
+      "table_size":8
     },
     {
       "clause":"92.11.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(hd(I,veer(V),S,O,Wh,earth),pj(_,_,_,_,earth),hd(I,stall,S,O,Wh,earth),pj(_,_,_,_,earth),R)",
       "id":1891,
-      "key_components":3,
-      "key_fields": ["I", "V", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["I", "V" ],
       "line":1144,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":32
+      "nonempty_rows":2,
+      "table_size":8
     },
     {
       "clause":"92.12.1.1.1",
@@ -24807,29 +24807,29 @@
     },
     {
       "clause":"94.9.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(hd(0,go,S,O,Wh,earth),ph(_,_,_,_,_),hd(0,stall,S,O,Wh,earth),ph(_,_,_,_,_),R)",
       "id":1902,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1153,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"94.10.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(hd(0,go,S,O,Wh,earth),pj(_,_,_,_,earth),hd(0,stall,S,O,Wh,earth),pj(_,_,_,_,earth),R)",
       "id":1903,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1153,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"94.11.1.1.1",
@@ -25678,29 +25678,29 @@
     },
     {
       "clause":"117.9.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(lh(F,go,S,O,earth),ph(_,_,_,_,_),lh(4,go,S,O,earth),ph(_,_,_,_,_),R)",
       "id":1969,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":1264,
       "max_row":1,
-      "nonempty_rows":15,
-      "table_size":20
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"117.10.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(lh(F,go,S,O,earth),pj(_,_,_,_,earth),lh(4,go,S,O,earth),pj(_,_,_,_,earth),R)",
       "id":1970,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":1264,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"117.11.1.1.1",
@@ -26926,29 +26926,29 @@
     },
     {
       "clause":"166.13.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(shove,[_,_],H,4),ph(_,_,_,_,_),me([_,_],H,none,4,none),ph(_,_,_,_,_),R)",
       "id":2065,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1594,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"166.14.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(shove,[_,_],H,4),pj(_,_,_,_,earth),me([_,_],H,none,4,none),pj(_,_,_,_,earth),R)",
       "id":2066,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1594,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"177.1.1",
@@ -27043,16 +27043,16 @@
     },
     {
       "clause":"179.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,go,4,0,earth),pj(_,_,_,_,earth),pj(Kr,stall,4,0,earth),pj(_,_,_,_,earth),12)",
       "id":2074,
-      "key_components":2,
-      "key_fields": ["Kr", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["Kr" ],
       "line":1682,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"180.1.1",
@@ -27134,16 +27134,16 @@
     },
     {
       "clause":"181.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,stall,A,0,earth),pj(_,_,_,_,earth),pj(Kr,seen,A,0,earth),pj(_,_,_,_,earth),60)",
       "id":2081,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1684,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"182.1.4.1.1",
@@ -27225,16 +27225,16 @@
     },
     {
       "clause":"183.5.2.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,open,A,0,earth),pj(_,_,_,_,earth),pj(Kr,go,E,0,earth),pj(_,_,_,_,earth),60)",
       "id":2088,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1686,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"184.1.1.1.1",
@@ -27316,16 +27316,16 @@
     },
     {
       "clause":"185.5.3.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,seen,A,0,earth),pj(_,_,_,_,earth),pj(Kr,go,E,0,earth),pj(_,_,_,_,earth),60)",
       "id":2095,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1688,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"186.1.1.5.3",
@@ -27407,16 +27407,16 @@
     },
     {
       "clause":"187.5.1.1.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,go,4,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T2,earth),pj(_,_,_,_,earth),V)",
       "id":2102,
-      "key_components":2,
-      "key_fields": ["T", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["T" ],
       "line":1690,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"189.1.1.1.1",
@@ -27498,16 +27498,16 @@
     },
     {
       "clause":"190.5.1.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,stall,A,T,earth),pj(_,_,_,_,earth),pj(bres,seen,A,T,earth),pj(_,_,_,_,earth),S)",
       "id":2109,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1693,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"191.1.4.1.3",
@@ -27589,16 +27589,16 @@
     },
     {
       "clause":"192.5.2.1.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,open,A,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T2,earth),pj(_,_,_,_,earth),S)",
       "id":2116,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1695,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"193.1.1.1.3",
@@ -27680,16 +27680,16 @@
     },
     {
       "clause":"194.5.3.1.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,seen,A,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T,earth),pj(_,_,_,_,earth),S)",
       "id":2123,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1697,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"195.1",
@@ -28642,16 +28642,16 @@
     },
     {
       "clause":"179.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,go,5,0,earth),pj(_,_,_,_,earth),pj(Kr,stall,5,0,earth),pj(_,_,_,_,earth),12)",
       "id":2197,
-      "key_components":2,
-      "key_fields": ["Kr", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["Kr" ],
       "line":1682,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"186.1.1.6.3",
@@ -28733,16 +28733,16 @@
     },
     {
       "clause":"188.5.1.6.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,go,5,T,earth),pj(_,_,_,_,earth),pj(bres,stall,5,T,earth),pj(_,_,_,_,earth),V)",
       "id":2204,
-      "key_components":2,
-      "key_fields": ["T", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["T" ],
       "line":1691,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"195.1",
@@ -29760,29 +29760,29 @@
     },
     {
       "clause":"20.9.1.4.1",
-      "copies":8,
+      "copies":9,
       "demoted": [],
       "head":"r(me([_,_],H,B,F,Tie),ph(_,_,_,_,_),me([_,_],H,B,6,Tie),ph(_,_,_,_,_),R)",
       "id":2283,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":625,
       "max_row":1,
-      "nonempty_rows":15,
-      "table_size":20
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"20.10.1.4.1",
-      "copies":7,
+      "copies":8,
       "demoted": [],
       "head":"r(me([_,_],H,B,F,Tie),pj(_,_,_,_,earth),me([_,_],H,B,6,Tie),pj(_,_,_,_,earth),R)",
       "id":2284,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":625,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"21.1.1.1.1",
@@ -30761,29 +30761,29 @@
     },
     {
       "clause":"40.11.1",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(fixed(imp(K,6)),ph(_,_,_,_,_),fixed(K),ph(_,_,_,_,_),30)",
       "id":2360,
-      "key_components":2,
-      "key_fields": ["K", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["K" ],
       "line":869,
       "max_row":1,
-      "nonempty_rows":25,
-      "table_size":25
+      "nonempty_rows":5,
+      "table_size":5
     },
     {
       "clause":"40.12.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(fixed(imp(K,6)),pj(_,_,_,_,earth),fixed(K),pj(_,_,_,_,earth),30)",
       "id":2361,
-      "key_components":2,
-      "key_fields": ["K", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["K" ],
       "line":869,
       "max_row":1,
-      "nonempty_rows":20,
-      "table_size":20
+      "nonempty_rows":5,
+      "table_size":5
     },
     {
       "clause":"41.1.1",
@@ -31164,29 +31164,29 @@
     },
     {
       "clause":"46.9.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(fly(O,6,_),ph(_,_,_,_,_),fixed(obj(O)),ph(_,_,_,_,_),30)",
       "id":2391,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":906,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"46.10.1",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(fly(O,6,_),pj(_,_,_,_,earth),fixed(obj(O)),pj(_,_,_,_,earth),30)",
       "id":2392,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":906,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"47.1",
@@ -31450,29 +31450,29 @@
     },
     {
       "clause":"52.9.1.3.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(S,[_,_],H,6),ph(_,_,_,_,_),pp(S,[_,_],H,2),ph(_,_,_,_,_),R)",
       "id":2413,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":934,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":30
+      "nonempty_rows":2,
+      "table_size":6
     },
     {
       "clause":"52.10.1.3.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(S,[_,_],H,6),pj(_,_,_,_,earth),pp(S,[_,_],H,2),pj(_,_,_,_,earth),R)",
       "id":2414,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":934,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":24
+      "nonempty_rows":2,
+      "table_size":6
     },
     {
       "clause":"53.1.1.3.1",
@@ -31723,29 +31723,29 @@
     },
     {
       "clause":"58.9.1.3.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(S,entered,Z,O,6),ph(_,_,_,_,_),ph(S,entered,Z,O,2),ph(_,_,_,_,_),R)",
       "id":2434,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":940,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":25
+      "nonempty_rows":2,
+      "table_size":5
     },
     {
       "clause":"58.10.1.3.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(S,entered,Z,O,6),pj(_,_,_,_,earth),ph(S,entered,Z,O,2),pj(_,_,_,_,earth),R)",
       "id":2435,
-      "key_components":2,
-      "key_fields": ["S", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["S" ],
       "line":940,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":20
+      "nonempty_rows":2,
+      "table_size":5
     },
     {
       "clause":"59.1.1.3.1",
@@ -31957,29 +31957,29 @@
     },
     {
       "clause":"61.14.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(j,[_,_],H,D),ph(_,_,_,_,_),pp(jl,[_,_],H,D),ph(_,_,_,_,_),R)",
       "id":2452,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":950,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"61.15.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(j,[_,_],H,D),pj(_,_,_,_,earth),pp(jl,[_,_],H,D),pj(_,_,_,_,earth),R)",
       "id":2453,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":950,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"62.1.1.1.1",
@@ -32165,29 +32165,29 @@
     },
     {
       "clause":"63.14.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(jl,[_,_],H,D),ph(_,_,_,_,_),pp(jb,[_,_],H,D),ph(_,_,_,_,_),R)",
       "id":2468,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":952,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"63.15.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(jl,[_,_],H,D),pj(_,_,_,_,earth),pp(jb,[_,_],H,D),pj(_,_,_,_,earth),R)",
       "id":2469,
-      "key_components":2,
-      "key_fields": ["D", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["D" ],
       "line":952,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"64.1.1.1",
@@ -32373,29 +32373,29 @@
     },
     {
       "clause":"65.14.1.3.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(jb,[_,_],H,6),ph(_,_,_,_,_),pp(jb,[_,_],H,2),ph(_,_,_,_,_),R)",
       "id":2484,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":954,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"65.15.1.3.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(jb,[_,_],H,6),pj(_,_,_,_,earth),pp(jb,[_,_],H,2),pj(_,_,_,_,earth),R)",
       "id":2485,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":954,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"66.1.1.1.1",
@@ -32581,29 +32581,29 @@
     },
     {
       "clause":"67.14.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,entered,Z,O,D),ph(_,_,_,_,_),ph(j,left_tried,Z,O,D),ph(_,_,_,_,_),R)",
       "id":2500,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":956,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":100
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"67.15.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,entered,Z,O,D),pj(_,_,_,_,earth),ph(j,left_tried,Z,O,D),pj(_,_,_,_,earth),R)",
       "id":2501,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":956,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":80
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"68.1.1.1.1",
@@ -32789,29 +32789,29 @@
     },
     {
       "clause":"69.14.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,left_tried,Z,O,D),ph(_,_,_,_,_),ph(j,both_tried,Z,O,D),ph(_,_,_,_,_),R)",
       "id":2516,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":958,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":100
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"69.15.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,left_tried,Z,O,D),pj(_,_,_,_,earth),ph(j,both_tried,Z,O,D),pj(_,_,_,_,earth),R)",
       "id":2517,
-      "key_components":3,
-      "key_fields": ["a@4(joint)", "D", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["a@4(joint)", "D" ],
       "line":958,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":80
+      "nonempty_rows":1,
+      "table_size":20
     },
     {
       "clause":"70.1.1.1",
@@ -32997,29 +32997,29 @@
     },
     {
       "clause":"71.14.1.3.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(ph(j,both_tried,Z,O,6),ph(_,_,_,_,_),ph(j,both_tried,Z,O,2),ph(_,_,_,_,_),R)",
       "id":2532,
-      "key_components":2,
-      "key_fields": ["a@4(joint)", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["a@4(joint)" ],
       "line":960,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":25
+      "nonempty_rows":1,
+      "table_size":5
     },
     {
       "clause":"71.15.1.3.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(ph(j,both_tried,Z,O,6),pj(_,_,_,_,earth),ph(j,both_tried,Z,O,2),pj(_,_,_,_,earth),R)",
       "id":2533,
-      "key_components":2,
-      "key_fields": ["a@4(joint)", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["a@4(joint)" ],
       "line":960,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":20
+      "nonempty_rows":1,
+      "table_size":5
     },
     {
       "clause":"72.1.1",
@@ -33192,29 +33192,29 @@
     },
     {
       "clause":"78.7.1.1.4",
-      "copies":3,
+      "copies":4,
       "demoted": [],
       "head":"r(m(6),ph(_,_,_,_,_),m(L),ph(_,_,_,_,_),R)",
       "id":2547,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":980,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"78.8.1.1.4",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(m(6),pj(_,_,_,_,earth),m(L),pj(_,_,_,_,earth),R)",
       "id":2548,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":980,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"78.9.1.1.4",
@@ -33985,29 +33985,29 @@
     },
     {
       "clause":"92.10.1.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(hd(I,veer(V),S,O,Wh,earth),ph(_,_,_,_,_),hd(I,stall,S,O,Wh,earth),ph(_,_,_,_,_),R)",
       "id":2608,
-      "key_components":3,
-      "key_fields": ["I", "V", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["I", "V" ],
       "line":1144,
       "max_row":1,
-      "nonempty_rows":10,
-      "table_size":40
+      "nonempty_rows":2,
+      "table_size":8
     },
     {
       "clause":"92.11.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(hd(I,veer(V),S,O,Wh,earth),pj(_,_,_,_,earth),hd(I,stall,S,O,Wh,earth),pj(_,_,_,_,earth),R)",
       "id":2609,
-      "key_components":3,
-      "key_fields": ["I", "V", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["I", "V" ],
       "line":1144,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":32
+      "nonempty_rows":2,
+      "table_size":8
     },
     {
       "clause":"92.12.1.1.1",
@@ -34141,29 +34141,29 @@
     },
     {
       "clause":"94.9.1.1.3",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(hd(2,go,S,O,Wh,earth),ph(_,_,_,_,_),hd(2,stall,S,O,Wh,earth),ph(_,_,_,_,_),R)",
       "id":2620,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1153,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"94.10.1.1.3",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(hd(2,go,S,O,Wh,earth),pj(_,_,_,_,earth),hd(2,stall,S,O,Wh,earth),pj(_,_,_,_,earth),R)",
       "id":2621,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1153,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"94.11.1.1.3",
@@ -35012,29 +35012,29 @@
     },
     {
       "clause":"117.9.1.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(lh(F,go,S,O,earth),ph(_,_,_,_,_),lh(6,go,S,O,earth),ph(_,_,_,_,_),R)",
       "id":2687,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":1264,
       "max_row":1,
-      "nonempty_rows":15,
-      "table_size":20
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"117.10.1.1.1",
-      "copies":4,
+      "copies":5,
       "demoted": [],
       "head":"r(lh(F,go,S,O,earth),pj(_,_,_,_,earth),lh(6,go,S,O,earth),pj(_,_,_,_,earth),R)",
       "id":2688,
-      "key_components":2,
-      "key_fields": ["F", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["F" ],
       "line":1264,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"117.11.1.1.1",
@@ -36260,29 +36260,29 @@
     },
     {
       "clause":"166.13.1.1",
-      "copies":6,
+      "copies":7,
       "demoted": [],
       "head":"r(pp(shove,[_,_],H,6),ph(_,_,_,_,_),me([_,_],H,none,6,none),ph(_,_,_,_,_),R)",
       "id":2783,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1594,
       "max_row":1,
-      "nonempty_rows":5,
-      "table_size":5
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"166.14.1.1",
-      "copies":5,
+      "copies":6,
       "demoted": [],
       "head":"r(pp(shove,[_,_],H,6),pj(_,_,_,_,earth),me([_,_],H,none,6,none),pj(_,_,_,_,earth),R)",
       "id":2784,
-      "key_components":1,
-      "key_fields": ["b@4(joint)" ],
+      "key_components":0,
+      "key_fields": [],
       "line":1594,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":4
+      "nonempty_rows":1,
+      "table_size":1
     },
     {
       "clause":"177.1.1",
@@ -36377,16 +36377,16 @@
     },
     {
       "clause":"179.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,go,6,0,earth),pj(_,_,_,_,earth),pj(Kr,stall,6,0,earth),pj(_,_,_,_,earth),12)",
       "id":2792,
-      "key_components":2,
-      "key_fields": ["Kr", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["Kr" ],
       "line":1682,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"180.1.1",
@@ -36468,16 +36468,16 @@
     },
     {
       "clause":"181.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,stall,A,0,earth),pj(_,_,_,_,earth),pj(Kr,seen,A,0,earth),pj(_,_,_,_,earth),60)",
       "id":2799,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1684,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"182.1.4.1.1",
@@ -36559,16 +36559,16 @@
     },
     {
       "clause":"183.5.2.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,open,A,0,earth),pj(_,_,_,_,earth),pj(Kr,go,E,0,earth),pj(_,_,_,_,earth),60)",
       "id":2806,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1686,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"184.1.1.1.1",
@@ -36650,16 +36650,16 @@
     },
     {
       "clause":"185.5.3.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,seen,A,0,earth),pj(_,_,_,_,earth),pj(Kr,go,E,0,earth),pj(_,_,_,_,earth),60)",
       "id":2813,
-      "key_components":3,
-      "key_fields": ["Kr", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["Kr", "A" ],
       "line":1688,
       "max_row":1,
-      "nonempty_rows":8,
-      "table_size":128
+      "nonempty_rows":2,
+      "table_size":32
     },
     {
       "clause":"186.1.1.7.3",
@@ -36741,16 +36741,16 @@
     },
     {
       "clause":"187.5.1.1.4",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,go,6,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T2,earth),pj(_,_,_,_,earth),V)",
       "id":2820,
-      "key_components":2,
-      "key_fields": ["T", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["T" ],
       "line":1690,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"189.1.1.1.1",
@@ -36832,16 +36832,16 @@
     },
     {
       "clause":"190.5.1.1.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,stall,A,T,earth),pj(_,_,_,_,earth),pj(bres,seen,A,T,earth),pj(_,_,_,_,earth),S)",
       "id":2827,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1693,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"191.1.4.1.3",
@@ -36923,16 +36923,16 @@
     },
     {
       "clause":"192.5.2.1.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,open,A,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T2,earth),pj(_,_,_,_,earth),S)",
       "id":2834,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1695,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"193.1.1.1.3",
@@ -37014,16 +37014,16 @@
     },
     {
       "clause":"194.5.3.1.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,seen,A,T,earth),pj(_,_,_,_,earth),pj(bres,go,A2,T,earth),pj(_,_,_,_,earth),S)",
       "id":2841,
-      "key_components":3,
-      "key_fields": ["T", "A", "b@4(joint)" ],
+      "key_components":2,
+      "key_fields": ["T", "A" ],
       "line":1697,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":128
+      "nonempty_rows":3,
+      "table_size":32
     },
     {
       "clause":"195.1",
@@ -37976,16 +37976,16 @@
     },
     {
       "clause":"179.5.1",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(Kr,go,7,0,earth),pj(_,_,_,_,earth),pj(Kr,stall,7,0,earth),pj(_,_,_,_,earth),12)",
       "id":2915,
-      "key_components":2,
-      "key_fields": ["Kr", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["Kr" ],
       "line":1682,
       "max_row":1,
-      "nonempty_rows":4,
-      "table_size":16
+      "nonempty_rows":1,
+      "table_size":4
     },
     {
       "clause":"186.1.1.8.3",
@@ -38067,16 +38067,16 @@
     },
     {
       "clause":"188.5.1.8.3",
-      "copies":2,
+      "copies":3,
       "demoted": [],
       "head":"r(pj(bres,go,7,T,earth),pj(_,_,_,_,earth),pj(bres,stall,7,T,earth),pj(_,_,_,_,earth),V)",
       "id":2922,
-      "key_components":2,
-      "key_fields": ["T", "b@4(joint)" ],
+      "key_components":1,
+      "key_fields": ["T" ],
       "line":1691,
       "max_row":1,
-      "nonempty_rows":12,
-      "table_size":16
+      "nonempty_rows":3,
+      "table_size":4
     },
     {
       "clause":"195.1",
@@ -39712,7 +39712,7 @@
   },
   "clock_cost": {"fixed":1608, "per_tree_level":163, "tree_levels_assumed":8},
   "clocks": {
-    "armed_slot":1819376,
+    "armed_slot":1713056,
     "classes": [
       {
 	"alt_bound":0.0,
@@ -56509,7 +56509,7 @@
       }
     ],
     "site_bound":20.0,
-    "site_prob_ptr":2020608,
+    "site_prob_ptr":1914288,
     "valid":true
   },
   "colors": [
@@ -56557,14 +56557,14 @@
     {"clause":28, "keys": [], "line":2033, "ma":"15", "rows": [ [0, 2379818 ] ], "va":"11"},
     {"clause":29, "keys": [], "line":2034, "ma":"0", "rows": [ [0, 1512463 ] ], "va":"0"}
   ],
-  "cursors": {"cur_slot":1819360, "pos":1819232, "slots":32, "term_gains":1818976},
+  "cursors": {"cur_slot":1713040, "pos":1712912, "slots":32, "term_gains":1712656},
   "directional":true,
   "directions":"isotropic (no dir/3)",
   "epoch_batch":64,
   "epochs":"batch",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":1812816},
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":1706496},
   "format":"rd-wasm-v3",
-  "gains": {"meters": ["gems" ], "offset":1818968},
+  "gains": {"meters": ["gems" ], "offset":1712648},
   "game": {
     "ambient_light":0.25,
     "begin":true,
@@ -58481,7 +58481,7 @@
       "tag_width":4
     }
   },
-  "grid_offset":2058992,
+  "grid_offset":1952672,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {"comps": [ [] ], "origins": [ [613 ] ], "unit_sizes": [1 ], "units":1},
@@ -58852,26 +58852,26 @@
     },
     {
       "comps": [
-	["a@9:3 5->5", "b@4:3 5->5" ],
+	["a@9:3 5->5" ],
 	["a@4:8 256->10", "b@61:3 8->2" ],
-	["a@9:3 5->5", "b@4:3 5->5" ],
-	["a@9:3 5->5", "b@4:3 5->5" ],
-	["a@9:3 5->5", "b@4:3 5->5" ]
+	["a@9:3 5->5" ],
+	["a@9:3 5->5" ],
+	["a@9:3 5->5" ]
       ],
       "origins": [ [143 ],  [441, 444, 446, 442, 560 ],  [924 ],  [1642 ],  [2360 ] ],
-      "unit_sizes": [25, 20, 25, 25, 25 ],
+      "unit_sizes": [5, 20, 5, 5, 5 ],
       "units":5
     },
     {
       "comps": [
-	["a@9:3 5->5", "b@4:2 4->4" ],
+	["a@9:3 5->5" ],
 	["a@4:8 256->10", "b@61:3 8->2" ],
-	["a@9:3 5->5", "b@4:2 4->4" ],
-	["a@9:3 5->5", "b@4:2 4->4" ],
-	["a@9:3 5->5", "b@4:2 4->4" ]
+	["a@9:3 5->5" ],
+	["a@9:3 5->5" ],
+	["a@9:3 5->5" ]
       ],
       "origins": [ [144 ],  [441, 444, 446, 442, 560 ],  [925 ],  [1643 ],  [2361 ] ],
-      "unit_sizes": [20, 20, 20, 20, 20 ],
+      "unit_sizes": [5, 20, 5, 5, 5 ],
       "units":5
     },
     {
@@ -58965,15 +58965,15 @@
       "units":1
     },
     {
-      "comps": [ ["a@4:2 4->4", "b@4:3 5->5", "b@61:3 8->5" ] ],
+      "comps": [ ["a@4:2 4->4", "b@61:3 8->5" ] ],
       "origins": [ [330, 1111, 1829, 2547 ] ],
-      "unit_sizes": [100 ],
+      "unit_sizes": [20 ],
       "units":1
     },
     {
-      "comps": [ ["a@4:2 4->4", "b@4:2 4->4", "b@61:3 8->5" ] ],
+      "comps": [ ["a@4:2 4->4", "b@61:3 8->5" ] ],
       "origins": [ [331, 1112, 1830, 2548 ] ],
-      "unit_sizes": [80 ],
+      "unit_sizes": [20 ],
       "units":1
     },
     {
@@ -59183,15 +59183,15 @@
       "units":1
     },
     {
-      "comps": [ ["a@8:2 4->4", "b@4:3 5->5", "b@61:3 8->5" ] ],
+      "comps": [ ["a@8:2 4->4", "b@61:3 8->5" ] ],
       "origins": [ [174, 955, 1673, 2391 ] ],
-      "unit_sizes": [100 ],
+      "unit_sizes": [20 ],
       "units":1
     },
     {
-      "comps": [ ["a@8:2 4->4", "b@4:2 4->4", "b@61:3 8->5" ] ],
+      "comps": [ ["a@8:2 4->4", "b@61:3 8->5" ] ],
       "origins": [ [175, 956, 1674, 2392 ] ],
-      "unit_sizes": [80 ],
+      "unit_sizes": [20 ],
       "units":1
     },
     {
@@ -60466,26 +60466,26 @@
     },
     {
       "comps": [
-	["a@18:2 4->4", "b@4:3 5->5", "b@61:3 8->5" ],
-	["a@4:4 16->5", "a@12:3 8->1", "a@20:2 3->2", "b@61:3 8->2" ],
+	["a@4:4 16->2", "a@18:2 4->4", "a@20:2 3->2", "b@61:3 8->5" ],
+	["a@4:4 16->4", "a@12:3 8->1", "b@61:3 8->2" ],
 	["a@4:4 16->2", "a@15:3 8->2", "b@61:3 8->2" ],
 	["a@12:3 8->3", "a@15:3 8->1" ],
 	["a@12:3 8->2", "a@15:3 8->6", "b@61:3 8->2" ]
       ],
-      "origins": [ [49, 847, 1565, 2283 ],  [60, 61, 62, 66, 67, 690 ],  [63, 65, 64 ],  [68 ],  [111, 112 ] ],
-      "unit_sizes": [100, 20, 8, 3, 24 ],
+      "origins": [ [49, 847, 1565, 2283, 690 ],  [60, 61, 62, 66, 67 ],  [63, 65, 64 ],  [68 ],  [111, 112 ] ],
+      "unit_sizes": [80, 8, 8, 3, 24 ],
       "units":5
     },
     {
       "comps": [
-	["a@18:2 4->4", "b@4:2 4->4", "b@61:3 8->5" ],
-	["a@4:4 16->5", "a@12:3 8->1", "a@20:2 3->2", "b@61:3 8->2" ],
+	["a@4:4 16->2", "a@18:2 4->4", "a@20:2 3->2", "b@61:3 8->5" ],
+	["a@4:4 16->4", "a@12:3 8->1", "b@61:3 8->2" ],
 	["a@4:4 16->2", "a@15:3 8->2", "b@61:3 8->2" ],
 	["a@12:3 8->3", "a@15:3 8->1" ],
 	["a@12:3 8->2", "a@15:3 8->6", "b@61:3 8->2" ]
       ],
-      "origins": [ [50, 848, 1566, 2284 ],  [60, 61, 62, 66, 67, 690 ],  [63, 65, 64 ],  [68 ],  [111, 112 ] ],
-      "unit_sizes": [80, 20, 8, 3, 24 ],
+      "origins": [ [50, 848, 1566, 2284, 690 ],  [60, 61, 62, 66, 67 ],  [63, 65, 64 ],  [68 ],  [111, 112 ] ],
+      "unit_sizes": [80, 8, 8, 3, 24 ],
       "units":5
     },
     {
@@ -61257,34 +61257,62 @@
       "units":1
     },
     {
-      "comps": [
-	["a@4:3 6->2", "a@18:2 4->4", "b@4:3 5->5", "b@61:3 8->5" ],
-	["a@4:3 8->3", "a@18:2 4->4", "b@4:3 5->5", "b@61:3 8->4" ],
-	["a@4:3 8->5", "a@18:2 4->3", "b@4:3 5->5", "b@61:3 8->3" ],
-	["a@4:3 8->3", "a@18:2 4->4", "b@4:3 5->5", "b@61:3 8->4" ]
-      ],
+      "comps": [ ["a@4:3 8->6", "a@18:2 4->4", "b@61:3 8->5" ] ],
       "origins": [
-	[196, 977, 1695, 2413 ],
-	[235, 251, 1016, 1032, 1734, 1750 ],
-	[267, 2452, 2468, 608 ],
-	[1048, 1347, 1766, 2065, 2484, 2783 ]
+	[
+	  196,
+	  977,
+	  1695,
+	  2413,
+	  235,
+	  251,
+	  1016,
+	  1032,
+	  1734,
+	  1750,
+	  2452,
+	  2468,
+	  267,
+	  608,
+	  1048,
+	  1347,
+	  1766,
+	  2065,
+	  2484,
+	  2783
+	]
       ],
-      "unit_sizes": [200, 240, 225, 240 ],
-      "units":4
+      "unit_sizes": [120 ],
+      "units":1
     },
     {
-      "comps": [
-	["a@4:3 8->3", "a@18:2 4->4", "b@4:2 4->4", "b@61:3 8->5" ],
-	["a@4:3 8->3", "a@18:2 4->4", "b@4:2 4->4", "b@61:3 8->5" ],
-	["a@4:3 8->2", "a@18:2 4->4", "b@4:2 4->4", "b@61:3 8->5" ]
-      ],
+      "comps": [ ["a@4:3 8->6", "a@18:2 4->4", "b@61:3 8->5" ] ],
       "origins": [
-	[197, 978, 1696, 2414, 236, 1017, 1735, 2453 ],
-	[252, 1033, 1751, 2469, 268, 1049, 1767, 2485 ],
-	[609, 1348, 2066, 2784 ]
+	[
+	  197,
+	  978,
+	  1696,
+	  2414,
+	  236,
+	  252,
+	  1017,
+	  1033,
+	  1735,
+	  1751,
+	  2453,
+	  2469,
+	  268,
+	  609,
+	  1049,
+	  1348,
+	  1767,
+	  2066,
+	  2485,
+	  2784
+	]
       ],
-      "unit_sizes": [240, 240, 160 ],
-      "units":3
+      "unit_sizes": [120 ],
+      "units":1
     },
     {
       "comps": [ ["a@4:3 8->3", "a@18:2 4->4", "b@61:3 8->5" ] ],
@@ -61928,36 +61956,22 @@
       "units":19
     },
     {
-      "comps": [
-	["a@4:2 4->4", "a@6:2 4->2", "a@8:1 2->2", "b@4:3 5->5", "b@61:3 8->3" ],
-	["a@4:4 16->5", "b@4:3 5->5", "b@61:3 8->5" ],
-	["a@4:4 16->5", "a@9:5 21->4", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:2 4->2", "a@8:1 2->2", "b@4:3 5->5", "b@61:3 8->3" ]
-      ],
+      "comps": [ ["a@4:4 16->9", "a@8:1 2->2", "b@61:3 8->5" ],  ["a@4:4 16->5", "a@9:5 21->4", "b@61:3 8->5" ] ],
       "origins": [
-	[391, 1172 ],
-	[403, 1184, 1902, 2620 ],
-	[420, 421, 1202, 1920, 2638, 1201, 1919, 2637 ],
-	[1890, 2608 ]
+	[391, 403, 1184, 1902, 2620, 1172, 1890, 2608 ],
+	[420, 421, 1202, 1920, 2638, 1201, 1919, 2637 ]
       ],
-      "unit_sizes": [240, 125, 100, 240 ],
-      "units":4
+      "unit_sizes": [90, 100 ],
+      "units":2
     },
     {
-      "comps": [
-	["a@4:2 4->4", "a@6:2 4->2", "a@8:1 2->2", "b@4:2 4->4", "b@61:3 8->4" ],
-	["a@4:4 16->5", "b@4:2 4->4", "b@61:3 8->5" ],
-	["a@4:4 16->5", "a@9:5 21->4", "b@61:3 8->5" ],
-	["a@4:2 4->3", "a@8:1 2->2", "b@4:2 4->4" ]
-      ],
+      "comps": [ ["a@4:4 16->9", "a@8:1 2->2", "b@61:3 8->5" ],  ["a@4:4 16->5", "a@9:5 21->4", "b@61:3 8->5" ] ],
       "origins": [
-	[392, 1173, 1891 ],
-	[404, 1185, 1903, 2621 ],
-	[420, 421, 1202, 1920, 2638, 1201, 1919, 2637 ],
-	[2609 ]
+	[392, 404, 1185, 1903, 2621, 1173, 1891, 2609 ],
+	[420, 421, 1202, 1920, 2638, 1201, 1919, 2637 ]
       ],
-      "unit_sizes": [256, 100, 100, 24 ],
-      "units":4
+      "unit_sizes": [90, 100 ],
+      "units":2
     },
     {
       "comps": [
@@ -62462,16 +62476,16 @@
       "units":3
     },
     {
-      "comps": [ [],  ["a@4:3 8->8", "b@4:3 5->5", "b@61:3 8->5" ] ],
-      "origins": [ [463 ],  [479, 512, 1284, 2002, 2720, 1251, 1969, 2687 ] ],
-      "unit_sizes": [1, 200 ],
-      "units":2
+      "comps": [ ["a@4:8 256->12", "b@61:3 8->5" ] ],
+      "origins": [ [463, 479, 1251, 1969, 2687, 512, 1284, 2002, 2720 ] ],
+      "unit_sizes": [60 ],
+      "units":1
     },
     {
-      "comps": [ [],  ["a@4:3 8->8", "b@4:2 4->4", "b@61:3 8->5" ] ],
-      "origins": [ [463 ],  [480, 512, 1284, 2002, 2720, 1252, 1970, 2688 ] ],
-      "unit_sizes": [1, 160 ],
-      "units":2
+      "comps": [ ["a@4:8 256->12", "b@61:3 8->5" ] ],
+      "origins": [ [463, 480, 1252, 1970, 2688, 512, 1284, 2002, 2720 ] ],
+      "unit_sizes": [60 ],
+      "units":1
     },
     {
       "comps": [
@@ -62773,9 +62787,9 @@
       "units":1
     },
     {
-      "comps": [ ["a@4:3 5->5", "a@15:2 4->4", "b@61:3 8->5" ] ],
-      "origins": [ [219, 272, 288, 1053, 1069, 1771, 1787, 2489, 2505, 1000, 1718, 2436, 304, 1085, 1803, 2521 ] ],
-      "unit_sizes": [100 ],
+      "comps": [ ["a@4:3 5->4", "a@15:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [219, 272, 288, 1053, 1069, 1771, 1787, 2489, 2505, 304, 1000, 1085, 1718, 1803, 2436, 2521 ] ],
+      "unit_sizes": [80 ],
       "units":1
     },
     {
@@ -62783,24 +62797,24 @@
 	["a@4:3 5->3" ],
 	["a@4:3 5->2" ],
 	["a@4:3 5->2" ],
-	["a@4:3 5->3", "b@4:11 1388->2" ],
-	["a@4:3 5->3" ],
+	["a@4:3 5->2", "b@4:11 1388->2" ],
+	["a@4:3 5->2" ],
 	["a@4:3 5->4", "a@15:2 4->4", "b@61:3 8->5" ],
 	["a@4:3 5->3" ],
 	["a@4:3 5->2" ],
 	["a@4:3 5->2" ],
-	["a@4:3 5->3", "b@4:11 1388->2" ],
-	["a@4:3 5->3" ],
-	["a@4:3 5->3" ],
+	["a@4:3 5->2", "b@4:11 1388->2" ],
 	["a@4:3 5->2" ],
-	["a@4:3 5->2" ],
-	["a@4:3 5->3", "b@4:11 1388->2" ],
-	["a@4:3 5->3" ],
 	["a@4:3 5->3" ],
 	["a@4:3 5->2" ],
 	["a@4:3 5->2" ],
-	["a@4:3 5->3", "b@4:11 1388->2" ],
-	["a@4:3 5->3" ]
+	["a@4:3 5->2", "b@4:11 1388->2" ],
+	["a@4:3 5->2" ],
+	["a@4:3 5->3" ],
+	["a@4:3 5->2" ],
+	["a@4:3 5->2" ],
+	["a@4:3 5->2", "b@4:11 1388->2" ],
+	["a@4:3 5->2" ]
       ],
       "origins": [
 	[204 ],
@@ -62825,7 +62839,7 @@
 	[2425 ],
 	[2426 ]
       ],
-      "unit_sizes": [3, 2, 2, 6, 3, 80, 3, 2, 2, 6, 3, 3, 2, 2, 6, 3, 3, 2, 2, 6, 3 ],
+      "unit_sizes": [3, 2, 2, 4, 2, 80, 3, 2, 2, 4, 2, 3, 2, 2, 4, 2, 3, 2, 2, 4, 2 ],
       "units":21
     },
     {
@@ -62847,15 +62861,15 @@
       "units":1
     },
     {
-      "comps": [ ["a@4:3 5->5", "a@15:2 4->4", "b@61:3 8->5" ] ],
-      "origins": [ [210, 277, 293, 1058, 1074, 1776, 1792, 2494, 2510, 991, 1709, 2427, 309, 1090, 1808, 2526 ] ],
-      "unit_sizes": [100 ],
+      "comps": [ ["a@4:3 5->4", "a@15:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [210, 277, 293, 1058, 1074, 1776, 1792, 2494, 2510, 309, 991, 1090, 1709, 1808, 2427, 2526 ] ],
+      "unit_sizes": [80 ],
       "units":1
     },
     {
-      "comps": [ ["a@4:3 5->5", "a@15:2 4->4", "b@61:3 8->5" ] ],
-      "origins": [ [212, 278, 294, 1059, 1075, 1777, 1793, 2495, 2511, 993, 1711, 2429, 310, 1091, 1809, 2527 ] ],
-      "unit_sizes": [100 ],
+      "comps": [ ["a@4:3 5->4", "a@15:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [212, 278, 294, 1059, 1075, 1777, 1793, 2495, 2511, 310, 993, 1091, 1711, 1809, 2429, 2527 ] ],
+      "unit_sizes": [80 ],
       "units":1
     },
     {
@@ -62877,120 +62891,118 @@
       "units":5
     },
     {
-      "comps": [ ["a@4:3 5->5", "a@15:2 4->4", "b@61:3 8->5" ] ],
-      "origins": [ [213, 279, 295, 1060, 1076, 1778, 1794, 2496, 2512, 994, 1712, 2430, 311, 1092, 1810, 2528 ] ],
-      "unit_sizes": [100 ],
+      "comps": [ ["a@4:3 5->4", "a@15:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [213, 279, 295, 1060, 1076, 1778, 1794, 2496, 2512, 311, 994, 1092, 1712, 1810, 2430, 2528 ] ],
+      "unit_sizes": [80 ],
       "units":1
     },
     {
-      "comps": [ ["a@4:3 5->5", "a@15:2 4->4", "b@61:3 8->5" ] ],
-      "origins": [ [214, 280, 296, 1061, 1077, 1779, 1795, 2497, 2513, 995, 1713, 2431, 312, 1093, 1811, 2529 ] ],
-      "unit_sizes": [100 ],
+      "comps": [ ["a@4:3 5->4", "a@15:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [214, 280, 296, 1061, 1077, 1779, 1795, 2497, 2513, 312, 995, 1093, 1713, 1811, 2431, 2529 ] ],
+      "unit_sizes": [80 ],
       "units":1
     },
     {
-      "comps": [ ["a@4:3 5->5", "a@15:2 4->4", "b@61:3 8->5" ] ],
-      "origins": [ [215, 281, 297, 1062, 1078, 1780, 1796, 2498, 2514, 996, 1714, 2432, 313, 1094, 1812, 2530 ] ],
-      "unit_sizes": [100 ],
+      "comps": [ ["a@4:3 5->4", "a@15:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [215, 281, 297, 1062, 1078, 1780, 1796, 2498, 2514, 313, 996, 1094, 1714, 1812, 2432, 2530 ] ],
+      "unit_sizes": [80 ],
       "units":1
     },
     {
-      "comps": [ ["a@4:3 5->5", "a@15:2 4->4", "b@61:3 8->5" ] ],
-      "origins": [ [216, 282, 298, 1063, 1079, 1781, 1797, 2499, 2515, 997, 1715, 2433, 314, 1095, 1813, 2531 ] ],
-      "unit_sizes": [100 ],
+      "comps": [ ["a@4:3 5->4", "a@15:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [216, 282, 298, 1063, 1079, 1781, 1797, 2499, 2515, 314, 997, 1095, 1715, 1813, 2433, 2531 ] ],
+      "unit_sizes": [80 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@4:3 5->4", "a@15:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [217, 283, 299, 1064, 1080, 1782, 1798, 2500, 2516, 315, 998, 1096, 1716, 1814, 2434, 2532 ] ],
+      "unit_sizes": [80 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@4:3 5->4", "a@15:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [218, 284, 300, 1065, 1081, 1783, 1799, 2501, 2517, 316, 999, 1097, 1717, 1815, 2435, 2533 ] ],
+      "unit_sizes": [80 ],
+      "units":1
+    },
+    {
+      "comps": [ ["a@4:3 5->2", "a@15:2 4->4", "b@61:3 8->5" ] ],
+      "origins": [ [211, 992, 1710, 2428 ] ],
+      "unit_sizes": [40 ],
       "units":1
     },
     {
       "comps": [
-	["a@4:3 5->5", "a@15:2 4->3", "b@4:3 5->5", "b@61:3 8->3" ],
-	["a@4:3 5->3", "a@15:2 4->4", "b@4:3 5->5", "b@61:3 8->4" ],
-	["a@4:3 5->3", "a@15:2 4->4", "b@4:3 5->5", "b@61:3 8->4" ],
-	["a@4:3 5->2", "a@15:2 4->4", "b@4:3 5->5", "b@61:3 8->4" ]
+	["a@4:2 4->4", "a@6:5 32->12", "b@61:3 8->5" ],
+	["a@4:2 4->4", "a@6:5 32->12", "b@61:3 8->5" ],
+	["a@4:2 4->4", "a@6:5 32->11", "b@61:3 8->5" ]
       ],
       "origins": [
-	[217, 2500, 2516, 315 ],
-	[283, 299, 1064, 1080, 1782, 1798 ],
-	[998, 1716, 2434 ],
-	[1096, 1814, 2532 ]
+	[626, 634, 648, 676, 1399, 2117, 2835, 655, 641, 662, 669, 1357 ],
+	[754, 762, 1364, 1371, 1378, 1385, 1392, 1480, 2075, 2082, 2089, 2096, 1349, 1472, 2067 ],
+	[2103, 2110, 2198, 2793, 2800, 2807, 2814, 2821, 2828, 2916, 2190, 2785, 2908 ]
       ],
-      "unit_sizes": [225, 240, 240, 160 ],
-      "units":4
-    },
-    {
-      "comps": [
-	["a@4:3 5->3", "a@15:2 4->4", "b@4:2 4->4", "b@61:3 8->5" ],
-	["a@4:3 5->3", "a@15:2 4->4", "b@4:2 4->4", "b@61:3 8->5" ],
-	["a@4:3 5->2", "a@15:2 4->4", "b@4:2 4->4", "b@61:3 8->5" ]
-      ],
-      "origins": [
-	[218, 999, 1717, 2435 ],
-	[284, 300, 1065, 1081, 1783, 1799, 2501, 2517 ],
-	[316, 1097, 1815, 2533 ]
-      ],
-      "unit_sizes": [240, 240, 160 ],
+      "unit_sizes": [240, 240, 220 ],
       "units":3
     },
     {
-      "comps": [ ["a@4:3 5->3", "a@15:2 4->4", "b@61:3 8->5" ] ],
-      "origins": [ [211, 992, 1710, 2428 ] ],
-      "unit_sizes": [60 ],
-      "units":1
-    },
-    {
       "comps": [
 	["a@4:2 4->4", "a@6:5 32->12", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->12", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->10", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->2", "b@61:3 8->2" ]
+	["a@4:2 4->2", "a@6:5 32->7", "b@61:3 8->6" ],
+	["a@4:2 4->4", "a@6:5 32->16", "b@61:3 8->4" ]
       ],
       "origins": [
-	[626, 655, 662, 669, 676, 1385, 1392, 1399, 2110, 2117, 2103, 2821 ],
-	[634, 2828, 2835, 641, 648, 762, 1357, 1364, 1371, 1378, 2793, 754, 1349 ],
-	[1472, 1480, 2075, 2082, 2089, 2096, 2198, 2800, 2807, 2814, 2067, 2190, 2785 ],
-	[2908, 2916 ]
+	[630, 637, 644, 672, 1395, 2113, 2831, 658, 651, 665, 679, 1360 ],
+	[758, 2824, 2838, 765, 1476, 1483, 2194, 2201, 2912, 2919 ],
+	[
+	  1353,
+	  1367,
+	  1374,
+	  1381,
+	  1388,
+	  1402,
+	  2078,
+	  2085,
+	  2092,
+	  2099,
+	  2106,
+	  2120,
+	  2796,
+	  2803,
+	  2810,
+	  2817,
+	  2071,
+	  2789
+	]
       ],
-      "unit_sizes": [240, 240, 200, 16 ],
-      "units":4
+      "unit_sizes": [240, 84, 256 ],
+      "units":3
     },
     {
       "comps": [
-	["a@4:2 4->4", "a@6:5 32->12", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->12", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->10", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->2", "b@61:3 8->2" ]
+	["a@4:2 4->2", "a@6:2 4->4", "a@8:3 8->8", "b@4:2 3->1", "b@61:3 8->4" ],
+	["a@4:2 4->4", "a@6:2 4->2", "a@8:3 8->6", "b@4:2 3->1", "b@61:3 8->5" ],
+	["a@4:2 4->2", "a@6:2 4->4", "a@8:3 8->5", "b@4:2 3->1", "b@61:3 8->2" ]
       ],
       "origins": [
-	[630, 658, 665, 672, 679, 1388, 1395, 1402, 2113, 2120, 2106, 2824 ],
-	[637, 2831, 2838, 644, 651, 765, 1360, 1367, 1374, 1381, 2796, 758, 1353 ],
-	[1476, 1483, 2078, 2085, 2092, 2099, 2201, 2803, 2810, 2817, 2071, 2194, 2789 ],
-	[2912, 2919 ]
+	[635, 642, 663, 670, 1358, 1365, 1372, 1386, 1393, 2076, 2083, 2090, 2104, 2111 ],
+	[649, 677, 1400, 2118, 2836 ],
+	[2794, 2801, 2808, 2822, 2829 ]
       ],
-      "unit_sizes": [240, 240, 200, 16 ],
-      "units":4
-    },
-    {
-      "comps": [
-	["a@4:2 4->4", "a@6:2 4->4", "a@8:3 8->4", "b@4:2 3->1", "b@61:3 8->4" ],
-	["a@4:2 4->2", "a@6:2 4->4", "a@8:3 8->7", "b@4:2 3->1", "b@61:3 8->4" ],
-	["a@4:2 4->4", "a@6:2 4->4", "a@8:3 8->4", "b@4:2 3->1", "b@61:3 8->4" ],
-	["a@4:2 4->2", "a@6:2 4->4", "a@8:3 8->3", "b@4:2 3->1", "b@61:3 8->2" ]
-      ],
-      "origins": [
-	[635, 2104, 2822, 2829, 2836 ],
-	[642, 649, 1358, 1365, 1372, 2076, 2083, 2090 ],
-	[663, 670, 677, 1386, 1393, 1400, 2111, 2118 ],
-	[2794, 2801, 2808 ]
-      ],
-      "unit_sizes": [256, 224, 256, 48 ],
-      "units":4
+      "unit_sizes": [256, 240, 80 ],
+      "units":3
     },
     {
       "comps": [
 	["a@4:2 4->2", "b@4:11 1388->2" ],
-	["a@4:2 4->4", "a@6:2 4->4", "a@8:3 8->4", "b@61:3 8->4" ],
-	["a@4:2 4->2", "a@6:2 4->4", "a@8:3 8->7", "b@61:3 8->4" ],
+	["a@4:2 4->2", "a@6:2 4->4", "a@8:3 8->8", "b@61:3 8->4" ],
+	["a@4:2 4->4", "a@6:2 4->2", "a@8:3 8->6", "b@61:3 8->5" ],
 	["a@4:2 4->4", "b@4:11 1388->2" ],
-	["a@4:2 4->4", "a@6:2 4->4", "a@8:3 8->4", "b@61:3 8->4" ],
+	["a@4:2 4->2", "b@10:3 8->8" ],
+	["a@4:2 4->4", "b@10:3 8->8" ],
+	["a@4:2 4->2", "b@4:11 1388->2" ],
+	["a@4:2 4->2", "b@4:11 1388->2" ],
 	["a@4:2 4->2", "b@10:3 8->8" ],
 	["a@4:2 4->4", "b@10:3 8->8" ],
 	["a@4:2 4->2", "b@4:11 1388->2" ],
@@ -62998,7 +63010,7 @@
 	["a@4:2 4->2", "b@10:3 8->8" ],
 	["a@4:2 4->4", "b@10:3 8->8" ],
 	["a@4:2 4->2", "b@4:11 1388->2" ],
-	["a@4:2 4->4", "b@4:11 1388->2" ],
+	["a@4:2 4->2", "b@4:11 1388->2" ],
 	["a@4:2 4->2", "b@10:3 8->8" ],
 	["a@4:2 4->4", "b@10:3 8->8" ],
 	["a@4:2 4->2", "b@4:11 1388->2" ],
@@ -63006,29 +63018,24 @@
 	["a@4:2 4->2", "b@10:3 8->8" ],
 	["a@4:2 4->4", "b@10:3 8->8" ],
 	["a@4:2 4->2", "b@4:11 1388->2" ],
+	["a@4:2 4->2", "b@4:11 1388->2" ],
+	["a@4:2 4->2", "b@10:3 8->8" ],
+	["a@4:2 4->4", "b@10:3 8->8" ],
+	["a@4:2 4->2", "b@4:11 1388->2" ],
+	["a@4:2 4->2", "a@6:2 4->4", "a@8:3 8->5", "b@61:3 8->2" ],
 	["a@4:2 4->4", "b@4:11 1388->2" ],
 	["a@4:2 4->2", "b@10:3 8->8" ],
 	["a@4:2 4->4", "b@10:3 8->8" ],
 	["a@4:2 4->2", "b@4:11 1388->2" ],
-	["a@4:2 4->4", "b@4:11 1388->2" ],
-	["a@4:2 4->2", "b@10:3 8->8" ],
-	["a@4:2 4->4", "b@10:3 8->8" ],
 	["a@4:2 4->2", "b@4:11 1388->2" ],
-	["a@4:2 4->2", "a@6:2 4->4", "a@8:3 8->3", "b@61:3 8->2" ],
-	["a@4:2 4->4", "b@4:11 1388->2" ],
-	["a@4:2 4->2", "b@10:3 8->8" ],
-	["a@4:2 4->4", "b@10:3 8->8" ],
-	["a@4:2 4->2", "b@4:11 1388->2" ],
-	["a@4:2 4->4", "b@4:11 1388->2" ],
 	["a@4:2 4->2", "b@10:3 8->8" ],
 	["a@4:2 4->4", "b@10:3 8->8" ]
       ],
       "origins": [
 	[629 ],
-	[636, 2105, 2823, 2830, 2837 ],
-	[643, 650, 1359, 1366, 1373, 2077, 2084, 2091 ],
+	[636, 650, 664, 678, 1359, 1366, 1373, 1387, 1401, 2077, 2084, 2091, 2105, 2119 ],
+	[643, 671, 1394, 2112, 2830 ],
 	[657 ],
-	[664, 671, 678, 1387, 1394, 1401, 2112, 2119 ],
 	[683 ],
 	[684 ],
 	[757 ],
@@ -63052,7 +63059,7 @@
 	[2205 ],
 	[2206 ],
 	[2788 ],
-	[2795, 2802, 2809 ],
+	[2795, 2802, 2809, 2823, 2837 ],
 	[2816 ],
 	[2842 ],
 	[2843 ],
@@ -63064,9 +63071,12 @@
       "unit_sizes": [
 	4,
 	256,
-	224,
+	240,
 	8,
-	256,
+	16,
+	32,
+	4,
+	4,
 	16,
 	32,
 	4,
@@ -63074,7 +63084,7 @@
 	16,
 	32,
 	4,
-	8,
+	4,
 	16,
 	32,
 	4,
@@ -63082,40 +63092,53 @@
 	16,
 	32,
 	4,
+	4,
+	16,
+	32,
+	4,
+	80,
 	8,
 	16,
 	32,
 	4,
-	8,
-	16,
-	32,
 	4,
-	48,
-	8,
-	16,
-	32,
-	4,
-	8,
 	16,
 	32
       ],
-      "units":36
+      "units":35
     },
     {
       "comps": [
 	["a@4:2 4->4", "a@6:5 32->12", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->12", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->10", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->2", "b@61:3 8->2" ]
+	["a@4:2 4->2", "a@6:5 32->7", "b@61:3 8->6" ],
+	["a@4:2 4->4", "a@6:5 32->16", "b@61:3 8->4" ]
       ],
       "origins": [
-	[631, 659, 666, 673, 680, 1389, 1396, 1403, 2114, 2121, 2107, 2825 ],
-	[638, 2832, 2839, 645, 652, 766, 1361, 1368, 1375, 1382, 2797, 759, 1354 ],
-	[1477, 1484, 2079, 2086, 2093, 2100, 2202, 2804, 2811, 2818, 2072, 2195, 2790 ],
-	[2913, 2920 ]
+	[631, 638, 645, 673, 1396, 2114, 2832, 659, 652, 666, 680, 1361 ],
+	[759, 2825, 2839, 766, 1477, 1484, 2195, 2202, 2913, 2920 ],
+	[
+	  1354,
+	  1368,
+	  1375,
+	  1382,
+	  1389,
+	  1403,
+	  2079,
+	  2086,
+	  2093,
+	  2100,
+	  2107,
+	  2121,
+	  2797,
+	  2804,
+	  2811,
+	  2818,
+	  2072,
+	  2790
+	]
       ],
-      "unit_sizes": [240, 240, 200, 16 ],
-      "units":4
+      "unit_sizes": [240, 84, 256 ],
+      "units":3
     },
     {
       "comps": [ ["a@4:2 4->1", "a@6:5 32->9", "b@61:3 8->8" ] ],
@@ -63166,53 +63189,79 @@
     {
       "comps": [
 	["a@4:2 4->4", "a@6:5 32->12", "b@61:3 8->5" ],
+	["a@4:2 4->2", "a@6:5 32->7", "b@61:3 8->6" ],
+	["a@4:2 4->4", "a@6:5 32->16", "b@61:3 8->4" ]
+      ],
+      "origins": [
+	[632, 639, 646, 674, 1397, 2115, 2833, 660, 653, 667, 681, 1362 ],
+	[760, 2826, 2840, 767, 1478, 1485, 2196, 2203, 2914, 2921 ],
+	[
+	  1355,
+	  1369,
+	  1376,
+	  1383,
+	  1390,
+	  1404,
+	  2080,
+	  2087,
+	  2094,
+	  2101,
+	  2108,
+	  2122,
+	  2798,
+	  2805,
+	  2812,
+	  2819,
+	  2073,
+	  2791
+	]
+      ],
+      "unit_sizes": [240, 84, 256 ],
+      "units":3
+    },
+    {
+      "comps": [
 	["a@4:2 4->4", "a@6:5 32->12", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->10", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->2", "b@61:3 8->2" ]
+	["a@4:2 4->2", "a@6:5 32->7", "b@61:3 8->6" ],
+	["a@4:2 4->4", "a@6:5 32->16", "b@61:3 8->4" ]
       ],
       "origins": [
-	[632, 660, 667, 674, 681, 1390, 1397, 1404, 2115, 2122, 2108, 2826 ],
-	[639, 2833, 2840, 646, 653, 767, 1362, 1369, 1376, 1383, 2798, 760, 1355 ],
-	[1478, 1485, 2080, 2087, 2094, 2101, 2203, 2805, 2812, 2819, 2073, 2196, 2791 ],
-	[2914, 2921 ]
+	[633, 640, 647, 675, 1398, 2116, 2834, 661, 654, 668, 682, 1363 ],
+	[761, 2827, 2841, 768, 1479, 1486, 2197, 2204, 2915, 2922 ],
+	[
+	  1356,
+	  1370,
+	  1377,
+	  1384,
+	  1391,
+	  1405,
+	  2081,
+	  2088,
+	  2095,
+	  2102,
+	  2109,
+	  2123,
+	  2799,
+	  2806,
+	  2813,
+	  2820,
+	  2074,
+	  2792
+	]
       ],
-      "unit_sizes": [240, 240, 200, 16 ],
-      "units":4
+      "unit_sizes": [240, 84, 256 ],
+      "units":3
     },
     {
       "comps": [
-	["a@4:2 4->4", "a@6:5 32->8", "b@4:2 4->4", "b@61:3 8->2" ],
-	["a@4:2 4->4", "a@6:5 32->5", "b@4:2 4->4", "b@61:3 8->3" ],
-	["a@4:2 4->4", "a@6:5 32->5", "b@4:2 4->4", "b@61:3 8->3" ],
-	["a@4:2 4->4", "a@6:5 32->5", "b@4:2 4->4", "b@61:3 8->3" ],
-	["a@4:2 4->4", "a@6:5 32->5", "b@4:2 4->4", "b@61:3 8->3" ],
-	["a@4:2 4->4", "a@6:5 32->5", "b@4:2 4->4", "b@61:3 8->3" ],
-	["a@4:2 4->4", "a@6:5 32->5", "b@4:2 4->4", "b@61:3 8->2" ],
-	["a@4:2 4->4", "a@6:5 32->2", "b@4:2 4->4", "b@61:3 8->2" ]
+	["a@4:2 4->2", "a@6:5 32->8", "b@4:2 3->2", "b@61:3 8->8" ],
+	["a@4:2 4->2", "a@6:5 32->2", "b@4:2 3->2", "b@61:3 8->2" ]
       ],
       "origins": [
-	[633, 640, 661, 675, 682, 668, 647, 654 ],
-	[761, 768, 1398, 1405, 1391 ],
-	[1356, 1384, 2116, 2123, 2109 ],
-	[1363, 1370, 1377, 2102, 2074 ],
-	[1479, 1486, 2834, 2841, 2827 ],
-	[2081, 2088, 2095, 2204, 2197 ],
-	[2792, 2799, 2806, 2813, 2820 ],
-	[2915, 2922 ]
+	[685, 686, 771, 772, 1408, 1409, 1489, 1490, 2126, 2127, 2207, 2208, 2844, 2845 ],
+	[2925, 2926 ]
       ],
-      "unit_sizes": [256, 240, 240, 240, 240, 240, 160, 64 ],
-      "units":8
-    },
-    {
-      "comps": [
-	["a@4:2 4->4", "a@6:5 32->5", "b@4:2 3->2", "b@61:3 8->5" ],
-	["a@4:2 4->4", "a@6:5 32->5", "b@4:2 3->2", "b@61:3 8->5" ]
-      ],
-      "origins": [
-	[685, 686, 772, 1409, 1490, 771, 1408, 1489 ],
-	[2126, 2127, 2208, 2845, 2926, 2207, 2844, 2925 ]
-      ],
-      "unit_sizes": [200, 200 ],
+      "unit_sizes": [256, 16 ],
       "units":2
     },
     {
@@ -122811,10 +122860,10 @@
       {"code":"u", "delay_ms":"inf", "key":"use", "latch_ms":400, "repeat_ms":"inf"}
     ],
     "keys": ["breathe", "down", "fire", "get", "left", "right", "throw", "up", "use" ],
-    "slot":1819368
+    "slot":1713048
   },
   "init": [],
-  "initial_pages":32,
+  "initial_pages":30,
   "kernel": {"kind":"clocked"},
   "mean_field": {
     "exact_rates":false,
@@ -122827,7 +122876,7 @@
     "pair":"none",
     "summary":"mean field: time-dependent; site reactions by binomial counts; pair approximation: not for site reactions"
   },
-  "module_bytes":3190261,
+  "module_bytes":3084664,
   "plan": {
     "analyser_bound":23882.219999999998,
     "cases":2956,
@@ -122835,8 +122884,8 @@
     "group_bound":72121.26,
     "groups":165,
     "max_units_per_group":150,
-    "table_entries":48227,
-    "units":1566
+    "table_entries":41890,
+    "units":1539
   },
   "profile":false,
   "profile_bins":4096,
@@ -122846,7 +122895,7 @@
   "state_bits":22,
   "states":257091,
   "sweep":null,
-  "table_bytes":2058736,
+  "table_bytes":1952416,
   "time_mode": {"kind":"thinning"},
   "time_rates": [
     "0.004+(0.02-0.004)*(0.5+0.5*cos(0.05235987755982988* $t-0.0))",
@@ -123458,12 +123507,12 @@
     "clause 19.1.1.1 (line 624): unfolded pace/1 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 19.1.1 (line 624): unfolded beat/1 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 19 (line 624): unfolded arrow/2 into 1 branch(es), est. table 5,584 -> 5,584",
-    "clause 20.10 (line 625): unfolded arrow/2 into 1 branch(es), est. table 48 -> 48",
-    "clause 20.10.1.1 (line 625): unfolded beat/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 20.10.1 (line 625): unfolded key_dir/2 into 1 branch(es), est. table 48 -> 48",
-    "clause 20.9 (line 625): unfolded arrow/2 into 1 branch(es), est. table 52 -> 52",
-    "clause 20.9.1.1 (line 625): unfolded beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 20.9.1 (line 625): unfolded key_dir/2 into 1 branch(es), est. table 52 -> 52",
+    "clause 20.10 (line 625): unfolded arrow/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 20.10.1.1 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 20.10.1 (line 625): unfolded key_dir/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 20.9 (line 625): unfolded arrow/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 20.9.1.1 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 20.9.1 (line 625): unfolded key_dir/2 into 1 branch(es), est. table 36 -> 36",
     "clause 20.8 (line 625): unfolded arrow/2 into 1 branch(es), est. table 36 -> 36",
     "clause 20.8.1.1 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.8.1 (line 625): unfolded key_dir/2 into 1 branch(es), est. table 36 -> 36",
@@ -123488,7 +123537,7 @@
     "clause 20.1 (line 625): unfolded arrow/2 into 1 branch(es), est. table 36 -> 36",
     "clause 20.1.1.1 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.1.1 (line 625): unfolded key_dir/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 20 (line 625): unfolded harmless/1 into 10 branch(es), est. table 12,582,912 -> 388",
+    "clause 20 (line 625): unfolded harmless/1 into 10 branch(es), est. table 12,582,912 -> 360",
     "clause 21.1 (line 652): unfolded beat/1 into 1 branch(es), est. table 288 -> 288",
     "clause 21.1.1.1 (line 652): unfolded key/2 into 1 branch(es), est. table 288 -> 288",
     "clause 21.1.1 (line 652): unfolded pace/1 into 1 branch(es), est. table 288 -> 288",
@@ -123699,8 +123748,8 @@
     "clause 38.1.6 (line 867): unfolded friction/1 into 1 branch(es), est. table 0 -> 0",
     "clause 38 (line 867): unfolded passes/3 into 1 branch(es), est. table 6,972 -> 6,972",
     "clause 39 (line 868): unfolded fast/1 into 1 branch(es), est. table 6,972 -> 6,972",
-    "clause 40.12 (line 869): unfolded fast/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 40.11 (line 869): unfolded fast/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 40.12 (line 869): unfolded fast/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 40.11 (line 869): unfolded fast/1 into 1 branch(es), est. table 37 -> 37",
     "clause 40.10 (line 869): unfolded fast/1 into 1 branch(es), est. table 37 -> 37",
     "clause 40.9 (line 869): unfolded fast/1 into 1 branch(es), est. table 37 -> 37",
     "clause 40.8 (line 869): unfolded fast/1 into 1 branch(es), est. table 37 -> 37",
@@ -123711,7 +123760,7 @@
     "clause 40.3 (line 869): unfolded fast/1 into 1 branch(es), est. table 37 -> 37",
     "clause 40.2 (line 869): unfolded fast/1 into 1 branch(es), est. table 37 -> 37",
     "clause 40.1 (line 869): unfolded fast/1 into 1 branch(es), est. table 37 -> 37",
-    "clause 40 (line 869): unfolded halts/1 into 12 branch(es), est. table 15,728,632 -> 489",
+    "clause 40 (line 869): unfolded halts/1 into 12 branch(es), est. table 15,728,632 -> 454",
     "clause 41.2 (line 901): unfolded thin/1 into 1 branch(es), est. table 122 -> 122",
     "clause 41.2.1 (line 901): unfolded fast/1 into 1 branch(es), est. table 122 -> 122",
     "clause 41.1 (line 901): unfolded fast/1 into 1 branch(es), est. table 35 -> 35",
@@ -123764,8 +123813,8 @@
     "clause 45.2 (line 905): unfolded fast/1 into 1 branch(es), est. table 77 -> 77",
     "clause 45.1 (line 905): unfolded fast/1 into 1 branch(es), est. table 20,852 -> 20,852",
     "clause 45 (line 905): unfolded still/1 into 5 branch(es), est. table 47,185,832 -> 21,160",
-    "clause 46.10 (line 906): unfolded fast/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 46.9 (line 906): unfolded fast/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 46.10 (line 906): unfolded fast/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 46.9 (line 906): unfolded fast/1 into 1 branch(es), est. table 33 -> 33",
     "clause 46.8 (line 906): unfolded fast/1 into 1 branch(es), est. table 33 -> 33",
     "clause 46.7 (line 906): unfolded fast/1 into 1 branch(es), est. table 33 -> 33",
     "clause 46.6 (line 906): unfolded fast/1 into 1 branch(es), est. table 33 -> 33",
@@ -123774,7 +123823,7 @@
     "clause 46.3 (line 906): unfolded fast/1 into 1 branch(es), est. table 33 -> 33",
     "clause 46.2 (line 906): unfolded fast/1 into 1 branch(es), est. table 33 -> 33",
     "clause 46.1 (line 906): unfolded fast/1 into 1 branch(es), est. table 33 -> 33",
-    "clause 46 (line 906): unfolded harmless/1 into 10 branch(es), est. table 3,145,752 -> 337",
+    "clause 46 (line 906): unfolded harmless/1 into 10 branch(es), est. table 3,145,752 -> 330",
     "clause 47 (line 907): unfolded fast/1 into 1 branch(es), est. table 33 -> 33",
     "clause 48.1 (line 930): unfolded pipe_beat/1 into 1 branch(es), est. table 50 -> 50",
     "clause 48.1.1 (line 930): unfolded pipe_pace/1 into 1 branch(es), est. table 50 -> 50",
@@ -123809,12 +123858,12 @@
     "clause 51.1.1.5 (line 933): unfolded pipe_beat/1 into 1 branch(es), est. table 1,420 -> 1,420",
     "clause 51.1.1 (line 933): unfolded is_opposite/2 into 1 branch(es), est. table 1,420 -> 1,420",
     "clause 51 (line 933): unfolded straight/1 into 2 branch(es), est. table 8,360 -> 2,840",
-    "clause 52.10 (line 934): unfolded back/2 into 1 branch(es), est. table 56 -> 56",
-    "clause 52.10.1.5 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 56 -> 56",
-    "clause 52.10.1 (line 934): unfolded is_opposite/2 into 1 branch(es), est. table 56 -> 56",
-    "clause 52.9 (line 934): unfolded back/2 into 1 branch(es), est. table 62 -> 62",
-    "clause 52.9.1.5 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 62 -> 62",
-    "clause 52.9.1 (line 934): unfolded is_opposite/2 into 1 branch(es), est. table 62 -> 62",
+    "clause 52.10 (line 934): unfolded back/2 into 1 branch(es), est. table 38 -> 38",
+    "clause 52.10.1.5 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
+    "clause 52.10.1 (line 934): unfolded is_opposite/2 into 1 branch(es), est. table 38 -> 38",
+    "clause 52.9 (line 934): unfolded back/2 into 1 branch(es), est. table 38 -> 38",
+    "clause 52.9.1.5 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
+    "clause 52.9.1 (line 934): unfolded is_opposite/2 into 1 branch(es), est. table 38 -> 38",
     "clause 52.8 (line 934): unfolded back/2 into 1 branch(es), est. table 38 -> 38",
     "clause 52.8.1.5 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.8.1 (line 934): unfolded is_opposite/2 into 1 branch(es), est. table 38 -> 38",
@@ -123839,7 +123888,7 @@
     "clause 52.1 (line 934): unfolded back/2 into 1 branch(es), est. table 38 -> 38",
     "clause 52.1.1.5 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.1.1 (line 934): unfolded is_opposite/2 into 1 branch(es), est. table 38 -> 38",
-    "clause 52 (line 934): unfolded harmless/1 into 10 branch(es), est. table 18,874,352 -> 422",
+    "clause 52 (line 934): unfolded harmless/1 into 10 branch(es), est. table 18,874,352 -> 380",
     "clause 53.2 (line 935): unfolded back/2 into 1 branch(es), est. table 56 -> 56",
     "clause 53.2.1.5 (line 935): unfolded pipe_beat/1 into 1 branch(es), est. table 56 -> 56",
     "clause 53.2.1 (line 935): unfolded is_opposite/2 into 1 branch(es), est. table 56 -> 56",
@@ -123876,12 +123925,12 @@
     "clause 57.1.5.1 (line 939): unfolded pipe_pace/1 into 1 branch(es), est. table 6,972 -> 6,972",
     "clause 57.1.5 (line 939): unfolded pipe_beat/1 into 1 branch(es), est. table 6,972 -> 6,972",
     "clause 57 (line 939): unfolded back/2 into 1 branch(es), est. table 6,972 -> 6,972",
-    "clause 58.10 (line 940): unfolded back/2 into 1 branch(es), est. table 52 -> 52",
-    "clause 58.10.1.5 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 58.10.1 (line 940): unfolded is_opposite/2 into 1 branch(es), est. table 52 -> 52",
-    "clause 58.9 (line 940): unfolded back/2 into 1 branch(es), est. table 57 -> 57",
-    "clause 58.9.1.5 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 57 -> 57",
-    "clause 58.9.1 (line 940): unfolded is_opposite/2 into 1 branch(es), est. table 57 -> 57",
+    "clause 58.10 (line 940): unfolded back/2 into 1 branch(es), est. table 37 -> 37",
+    "clause 58.10.1.5 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 58.10.1 (line 940): unfolded is_opposite/2 into 1 branch(es), est. table 37 -> 37",
+    "clause 58.9 (line 940): unfolded back/2 into 1 branch(es), est. table 37 -> 37",
+    "clause 58.9.1.5 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 58.9.1 (line 940): unfolded is_opposite/2 into 1 branch(es), est. table 37 -> 37",
     "clause 58.8 (line 940): unfolded back/2 into 1 branch(es), est. table 37 -> 37",
     "clause 58.8.1.5 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.8.1 (line 940): unfolded is_opposite/2 into 1 branch(es), est. table 37 -> 37",
@@ -123906,7 +123955,7 @@
     "clause 58.1 (line 940): unfolded back/2 into 1 branch(es), est. table 37 -> 37",
     "clause 58.1.1.5 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.1.1 (line 940): unfolded is_opposite/2 into 1 branch(es), est. table 37 -> 37",
-    "clause 58 (line 940): unfolded harmless/1 into 10 branch(es), est. table 15,728,632 -> 405",
+    "clause 58 (line 940): unfolded harmless/1 into 10 branch(es), est. table 15,728,632 -> 370",
     "clause 59.2 (line 941): unfolded back/2 into 1 branch(es), est. table 52 -> 52",
     "clause 59.2.1.5 (line 941): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
     "clause 59.2.1 (line 941): unfolded is_opposite/2 into 1 branch(es), est. table 52 -> 52",
@@ -123918,12 +123967,12 @@
     "clause 60.1.1.1 (line 949): unfolded pipe_beat/1 into 1 branch(es), est. table 44 -> 44",
     "clause 60.1.1 (line 949): unfolded swap/0 into 1 branch(es), est. table 44 -> 44",
     "clause 60 (line 949): unfolded left/2 into 1 branch(es), est. table 44 -> 44",
-    "clause 61.15 (line 950): unfolded left/2 into 1 branch(es), est. table 48 -> 48",
-    "clause 61.15.1.1 (line 950): unfolded pipe_beat/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 61.15.1 (line 950): unfolded orth/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 61.14 (line 950): unfolded left/2 into 1 branch(es), est. table 52 -> 52",
-    "clause 61.14.1.1 (line 950): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 61.14.1 (line 950): unfolded orth/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 61.15 (line 950): unfolded left/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 61.15.1.1 (line 950): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 61.15.1 (line 950): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 61.14 (line 950): unfolded left/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 61.14.1.1 (line 950): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 61.14.1 (line 950): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
     "clause 61.13 (line 950): unfolded left/2 into 1 branch(es), est. table 36 -> 36",
     "clause 61.13.1.1 (line 950): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 61.13.1 (line 950): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
@@ -123963,17 +124012,17 @@
     "clause 61.1 (line 950): unfolded left/2 into 1 branch(es), est. table 36 -> 36",
     "clause 61.1.1.1 (line 950): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 61.1.1 (line 950): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 61 (line 950): unfolded closed/2 into 15 branch(es), est. table 12,582,912 -> 576",
+    "clause 61 (line 950): unfolded closed/2 into 15 branch(es), est. table 12,582,912 -> 548",
     "clause 62.1 (line 951): unfolded orth/1 into 1 branch(es), est. table 44 -> 44",
     "clause 62.1.1.1 (line 951): unfolded pipe_beat/1 into 1 branch(es), est. table 44 -> 44",
     "clause 62.1.1 (line 951): unfolded swap/0 into 1 branch(es), est. table 44 -> 44",
     "clause 62 (line 951): unfolded right/2 into 1 branch(es), est. table 44 -> 44",
-    "clause 63.15 (line 952): unfolded right/2 into 1 branch(es), est. table 48 -> 48",
-    "clause 63.15.1.1 (line 952): unfolded pipe_beat/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 63.15.1 (line 952): unfolded orth/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 63.14 (line 952): unfolded right/2 into 1 branch(es), est. table 52 -> 52",
-    "clause 63.14.1.1 (line 952): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 63.14.1 (line 952): unfolded orth/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 63.15 (line 952): unfolded right/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 63.15.1.1 (line 952): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 63.15.1 (line 952): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 63.14 (line 952): unfolded right/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 63.14.1.1 (line 952): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 63.14.1 (line 952): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
     "clause 63.13 (line 952): unfolded right/2 into 1 branch(es), est. table 36 -> 36",
     "clause 63.13.1.1 (line 952): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 63.13.1 (line 952): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
@@ -124013,16 +124062,16 @@
     "clause 63.1 (line 952): unfolded right/2 into 1 branch(es), est. table 36 -> 36",
     "clause 63.1.1.1 (line 952): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 63.1.1 (line 952): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 63 (line 952): unfolded closed/2 into 15 branch(es), est. table 12,582,912 -> 576",
+    "clause 63 (line 952): unfolded closed/2 into 15 branch(es), est. table 12,582,912 -> 548",
     "clause 64.1 (line 953): unfolded pipe_beat/1 into 1 branch(es), est. table 35 -> 35",
     "clause 64.1.1 (line 953): unfolded pipe_pace/1 into 1 branch(es), est. table 35 -> 35",
     "clause 64 (line 953): unfolded swap/0 into 1 branch(es), est. table 35 -> 35",
-    "clause 65.15 (line 954): unfolded back/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 65.15.1.5 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 65.15.1 (line 954): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 65.14 (line 954): unfolded back/2 into 1 branch(es), est. table 37 -> 37",
-    "clause 65.14.1.5 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
-    "clause 65.14.1 (line 954): unfolded is_opposite/2 into 1 branch(es), est. table 37 -> 37",
+    "clause 65.15 (line 954): unfolded back/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 65.15.1.5 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 65.15.1 (line 954): unfolded is_opposite/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 65.14 (line 954): unfolded back/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 65.14.1.5 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 65.14.1 (line 954): unfolded is_opposite/2 into 1 branch(es), est. table 33 -> 33",
     "clause 65.13 (line 954): unfolded back/2 into 1 branch(es), est. table 33 -> 33",
     "clause 65.13.1.5 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.13.1 (line 954): unfolded is_opposite/2 into 1 branch(es), est. table 33 -> 33",
@@ -124062,17 +124111,17 @@
     "clause 65.1 (line 954): unfolded back/2 into 1 branch(es), est. table 33 -> 33",
     "clause 65.1.1.5 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.1.1 (line 954): unfolded is_opposite/2 into 1 branch(es), est. table 33 -> 33",
-    "clause 65 (line 954): unfolded closed/2 into 15 branch(es), est. table 3,145,752 -> 504",
+    "clause 65 (line 954): unfolded closed/2 into 15 branch(es), est. table 3,145,752 -> 497",
     "clause 66.1 (line 955): unfolded orth/1 into 1 branch(es), est. table 92 -> 92",
     "clause 66.1.1.1 (line 955): unfolded pipe_beat/1 into 1 branch(es), est. table 92 -> 92",
     "clause 66.1.1 (line 955): unfolded swap/0 into 1 branch(es), est. table 92 -> 92",
     "clause 66 (line 955): unfolded left/2 into 1 branch(es), est. table 92 -> 92",
-    "clause 67.15 (line 956): unfolded left/2 into 1 branch(es), est. table 112 -> 112",
-    "clause 67.15.1.1 (line 956): unfolded pipe_beat/1 into 1 branch(es), est. table 112 -> 112",
-    "clause 67.15.1 (line 956): unfolded orth/1 into 1 branch(es), est. table 112 -> 112",
-    "clause 67.14 (line 956): unfolded left/2 into 1 branch(es), est. table 132 -> 132",
-    "clause 67.14.1.1 (line 956): unfolded pipe_beat/1 into 1 branch(es), est. table 132 -> 132",
-    "clause 67.14.1 (line 956): unfolded orth/1 into 1 branch(es), est. table 132 -> 132",
+    "clause 67.15 (line 956): unfolded left/2 into 1 branch(es), est. table 52 -> 52",
+    "clause 67.15.1.1 (line 956): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 67.15.1 (line 956): unfolded orth/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 67.14 (line 956): unfolded left/2 into 1 branch(es), est. table 52 -> 52",
+    "clause 67.14.1.1 (line 956): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 67.14.1 (line 956): unfolded orth/1 into 1 branch(es), est. table 52 -> 52",
     "clause 67.13 (line 956): unfolded left/2 into 1 branch(es), est. table 52 -> 52",
     "clause 67.13.1.1 (line 956): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
     "clause 67.13.1 (line 956): unfolded orth/1 into 1 branch(es), est. table 52 -> 52",
@@ -124112,17 +124161,17 @@
     "clause 67.1 (line 956): unfolded left/2 into 1 branch(es), est. table 52 -> 52",
     "clause 67.1.1.1 (line 956): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
     "clause 67.1.1 (line 956): unfolded orth/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 67 (line 956): unfolded closed/2 into 15 branch(es), est. table 62,914,432 -> 960",
+    "clause 67 (line 956): unfolded closed/2 into 15 branch(es), est. table 62,914,432 -> 820",
     "clause 68.1 (line 957): unfolded orth/1 into 1 branch(es), est. table 92 -> 92",
     "clause 68.1.1.1 (line 957): unfolded pipe_beat/1 into 1 branch(es), est. table 92 -> 92",
     "clause 68.1.1 (line 957): unfolded swap/0 into 1 branch(es), est. table 92 -> 92",
     "clause 68 (line 957): unfolded right/2 into 1 branch(es), est. table 92 -> 92",
-    "clause 69.15 (line 958): unfolded right/2 into 1 branch(es), est. table 112 -> 112",
-    "clause 69.15.1.1 (line 958): unfolded pipe_beat/1 into 1 branch(es), est. table 112 -> 112",
-    "clause 69.15.1 (line 958): unfolded orth/1 into 1 branch(es), est. table 112 -> 112",
-    "clause 69.14 (line 958): unfolded right/2 into 1 branch(es), est. table 132 -> 132",
-    "clause 69.14.1.1 (line 958): unfolded pipe_beat/1 into 1 branch(es), est. table 132 -> 132",
-    "clause 69.14.1 (line 958): unfolded orth/1 into 1 branch(es), est. table 132 -> 132",
+    "clause 69.15 (line 958): unfolded right/2 into 1 branch(es), est. table 52 -> 52",
+    "clause 69.15.1.1 (line 958): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 69.15.1 (line 958): unfolded orth/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 69.14 (line 958): unfolded right/2 into 1 branch(es), est. table 52 -> 52",
+    "clause 69.14.1.1 (line 958): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 69.14.1 (line 958): unfolded orth/1 into 1 branch(es), est. table 52 -> 52",
     "clause 69.13 (line 958): unfolded right/2 into 1 branch(es), est. table 52 -> 52",
     "clause 69.13.1.1 (line 958): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
     "clause 69.13.1 (line 958): unfolded orth/1 into 1 branch(es), est. table 52 -> 52",
@@ -124162,16 +124211,16 @@
     "clause 69.1 (line 958): unfolded right/2 into 1 branch(es), est. table 52 -> 52",
     "clause 69.1.1.1 (line 958): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
     "clause 69.1.1 (line 958): unfolded orth/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 69 (line 958): unfolded closed/2 into 15 branch(es), est. table 62,914,432 -> 960",
+    "clause 69 (line 958): unfolded closed/2 into 15 branch(es), est. table 62,914,432 -> 820",
     "clause 70.1 (line 959): unfolded pipe_beat/1 into 1 branch(es), est. table 47 -> 47",
     "clause 70.1.1 (line 959): unfolded pipe_pace/1 into 1 branch(es), est. table 47 -> 47",
     "clause 70 (line 959): unfolded swap/0 into 1 branch(es), est. table 47 -> 47",
-    "clause 71.15 (line 960): unfolded back/2 into 1 branch(es), est. table 52 -> 52",
-    "clause 71.15.1.5 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 71.15.1 (line 960): unfolded is_opposite/2 into 1 branch(es), est. table 52 -> 52",
-    "clause 71.14 (line 960): unfolded back/2 into 1 branch(es), est. table 57 -> 57",
-    "clause 71.14.1.5 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 57 -> 57",
-    "clause 71.14.1 (line 960): unfolded is_opposite/2 into 1 branch(es), est. table 57 -> 57",
+    "clause 71.15 (line 960): unfolded back/2 into 1 branch(es), est. table 37 -> 37",
+    "clause 71.15.1.5 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 71.15.1 (line 960): unfolded is_opposite/2 into 1 branch(es), est. table 37 -> 37",
+    "clause 71.14 (line 960): unfolded back/2 into 1 branch(es), est. table 37 -> 37",
+    "clause 71.14.1.5 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 71.14.1 (line 960): unfolded is_opposite/2 into 1 branch(es), est. table 37 -> 37",
     "clause 71.13 (line 960): unfolded back/2 into 1 branch(es), est. table 37 -> 37",
     "clause 71.13.1.5 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.13.1 (line 960): unfolded is_opposite/2 into 1 branch(es), est. table 37 -> 37",
@@ -124211,7 +124260,7 @@
     "clause 71.1 (line 960): unfolded back/2 into 1 branch(es), est. table 37 -> 37",
     "clause 71.1.1.5 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.1.1 (line 960): unfolded is_opposite/2 into 1 branch(es), est. table 37 -> 37",
-    "clause 71 (line 960): unfolded closed/2 into 15 branch(es), est. table 15,728,632 -> 600",
+    "clause 71 (line 960): unfolded closed/2 into 15 branch(es), est. table 15,728,632 -> 565",
     "clause 72.1 (line 973): unfolded flame_pace/1 into 1 branch(es), est. table 33 -> 33",
     "clause 72 (line 973): unfolded flame_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 73.1 (line 974): unfolded flame_pace/1 into 1 branch(es), est. table 36 -> 36",
@@ -124243,12 +124292,12 @@
     "clause 78.9 (line 980): unfolded left/2 into 1 branch(es), est. table 62 -> 62",
     "clause 78.9.1.1 (line 980): unfolded is_orthogonal/1 into 1 branch(es), est. table 62 -> 62",
     "clause 78.9.1 (line 980): unfolded orth/1 into 1 branch(es), est. table 62 -> 62",
-    "clause 78.8 (line 980): unfolded left/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 78.8.1.1 (line 980): unfolded is_orthogonal/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 78.8.1 (line 980): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 78.7 (line 980): unfolded left/2 into 1 branch(es), est. table 37 -> 37",
-    "clause 78.7.1.1 (line 980): unfolded is_orthogonal/1 into 1 branch(es), est. table 37 -> 37",
-    "clause 78.7.1 (line 980): unfolded orth/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 78.8 (line 980): unfolded left/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 78.8.1.1 (line 980): unfolded is_orthogonal/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 78.8.1 (line 980): unfolded orth/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 78.7 (line 980): unfolded left/2 into 1 branch(es), est. table 33 -> 33",
+    "clause 78.7.1.1 (line 980): unfolded is_orthogonal/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 78.7.1 (line 980): unfolded orth/1 into 1 branch(es), est. table 33 -> 33",
     "clause 78.6 (line 980): unfolded left/2 into 1 branch(es), est. table 33 -> 33",
     "clause 78.6.1.1 (line 980): unfolded is_orthogonal/1 into 1 branch(es), est. table 33 -> 33",
     "clause 78.6.1 (line 980): unfolded orth/1 into 1 branch(es), est. table 33 -> 33",
@@ -124267,7 +124316,7 @@
     "clause 78.1 (line 980): unfolded left/2 into 1 branch(es), est. table 33 -> 33",
     "clause 78.1.1.1 (line 980): unfolded is_orthogonal/1 into 1 branch(es), est. table 33 -> 33",
     "clause 78.1.1 (line 980): unfolded orth/1 into 1 branch(es), est. table 33 -> 33",
-    "clause 78 (line 980): unfolded blocks_flame/1 into 11 branch(es), est. table 3,145,752 -> 399",
+    "clause 78 (line 980): unfolded blocks_flame/1 into 11 branch(es), est. table 3,145,752 -> 392",
     "clause 79.6 (line 1093): unfolded frail/1 into 2 branch(es), est. table 536 -> 400",
     "clause 79.6.1.1 (line 1093): unfolded back/2 into 1 branch(es), est. table 200 -> 200",
     "clause 79.6.1 (line 1093): unfolded facing/2 into 1 branch(es), est. table 200 -> 200",
@@ -124435,12 +124484,12 @@
     "clause 92.12 (line 1144): unfolded facing/2 into 1 branch(es), est. table 40 -> 40",
     "clause 92.12.1.1 (line 1144): unfolded snake_beat/1 into 1 branch(es), est. table 40 -> 40",
     "clause 92.12.1 (line 1144): unfolded back/2 into 1 branch(es), est. table 40 -> 40",
-    "clause 92.11 (line 1144): unfolded facing/2 into 1 branch(es), est. table 64 -> 64",
-    "clause 92.11.1.1 (line 1144): unfolded snake_beat/1 into 1 branch(es), est. table 64 -> 64",
-    "clause 92.11.1 (line 1144): unfolded back/2 into 1 branch(es), est. table 64 -> 64",
-    "clause 92.10 (line 1144): unfolded facing/2 into 1 branch(es), est. table 72 -> 72",
-    "clause 92.10.1.1 (line 1144): unfolded snake_beat/1 into 1 branch(es), est. table 72 -> 72",
-    "clause 92.10.1 (line 1144): unfolded back/2 into 1 branch(es), est. table 72 -> 72",
+    "clause 92.11 (line 1144): unfolded facing/2 into 1 branch(es), est. table 40 -> 40",
+    "clause 92.11.1.1 (line 1144): unfolded snake_beat/1 into 1 branch(es), est. table 40 -> 40",
+    "clause 92.11.1 (line 1144): unfolded back/2 into 1 branch(es), est. table 40 -> 40",
+    "clause 92.10 (line 1144): unfolded facing/2 into 1 branch(es), est. table 40 -> 40",
+    "clause 92.10.1.1 (line 1144): unfolded snake_beat/1 into 1 branch(es), est. table 40 -> 40",
+    "clause 92.10.1 (line 1144): unfolded back/2 into 1 branch(es), est. table 40 -> 40",
     "clause 92.9 (line 1144): unfolded facing/2 into 1 branch(es), est. table 40 -> 40",
     "clause 92.9.1.1 (line 1144): unfolded snake_beat/1 into 1 branch(es), est. table 40 -> 40",
     "clause 92.9.1 (line 1144): unfolded back/2 into 1 branch(es), est. table 40 -> 40",
@@ -124468,7 +124517,7 @@
     "clause 92.1 (line 1144): unfolded facing/2 into 1 branch(es), est. table 11,136 -> 11,136",
     "clause 92.1.1.1 (line 1144): unfolded snake_beat/1 into 1 branch(es), est. table 11,136 -> 11,136",
     "clause 92.1.1 (line 1144): unfolded back/2 into 1 branch(es), est. table 11,136 -> 11,136",
-    "clause 92 (line 1144): unfolded stalls/2 into 12 branch(es), est. table 176,160,352 -> 11,872",
+    "clause 92 (line 1144): unfolded stalls/2 into 12 branch(es), est. table 176,160,352 -> 11,816",
     "clause 93.1 (line 1145): unfolded back/2 into 1 branch(es), est. table 40 -> 40",
     "clause 93.1.1.1 (line 1145): unfolded snake_pace/1 into 1 branch(es), est. table 40 -> 40",
     "clause 93.1.1 (line 1145): unfolded snake_beat/1 into 1 branch(es), est. table 40 -> 40",
@@ -124493,12 +124542,12 @@
     "clause 94.11 (line 1153): unfolded facing/2 into 1 branch(es), est. table 36 -> 36",
     "clause 94.11.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 33",
     "clause 94.11.1 (line 1153): unfolded back/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 94.10 (line 1153): unfolded facing/2 into 1 branch(es), est. table 48 -> 48",
-    "clause 94.10.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 48 -> 36",
-    "clause 94.10.1 (line 1153): unfolded back/2 into 1 branch(es), est. table 48 -> 48",
-    "clause 94.9 (line 1153): unfolded facing/2 into 1 branch(es), est. table 52 -> 52",
-    "clause 94.9.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 52 -> 37",
-    "clause 94.9.1 (line 1153): unfolded back/2 into 1 branch(es), est. table 52 -> 52",
+    "clause 94.10 (line 1153): unfolded facing/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 94.10.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 33",
+    "clause 94.10.1 (line 1153): unfolded back/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 94.9 (line 1153): unfolded facing/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 94.9.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 33",
+    "clause 94.9.1 (line 1153): unfolded back/2 into 1 branch(es), est. table 36 -> 36",
     "clause 94.8 (line 1153): unfolded facing/2 into 1 branch(es), est. table 36 -> 36",
     "clause 94.8.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 33",
     "clause 94.8.1 (line 1153): unfolded back/2 into 1 branch(es), est. table 36 -> 36",
@@ -124523,7 +124572,7 @@
     "clause 94.1 (line 1153): unfolded facing/2 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 94.1.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 5,584 -> 1,420",
     "clause 94.1.1 (line 1153): unfolded back/2 into 1 branch(es), est. table 5,584 -> 5,584",
-    "clause 94 (line 1153): unfolded blocks_head/4 into 14 branch(es), est. table 1,849,683,392 -> 123,288",
+    "clause 94 (line 1153): unfolded blocks_head/4 into 14 branch(es), est. table 1,849,683,392 -> 123,260",
     "clause 95.5 (line 1180): unfolded facing/2 into 1 branch(es), est. table 116 -> 116",
     "clause 95.5.1.1 (line 1180): unfolded is_opposite/2 into 1 branch(es), est. table 116 -> 53",
     "clause 95.5.1 (line 1180): unfolded back/2 into 1 branch(es), est. table 116 -> 116",
@@ -124683,12 +124732,12 @@
     "clause 117.11 (line 1264): unfolded steer/3 into 1 branch(es), est. table 36 -> 36",
     "clause 117.11.1.1 (line 1264): unfolded snake_pace/1 into 1 branch(es), est. table 36 -> 36",
     "clause 117.11.1 (line 1264): unfolded snake_beat/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 117.10 (line 1264): unfolded steer/3 into 1 branch(es), est. table 48 -> 48",
-    "clause 117.10.1.1 (line 1264): unfolded snake_pace/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 117.10.1 (line 1264): unfolded snake_beat/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 117.9 (line 1264): unfolded steer/3 into 1 branch(es), est. table 52 -> 52",
-    "clause 117.9.1.1 (line 1264): unfolded snake_pace/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 117.9.1 (line 1264): unfolded snake_beat/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 117.10 (line 1264): unfolded steer/3 into 1 branch(es), est. table 36 -> 36",
+    "clause 117.10.1.1 (line 1264): unfolded snake_pace/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 117.10.1 (line 1264): unfolded snake_beat/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 117.9 (line 1264): unfolded steer/3 into 1 branch(es), est. table 36 -> 36",
+    "clause 117.9.1.1 (line 1264): unfolded snake_pace/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 117.9.1 (line 1264): unfolded snake_beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 117.8 (line 1264): unfolded steer/3 into 1 branch(es), est. table 36 -> 36",
     "clause 117.8.1.1 (line 1264): unfolded snake_pace/1 into 1 branch(es), est. table 36 -> 36",
     "clause 117.8.1 (line 1264): unfolded snake_beat/1 into 1 branch(es), est. table 36 -> 36",
@@ -124713,7 +124762,7 @@
     "clause 117.1 (line 1264): unfolded steer/3 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 117.1.1.1 (line 1264): unfolded snake_pace/1 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 117.1.1 (line 1264): unfolded snake_beat/1 into 1 branch(es), est. table 5,584 -> 5,584",
-    "clause 117 (line 1264): unfolded stalls_solid/2 into 12 branch(es), est. table 88,080,192 -> 6,128",
+    "clause 117 (line 1264): unfolded stalls_solid/2 into 12 branch(es), est. table 88,080,192 -> 6,100",
     "clause 118.1 (line 1265): unfolded snake_beat/1 into 1 branch(es), est. table 44 -> 44",
     "clause 118.1.1.1 (line 1265): unfolded key_dir/2 into 1 branch(es), est. table 44 -> 44",
     "clause 118.1.1 (line 1265): unfolded snake_pace/1 into 1 branch(es), est. table 44 -> 44",
@@ -125053,10 +125102,10 @@
     "clause 165.1.1.1 (line 1593): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 165.1.1 (line 1593): unfolded remove/1 into 1 branch(es), est. table 33 -> 33",
     "clause 165 (line 1593): unfolded lethal/2 into 3 branch(es), est. table 3,145,752 -> 99",
-    "clause 166.14 (line 1594): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 166.14.1 (line 1594): unfolded pipe_pace/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 166.13 (line 1594): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
-    "clause 166.13.1 (line 1594): unfolded pipe_pace/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 166.14 (line 1594): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 166.14.1 (line 1594): unfolded pipe_pace/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 166.13 (line 1594): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 166.13.1 (line 1594): unfolded pipe_pace/1 into 1 branch(es), est. table 33 -> 33",
     "clause 166.12 (line 1594): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 166.12.1 (line 1594): unfolded pipe_pace/1 into 1 branch(es), est. table 33 -> 33",
     "clause 166.11 (line 1594): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
@@ -125086,7 +125135,7 @@
     "clause 166.2.3 (line 1594): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 166.1 (line 1594): unfolded pipe_beat/1 into 1 branch(es), est. table 1,420 -> 1,420",
     "clause 166.1.1 (line 1594): unfolded pipe_pace/1 into 1 branch(es), est. table 1,420 -> 1,420",
-    "clause 166 (line 1594): unfolded shove_stop/1 into 14 branch(es), est. table 3,145,752 -> 3,243",
+    "clause 166 (line 1594): unfolded shove_stop/1 into 14 branch(es), est. table 3,145,752 -> 3,236",
     "clause 167.2 (line 1605): unfolded orth/1 into 1 branch(es), est. table 35 -> 35",
     "clause 167.2.1.1 (line 1605): unfolded drain_fill/1 into 1 branch(es), est. table 35 -> 35",
     "clause 167.2.1 (line 1605): unfolded is_orthogonal/1 into 1 branch(es), est. table 35 -> 35",
@@ -125138,21 +125187,21 @@
     "clause 177.1 (line 1680): unfolded pj_speed/1 into 1 branch(es), est. table 36 -> 36",
     "clause 177 (line 1680): unfolded earthy/2 into 2 branch(es), est. table 12,582,912 -> 188",
     "clause 178 (line 1681): unfolded pj_speed/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 179.5 (line 1682): unfolded pj_speed/1 into 1 branch(es), est. table 48 -> 48",
+    "clause 179.5 (line 1682): unfolded pj_speed/1 into 1 branch(es), est. table 36 -> 36",
     "clause 179.4 (line 1682): unfolded pj_speed/1 into 1 branch(es), est. table 36 -> 36",
     "clause 179.3 (line 1682): unfolded pj_speed/1 into 1 branch(es), est. table 36 -> 36",
     "clause 179.2 (line 1682): unfolded pj_speed/1 into 1 branch(es), est. table 36 -> 36",
     "clause 179.1 (line 1682): unfolded pj_speed/1 into 1 branch(es), est. table 5,584 -> 5,584",
-    "clause 179 (line 1682): unfolded pj_wall/1 into 5 branch(es), est. table 12,582,912 -> 5,740",
+    "clause 179 (line 1682): unfolded pj_wall/1 into 5 branch(es), est. table 12,582,912 -> 5,728",
     "clause 180.2 (line 1683): unfolded pj_scan/1 into 1 branch(es), est. table 128 -> 128",
     "clause 180.1 (line 1683): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 180 (line 1683): unfolded bare/2 into 2 branch(es), est. table 100,663,072 -> 192",
-    "clause 181.5 (line 1684): unfolded pj_scan/1 into 1 branch(es), est. table 160 -> 160",
+    "clause 181.5 (line 1684): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 181.4 (line 1684): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 181.3 (line 1684): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 181.2 (line 1684): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 181.1 (line 1684): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
-    "clause 181 (line 1684): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 416",
+    "clause 181 (line 1684): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 320",
     "clause 182.2 (line 1685): unfolded ray_bounce/4 into 1 branch(es), est. table 128 -> 128",
     "clause 182.2.4.1 (line 1685): unfolded pj_scan/1 into 1 branch(es), est. table 128 -> 128",
     "clause 182.2.4 (line 1685): unfolded turn8/3 into 1 branch(es), est. table 128 -> 128",
@@ -125160,9 +125209,9 @@
     "clause 182.1.4.1 (line 1685): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 182.1.4 (line 1685): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
     "clause 182 (line 1685): unfolded bare/2 into 2 branch(es), est. table 100,663,072 -> 192",
-    "clause 183.5 (line 1686): unfolded ray_bounce/4 into 1 branch(es), est. table 160 -> 160",
-    "clause 183.5.2.1 (line 1686): unfolded pj_scan/1 into 1 branch(es), est. table 160 -> 160",
-    "clause 183.5.2 (line 1686): unfolded turn8/3 into 1 branch(es), est. table 160 -> 160",
+    "clause 183.5 (line 1686): unfolded ray_bounce/4 into 1 branch(es), est. table 64 -> 64",
+    "clause 183.5.2.1 (line 1686): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
+    "clause 183.5.2 (line 1686): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
     "clause 183.4 (line 1686): unfolded ray_bounce/4 into 1 branch(es), est. table 64 -> 64",
     "clause 183.4.2.1 (line 1686): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 183.4.2 (line 1686): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
@@ -125175,7 +125224,7 @@
     "clause 183.1 (line 1686): unfolded ray_bounce/4 into 1 branch(es), est. table 64 -> 64",
     "clause 183.1.2.1 (line 1686): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 183.1.2 (line 1686): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
-    "clause 183 (line 1686): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 416",
+    "clause 183 (line 1686): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 320",
     "clause 184.2 (line 1687): unfolded ray_bounce/4 into 1 branch(es), est. table 128 -> 128",
     "clause 184.2.1.1 (line 1687): unfolded pj_scan/1 into 1 branch(es), est. table 128 -> 128",
     "clause 184.2.1 (line 1687): unfolded turn8/3 into 1 branch(es), est. table 128 -> 128",
@@ -125183,9 +125232,9 @@
     "clause 184.1.1.1 (line 1687): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 184.1.1 (line 1687): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
     "clause 184 (line 1687): unfolded bare/2 into 2 branch(es), est. table 100,663,072 -> 192",
-    "clause 185.5 (line 1688): unfolded ray_bounce/4 into 1 branch(es), est. table 160 -> 160",
-    "clause 185.5.3.1 (line 1688): unfolded pj_scan/1 into 1 branch(es), est. table 160 -> 160",
-    "clause 185.5.3 (line 1688): unfolded turn8/3 into 1 branch(es), est. table 160 -> 160",
+    "clause 185.5 (line 1688): unfolded ray_bounce/4 into 1 branch(es), est. table 64 -> 64",
+    "clause 185.5.3.1 (line 1688): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
+    "clause 185.5.3 (line 1688): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
     "clause 185.4 (line 1688): unfolded ray_bounce/4 into 1 branch(es), est. table 64 -> 64",
     "clause 185.4.3.1 (line 1688): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 185.4.3 (line 1688): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
@@ -125198,7 +125247,7 @@
     "clause 185.1 (line 1688): unfolded ray_bounce/4 into 1 branch(es), est. table 64 -> 64",
     "clause 185.1.3.1 (line 1688): unfolded pj_scan/1 into 1 branch(es), est. table 64 -> 64",
     "clause 185.1.3 (line 1688): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
-    "clause 185 (line 1688): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 416",
+    "clause 185 (line 1688): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 320",
     "clause 186.2 (line 1689): unfolded bres_move/4 into 1 branch(es), est. table 152 -> 152",
     "clause 186.2.1.1 (line 1689): unfolded pj_turn/2 into 1 branch(es), est. table 152 -> 152",
     "clause 186.2.1 (line 1689): unfolded direction/1 into 1 branch(es), est. table 152 -> 152",
@@ -125206,9 +125255,9 @@
     "clause 186.1.1.1 (line 1689): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 186.1.1 (line 1689): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
     "clause 186 (line 1689): unfolded earthy/2 into 2 branch(es), est. table 12,582,912 -> 188",
-    "clause 187.5 (line 1690): unfolded bres_square/4 into 1 branch(es), est. table 48 -> 48",
-    "clause 187.5.1.1 (line 1690): unfolded is_orthogonal/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 187.5.1 (line 1690): unfolded orth/1 into 1 branch(es), est. table 48 -> 48",
+    "clause 187.5 (line 1690): unfolded bres_square/4 into 1 branch(es), est. table 36 -> 36",
+    "clause 187.5.1.1 (line 1690): unfolded is_orthogonal/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 187.5.1 (line 1690): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
     "clause 187.4 (line 1690): unfolded bres_square/4 into 1 branch(es), est. table 36 -> 36",
     "clause 187.4.1.1 (line 1690): unfolded is_orthogonal/1 into 1 branch(es), est. table 36 -> 36",
     "clause 187.4.1 (line 1690): unfolded orth/1 into 1 branch(es), est. table 36 -> 36",
@@ -125221,7 +125270,7 @@
     "clause 187.1 (line 1690): unfolded bres_square/4 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 187.1.1.1 (line 1690): unfolded is_orthogonal/1 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 187.1.1 (line 1690): unfolded orth/1 into 1 branch(es), est. table 5,584 -> 5,584",
-    "clause 187 (line 1690): unfolded pj_wall/1 into 5 branch(es), est. table 12,582,912 -> 5,740",
+    "clause 187 (line 1690): unfolded pj_wall/1 into 5 branch(es), est. table 12,582,912 -> 5,728",
     "clause 189.2 (line 1692): unfolded bres_left/2 into 1 branch(es), est. table 128 -> 128",
     "clause 189.2.1.1 (line 1692): unfolded turn8/3 into 1 branch(es), est. table 128 -> 128",
     "clause 189.2.1 (line 1692): unfolded diagonal/1 into 1 branch(es), est. table 128 -> 128",
@@ -125229,9 +125278,9 @@
     "clause 189.1.1.1 (line 1692): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
     "clause 189.1.1 (line 1692): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
     "clause 189 (line 1692): unfolded bare/2 into 2 branch(es), est. table 100,663,072 -> 192",
-    "clause 190.5 (line 1693): unfolded bres_left/2 into 1 branch(es), est. table 160 -> 160",
-    "clause 190.5.1.1 (line 1693): unfolded turn8/3 into 1 branch(es), est. table 160 -> 160",
-    "clause 190.5.1 (line 1693): unfolded diagonal/1 into 1 branch(es), est. table 160 -> 160",
+    "clause 190.5 (line 1693): unfolded bres_left/2 into 1 branch(es), est. table 64 -> 64",
+    "clause 190.5.1.1 (line 1693): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
+    "clause 190.5.1 (line 1693): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
     "clause 190.4 (line 1693): unfolded bres_left/2 into 1 branch(es), est. table 64 -> 64",
     "clause 190.4.1.1 (line 1693): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
     "clause 190.4.1 (line 1693): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
@@ -125244,7 +125293,7 @@
     "clause 190.1 (line 1693): unfolded bres_left/2 into 1 branch(es), est. table 64 -> 64",
     "clause 190.1.1.1 (line 1693): unfolded turn8/3 into 1 branch(es), est. table 64 -> 64",
     "clause 190.1.1 (line 1693): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
-    "clause 190 (line 1693): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 416",
+    "clause 190 (line 1693): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 320",
     "clause 191.2 (line 1694): unfolded bres_off/7 into 1 branch(es), est. table 128 -> 128",
     "clause 191.2.4.1 (line 1694): unfolded pj_turn/2 into 1 branch(es), est. table 128 -> 128",
     "clause 191.2.4 (line 1694): unfolded diagonal/1 into 1 branch(es), est. table 128 -> 128",
@@ -125252,9 +125301,9 @@
     "clause 191.1.4.1 (line 1694): unfolded pj_turn/2 into 1 branch(es), est. table 64 -> 64",
     "clause 191.1.4 (line 1694): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
     "clause 191 (line 1694): unfolded bare/2 into 2 branch(es), est. table 100,663,072 -> 192",
-    "clause 192.5 (line 1695): unfolded bres_off/7 into 1 branch(es), est. table 160 -> 160",
-    "clause 192.5.2.1 (line 1695): unfolded pj_turn/2 into 1 branch(es), est. table 160 -> 160",
-    "clause 192.5.2 (line 1695): unfolded diagonal/1 into 1 branch(es), est. table 160 -> 160",
+    "clause 192.5 (line 1695): unfolded bres_off/7 into 1 branch(es), est. table 64 -> 64",
+    "clause 192.5.2.1 (line 1695): unfolded pj_turn/2 into 1 branch(es), est. table 64 -> 64",
+    "clause 192.5.2 (line 1695): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
     "clause 192.4 (line 1695): unfolded bres_off/7 into 1 branch(es), est. table 64 -> 64",
     "clause 192.4.2.1 (line 1695): unfolded pj_turn/2 into 1 branch(es), est. table 64 -> 64",
     "clause 192.4.2 (line 1695): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
@@ -125267,7 +125316,7 @@
     "clause 192.1 (line 1695): unfolded bres_off/7 into 1 branch(es), est. table 64 -> 64",
     "clause 192.1.2.1 (line 1695): unfolded pj_turn/2 into 1 branch(es), est. table 64 -> 64",
     "clause 192.1.2 (line 1695): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
-    "clause 192 (line 1695): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 416",
+    "clause 192 (line 1695): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 320",
     "clause 193.2 (line 1696): unfolded bres_off/7 into 1 branch(es), est. table 128 -> 128",
     "clause 193.2.1.1 (line 1696): unfolded pj_turn/2 into 1 branch(es), est. table 128 -> 128",
     "clause 193.2.1 (line 1696): unfolded diagonal/1 into 1 branch(es), est. table 128 -> 128",
@@ -125275,9 +125324,9 @@
     "clause 193.1.1.1 (line 1696): unfolded pj_turn/2 into 1 branch(es), est. table 64 -> 64",
     "clause 193.1.1 (line 1696): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
     "clause 193 (line 1696): unfolded bare/2 into 2 branch(es), est. table 100,663,072 -> 192",
-    "clause 194.5 (line 1697): unfolded bres_off/7 into 1 branch(es), est. table 160 -> 160",
-    "clause 194.5.3.1 (line 1697): unfolded pj_turn/2 into 1 branch(es), est. table 160 -> 160",
-    "clause 194.5.3 (line 1697): unfolded diagonal/1 into 1 branch(es), est. table 160 -> 160",
+    "clause 194.5 (line 1697): unfolded bres_off/7 into 1 branch(es), est. table 64 -> 64",
+    "clause 194.5.3.1 (line 1697): unfolded pj_turn/2 into 1 branch(es), est. table 64 -> 64",
+    "clause 194.5.3 (line 1697): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
     "clause 194.4 (line 1697): unfolded bres_off/7 into 1 branch(es), est. table 64 -> 64",
     "clause 194.4.3.1 (line 1697): unfolded pj_turn/2 into 1 branch(es), est. table 64 -> 64",
     "clause 194.4.3 (line 1697): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
@@ -125290,7 +125339,7 @@
     "clause 194.1 (line 1697): unfolded bres_off/7 into 1 branch(es), est. table 64 -> 64",
     "clause 194.1.3.1 (line 1697): unfolded pj_turn/2 into 1 branch(es), est. table 64 -> 64",
     "clause 194.1.3 (line 1697): unfolded diagonal/1 into 1 branch(es), est. table 64 -> 64",
-    "clause 194 (line 1697): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 416",
+    "clause 194 (line 1697): unfolded pj_seen/1 into 5 branch(es), est. table 100,663,072 -> 320",
     "clause 195 (line 1699): unfolded pj_speed/1 into 1 branch(es), est. table 64 -> 64",
     "clause 196 (line 1700): unfolded pj_speed/1 into 1 branch(es), est. table 64 -> 64",
     "clause 199 (line 1707): unfolded pj_speed/1 into 1 branch(es), est. table 44 -> 44",
@@ -125419,8 +125468,8 @@
     "clause 94.14.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 536 -> 0",
     "clause 94.12.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 0",
     "clause 94.11.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 0",
-    "clause 94.10.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 48 -> 0",
-    "clause 94.9.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 52 -> 0",
+    "clause 94.10.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 0",
+    "clause 94.9.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 0",
     "clause 94.8.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 0",
     "clause 94.7.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 0",
     "clause 94.6.1.1 (line 1153): unfolded is_opposite/2 into 1 branch(es), est. table 36 -> 0",
@@ -125452,14 +125501,14 @@
     "clause 143 (line 1406): unfolded diagonal/1 into 1 branch(es), est. table 113 -> 113",
     "clause 186.2.1.2 (line 1689): unfolded pj_turn/2 into 1 branch(es), est. table 152 -> 152",
     "clause 186.1.1.2 (line 1689): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 187.5.1.1 (line 1690): unfolded is_orthogonal/1 into 0 branch(es), est. table 48 -> 0",
+    "clause 187.5.1.1 (line 1690): unfolded is_orthogonal/1 into 0 branch(es), est. table 36 -> 0",
     "clause 187.4.1.1 (line 1690): unfolded is_orthogonal/1 into 0 branch(es), est. table 36 -> 0",
     "clause 187.3.1.1 (line 1690): unfolded is_orthogonal/1 into 0 branch(es), est. table 36 -> 0",
     "clause 187.2.1.1 (line 1690): unfolded is_orthogonal/1 into 0 branch(es), est. table 36 -> 0",
     "clause 187.1.1.1 (line 1690): unfolded is_orthogonal/1 into 0 branch(es), est. table 5,584 -> 0",
-    "clause 188.5 (line 1691): unfolded diagonal/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 188.5.1.2 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 48 -> 48",
-    "clause 188.5.1 (line 1691): unfolded direction/1 into 1 branch(es), est. table 48 -> 48",
+    "clause 188.5 (line 1691): unfolded diagonal/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 188.5.1.2 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
+    "clause 188.5.1 (line 1691): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
     "clause 188.4 (line 1691): unfolded diagonal/1 into 1 branch(es), est. table 36 -> 36",
     "clause 188.4.1.2 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 188.4.1 (line 1691): unfolded direction/1 into 1 branch(es), est. table 36 -> 36",
@@ -125472,7 +125521,7 @@
     "clause 188.1 (line 1691): unfolded diagonal/1 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 188.1.1.2 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 188.1.1 (line 1691): unfolded direction/1 into 1 branch(es), est. table 5,584 -> 5,584",
-    "clause 188 (line 1691): unfolded pj_wall/1 into 5 branch(es), est. table 12,582,912 -> 5,740",
+    "clause 188 (line 1691): unfolded pj_wall/1 into 5 branch(es), est. table 12,582,912 -> 5,728",
     "clause 201.3.1.2 (line 1870): unfolded thin/1 into 1 branch(es), est. table 0 -> 0",
     "clause 201.3.1 (line 1870): unfolded is_opposite/2 into 1 branch(es), est. table 1,952 -> 0",
     "clause 201.2.1.2 (line 1870): unfolded swap/0 into 1 branch(es), est. table 0 -> 0",
@@ -125501,8 +125550,8 @@
     "clause 17.1.2 (line 622): unfolded beat/1 into 1 branch(es), est. table 4,128 -> 4,128",
     "clause 19.1.2.1 (line 624): unfolded pace/1 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 19.1.2 (line 624): unfolded beat/1 into 1 branch(es), est. table 5,584 -> 5,584",
-    "clause 20.10.1.2 (line 625): unfolded beat/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 20.9.1.2 (line 625): unfolded beat/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 20.10.1.2 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 20.9.1.2 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.8.1.2 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.7.1.2 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.6.1.2 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
@@ -125520,8 +125569,8 @@
     "clause 34.1.2 (line 786): unfolded remove/1 into 1 branch(es), est. table 40 -> 40",
     "clause 51.2.1.7 (line 933): unfolded pipe_beat/1 into 1 branch(es), est. table 1,420 -> 1,420",
     "clause 51.1.1.7 (line 933): unfolded pipe_beat/1 into 1 branch(es), est. table 1,420 -> 1,420",
-    "clause 52.10.1.7 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 56 -> 56",
-    "clause 52.9.1.7 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 62 -> 62",
+    "clause 52.10.1.7 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
+    "clause 52.9.1.7 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.8.1.7 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.7.1.7 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.6.1.7 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
@@ -125534,8 +125583,8 @@
     "clause 53.1.1.7 (line 935): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 57.1.7.1 (line 939): unfolded pipe_pace/1 into 1 branch(es), est. table 6,972 -> 6,972",
     "clause 57.1.7 (line 939): unfolded pipe_beat/1 into 1 branch(es), est. table 6,972 -> 6,972",
-    "clause 58.10.1.7 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 58.9.1.7 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 58.10.1.7 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 58.9.1.7 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.8.1.7 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.7.1.7 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.6.1.7 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
@@ -125546,8 +125595,8 @@
     "clause 58.1.1.7 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 59.2.1.7 (line 941): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
     "clause 59.1.1.7 (line 941): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
-    "clause 65.15.1.7 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 65.14.1.7 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 65.15.1.7 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 65.14.1.7 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.13.1.7 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.12.1.7 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.11.1.7 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
@@ -125561,8 +125610,8 @@
     "clause 65.3.1.7 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.2.1.7 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.1.1.7 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
-    "clause 71.15.1.7 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 71.14.1.7 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 71.15.1.7 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 71.14.1.7 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.13.1.7 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.12.1.7 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.11.1.7 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
@@ -125666,7 +125715,7 @@
     "clause 143.1.4 (line 1406): unfolded back/2 into 1 branch(es), est. table 113 -> 113",
     "clause 186.2.1.4 (line 1689): unfolded pj_turn/2 into 1 branch(es), est. table 152 -> 152",
     "clause 186.1.1.4 (line 1689): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 188.5.1.4 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 48 -> 48",
+    "clause 188.5.1.4 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 188.4.1.4 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 188.3.1.4 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 188.2.1.4 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
@@ -125696,8 +125745,8 @@
     "clause 17.1.3 (line 622): unfolded beat/1 into 1 branch(es), est. table 4,128 -> 4,128",
     "clause 19.1.3.1 (line 624): unfolded pace/1 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 19.1.3 (line 624): unfolded beat/1 into 1 branch(es), est. table 5,584 -> 5,584",
-    "clause 20.10.1.3 (line 625): unfolded beat/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 20.9.1.3 (line 625): unfolded beat/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 20.10.1.3 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 20.9.1.3 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.8.1.3 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.7.1.3 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.6.1.3 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
@@ -125715,8 +125764,8 @@
     "clause 34.1.3 (line 786): unfolded remove/1 into 1 branch(es), est. table 40 -> 40",
     "clause 51.2.1.1 (line 933): unfolded pipe_beat/1 into 1 branch(es), est. table 1,420 -> 1,420",
     "clause 51.1.1.1 (line 933): unfolded pipe_beat/1 into 1 branch(es), est. table 1,420 -> 1,420",
-    "clause 52.10.1.1 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 56 -> 56",
-    "clause 52.9.1.1 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 62 -> 62",
+    "clause 52.10.1.1 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
+    "clause 52.9.1.1 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.8.1.1 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.7.1.1 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.6.1.1 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
@@ -125729,8 +125778,8 @@
     "clause 53.1.1.1 (line 935): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 57.1.1.1 (line 939): unfolded pipe_pace/1 into 1 branch(es), est. table 6,972 -> 6,972",
     "clause 57.1.1 (line 939): unfolded pipe_beat/1 into 1 branch(es), est. table 6,972 -> 6,972",
-    "clause 58.10.1.1 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 58.9.1.1 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 58.10.1.1 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 58.9.1.1 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.8.1.1 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.7.1.1 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.6.1.1 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
@@ -125741,8 +125790,8 @@
     "clause 58.1.1.1 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 59.2.1.1 (line 941): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
     "clause 59.1.1.1 (line 941): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
-    "clause 65.15.1.1 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 65.14.1.1 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 65.15.1.1 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 65.14.1.1 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.13.1.1 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.12.1.1 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.11.1.1 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
@@ -125756,8 +125805,8 @@
     "clause 65.3.1.1 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.2.1.1 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.1.1.1 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
-    "clause 71.15.1.1 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 71.14.1.1 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 71.15.1.1 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 71.14.1.1 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.13.1.1 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.12.1.1 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.11.1.1 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
@@ -125861,7 +125910,7 @@
     "clause 143.1.6 (line 1406): unfolded back/2 into 1 branch(es), est. table 113 -> 113",
     "clause 186.2.1.6 (line 1689): unfolded pj_turn/2 into 1 branch(es), est. table 152 -> 152",
     "clause 186.1.1.6 (line 1689): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 188.5.1.6 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 48 -> 48",
+    "clause 188.5.1.6 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 188.4.1.6 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 188.3.1.6 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 188.2.1.6 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
@@ -125891,8 +125940,8 @@
     "clause 17.1.4 (line 622): unfolded beat/1 into 1 branch(es), est. table 4,128 -> 4,128",
     "clause 19.1.4.1 (line 624): unfolded pace/1 into 1 branch(es), est. table 5,584 -> 5,584",
     "clause 19.1.4 (line 624): unfolded beat/1 into 1 branch(es), est. table 5,584 -> 5,584",
-    "clause 20.10.1.4 (line 625): unfolded beat/1 into 1 branch(es), est. table 48 -> 48",
-    "clause 20.9.1.4 (line 625): unfolded beat/1 into 1 branch(es), est. table 52 -> 52",
+    "clause 20.10.1.4 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
+    "clause 20.9.1.4 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.8.1.4 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.7.1.4 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
     "clause 20.6.1.4 (line 625): unfolded beat/1 into 1 branch(es), est. table 36 -> 36",
@@ -125910,8 +125959,8 @@
     "clause 34.1.4 (line 786): unfolded remove/1 into 1 branch(es), est. table 40 -> 40",
     "clause 51.2.1.3 (line 933): unfolded pipe_beat/1 into 1 branch(es), est. table 1,420 -> 1,420",
     "clause 51.1.1.3 (line 933): unfolded pipe_beat/1 into 1 branch(es), est. table 1,420 -> 1,420",
-    "clause 52.10.1.3 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 56 -> 56",
-    "clause 52.9.1.3 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 62 -> 62",
+    "clause 52.10.1.3 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
+    "clause 52.9.1.3 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.8.1.3 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.7.1.3 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 52.6.1.3 (line 934): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
@@ -125924,8 +125973,8 @@
     "clause 53.1.1.3 (line 935): unfolded pipe_beat/1 into 1 branch(es), est. table 38 -> 38",
     "clause 57.1.3.1 (line 939): unfolded pipe_pace/1 into 1 branch(es), est. table 6,972 -> 6,972",
     "clause 57.1.3 (line 939): unfolded pipe_beat/1 into 1 branch(es), est. table 6,972 -> 6,972",
-    "clause 58.10.1.3 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 58.9.1.3 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 58.10.1.3 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 58.9.1.3 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.8.1.3 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.7.1.3 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 58.6.1.3 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
@@ -125936,8 +125985,8 @@
     "clause 58.1.1.3 (line 940): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 59.2.1.3 (line 941): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
     "clause 59.1.1.3 (line 941): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
-    "clause 65.15.1.3 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 36 -> 36",
-    "clause 65.14.1.3 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 65.15.1.3 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
+    "clause 65.14.1.3 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.13.1.3 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.12.1.3 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.11.1.3 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
@@ -125951,8 +126000,8 @@
     "clause 65.3.1.3 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.2.1.3 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
     "clause 65.1.1.3 (line 954): unfolded pipe_beat/1 into 1 branch(es), est. table 33 -> 33",
-    "clause 71.15.1.3 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 52 -> 52",
-    "clause 71.14.1.3 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 57 -> 57",
+    "clause 71.15.1.3 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
+    "clause 71.14.1.3 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.13.1.3 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.12.1.3 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
     "clause 71.11.1.3 (line 960): unfolded pipe_beat/1 into 1 branch(es), est. table 37 -> 37",
@@ -126056,7 +126105,7 @@
     "clause 143.1.8 (line 1406): unfolded back/2 into 1 branch(es), est. table 113 -> 113",
     "clause 186.2.1.8 (line 1689): unfolded pj_turn/2 into 1 branch(es), est. table 152 -> 152",
     "clause 186.1.1.8 (line 1689): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
-    "clause 188.5.1.8 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 48 -> 48",
+    "clause 188.5.1.8 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 188.4.1.8 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 188.3.1.8 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
     "clause 188.2.1.8 (line 1691): unfolded pj_turn/2 into 1 branch(es), est. table 36 -> 36",
