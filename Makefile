@@ -213,6 +213,11 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_circuits.mjs out/circuits
 	$(SWIPL) rdc.pl -- models/test/dir_merged.pl out/test_dir_merged > /dev/null
 	node tests/test_rates.mjs out/test_dir_merged out/test_heading out/test_heading_site out/test_clocked_heading out/walker-moore out/runtumble-moore out/rps out/cavern_large out/snake out/pipeline out/circuits
+	$(SWIPL) rdc.pl -- models/test/derived_key.pl out/test_derived_key --vectors=4000 > /dev/null
+	$(SWIPL) rdc.pl -- models/test/derived_key.pl out/test_derived_key_raw --no-derived > /dev/null
+	node tests/test_wasm.mjs out/test_derived_key
+	node tests/test_derived.mjs out/test_derived_key out/test_derived_key_raw
+	node tests/test_rates.mjs out/test_derived_key out/test_derived_key_raw
 	node tests/test_sandbox.mjs
 	$(SWIPL) rdc.pl -- models/test/route.pl out/test_route > /dev/null
 	$(SWIPL) rdc.pl -- models/test/wide_game.pl out/test_wide_game > /dev/null

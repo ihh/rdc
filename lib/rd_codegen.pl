@@ -577,10 +577,26 @@ layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     Off is OB + Stride*NOut.
 
 place_map(k(S,O,W,R,St,id), k(S,O,W,R,St,id), Off, Off) :- !.
-place_map(k(S,O,W,R,St,map(Cls,N)), k(S,O,W,R,St,map(Cls,N,Base,Bytes)), Off0, Off) :-
+place_map(k(S,O,W,R,St,map(Cls,N)), k(S,O,W,R,St,map(Cls,N,Base,Bytes)), Off0, Off) :- !,
     ( N =< 256 -> Bytes = 1 ; Bytes = 2 ),
     Base is (Off0 + 1) // 2 * 2,
     Off is Base + Bytes * (1 << W).
+% a derived key (lib/rd_derived.pl): an i32 table of 2^W entries per field,
+% then the class map over its sums (Box entries)
+place_map(dk(Ts,R,St,M), dk(PTs,R,St,PM), Off0, Off) :-
+    foldl(place_dterm, Ts, PTs, Off0, Off1),
+    (   M = map(Cls, N)
+    ->  ( N =< 256 -> Bytes = 1 ; Bytes = 2 ),
+        Base is (Off1 + 1) // 2 * 2, Off is Base + Bytes * R, PM = map(Cls, N, Base, Bytes)
+    ;   PM = id, Off = Off1 ).
+place_dterm(t(S,O,W,Vs), t(S,O,W,Vs,Base), Off0, Off) :-
+    Base is (Off0 + 3) // 4 * 4, Off is Base + 4 * (1 << W).
+
+% the largest key a unit's components can form, plus one: with no bounds
+% check needed when it is at most the table's size
+comps_span(Comps, Span) :- foldl(comp_span, Comps, 1, Span).
+comp_span(k(_,_,W,_,_,M), P0, P1) :- ( M = map(_,N,_,_) -> P1 is P0*N ; P1 is P0 << W ).
+comp_span(dk(_,R,_,M), P0, P1) :- ( M = map(_,N,_,_) -> P1 is P0*N ; P1 is P0*R ).
 
 % A unit's bytes start where the previous unit ended (units end 8-aligned):
 % maps first (if any), padding, then the row index, totals and outcomes.
@@ -692,19 +708,25 @@ unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
     append([MapBytes, PadMB, IB, PadBytes, TotBytes, OBytes], Bytes).
 
 maps_bytes(Comps, RB, Bytes, End) :-
-    include([k(_,_,_,_,_,M)]>>(M = map(_,_,_,_)), Comps, Ms),
-    (   Ms == [] -> Bytes = [], End = RB
-    ;   Ms = [k(_,_,_,_,_,map(_,_,B0,_))|_],
-        foldl(map_bytes1, Ms, []-B0, Bytes-End) ).
+    findall(B, ( member(C, Comps), comp_blob(C, B) ), Bls),
+    (   Bls == [] -> Bytes = [], End = RB
+    ;   Bls = [blob(B0, _)|_],
+        foldl(blob_bytes, Bls, []-B0, Bytes-End) ).
 
-map_bytes1(k(_,_,W,_,_,map(Cls,_,Base,Sz)), Acc-Off, Acc2-End) :-
+% the placed tables of a component: blob(Base, Bytes), in placement order
+comp_blob(k(_,_,W,_,_,map(Cls,_,Base,Sz)), blob(Base, Vals)) :- map_vals(Cls, 1 << W, Sz, Vals).
+comp_blob(dk(Ts,_,_,_), blob(Base, Bs)) :-
+    member(t(_,_,_,Vs,Base), Ts), findall(B, ( member(V, Vs), U is V /\ 0xFFFFFFFF, u32_le(U, B4), member(B, B4) ), Bs).
+comp_blob(dk(_,R,_,map(Cls,_,Base,Sz)), blob(Base, Vals)) :- map_vals(Cls, R, Sz, Vals).
+blob_bytes(blob(Base, Vals), Acc-Off, Acc2-End) :-
     Pad is Base - Off, length(PadL, Pad), maplist(=(0), PadL),
-    N is 1 << W, length(Cls, L), Extra is N - L, length(Ex, Extra), maplist(=(0), Ex),
+    append([Acc, PadL, Vals], Acc2),
+    length(Vals, L), End is Base + L.
+map_vals(Cls, N, Sz, Vals) :-
+    length(Cls, L), Extra is N - L, length(Ex, Extra), maplist(=(0), Ex),
     append(Cls, Ex, All),
     (   Sz =:= 1 -> Vals = All
-    ;   findall(B, (member(V, All), B0 is V /\ 255, B1 is V >> 8, member(B, [B0,B1])), Vals) ),
-    append([Acc, PadL, Vals], Acc2),
-    End is Base + Sz * N.
+    ;   findall(B, (member(V, All), B0 is V /\ 255, B1 is V >> 8, member(B, [B0,B1])), Vals) ).
 
 % Total hazard of each row, summed in scan order (so the skip test u >= total
 % agrees with scanning the row).
@@ -808,7 +830,7 @@ unit_code(total, pu(U, RB, _, _, Stride, _), [block(Body)]) :-
     member(P0, Progs), memberchk(mp(_,_,_,_,_,_,_), P0), !,
     test_instrs(0, MA, VA, TA), test_instrs(1, MB, VB, TBi),
     key_instrs(Comps, KI0),
-    foldl([k(_,_,W,_,_,M),P1,P2]>>( M = map(_,N,_,_) -> P2 is P1*N ; P2 is P1 << W ), Comps, 1, Span),
+    comps_span(Comps, Span),
     (   Span =< Size -> KI = KI0
     ;   append(KI0, [local_tee(3), i32_const(Size), i32_ge_u, br_if(0), local_get(3)], KI) ),
     RB4 is RB + 4,
@@ -826,7 +848,7 @@ unit_code(total, pu(U, _, TB, _, _, _), [block(Body)]) :- !,
     U = u(t(MA,VA,MB,VB),Comps,Size,_,_,_),
     test_instrs(0, MA, VA, TA), test_instrs(1, MB, VB, TBi),
     key_instrs(Comps, KI0),
-    foldl([k(_,_,W,_,_,M),P0,P1]>>( M = map(_,N,_,_) -> P1 is P0*N ; P1 is P0 << W ), Comps, 1, Span),
+    comps_span(Comps, Span),
     (   Span =< Size -> KI = KI0
     ;   append(KI0, [local_tee(3), i32_const(Size), i32_ge_u, br_if(0), local_get(3)], KI) ),
     append([TA, TBi, KI, [ local_set(3), local_get(6), local_get(3), i32_const(3), i32_shl, f64_load(TB),
@@ -867,7 +889,7 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
     test_instrs(0, MA, VA, TA), test_instrs(1, MB, VB, TBi),
     key_instrs(Comps, KI0),
     % Memory safety for arbitrary (even illegal) state codes.
-    foldl([k(_,_,W,_,_,M),P0,P1]>>( M = map(_,N,_,_) -> P1 is P0*N ; P1 is P0 << W ), Comps, 1, Span),
+    comps_span(Comps, Span),
     (   Span =< Size -> KI = KI0
     ;   append(KI0, [local_tee(3), i32_const(Size), i32_ge_u, br_if(0), local_get(3)], KI) ),
     RB4 is RB + 4,
@@ -1399,6 +1421,19 @@ key_instrs([K|Ks], Is) :-
     key_comp_instrs(K, I0),
     foldl([KC,A0,A]>>(key_comp_instrs(KC, I1), append([A0, I1, [i32_add]], A)), Ks, I0, Is).
 
+% a derived key: the sum of each field's i32 table entry, then its class
+key_comp_instrs(dk(Ts, _, St, M), Is) :- !,
+    maplist([t(Src, Off, W, _, Base), I]>>(
+                src_local(Src, L), Mask is (1 << W) - 1,
+                ( Off =:= 0 -> Sh = [] ; Sh = [i64_const(Off), i64_shr_u] ),
+                append([[local_get(L)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64, i32_const(2), i32_shl, i32_load(Base)]], I) ),
+            Ts, [I0|Iss]),
+    foldl([I1, A0, A]>>append([A0, I1, [i32_add]], A), Iss, I0, Sum),
+    (   M = map(_, _, Base, 1) -> Cls = [i32_load8_u(Base)]
+    ;   M = map(_, _, Base, 2) -> Cls = [i32_const(1), i32_shl, i32_load16_u(Base)]
+    ;   Cls = [] ),
+    ( St =:= 1 -> Mul = [] ; Mul = [i32_const(St), i32_mul] ),
+    append([Sum, Cls, Mul], Is).
 key_comp_instrs(k(Src, Off, W, _, St, M), Is) :-
     src_local(Src, L), Mask is (1 << W) - 1,
     ( Off =:= 0 -> Sh = [] ; Sh = [i64_const(Off), i64_shr_u] ),
@@ -2331,17 +2366,21 @@ unwind(Sel, Bodies, Sel, Bodies).
 
 group_meta(PUs, _{ units: NU, unit_sizes: Sizes, origins: Os, comps: CompsJ }) :-
     findall(CJ, ( member(pu(u(_,Cs,_,_,_,_),_,_,_,_,_), PUs),
-                  findall(D, ( member(k(S,O,W,R,_,M), Cs),
-                               ( M = map(_,N,_,_) -> true ; N = R ),
-                               format(string(D), "~w@~w:~w ~w->~w", [S,O,W,R,N]) ), CJ) ), CompsJ),
+                  findall(D, ( member(C, Cs), comp_desc(C, D) ), CJ) ), CompsJ),
     length(PUs, NU),
     findall(S, member(pu(u(_,_,S,_,_,_),_,_,_,_,_), PUs), Sizes),
     findall(NC, ( member(pu(u(_,Cs,_,_,_,_),_,_,_,_,_), PUs),
                   aggregate_all(count, member(k(_,_,_,_,_,map(_,_,_,_)), Cs), NC) ), _),
     findall(O, member(pu(u(_,_,_,_,_,O),_,_,_,_,_), PUs), Os).
 
+comp_desc(k(S,O,W,R,_,M), D) :- ( M = map(_,N,_,_) -> true ; N = R ), format(string(D), "~w@~w:~w ~w->~w", [S,O,W,R,N]).
+comp_desc(dk(Ts,R,_,M), D) :-
+    ( M = map(_,N,_,_) -> true ; N = R ),
+    findall(F, ( member(t(S,O,W,_,_), Ts), format(string(F), "~w@~w:~w", [S,O,W]) ), Fs), atomic_list_concat(Fs, '+', FA),
+    format(string(D), "sum(~w) ~w->~w", [FA,R,N]).
+
 case_meta(case(Id,I,Line,_,KCs,Rows,Copies,info(Desc,KN,DN)), D) :-
-    foldl([kc(_,_,_,R,_),P0,P1]>>(P1 is P0*R), KCs, 1, Size),
+    foldl([KC,P0,P1]>>(rd_analyze:kc_radix(KC,R), P1 is P0*R), KCs, 1, Size),
     aggregate_all(max(L), (member(_-Os, Rows), length(Os, L)), MaxRow),
     length(Rows, NR), include([C]>>(C = cp(_,_,_,_,_)), Copies, CpOnly), length(CpOnly, NC), length(KCs, NK),
     format(string(Is), '~w', [I]),

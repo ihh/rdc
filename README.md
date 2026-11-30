@@ -1167,7 +1167,8 @@ both cases read (their keys and remaining mask tests), so one lookup replaces
 two sets of tests, keys and row skips. Each stored outcome carries the index
 of its copy program, so cases that copy different fields can share a table.
 Merging stops at 256 entries per unit after class compression
-(`--max-merge=N`, `--no-merge`; `--no-classes` disables compression).
+(`--max-merge=N`, `--no-merge`; `--no-classes` disables compression;
+`--no-derived` turns off derived keys, below).
 Merged rows are computed from the units' own tables, so merging is exact by
 construction (and checked by the differential tests). Because each unit row
 is now one (A,B) class, `M_group = sum of unit row maxima` is a second valid
@@ -1188,6 +1189,143 @@ at that output position. In `cavern_large`, energy collapses from 32 values to
 3 or 4 classes and tribe from 8 to 3 (the marking rule sees tribe mod 3).
 Signal channels stay at 8: diffusion's guard `S1 > S2` compares two fields,
 which per-field classes cannot factor.
+
+**Derived keys** (`lib/rd_derived.pl`). A rule that adds up bonuses read
+from many fields of both cells (an attacker's class, level, weapon and
+buff against a defender's class, level, shield and buff) has a table that
+is the product of all their ranges, although its outcome depends on the
+fields only through the sum. A derived key is one key component
+
+    K = c + T_1[f_1] + ... + T_n[f_n]
+
+with T_i a small integer table per field, so all the states with the same
+sum share a row; the mixed-radix key is the special case T_i[v] = stride_i * v.
+The compiler finds K in the rule as it is written, with no declaration:
+
+* The body is read as a conjunction, the model's single-clause helpers
+  inlined (tabled, non-recursive, six levels deep at most; a helper whose
+  head would bind a field stays a call).
+* A *linear definition* is a goal `X is E`, `E` built from variables and
+  integer literals with `+`, `-` and unary minus, `X` defined once. Its
+  *leaves* are the variables `E` reaches through other linear definitions.
+* A leaf is a whole field of an input state holding integers, or a
+  variable bound by a *group*: goals connected through variables other
+  than fields and defined variables, which read at most one field, use
+  only pure goals (arithmetic, comparisons, `=`, `==`, `member/2` and the
+  like, the model's tabled predicates, and control constructs of these)
+  and share nothing with the outputs, the rate or the other goals.
+* A defined variable may be used elsewhere only inside arithmetic (the
+  right side of `is/2`, a side of a comparison, the rate), after its
+  definition. A definition that breaks this (a sum that is also an
+  output, say) is dropped and stays in the body, and the analysis is
+  repeated.
+* Every maximal subterm of an arithmetic expression built from defined
+  variables, integer fields and integers with `+`, `-` and unary minus is
+  replaced by `c + K` or `c - K`; a comparison `L op R` whose two sides are
+  such terms is read as `L - R op 0`. Subterms whose leaf coefficients
+  agree up to sign share one K, so the attacker's sum and the defender's
+  become one key in `exp(-(A - D))` or in `A > D`.
+* A group that reads one field and binds no leaf (`slot(Sh)`, a type test)
+  is dropped if it succeeds for every value of the field, and otherwise
+  stays in the body (the field is then a key as before).
+
+*Why this is exact.* Each group is run at compile time for every value of
+its field and must give exactly one distinct tuple of integer values (a
+group that fails or gives two for some value leaves the clause on raw
+keys). Fields are bound before the body runs, and a group shares nothing
+else with the rest of the body, so it sees the same bindings in the
+compile-time run as in the original body. The body's answers (a set, per
+clause) are therefore those of the residual body with each defined
+variable replaced by its value, an integer function of the fields; a
+replaced subterm and `c + K` evaluate to the same integer, since integer
+arithmetic is exact. The residual body reads the fields that only groups
+read through K alone, so every outcome and rate is a function of K and the
+remaining keys, and tabulating over the values K can take is the same
+table, keyed differently.
+
+A field that is still a raw key of the case (the victim's buff, which
+the follow-up "an unbuffed victim goes berserk" reads) contributes to K
+from its raw value while the table is filled; the kernel adds up the
+others. Each such field has an `i32` table of 2^w entries; an illegal code
+reads the field's smallest value and the first table is offset by the
+smallest sum, so the sum lies in 0 .. B-1 for every code, B the width of
+the interval of sums: the clamp to [Lo, Hi] holds by construction and
+costs no comparison. A byte map then takes the sum to its class
+(equivalence classes, above), which merges saturated sums when the model
+clamps (`max(-3, min(3, A - D))`), and the class enters the key at its
+stride. The rows are filled only for reachable sums. The bounds need
+nothing new: M, the per-state clock bounds and the direction bounds
+maximize over a unit's rows, and the clock and direction bounds, which
+look up only the A side's raw fields, maximize over a derived component as
+over any B-side one. A unit with a derived key is not merged with others
+(merging reads bit ranges). The cache keys hold the option, and the raw
+memo is keyed by the rewritten body, whose tuples hold K's value.
+
+A derived key is used only where it makes the case's table smaller; any
+other clause compiles exactly as before, and every bundled model is
+byte-identical to its build without derived keys. `--no-derived` turns the
+recognition off. A clause that carries or releases bonds keeps raw keys.
+In a model with bonds a row is filled for every reachable sum whatever the
+raw keys, and `cell/1` may make a sum unreachable with some raw values; if
+such a row gives an output `cell/1` forbids, the clause falls back to raw
+keys (which reports the error only if a legal input gives that output).
+
+*Writing a rule so that its key is recognized.* Compute each side's bonus
+as a sum of lookups that each read one field, and use the sums only in
+arithmetic:
+
+```prolog
+attack(C, L, G, B, A) :- class_bonus(C, CA, _), level_bonus(L, LA), gear_attack(G, GA),
+    buff_bonus(B, BA, _), A is CA + LA + GA + BA.
+defense(C, L, G, B, D) :- class_bonus(C, _, CD), level_bonus(L, LD), gear_defense(G, GD),
+    buff_bonus(B, _, BD), D is CD + LD + GD + BD.
+hit_chance(A, D, P) :- X is max(-3, min(3, A - D)), P is 1 / (1 + exp(-X)).
+f(C, L, G, B, H, Dir) + f(C2, L2, G2, B2, H2, F2) => ... @ R :-
+    dir(Dir), attack(C, L, G, B, A), defense(C2, L2, G2, B2, D0),
+    facing_penalty(Dir, F2, Pen), D is D0 - Pen, hit_chance(A, D, P), ...
+```
+
+Each lookup must give one integer for every value of its field (write a
+default clause rather than let it fail); a lookup that reads two fields
+(`shield_count(Slot1, Slot2, N)`) is not a group, so write one lookup per
+field and add them. Put the combination in one place, `A - D` or `A > D`:
+in `0.5 + A - D` the float splits it, and `A` and `D` become two keys.
+`(Sh == shield -> S = 1 ; S = 0)` is a lookup on `Sh`; a relation between a
+field and the direction, such as `facing_penalty(Dir, F, P)` in a rule with
+`dir(Dir)`, is a lookup on `F` (the direction is a constant in each
+direction's clause). A sum that is also written to a state (`H2 is H - N`
+in an output) keeps its fields as keys; that is the right place for the
+quantities a rule stores, and derived keys for the ones it only weighs.
+`--summary` names a derived key `sum(F1,...)` after its fields.
+
+*Measurements* (one core, `--no-cache`; browser: the browser build of the
+compiler under Node, peak resident memory of the process).
+`models/test/derived_key.pl`: 951,760 table bytes and 22.5 s (288 MB)
+without derived keys, 43,024 bytes and 2.0 s with them; its combat case
+goes from 10,368 entries (attacker's class, level, gear and buff, the
+victim's class, level, gear, buff, hit points and facing) to 288 (the
+victim's buff, hit points and facing, and the sum). Pipeline as it is:
+the snake's bite and the runner's cut are keyed on sums (the bite from
+21,504 entries a direction to 1,344), the module behaves the same
+(`tests/test_derived.mjs --per-alt=50`: 2,205,000 pairs and directions),
+2,058,736 table bytes against 2,060,608, 127 s against 143 s natively
+(499 MB against 871 MB), 138 s against 149 s in the browser (0.88 GB
+against 0.87 GB). Three of Pipeline's queued requests, tried on copies of
+the model (not committed), each on the last:
+
+| Copy | Raw keys | Derived keys: native | Browser |
+|---|---|---|---|
+| a shield (now carried, 16 objects) counts in either slot | over the inference budget (bite keyed on 388,416 tuples) | 135 s, 742 MB; bite 4,032 entries | 146 s, 0.81 GB |
+| the bite also reads the victim's facing (-1, -2), turns it to face the snake (0.8) and makes it berserk if unbuffed (0.8) | table over budget (1,553,664) | 159 s, 913 MB; bite 16,128 entries | 173 s, 1.36 GB |
+| a runner attacks the runner it faces (attack against defense, facing, the same follow-ups) | table over budget (10,061,824) | 161 s, 927 MB; attack 2,816 entries | 176 s, 1.51 GB |
+
+The last row's attack runs at a fixed rate; written with the `use` key
+(`pressed/3`), it fails later, in the game layer: the analysis of which
+clauses a character's keys act in runs the clause for each of the
+runner's 768 key classes with the victim unbound, enumerating every
+victim state, and runs out of an 8 GB stack. The bite of the second row
+agrees with the reference on 16,000 sampled (head, runner, direction)
+triples. Two shields count twice (each slot is a lookup).
 
 **The storage/work curve.** Tabulating every ordered state pair is one end
 (O(S²) rows); straight-line tests with no tables is the other. Between them,
@@ -2293,7 +2431,7 @@ and models with more than 256 states.
 
 ## Verification
 
-* `tests/test_compiler.pl` (42 tests). The IR is checked against the reference
+* `tests/test_compiler.pl` (59 tests). The IR is checked against the reference
   generator on every ordered pair for `rps`, `decay`, `cavern_tiny` and the
   semantic test models, and on random pairs for `cavern_large` (whose
   reference uses the original, un-unfolded clauses). Other tests cover set
@@ -2347,6 +2485,17 @@ and models with more than 256 states.
   reproduce the Markov decay curve on all three topologies; shape-10 renewal
   counts have the theoretical mean and variance (variance 20.2 against 20.0;
   exponential clocks would give 200).
+* `tests/test_derived.mjs`. Derived keys change only how a table is
+  keyed: `models/test/derived_key.pl` compiled with and without them
+  gives the same outcome list (C, D, rate) for every ordered pair of its
+  289 states in each of the 4 directions (334,084), and the same direct
+  kernel pair totals; `test_wasm.mjs` checks the derived build against
+  the reference on 4,000 random pairs and `test_rates.mjs` its bounds on
+  every kernel. `tests/test_compiler.pl` checks on
+  `models/test/derived_edges.pl` which clauses are keyed on a sum (a
+  comparison of two sums, a sum used beside a raw field) and which keep
+  raw keys (a sum that is an output, a lookup that fails for a value),
+  each against the reference on every pair.
 * `tests/test_rates.mjs`. Every kernel fires each outcome at its table's
   rate. For states drawn at random and from short runs, and every
   direction (with r/6, the direction bits of b), each pair's row total in
@@ -2850,7 +2999,14 @@ its fields copied instead it takes milliseconds).
   frequencies (from the profiling build) could choose merges better.
 * **Comparisons between fields.** Guards such as `S1 > S2` defeat per-field
   classes; interval-labelled decision diagrams would store them in linear
-  rather than quadratic space.
+  rather than quadratic space. Derived keys cover a comparison of two
+  sums of lookups when the fields are read nowhere else; a guard between
+  fields that are also written (the cavern's diffusion) is not one.
+* **Derived keys** are found only for sums: a lookup that reads two fields
+  (`shield_count(Slot1, Slot2, N)`), a product of lookups or a `min` over
+  them leaves the clause on raw keys, and so does a lookup that fails for
+  some value of its field. A unit keyed on a sum is not merged with other
+  units.
 * **Demand analysis.** A key field is currently tabulated in full whenever the
   body mentions it. A body that only inspects part of a term (its functor, say)
   could key on that part.

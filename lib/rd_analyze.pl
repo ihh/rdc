@@ -10,7 +10,8 @@
                         dir_shift/1,        % -Shift: direction bits sit at b >> Shift (models with r/6)
                         print_ir_summary/1,
                         raw_new/2,          % ?TabKey, ?Pairs: the tabulations of the clause being analyzed (rd_unfold)
-                        match/6, classify/7, key_comp/2, strides/3, enum_keys/4
+                        match/6, classify/7, key_comp/2, strides/3, enum_keys/4,
+                        kc_radix/2, kc_stride/2
                       ]).
 
 /** <module> Factored residual compilation of reaction clauses.
@@ -43,6 +44,7 @@ case is re-tabulated. Budgets are enforced before any enumeration.
 :- use_module(library(aggregate)).
 :- use_module(library(assoc)).
 :- use_module(rd_texpr).
+:- use_module(rd_derived).
 
 %% Rates of outcomes are numbers, or x(Upper, Expr) for time-dependent rates
 %% (Expr over '$t', Upper its certified bound over t >= 0; see rd_texpr).
@@ -123,7 +125,20 @@ case_table_size(case(_,_,_,_,KCs,_,_,_), S) :- kcs_size(KCs, 1, S).
 
 % the product of the key components' radices
 kcs_size([], S, S).
-kcs_size([kc(_,_,_,R,_)|Ks], S0, S) :- S1 is S0 * R, kcs_size(Ks, S1, S).
+kcs_size([K|Ks], S0, S) :- kc_radix(K, R), S1 is S0 * R, kcs_size(Ks, S1, S).
+
+% A key component: kc(Src, Off, Width, Radix, Stride), a raw field, or
+% kd(Tables, Box, Stride), a derived key (lib/rd_derived.pl): the sum of
+% Tables[field] over its outer fields, t(Src, Off, Width, Values) each, in
+% 0 .. Box-1 for every code
+kc_radix(kc(_,_,_,R,_), R).
+kc_radix(kd(_,R,_), R).
+kc_stride(kc(_,_,_,_,St), St).
+kc_stride(kd(_,_,St), St).
+% a component's digit for codes A and B (fails out of range)
+kc_digit(kc(S,O,W,R,_), A, B, X) :- src(S, A, B, C), X is (C >> O) /\ ((1 << W) - 1), X < R.
+kc_digit(kd(Ts,_,_), A, B, X) :- foldl(kd_term(A, B), Ts, 0, X).
+kd_term(A, B, t(S,O,W,Vs), X0, X1) :- src(S, A, B, C), I is (C >> O) /\ ((1 << W) - 1), nth0(I, Vs, V), X1 is X0 + V.
 case_outcome_count(case(_,_,_,_,_,Rows,_,_), N) :- rows_outcomes(Rows, 0, N).
 rows_outcomes([], N, N).
 rows_outcomes([_-Os|Rs], N0, N) :- length(Os, L), N1 is N0 + L, rows_outcomes(Rs, N1, N).
@@ -173,10 +188,21 @@ clause_case(Model, Opts, CT, rc(I, H, Body, Line, Names), Case) :-
     match(PB, CT, 0, b, TB, RB),
     append(TA, TB, Tests), append(RA, RB, Recs),
     combine_tests(Tests, a, MA, VA), combine_tests(Tests, b, MB, VB),
-    classify(Recs, B1, PR, PC, PD, KeyRecs, PassRecs),
     head_description(PA, PB, PC, PD, PR, N1, Desc),
-    tabulate_loop(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,B1,N1), I-Line-Desc,
-                  KeyComps, Rows, Copies, Demoted, FinalKeys),
+    classify(Recs, B1, PR, PC, PD, KeyRecs0, PassRecs0),
+    derived_choice(Model, Recs, N1, B1, PR, PC, PD, TVs, KeyRecs0, PassRecs0, B2, PR2, KeyRecs1, PassRecs1),
+    % (with derived keys, a row is filled for each reachable sum whatever
+    % the raw keys, and with bonds cell/1 can make a sum unreachable with
+    % some raw values: an output that row gives may be illegal although no
+    % legal input gives it, so the clause is then tabulated on raw keys,
+    % which reports the error if a legal input does give it)
+    (   KeyRecs1 \== KeyRecs0,
+        catch(tabulate_loop(Model, Opts, CT, KeyRecs1, PassRecs1, t(PA,PB,PC,PD,PR2-TVs,B2,N1), I-Line-Desc,
+                            KeyComps, Rows, Copies, Demoted, FinalKeys),
+              rd(illegal_output_state, _), fail)
+    ->  true
+    ;   tabulate_loop(Model, Opts, CT, KeyRecs0, PassRecs0, t(PA,PB,PC,PD,PR-TVs,B1,N1), I-Line-Desc,
+                      KeyComps, Rows, Copies, Demoted, FinalKeys) ),
     Rows \== [],
     maplist(rec_name(N1), FinalKeys, KeyNames),
     maplist(rec_name(N1), Demoted, DemotedNames),
@@ -187,21 +213,53 @@ clause_case(Model, Opts, CT, rc(I, H, Body, Line, Names), Case) :-
 %% Estimated cost of a clause: sum over its cases of (product of key-field
 %% ranges + a fixed per-case overhead standing for the case's tests and
 %% scan), from matching and classification alone.
-clause_plan_size(Model, CT, rc(_, H, Body, _, _), Size) :-
-    _ = Model,
-    findall(S, ( copy_term(H-Body, r(PA,PB,PC,PD,PR)-B1),
+clause_plan_size(Model, CT, rc(_, H, Body, _, Names), Size) :-
+    findall(S, ( copy_term(H-Body-Names, r(PA,PB,PC,PD,PR)-B1-N1),
                  match(PA, CT, 0, a, _, RA), match(PB, CT, 0, b, _, RB),
                  append(RA, RB, Recs),
-                 classify(Recs, B1, PR, PC, PD, KeyRecs, _),
-                 maplist(key_comp, KeyRecs, KCs),
-                 kcs_size(KCs, 1, S0),
+                 classify(Recs, B1, PR, PC, PD, KeyRecs0, _),
+                 (   derived_on
+                 ->  time_split(B1, Bt, TVs),
+                     derived_choice(Model, Recs, N1, Bt, PR, PC, PD, TVs, KeyRecs0, [], _, _, KeyRecs, _)
+                 ;   KeyRecs = KeyRecs0 ),
+                 keys_size(KeyRecs, S0),
                  S is S0 + 32 ), Ss),
     sum_list(Ss, Size).
+
+%% Derived keys (lib/rd_derived.pl): a clause whose body sums one-field
+%% lookups is keyed on the sum where that makes its table smaller; on the
+%% raw keys otherwise, so a clause the recognition does not fire on (or
+%% does not shrink) compiles exactly as before. Off with --no-derived
+%% (rd_derived = false), and for a clause that carries or releases bonds
+%% (its computed copies are checked against the fields of its cases).
+derived_on :- \+ nb_current(rd_derived, false).
+
+derived_choice(Model, Recs, Names, B1, PR, PC, PD, TVs, K0, P0, B2, PR2, K, P) :-
+    (   derived_on,
+        \+ ( sub_term(X, B1), compound(X), functor(X, F, _), memberchk(F, ['$rd_carry', '$rd_release', '$rd_site_carry']) ),
+        derived_rewrite(Model, Recs, Names, B1, PR, PC, PD, TVs, B2a, PR2a, DRecs),
+        classify(Recs, B2a, PR2a, PC, PD, K1, P1),
+        keys_size(K0, S0), append(K1, DRecs, KD), keys_size(KD, S1),
+        S1 < S0
+    ->  B2 = B2a, PR2 = PR2a, K = KD, P = P1
+    ;   B2 = B1, PR2 = PR, K = K0, P = P0 ).
+
+% the raw key records and the derived ones (kept last)
+split_keys(Recs, Raw, Der) :- partition([R]>>(R = derived(_, _, _, _)), Recs, Der, Raw).
+
+% the table size of a list of key records: the raw radices times each
+% derived record's box over its outer terms
+keys_size(Recs, S) :-
+    split_keys(Recs, Raw, Der),
+    maplist(key_comp, Raw, KCs), kcs_size(KCs, 1, S0),
+    derived_prepare(Der, Raw, Preps), derived_kds(Preps, KDs),
+    foldl([kd(_, B, _), P0, P1]>>(P1 is P0 * B), KDs, S0, S).
 
 %% True if the (combined) clause has at least one non-empty case.
 clauses_overlap(Model, Opts, CT, RC) :-
     clause_case(Model, Opts, CT, RC, _), !.
 
+rec_name(_, R, Name) :- derived_rec_name(R, Name), !.
 rec_name(Names, R, Name) :-
     rec_vars(R, Vs),
     (   Vs = [V], member(N=V0, Names), V0 == V -> Name = N
@@ -210,6 +268,7 @@ rec_name(Names, R, Name) :-
 
 rec_vars(whole(V,_,_,_), [V]).
 rec_vars(joint(Hs,_,_,_,_), Vs) :- term_variables(Hs, Vs).
+rec_vars(derived(K,_,_,_), [K]).
 
 head_description(PA, PB, PC, PD, PR, Names, Desc) :-
     copy_term(Names-r(PA,PB,PC,PD,PR), N2-H2),
@@ -269,7 +328,7 @@ tabulate_loop(Model, Opts, CT, KeyRecs, PassRecs, Clause, Where, KeyComps, Rows,
     tabulate(Model, Opts, CT, KeyRecs, PassRecs, Clause, Where, Result),
     (   Result = demote(Idxs)
     ->  split_by_index(PassRecs, 0, Idxs, Dem, Pass2),   % no findall: keep variable identity
-        append(KeyRecs, Dem, Keys2),
+        split_keys(KeyRecs, Raw, Der), append([Raw, Dem, Der], Keys2),
         tabulate_loop(Model, Opts, CT, Keys2, Pass2, Clause, Where, KeyComps, Rows, Copies, Dem2, FinalKeys),
         append(Dem, Dem2, Demoted)
     ;   Result = ok(KeyComps, Rows, Copies), Demoted = [], FinalKeys = KeyRecs ).
@@ -284,15 +343,23 @@ key_comp(whole(_, Src, Off, CT), kc(Src, Off, W, Radix, _)) :-
 key_comp(joint(_, Src, Off, W, Ts), kc(Src, Off, W, Radix, _)) :- length(Ts, Radix).
 
 strides([], _, []).
-strides([kc(S,O,W,R,St)|T], St, [kc(S,O,W,R,St)|T2]) :- St2 is St*R, strides(T, St2, T2).
+strides([kc(S,O,W,R,St)|T], St, [kc(S,O,W,R,St)|T2]) :- !, St2 is St*R, strides(T, St2, T2).
+strides([kd(Ts,R,St)|T], St, [kd(Ts,R,St)|T2]) :- St2 is St*R, strides(T, St2, T2).
 
-tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I-Line-Desc, Result) :-
-    maplist(key_comp, KeyRecs, KCs0), strides(KCs0, 1, KCs),
+% (derived records, lib/rd_derived.pl, are tabulated after the raw keys:
+% each binds its variable to the sum for the raw keys' values and each
+% reachable value of its outer terms)
+tabulate(Model, Opts, CT, KeyRecs0, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I-Line-Desc, Result) :-
+    split_keys(KeyRecs0, RawRecs, DRecs), append(RawRecs, DRecs, KeyRecs),
+    maplist(key_comp, RawRecs, KCsR0),
+    derived_prepare(DRecs, RawRecs, Preps), derived_kds(Preps, KDs0),
+    append(KCsR0, KDs0, KCs0), strides(KCs0, 1, KCs),
+    length(KCsR0, NR), length(KCsR, NR), append(KCsR, KDs, KCs),
     kcs_size(KCs, 1, TableSize),
     opt(Opts, max_case_table, 1 << 20, MaxT),
     (   TableSize =< MaxT -> true
     ;   maplist(rec_name(Names), KeyRecs, KN),
-        maplist([kc(_,_,_,R,_),R]>>true, KCs, Radices),
+        maplist(kc_radix, KCs, Radices),
         rd_error(case_table_over_budget, clause(I, Line, Desc, key(KN, Radices), size(TableSize, MaxT))) ),
     maplist([whole(V,_,_,_),V]>>true, PassRecs, PVs),
     model_module(Model, M), cell_check_for(Model),
@@ -302,7 +369,8 @@ tabulate(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), I
     % (in a guard) raises an instantiation error, reported as such.
     catch(run_bounded(Model,
               findall(Key-Vals-N-Outs,
-                      ( enum_keys(KeyRecs, KCs, 0, Key), inputs_can_be_legal(PA, PB),
+                      ( enum_keys(RawRecs, KCsR, 0, Key0), derived_enum(Preps, KDs, Key0, Key),
+                        inputs_can_be_legal(PA, PB),
                         rec_values(KeyRecs, Vals),
                         raw_outs(Old, Vals, M, Body, o(PVs, PA, PB, PC, PD, PR-TVs), N, Outs) ),
                       Raw0),
@@ -342,6 +410,7 @@ rec_values([], []).
 rec_values([R|Rs], [V|Vs]) :- rec_value(R, V), rec_values(Rs, Vs).
 rec_value(whole(V, _, _, _), V).
 rec_value(joint(Hs, _, _, _, _), Hs).
+rec_value(derived(K, _, _, _), K).
 
 raw_outs(Old, Vals, M, Body, o(PVs, PA, PB, PC, PD, PRT), N, Outs) :-
     (   Old \== none, get_assoc(Vals, Old, N-Kept)
@@ -695,7 +764,7 @@ ir_outcomes(ir(CT, _, Cases, _, _), A, B, Channels) :-
     findall((C-D)-R,
             ( member(case(_,_,_,tests(MA,VA,MB,VB),KCs,Rows,Copies,_), Cases),
               A /\ MA =:= VA, B /\ MB =:= VB,
-              foldl({A,B}/[kc(S,O,W,_,St),K0,K1]>>(src(S,A,B,X), K1 is K0 + ((X >> O) /\ ((1<<W)-1))*St), KCs, 0, Key),
+              foldl({A,B}/[KC,K0,K1]>>(kc_digit(KC, A, B, X), kc_stride(KC, St), K1 is K0 + X*St), KCs, 0, Key),
               memberchk(Key-Os, Rows),
               member(o(R0, Cb, Db, _), Os),
               ( nb_current(rd_time, Tnow) -> true ; Tnow = 0.0 ), rate_at(R0, Tnow, R), R > 0,

@@ -32,12 +32,15 @@ non-recursive helpers are unfolded, to a bounded depth.
 :- use_module(library(assoc)).
 :- use_module(library(ugraphs)).
 :- use_module(rd_cache).
+:- use_module(rd_derived, [derived_reset/0]).
 
 %!  model_ir(+Model, +CT, +Opts, -IR, -Log)
 %   The IR of a model's reaction clauses (unfolded unless unfold(false) is
 %   in Opts), or with r/6 of each direction's clauses, merged
 %   (rd_analyze, merge_direction_irs/2).
 model_ir(M, CT, Opts, IR, Log) :-
+    % derived keys (lib/rd_derived.pl) unless --no-derived
+    ( memberchk(derived(false), Opts) -> nb_setval(rd_derived, false) ; nb_setval(rd_derived, true) ), derived_reset,
     (   model_dir_rclauses(M, Rs)
     ->  length(Rs, K), K1 is K - 1, numlist(0, K1, Ds),
         empty_assoc(S0),
@@ -175,7 +178,7 @@ raw_context(M, Opts, Ctx0) :-
     findall(c(H, B), ( member(hc(H, B, _), HCs), functor(H, F, A), memberchk(F/A, [bond_dir/4, bond_type/2]) ), Bonds),
     ( model_world(M, World) -> true ; World = none ),
     model_time_bases(M, TBs),
-    findall(O, ( member(O, Opts), O = unfold(_) ), UOpts),
+    findall(O, ( member(O, Opts), ( O = unfold(_) ; O = derived(_) ) ), UOpts),
     variant_sha1(raw_ctx(Bonds, World, TBs, UOpts), Ctx0).
 
 % the model's context: everything an analysis reads besides its clause and
@@ -186,7 +189,7 @@ model_context(M, CT, Opts, Ctx) :-
     ( model_world(M, World) -> true ; World = none ),
     model_time_bases(M, TBs),
     ( memberchk(hc(bond_dir(_, _, _, _), _, _), HCs) -> Bonds = true ; Bonds = false ),
-    findall(O, ( member(O, Opts), O = unfold(_) ), UOpts),
+    findall(O, ( member(O, Opts), ( O = unfold(_) ; O = derived(_) ) ), UOpts),
     variant_sha1(ctx(CT, Cells, World, TBs, Bonds, UOpts), Ctx).
 
 % A hash of the helper clauses a body reaches (through the predicates it
