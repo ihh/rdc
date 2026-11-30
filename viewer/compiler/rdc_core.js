@@ -101,10 +101,10 @@
     // saves it in IndexedDB), useCacheFile(bytes) restores a saved cache, or
     // starts one (bytes null), before the first compile, and cacheFile()
     // gives the cache as the last compile left it.
-    const CACHE = OUT + '/.rdc-cache';
+    const CACHE = '/cache/rdc-cache';
     function useCacheFile(bytes) {
-      if (bytes) write(CACHE, bytes);
-      swipl.prolog.query('nb_setval(rd_cache_file, true)').once();
+      if (bytes) write(CACHE, bytes); else FS.mkdirTree('/cache');
+      swipl.prolog.query(`nb_setval(rd_cache_file, '${CACHE}')`).once();
     }
     function cacheFile() { return FS.analyzePath(CACHE).exists ? FS.readFile(CACHE) : null; }
     return { compile, query, play, useCacheFile, cacheFile };

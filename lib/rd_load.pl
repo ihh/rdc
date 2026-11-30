@@ -18,6 +18,7 @@
                      load_world/3,          % +NameOrFile, +Options, -World
                      wrap_negation/2,
                      run_bounded/3,         % +Model, :Goal, +What
+                     add_inferences/2,      % +N, +What (a cached result's share of the budget)
                      model_time_bases/2,    % +Model, -[Name-Expr] (Expr over '$t')
                      rd_error/2,            % +Kind, +Detail (throws)
                      with_effects/2,        % :Goal, -Effects (the proof's side effects)
@@ -627,7 +628,17 @@ run_bounded(model(_,_,_,Opts,_), Goal, What) :-
     % the whole compilation is also bounded (the spec's I_max)
     statistics(inferences, I1),
     ( nb_current(rd_inferences, U0) -> true ; U0 = 0 ),
-    U is U0 + I1 - I0, nb_setval(rd_inferences, U),
+    U is U0 + I1 - I0, nb_setval(rd_inferences, U), nb_setval(rd_total_inference_limit, Tot),
+    ( U =< Tot -> true ; rd_error(compile_budget_exceeded_total, What-used(U, Tot)) ).
+
+%!  add_inferences(+N, +What)
+%   A result taken from the compile cache (lib/rd_cache.pl) counts the
+%   inferences its computation counted, so whether a compile stays within
+%   its budget does not depend on what the cache holds.
+add_inferences(N, What) :-
+    ( nb_current(rd_inferences, U0) -> true ; U0 = 0 ),
+    U is U0 + N, nb_setval(rd_inferences, U),
+    ( nb_current(rd_total_inference_limit, Tot) -> true ; Tot = 4_000_000_000 ),
     ( U =< Tot -> true ; rd_error(compile_budget_exceeded_total, What-used(U, Tot)) ).
 
 option_default(Opt, Opts, Default) :-

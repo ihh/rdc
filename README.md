@@ -1232,6 +1232,35 @@ recursion or allocation, and scratch memory is 16 bytes. Budgets on table size
 per case, total table size and state width are enforced before any enumeration,
 and an over-budget program is rejected with the clause, its key fields and their ranges.
 
+**A staged, cached build** (`lib/rd_cache.pl`). Most of a compile is work
+whose result depends only on a small part of the model, so it is looked up
+before it is done. The analysis of each source clause (its unfolding and
+its cases) is keyed by a hash of the clause without its number and line
+(the cached cases name both relatively), the helper clauses its body
+reaches through the call graph, and the model's context: the cell type,
+the `cell/1` clauses, the world, the time bases and the options. The
+compression of each unit and the merging of each dispatch group are keyed
+by the units themselves; the per-state clock bounds of each alternative by
+its units and clock classes; a clause's effect on a character's keys by
+the clause, its helpers and the character's states; a gamma quantile table
+by its shape. Every key also holds a hash of the compiler's own sources,
+so a changed compiler never reads an old entry. Layout and code generation
+(the link) always run. The cache lives in memory for as long as the Prolog
+process does, which in the browser is the compiler's instance, from one
+edit to the next; natively it is also a file for each output directory,
+`out/.rdc-cache/HASH` (so a build into `viewer/models` leaves nothing
+there), read entry by entry at the start and written at the end with the
+entries the compile used (so it holds one model's entries and does not grow
+from compile to compile), and the viewer's worker saves the same file in
+IndexedDB, so that a reload recompiles from it. `--no-cache` turns it off. An r/5 clause is the same
+in every direction, so with r/6 it is analyzed once rather than once per
+direction. Editing one rule re-analyzes that rule (in each direction, for
+an r/6 rule) and re-merges the dispatch groups its cases reach. Editing a
+helper re-analyzes the clauses that reach it; editing `cell/1` changes the
+cell type, and with it every key. A result taken from the cache counts the
+inferences its computation counted toward the compile's budget, so whether
+a model compiles within budget does not depend on what the cache holds.
+
 ## Monitoring worst-case and measured cost
 
 `rdc --profile` builds an instrumented module: before every control
