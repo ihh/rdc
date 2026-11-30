@@ -101,8 +101,18 @@ objects in 4-bit slots; this is the target, in 5-bit slots).
   (breaks all too easily), bare hands 0. Class and level adjustments may
   come. Combat with monsters is not designed yet (only water on flames so
   far); monsters are to come, and combat with snakes works differently.
-- **The list**, 23 objects (24 with a crafted secret poison) of 31: keys
+- **Combat** (sketch): the weapon numbers are modifiers to a 1d20 attack
+  roll, also modified by both sides' type, class, level, hit points,
+  buffs, terrain, orientation and inventory. In the reaction model an
+  attack is a pair reaction of attacker and defender whose outcomes (hit,
+  miss) have the probability that 1d20 plus the modifiers beats the
+  target, worked out at compile time per pair of states. Such a rule reads
+  nearly every field of both cells; folding the modifiers through small
+  helper sums (an attack bonus and a defense bonus) keeps its table keyed
+  on the sums.
+- **Shield**: a new object (defense modifier).
+- **The list**, 24 objects (25 with a crafted secret poison) of 31: keys
   of 4 colors (4); potions of strength, fire resistance, healing, and
-  unknown (4); food (1); pick-axe, sword, stick, torch (4); full and empty
+  unknown (4); food (1); pick-axe, sword, stick, torch, shield (5); full and empty
   bucket (2); match, flask of oil (2); bow, quiver, fire quiver (3); bomb
   (1); magic scrolls, 2 kinds (2).
