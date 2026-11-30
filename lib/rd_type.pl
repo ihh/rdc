@@ -11,6 +11,8 @@
                      decode/3,             % +CT, +Code, -Term
                      type_member/3,        % +CT, ?Term, ?Code (enumerates)
                      field_value_member/3, % +FieldType, -HoleValues, -Code
+                     joint_index/3,        % +Tuples, +Tuple, -Index
+                     alt_holes_copy/3,     % +Alt, -Skeleton, -Fields (fresh holes, field types shared)
                      field_type_count/2,
                      field_type_maxcode/2,
                      field_type_width/2,
@@ -440,8 +442,37 @@ fields_member([fld(Hs,Off,FT)|Fs], TagW, Code, Acc0, Acc) :-
 field_value_member(sub(CT), [H], Code) :- type_member(CT, H, Code).
 field_value_member(joint(_,Ts), Hs, J) :-
     ( integer(J) -> nth0(J, Ts, Hs)
-    ; ground(Hs) -> once(nth0(J, Ts, Hs))
+    ; ground(Hs) -> joint_index(Ts, Hs, J)
     ; nth0(J, Ts, Hs) ).
+
+% an alternative's skeleton and fields with fresh holes, the field types
+% shared rather than copied (encoding and decoding only read them, and
+% copying a joint field's thousands of tuples for every outcome dominated
+% them)
+alt_holes_copy(alt(S0, Fs0, _), S, Fs) :-
+    fld_holes(Fs0, Hss0), copy_term(S0-Hss0, S-Hss), fld_with(Fs0, Hss, Fs).
+fld_holes([], []).
+fld_holes([fld(Hs, _, _)|Fs], [Hs|Hss]) :- fld_holes(Fs, Hss).
+fld_with([], [], []).
+fld_with([fld(_, O, FT)|Fs], [Hs|Hss], [fld(Hs, O, FT)|Fs2]) :- fld_with(Fs, Hss, Fs2).
+
+%!  joint_index(+Tuples, +Tuple, -Index)
+%   A ground tuple's index among a joint field's tuples (fails if it is
+%   not one), by a table made once per list of tuples and kept in a
+%   global table by its length and first tuple; an index found there is
+%   checked against the list (encoding an outcome of a field of thousands
+%   of tuples would otherwise search the list)
+joint_index(Ts, Hs, J) :-
+    length(Ts, N),
+    (   N < 64 -> once(nth0(J, Ts, Hs))
+    ;   Ts = [T0|_], K = N-T0,
+        ( catch(nb_getval(rd_jidx, I0), _, fail) -> true ; empty_assoc(I0) ),
+        ( get_assoc(K, I0, As) -> true ; As = [] ),
+        (   member(A, As), get_assoc(Hs, A, J), nth0(J, Ts, Hs) -> true
+        ;   once(nth0(J, Ts, Hs)),
+            \+ ( member(A, As), get_assoc(Hs, A, J) ),
+            findall(T-I, nth0(I, Ts, T), Ps), list_to_assoc(Ps, A1),
+            put_assoc(K, I0, [A1|As], I1), nb_setval(rd_jidx, I1) ) ).
 
 %% ---------------------------------------------------------------------------
 %% Pretty printing

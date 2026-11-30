@@ -75,10 +75,12 @@ second.
 :- use_module(rd_pattern).
 :- use_module(rd_tools).
 :- use_module(rd_keyed).
+:- use_module(rd_analyze, [match/6]).
 :- use_module(rd_unfold, [model_context/4, reach_hash/3]).
 :- use_module(rd_cache, [cached/3]).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
+:- use_module(library(assoc)).
 
 compile_game(Model, CT, Json) :-
     model_hclauses(Model, hclauses(HCs, _)),
@@ -248,7 +250,7 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
                                    ; member(sc(H, B, _), Sites) ), reaction_reads(H, B, A, Rd), Rp = []
                                  ; member(hc(icon(A, I, O), B, _), HCs), Rd = I-O-B, Rp = Rd ), KCPs),
     pairs_keys_values(KCPs, KCs0, KCs1),
-    rd_keyed:keyed_classes(CT, KCs0, CAs),
+    rd_keyed:keyed_classes(CT, KCs0, CAs, _),
     aggregate_all(sum(Sz), ( member(ca(AI, _, _, Sz), CAs), CT = ct(_, _, Alts), nth0(AI, Alts, alt(Sk, _, _)), functor(Sk, F, Ar) ), NK),
     ( NK =< 4096 -> KCs = KCs0 ; KCs = KCs1 ),
     % (the kind's states depend on the cell type, cell/1 and the helpers it
@@ -270,7 +272,7 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
     % what each key does: f(State, Dir, Swaps, NewState, Clause), NewState
     % the state the source becomes
     findall(KN-f(T, Dir, Moves, New, Id),
-                    ( member(Dir-Id-(H-B), Cls), cached_key_effects(Model, Ctx, KH, M, H-B, Kind, KEs),
+                    ( member(Dir-Id-(H-B), Cls), cached_key_effects(Model, CT, Ctx, KH, M, H-B, Kind, KEs),
                       member(KN-T-Moves-New, KEs) ), KFs0),
     sort(KFs0, KFs), pairs_keys(KFs, KNs0), sort(KNs0, KNs),
     facing(Model, M, HCs, Kind, KNs, KFs, Facing),
@@ -295,22 +297,192 @@ cell_reach(Model, HCs, H) :-
 list_conj([], true).
 list_conj([B|Bs], (B, C)) :- list_conj(Bs, C).
 
-% (a clause's runs on a kind's states depend on them, the helper clauses
-% its body reaches and the model's context: they are looked up in the
-% compile cache, lib/rd_cache.pl)
-cached_key_effects(Model, Ctx, KH, M, H-B, Kind, KEs) :-
+% (a clause's key effects on a kind's states depend on them, the cell type
+% (cell/1 and the helpers it reaches: the fields a pattern matches), the
+% helper clauses its body reaches, whether derived keys are on and the
+% model's context: they are looked up in the compile cache, lib/rd_cache.pl)
+cached_key_effects(Model, CT, Ctx, KH, M, H-B, Kind, KEs) :-
     reach_hash(Model, B, RH),
-    cached(game_keys(Ctx, RH, H-B, KH), key_effects(Model, M, H-B, Kind, KEs), KEs).
+    ( nb_current(rd_derived, false) -> D = raw ; D = derived ),
+    cached(game_keys(Ctx, D, RH, H-B, KH), key_effects(Model, CT, M, H-B, Kind, KEs), KEs).
 
 % the keys a clause's rates read and can raise, on each state of the kind it
 % runs on: Key-State-Moves-NewState (Moves: the outcome swaps the cursor)
-key_effects(Model, M, H-B, Kind, KEs) :-
-    clause_runs(Model, M, H-B, Kind, Runs),
-    findall(KN-T-Moves-New,
-            ( member(T-HA-REs, Runs),
-              member(Rt1-Es1-New, REs), sub_term(K, Rt1), compound(K), K = '$key'(KN), key_raises(Rt1, KN),
-              ( HA =:= 5, memberchk(swap, Es1) -> Moves = true ; Moves = false ) ), KEs0),
+key_effects(Model, CT, M, H-B, Kind, KEs) :-
+    (   functor(H, r, 5)
+    ->  pair_key_effects(Model, CT, M, H-B, Kind, KEs0)
+    ;   clause_runs(Model, M, H-B, Kind, Runs), runs_key_effects(Runs, KEs0) ),
     sort(KEs0, KEs).
+
+runs_key_effects(Runs, KEs) :-
+    findall(KN-T-Moves-New, ( member(T-HA-REs, Runs), member(Rt-Es-New, REs), rate_key(HA, Rt, Es, KN, Moves) ), KEs).
+
+% a key the rate reads and pressing which can raise it, and whether the
+% outcome swaps the cursor
+rate_key(HA, Rt, Es, KN, Moves) :-
+    sub_term(K, Rt), compound(K), K = '$key'(KN), key_raises(Rt, KN),
+    ( HA =:= 5, memberchk(swap, Es) -> Moves = true ; Moves = false ).
+
+% A pair clause's key effects, by the classes it distinguishes rather than
+% by running it on each state with the partner unbound (which enumerates
+% every partner the body can make: for an attack on a runner whose defense
+% sums lookups on its fields, every combination of them). For each case
+% (the source matched to an alternative of the kind, the partner to any)
+% the source's fields split into those the body or the rate reads (or that
+% occur twice: its raw keys) and the rest, which only outputs use. A body
+% that sums one-field lookups is rewritten as for derived keys
+% (lib/rd_derived.pl): each sum K = c + sum of T_i[f_i] is one variable,
+% and the groups that read the summed fields are gone from it. The source
+% states are grouped by their raw keys' values and their share of each sum
+% (the sum over the summed fields that are not raw keys). For each group
+% the body runs once: the raw keys bound, the partner's fields that it
+% reads bound to each value (but a whole state of over 4,096), each K to
+% the group's share plus each reachable sum of the partner's other summed
+% fields, and the partner's remaining fields unbound. A clause with no
+% sums leaves every field of the partner unbound, as before. A state's new state is then the
+% outcome's, its open fields (outputs only) bound by matching the state.
+% A group whose run fails (out of budget, an error) runs its states one at
+% a time as before.
+pair_key_effects(_, _, _, _, [], []) :- !.
+pair_key_effects(Model, CT, M, H-B, Kind, KEs) :-
+    Kind = [T0|_], functor(T0, F, Ar),
+    findall(KEs1, ( pair_case(CT, Model, H-B, F/Ar, Case),
+                    case_key_effects(Model, M, H-B, Case, Kind, KEs1) ), KEss),
+    append(KEss, KEs).
+
+% gc(PA, PC, Body, Rate, ARawVals, AOuterVars, AOuterAssocs, BInner, Preps, JointSB)
+pair_case(CT, Model, H-B, F/Ar, gc(PA, PC, B2, PR2, ARawVals, AOVs, AOAs, BInner, Preps, JointSB)) :-
+    copy_term(H-B, r(PA, PB, PC, PD, PR)-B1),
+    ( var(PA) -> functor(PA, F, Ar) ; functor(PA, F, Ar) ),
+    match(PA, CT, 0, a, _, RA), match(PB, CT, 0, b, _, RB),
+    append(RA, RB, Recs),
+    game_rewrite(Model, Recs, B1, PR, PC, PD, B2, PR2, DRecs),
+    term_variables(B2-PR2, BVs),
+    foldl([R, V0, V1]>>( rd_analyze:rec_vars(R, Vs), append(Vs, V0, V1) ), Recs, [], InVs),
+    include(key_rec(BVs, InVs), RA, ARaw),
+    maplist(rec_value, ARaw, ARawVals),
+    include(key_rec(BVs, InVs), RB, BRaw),
+    % (no findall or lambda over terms holding the clause's variables: both
+    % copy them)
+    length(DRecs, NR),
+    prep_sums(DRecs, 0, ARaw, BRaw, Preps, AOVs, AOAs, IBOs, BIn0),
+    % (the rewrite drops a lookup that holds for every value of its field,
+    % hp(H) say, which with the field unbound generated its values: with
+    % sums, the partner's fields the body reads are bound to each value,
+    % but for a whole state of over 4,096 values, left to the body)
+    ( DRecs == [] -> BIn1 = BIn0 ; include(small_rec, BRaw, BSm), append(BIn0, BSm, BIn1) ),
+    dedup_recs(BIn1, BInner),
+    joint_sums(IBOs, NR, JointSB).
+small_rec(whole(_, _, _, FCT)) :- ct_count(FCT, N), N =< 4096.
+small_rec(joint(_, _, _, _, Ts)) :- length(Ts, N), N =< 4096.
+
+% Preps p(K, Const, Ins) per sum; the source's other summed fields (AOVs,
+% a list of variables per sum) with their assocs (AOAs); I-BOs, the
+% partner's other summed fields per sum; and the partner's summed fields
+% it reads
+prep_sums([], _, _, _, [], [], [], [], []).
+prep_sums([derived(K, Ts, C, _)|Ds], I, ARaw, BRaw, [p(K, C, Ins)|Ps], [AVs|AOVs], [AAs|AOAs], [I-BOs|IBOs], BIn) :-
+    split_terms(Ts, ARaw, BRaw, Ins, AOs, BOs),
+    pairs_keys_values(AOs, AVs, AAs),
+    b_inner(Ins, BRaw, BIn1),
+    I1 is I + 1,
+    prep_sums(Ds, I1, ARaw, BRaw, Ps, AOVs, AOAs, IBOs, BIn2),
+    append(BIn1, BIn2, BIn).
+b_inner([], _, []).
+b_inner([i(R, _)|Is], BRaw, Out) :-
+    ( member(R1, BRaw), R1 == R -> Out = [R|Out1] ; Out = Out1 ),
+    b_inner(Is, BRaw, Out1).
+
+% derived keys as the analysis would find them (lib/rd_derived.pl), unless
+% they are off or the clause carries or releases bonds
+game_rewrite(Model, Recs, B1, PR, PC, PD, B2, PR2, DRecs) :-
+    (   \+ nb_current(rd_derived, false),
+        \+ ( sub_term(X, B1), compound(X), functor(X, Fn, _), memberchk(Fn, ['$rd_carry', '$rd_release', '$rd_site_carry']) ),
+        rd_derived:derived_rewrite(Model, Recs, [], B1, PR, PC, PD, [], B2a, PR2a, DRecs0)
+    ->  B2 = B2a, PR2 = PR2a, DRecs = DRecs0
+    ;   B2 = B1, PR2 = PR, DRecs = [] ).
+
+% a field the body or rate reads, that occurs twice, or a joint field its
+% pattern gives in part
+key_rec(BVs, InVs, R) :-
+    rd_analyze:rec_vars(R, Vs),
+    (   R = joint(Hs, _, _, _, _), \+ rd_analyze:is_set_of_vars(Hs) -> true
+    ;   member(V, Vs), ( rd_analyze:member_eq(V, BVs) -> true ; rd_analyze:occurrences(V, InVs, N), N > 1 ) ), !.
+
+rec_value(whole(V, _, _, _), V).
+rec_value(joint(Hs, _, _, _, _), Hs).
+
+dedup_recs([], []).
+dedup_recs([R|Rs], [R|Out]) :- exclude(==(R), Rs, Rs1), dedup_recs(Rs1, Out).
+
+
+% a sum's terms: Ins i(Rec, Assoc Value->X) for raw keys (the source's,
+% bound with the group, or the partner's, bound to each value), AOs
+% Var-Assoc for the source's other fields (the group's share), BOs
+% Var-[X per code] for the partner's other fields
+split_terms([], _, _, [], [], []).
+split_terms([term(R, CXs)|Ts], ARaw, BRaw, Ins, AOs, BOs) :-
+    rec_value(R, V),
+    (   ( member(R1, ARaw) ; member(R1, BRaw) ), rec_value(R1, V1), V1 == V
+    ->  term_assoc(R, CXs, A), Ins = [i(R, A)|Ins1], AOs = AOs1, BOs = BOs1
+    ;   arg(2, R, a)
+    ->  term_assoc(R, CXs, A), AOs = [V-A|AOs1], Ins = Ins1, BOs = BOs1
+    ;   BOs = [V-CXs|BOs1], Ins = Ins1, AOs = AOs1 ),
+    split_terms(Ts, ARaw, BRaw, Ins1, AOs1, BOs1).
+
+term_assoc(whole(_, _, _, FCT), CXs, A) :-
+    findall(Val-X, ( member(Code-X, CXs), decode(FCT, Code, Val) ), Ps), list_to_assoc(Ps, A).
+term_assoc(joint(_, _, _, _, Tuples), CXs, A) :-
+    findall(Tu-X, ( member(Code-X, CXs), nth0(Code, Tuples, Tu) ), Ps), list_to_assoc(Ps, A).
+
+% the reachable vectors of the partner's other summed fields' shares, one
+% entry per sum (a field in several sums moves them together)
+joint_sums(IBOs, NR, Set) :-
+    foldl([_-BOs, A0, A1]>>( pairs_keys(BOs, Vs1), append(A0, Vs1, A1) ), IBOs, [], Vs0), dedup_recs(Vs0, Vs),
+    length(Z, NR), maplist(=(0), Z),
+    foldl(field_vectors(IBOs, NR), Vs, [Z], Set).
+field_vectors(IBOs, NR, V, S0, S) :-
+    findall(I-CXs, ( member(I-BOs, IBOs), member(V1-CXs, BOs), V1 == V ), ICs),
+    ICs = [_-CXs0|_],
+    numlist_from0(NR, Is),
+    findall(Vec, ( member(Code-_, CXs0), maplist(share_at(ICs, Code), Is, Vec) ), Vecs0),
+    sort(Vecs0, Vecs),
+    findall(S1, ( member(A, S0), member(Vc, Vecs), maplist([P, Q, R]>>(R is P + Q), A, Vc, S1) ), S2),
+    sort(S2, S).
+share_at(ICs, Code, I, X) :- ( member(I-CXs, ICs) -> memberchk(Code-X, CXs) ; X = 0 ).
+numlist_from0(N, Is) :- N1 is N - 1, ( N1 < 0 -> Is = [] ; numlist(0, N1, Is) ).
+
+% the case's key effects on the kind's states it matches
+case_key_effects(Model, M, HB, Case, Kind, KEs) :-
+    Case = gc(PA, _, _, _, ARawVals, AOVs, AOAs, _, _, _),
+    findall((Vals-SAs)-T, ( member(T, Kind), copy_term(t(PA, ARawVals, AOVs), t(T1, Vals, AOVs1)), T1 = T,
+                            maplist(shares, AOVs1, AOAs, SAs) ), GTs0),
+    keysort(GTs0, GTs), group_pairs_by_key(GTs, Groups),
+    findall(KEs1, ( member(G-Ts, Groups), group_key_effects(Model, M, HB, Case, G, Ts, KEs1) ), KEss),
+    append(KEss, KEs).
+shares(Vs, As, S) :- foldl([V, A, S0, S1]>>( get_assoc(V, A, X), S1 is S0 + X ), Vs, As, 0, S).
+
+group_key_effects(Model, M, HB, gc(PA, PC, B2, PR2, ARawVals, _, _, BInner, Preps, JointSB), Vals-SAs, Ts, KEs) :-
+    (   catch(run_bounded(Model,
+                  findall(r(PA, KN, Moves, PC),
+                          ( ARawVals = Vals, maplist(bind_rec, BInner),
+                            member(SB, JointSB), bind_sums(Preps, SAs, SB),
+                            with_effects(M:B2, Es), rate_key(5, PR2, Es, KN, Moves) ), Rs0),
+                  character_keys), _, fail)
+    ->  sort(Rs0, Rs),
+        findall(KN-T-Mv-New, ( member(T, Ts), member(R, Rs), copy_term(R, r(T1, KN, Mv, New)), T1 = T ), KEs)
+    ;   findall(T-HA-REs, ( member(T, Ts),
+                            catch(run_bounded(Model, clause_run(M, HB, T, HA, REs), character_keys), _, fail) ), Runs),
+        runs_key_effects(Runs, KEs) ).
+
+bind_rec(whole(V, _, _, FCT)) :- type_member(FCT, V, _).
+bind_rec(joint(Hs, _, _, _, Ts)) :- member(Hs, Ts).
+
+bind_sums([], [], _).
+bind_sums([p(K, C, Ins)|Ps], [SA|SAs], [SB|SBs]) :-
+    foldl([i(R, A), S0, S1]>>( rec_value(R, V), get_assoc(V, A, X), S1 is S0 + X ), Ins, 0, In),
+    K is C + In + SA + SB,
+    bind_sums(Ps, SAs, SBs).
 
 % clause_runs(+Model, +M, +H-B, +Kind, -Runs): T-HA-REs for each state T
 % of Kind that the clause's source matches, HA the head's arity and REs
@@ -368,9 +540,14 @@ facing(Model, M, HCs, Kind, KNs, KFs, Facing) :-
                       pairs_values(Fs, Ds), sort(Ds, [_, _|_]) ), Movers),
         ( Movers = [Facing] -> true ; Facing = [] ) ).
 
+faces(fa(A, L), T, D) :- !, ( ground(T) -> get_assoc(T, A, D) ; memberchk(T-D, L) ).
+faces(Facing, T, D) :- memberchk(T-D, Facing).
+
 % relative_role(+Key, +KFs, +Facing, +Offs, -Role)
-relative_role(KN, KFs, Facing, Offs, Role) :-
-    Facing \== [],
+relative_role(KN, KFs, Facing0, Offs, Role) :-
+    Facing0 \== [],
+    % (looked up by state: a kind can have tens of thousands of states)
+    ( forall(member(T0-_, Facing0), ground(T0)), catch(list_to_assoc(Facing0, FA), _, fail) -> Facing = fa(FA, Facing0) ; Facing = Facing0 ),
     findall(T-D, member(KN-f(T, D, true, _, _), KFs), Moves),
     findall(T-N, ( member(KN-f(T, _, false, N, _), KFs), N \== T ), Turns),
     (   Moves \== []
@@ -379,11 +556,11 @@ relative_role(KN, KFs, Facing, Offs, Role) :-
         findall(R, ( member(T-N, Turns), turn_role(T, N, Facing, Offs, R) ), Rs), length(Turns, NT), length(Rs, NT) ),
     sort(Rs, [Role]).
 move_role(T, D, Facing, Offs, R) :-
-    memberchk(T-FD, Facing), nth0(FD, Offs, d(FX, FY)), nth0(D, Offs, d(X, Y)),
+    faces(Facing, T, FD), nth0(FD, Offs, d(FX, FY)), nth0(D, Offs, d(X, Y)),
     (   X == FX, Y == FY -> R = forward
     ;   X =:= -FX, Y =:= -FY -> R = backward ).
 turn_role(T, N, Facing, Offs, R) :-
-    memberchk(T-FD, Facing), memberchk(N-ND, Facing), nth0(FD, Offs, d(X, Y)), nth0(ND, Offs, d(NX, NY)),
+    faces(Facing, T, FD), faces(Facing, N, ND), nth0(FD, Offs, d(X, Y)), nth0(ND, Offs, d(NX, NY)),
     (   NX =:= Y, NY =:= -X -> R = left            % (screen coordinates: y grows down)
     ;   NX =:= -Y, NY =:= X -> R = right
     ;   NX =:= -X, NY =:= -Y -> R = reverse ).

@@ -218,6 +218,9 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_wasm.mjs out/test_derived_key
 	node tests/test_derived.mjs out/test_derived_key out/test_derived_key_raw
 	node tests/test_rates.mjs out/test_derived_key out/test_derived_key_raw
+	$(SWIPL) rdc.pl -- models/test/hands.pl out/test_hands --vectors=1000 > /dev/null
+	node tests/test_wasm.mjs out/test_hands
+	node tests/test_hands.mjs out/test_hands
 	node tests/test_sandbox.mjs
 	$(SWIPL) rdc.pl -- models/test/route.pl out/test_route > /dev/null
 	$(SWIPL) rdc.pl -- models/test/wide_game.pl out/test_wide_game > /dev/null

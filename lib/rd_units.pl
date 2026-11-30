@@ -522,12 +522,15 @@ link_offsets(ct(_, TagW, Alts), P-Prog, Dst, AI, W, DOs) :-
     (   link_memo(P, Dst, AI, W, DOs0) -> DOs = DOs0
     ;   findall(DO, ( \+ ( written(Prog, Dst, O0, _), O0 < TagW ),            % tag itself copied
                       nth0(AI, Alts, alt(_, Fs, _)),
-                      member(fld(_, FOff, sub(SubCT)), Fs), ct_w(SubCT, W),
+                      member(fld(_, FOff, FT), Fs), ft_w(FT, W),
                       DO is TagW + FOff,
                       \+ ( written(Prog, Dst, O2, W2), O2 < DO + W, DO < O2 + W2 ) ), DOs),
         assertz(link_memo(P, Dst, AI, W, DOs)) ).
 
 ct_w(ct(W,_,_), W).
+% a field's width (a joint field's code is a dense index: a link adds to it alike)
+ft_w(sub(CT), W) :- ct_w(CT, W).
+ft_w(joint(W, _), W).
 
 % the bits of an output a program writes from an input: copies, and computed
 % copies (carried ports)
