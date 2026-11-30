@@ -200,13 +200,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  BondFx = true,
         BondA is (End1r + 7) // 8 * 8, length(BAlt, N1), BondD is (BondA + N1 + 7) // 8 * 8,
         length(BDesc, N2), BondC is BondD + N2, length(BCompat, N3), BondL is BondC + N3,
-        length(BLegal, NLegal), BondN is BondL + NLegal, length(BNames, NNames),
+        BLegal = legal(BLegalBytes, LRec, LSlots, LMap), LMapOff is BondL + LMap,
+        length(BLegalBytes, NLegal), BondN is BondL + NLegal, length(BNames, NNames),
         BondDirty is (BondN + NNames + 7) // 8 * 8, End1b is BondDirty + 4 + 4 * 16,
         nb_setval(rd_dirty_off, BondDirty),
-        BondData = [data(BondA, BAlt), data(BondD, BDesc), data(BondC, BCompat), data(BondL, BLegal), data(BondN, BNames)],
+        BondData = [data(BondA, BAlt), data(BondD, BDesc), data(BondC, BCompat), data(BondL, BLegalBytes), data(BondN, BNames)],
         nb_setval(rd_bond_names, bn(BondN, BPairs)),
         length(BKinds, BNK), BKindOff is BondD + (BNDesc + 1) * (BondK + 2) * 8,
-        nb_setval(rd_bond_layout, bl(BondK, BTagW, BMaxP, BondA, BondD, BKindOff, BondC, BNK, BKinds, BondL, NLegal))
+        nb_setval(rd_bond_layout, bl(BondK, BTagW, BMaxP, BondA, BondD, BKindOff, BondC, BNK, BKinds, BondL, lg(LRec, LSlots, LMapOff)))
     ;   BondFx = false, End1b = End1r, BondData = [], nb_setval(rd_dirty_off, none) ),
     nb_setval(rd_bond_fx, BondFx),
     % site reactions: an i32 per neighbour class (its increment of a row
@@ -977,7 +978,8 @@ nibbles(Es, P) :- foldl([E, I-P0, I1-P1]>>(P1 is P0 \/ (E << (4 * I)), I1 is I +
 % whose new state the outcome gives.
 bond_partner(check, _, _, _, true, []) :- !.
 bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
-    nb_getval(rd_bond_layout, bl(K, TagW, MaxP, AOff, DOff, KindOff, COff, NK, Kinds, LOff, NLegal)), nb_getval(rd_grid_off, GridOff),
+    nb_getval(rd_bond_layout, bl(K, TagW, MaxP, AOff, DOff, KindOff, COff, NK, Kinds, _, _)), nb_getval(rd_grid_off, GridOff),
+    legal_test(Legal),
     ( From == home -> G = 37 ; G = 38 ),
     ( End == in -> E = 0 ; E = 1 ),
     TagMask is (1 << TagW) - 1, Slot2 is 2 * MaxP, Stride is (K + 2) * 8, Enc0 is DOff + 8,
@@ -1000,12 +1002,7 @@ bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
     ->  ( KI < 0 -> KindCheck = [i32_const(0), return]
         ;   KindCheck = [ local_get(18), i32_load8_u(KindOff), i32_const(NK), i32_mul, i32_const(KI), i32_add,
                           i32_load8_u(COff), i32_eqz, if([i32_const(0), return]) ] ),
-        LegalBits is NLegal * 8,
-        append([ KindCheck, NewCode,
-                 [ local_get(19), i64_const(LegalBits), i64_ge_u, if([i32_const(0), return]),
-                   local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
-                   local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
-                   i32_eqz, if([i32_const(0), return]) ] ], Act)
+        append([ KindCheck, NewCode, Legal, [ i32_eqz, if([i32_const(0), return]) ] ], Act)
     ;   nb_getval(rd_dirty_off, YOff), YOff4 is YOff + 4,
         Write = [ local_get(11), i32_const(3), i32_shl, local_get(19), i64_store(GridOff),
                   % the partner's site, for the kernels that keep per-cell rates (at most 16)
@@ -1013,12 +1010,8 @@ bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
                   if([ local_get(16), i32_const(2), i32_shl, local_get(11), i32_store(YOff4),
                        i32_const(YOff), local_get(16), i32_const(1), i32_add, i32_store(0) ]) ],
         (   Rel == true
-        ->  LegalBitsR is NLegal * 8, ( From == home -> GO = 38 ; GO = 37 ),
-            append(NewCode, [ local_get(19), i64_const(LegalBitsR), i64_lt_u,
-                              if([ local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
-                                   local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
-                                   local_get(11), global_get(GO), i32_ne, i32_and,
-                                   if(Write) ]) ], Act)
+        ->  ( From == home -> GO = 38 ; GO = 37 ),
+            append([ NewCode, Legal, [ local_get(11), global_get(GO), i32_ne, i32_and, if(Write) ] ], Act)
         ;   append(NewCode, Write, Act) ) ),
     append(Slots, [i32_const(0), local_set(18)], Slots1),
     % no port points back: no bond, so the port the outcome gave the To cell
@@ -1031,13 +1024,8 @@ bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
         Repair = [ i32_const(0), i64_load(Sc), local_tee(19), i32_wrap_i64, i32_const(TagMask), i32_and,
                    i32_const(Row), i32_mul, i32_const(PE), i32_add, i32_load8_u(NOff), local_tee(18),
                    if([ local_get(19), local_get(18), i32_const(Stride), i32_mul, i64_load(DOff), i64_const(-1), i64_xor, i64_and,
-                        local_get(18), i32_const(Stride), i32_mul, i64_load(EncNull), i64_or, local_set(19),
-                        local_get(19), i64_const(LegalBits1), i64_ge_u, if([i32_const(0), return]),
-                        local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
-                        local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
-                        i32_eqz, if([i32_const(0), return]),
-                        i32_const(0), local_get(19), i64_store(Sc) ]) ],
-        LegalBits1 is NLegal * 8,
+                        local_get(18), i32_const(Stride), i32_mul, i64_load(EncNull), i64_or, local_set(19) | RepairTail ]) ],
+        append(Legal, [ i32_eqz, if([i32_const(0), return]), i32_const(0), local_get(19), i64_store(Sc) ], RepairTail),
         Then = [ local_get(18), if(Act, Repair) ]
     ;   Then = [ local_get(18), if(Act) ] ),
     append([ [ global_get(G), local_tee(9), global_get(1), i32_rem_u, local_set(13),
@@ -1051,13 +1039,24 @@ bond_partner(Pass, From, End, rep(Kind, ToS, P1), Rel, Is) :-
 % the outputs (scratch 0 and 8) of an outcome with computed copies must be
 % legal states (cell/1 rules on ports, which tabulation could not check)
 legal_outputs_check(Is) :-
-    nb_getval(rd_bond_layout, bl(_, _, _, _, _, _, _, _, _, LOff, NLegal)), LegalBits is NLegal * 8,
+    legal_test(Legal),
     findall(I, ( member(A, [0, 8]),
-                 I = [ i32_const(0), i64_load(A), local_tee(19), i64_const(LegalBits), i64_ge_u, if([i32_const(0), return]),
-                       local_get(19), i32_wrap_i64, i32_const(3), i32_shr_u, i32_load8_u(LOff),
-                       local_get(19), i32_wrap_i64, i32_const(7), i32_and, i32_shr_u, i32_const(1), i32_and,
-                       i32_eqz, if([i32_const(0), return]) ] ), Iss),
+                 append([ [i32_const(0), i64_load(A), local_set(19)], Legal, [i32_eqz, if([i32_const(0), return])] ], I) ), Iss),
     append(Iss, Is).
+
+% legal_test(-Is): 1 if the state code in local 19 is legal (cell/1), else
+% 0 (lib/rd_bond.pl, legal_tables): the record of its tag (address in
+% local 16) gives the bits that must be 0 and, for each piece, a shift, a
+% mask and the base of the piece's byte map
+legal_test(Is) :-
+    nb_getval(rd_bond_layout, bl(_, TagW, _, _, _, _, _, _, _, LOff, lg(RecSize, NSlots, MOff))),
+    TagMask is (1 << TagW) - 1,
+    NS1 is NSlots - 1,
+    findall(SIs, ( between(0, NS1, J), O1 is LOff + 8 + 20 * J, O2 is O1 + 8, O3 is O1 + 16,
+                   SIs = [ local_get(19), local_get(16), i64_load(O1), i64_shr_u, local_get(16), i64_load(O2), i64_and, i32_wrap_i64,
+                           local_get(16), i32_load(O3), i32_add, i32_load8_u(MOff), i32_and ] ), Slots),
+    append([ [ local_get(19), i32_wrap_i64, i32_const(TagMask), i32_and, i32_const(RecSize), i32_mul, local_set(16),
+               local_get(19), local_get(16), i64_load(LOff), i64_and, i64_eqz ] | Slots ], Is).
 
 % renumber the locals of an instruction list
 map_locals([], _, []).
@@ -3451,7 +3450,7 @@ direct_cost(ClockFns, PairTotal, Nbr, LeafSum, Refresh, Cost) :-
 refine_clocks(none, _, _, _, _, _, none) :- !.
 refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBounds,
               clocks(Alts1, Classes1, Tables)) :-
-    maplist(unit_amax, Groups, GroupMaxes),
+    GroupMaxes = [],
     NA1 is NA - 1,
     findall(ACls, ( between(0, NA1, AI),
                     nth0(AI, Alts, alt(OC, OIds)),
@@ -3459,8 +3458,16 @@ refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBoun
                     refine_alt(AI, OC, OIds, Classes, GIs, Groups, GroupMaxes, AltBounds, ACls) ), PerAlt),
     findall(Cl, ( member(at(_, Vals), PerAlt), member(Cl, Vals) ), All0),
     list_to_set(All0, Classes1),
-    maplist({Classes1}/[at(Comps, Vals), alt(Comps, Ids)]>>
-                maplist({Classes1}/[V, I]>>nth0(I, Classes1, V), Vals, Ids), PerAlt, Alts1).
+    % (each class's index from an assoc, not a search of the list)
+    findall(Cl-I, nth0(I, Classes1, Cl), CIs0), keysort(CIs0, CIs1), first_per_key(CIs1, CIs), list_to_assoc(CIs, ClIx),
+    maplist(alt_class_ids(ClIx), PerAlt, Alts1).
+
+alt_class_ids(ClIx, at(Comps, Vals), alt(Comps, Ids)) :- maplist(class_id(ClIx), Vals, Ids).
+class_id(ClIx, V, I) :- get_assoc(V, ClIx, I).
+first_per_key([], []).
+first_per_key([K-V|T], [K-V|Out]) :- skip_key(T, K, T1), first_per_key(T1, Out).
+skip_key([K2-_|T], K, T1) :- K2 == K, !, skip_key(T, K, T1).
+skip_key(T, _, T).
 
 alt_group_indices(none, _, _, _, [0]) :- !.
 alt_group_indices(a(_, Labels), _, _, AI, [G]) :- !, nth0(AI, Labels, G).
@@ -3469,31 +3476,28 @@ alt_group_indices(ab(TagW, Labels), _, NA, AI, GIs) :- !,
     findall(G, ( between(0, NA1, TB), I is (AI << TagW) \/ TB, nth0(I, Labels, G) ), GIs0),
     sort(GIs0, GIs).
 
-% Per unit: A tests, its A-side components (position in the key), and a map
-% from A-part index tuples to the largest row total.
-unit_amax(Units, UMs) :- maplist(unit_amax1, Units, UMs).
-unit_amax1(u(t(MA,VA,_,_), Comps, _, Rows, _, _), um(MA, VA, ACs, Assoc)) :-
-    include([k(S,_,_,_,_,_)]>>(S == a), Comps, ACs),
-    findall(Tup-T, ( member(Key-Os, Rows), a_tuple_of_key(ACs, Key, Tup),
-                     foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), Ps0),
-    msort(Ps0, Ps1), max_by_key(Ps1, Ps),
-    list_to_assoc(Ps, Assoc).
-
-a_tuple_of_key(ACs, Key, Tup) :-
-    findall(I, ( member(k(_,_,_,R,St,M), ACs), rd_units:eff_radix(R, M, E), I is (Key // St) mod E ), Tup).
-
+% Per unit (unit_amax_on, below): A tests, its A-side components, and a
+% table from the A-part index to the largest row total.
 max_by_key([], []).
 max_by_key([K-V|T], Out) :-
     ( T = [K2-V2|T2], K2 == K -> V3 is max(V, V2), max_by_key([K-V3|T2], Out) ; Out = [K-V|Out1], max_by_key(T, Out1) ).
 
-um_contrib(um(MA, VA, ACs, Assoc), A, C) :-
-    (   A /\ MA =:= VA, a_tuple_of_word(ACs, A, Tup), get_assoc(Tup, Assoc, C0) -> C = C0 ; C = 0.0 ).
+um_contrib(um(MA, VA, ACs, Tab), A, C) :-
+    (   A /\ MA =:= VA, a_index_of_word(ACs, A, 0, I), tab_get(Tab, I, C0) -> C = C0 ; C = 0.0 ).
 
-a_tuple_of_word([], _, []).
-a_tuple_of_word([k(_,O,W,R,_,M)|Cs], A, [I|Is]) :-
-    V is (A >> O) /\ ((1 << W) - 1), V < R,
-    ( M = map(Cls, _) -> nth0(V, Cls, I) ; I = V ),
-    a_tuple_of_word(Cs, A, Is).
+% the A-part tuple of a word as one index (mixed radix over the components'
+% effective radices, as a_index_of_key), or fail if a value is out of range
+a_index_of_word([], _, I, I).
+a_index_of_word([ac(O, Mask, R, CT, M)|Cs], A, I0, I) :-
+    V is (A >> O) /\ Mask, V < R,
+    ( CT == id -> X = V ; V1 is V + 1, arg(V1, CT, X) ),
+    I1 is I0 + X * M,
+    a_index_of_word(Cs, A, I1, I).
+
+% a table of the largest row totals by A-part index: an array term (0.0
+% where no row has that index) when small, else an assoc
+tab_get(arr(T), I, C) :- I1 is I + 1, arg(I1, T, C).
+tab_get(assoc(A), I, C) :- ( get_assoc(I, A, C0) -> C = C0 ; C = 0.0 ).
 
 refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps, Vals)) :-
     nb_getval(rd_dir_tagw, TagW), TM is (1 << TagW) - 1, NotTM is \TM,
@@ -3511,17 +3515,18 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
     ->  Comps = Comps0, S1 is Size - 1,
         findall(UMs, ( member(G, GIs), nth0(G, Groups, Us), maplist(unit_amax_on(Comps), Us, UMs) ), GroupUMs),
         dir_group_ums(Comps, GIs, Groups, DirUMs),
+        OIdT =.. [ids|OIds], ClassT =.. [classes|Classes],
         findall(cl(Sh, Mn, BndD),
                 ( between(0, S1, Key), rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
-                  old_class(OC, OIds, A, Classes, Sh, Mn),
+                  old_class_t(OC, OIdT, A, ClassT, Sh, Mn),
                   findall(Sum, ( member(UMs, GroupUMs),
-                                 foldl({A}/[UM, X0, X1]>>(um_contrib(UM, A, C), X1 is X0 + C), UMs, 0.0, Sum) ), Sums),
+                                 ums_sum(UMs, A, 0.0, Sum) ), Sums),
                   max_list([0.0|Sums], Bnd0), Bnd is float(Bnd0),
                   % (r/6: the bound of each direction's bonds)
                   (   DirUMs == none -> BndD = Bnd
                   ;   findall(BD, ( member(GUMs, DirUMs),
                                     findall(Sum, ( member(UMs, GUMs),
-                                                   foldl({A}/[UM, X0, X1]>>(um_contrib(UM, A, C), X1 is X0 + C), UMs, 0.0, Sum) ), SumsD),
+                                                   ums_sum(UMs, A, 0.0, Sum) ), SumsD),
                                     max_list([0.0|SumsD], BD0), BD is float(BD0) ), DB),
                       BndD = Bnd-DB ) ), Vals)
     ;   Comps = OC, nth0(AI, AltBounds, B),
@@ -3534,6 +3539,11 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
             BD1 = B-DB
         ;   BD1 = B ),
         findall(cl(Sh, Mn, BD1), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals) ).
+
+% the sum of the units' largest row totals consistent with A (a plain
+% predicate: it runs for every key of every alternative)
+ums_sum([], _, S, S).
+ums_sum([UM|UMs], A, S0, S) :- um_contrib(UM, A, C), S1 is S0 + C, ums_sum(UMs, A, S1, S).
 
 % r/6: for each direction, the units of each of the alternative's groups that
 % the direction's bonds pass (their direction-bit test), as um's
@@ -3579,24 +3589,52 @@ choose_ranges([R|Rs], Acc, Out) :-
 % A unit's contribution as a function of the chosen bits: its A components
 % fully inside the chosen ranges are looked up, the others maximized over;
 % A tests on bits outside the chosen ranges are assumed to pass.
-unit_amax_on(Comps, u(t(MA,VA,_,_), UComps, _, Rows, _, _), um(MA1, VA1, ACs, Assoc)) :-
+unit_amax_on(Comps, u(t(MA,VA,_,_), UComps, _, Rows, _, _), um(MA1, VA1, FACs, Tab)) :-
     covered_mask(Comps, CM),
     MA1 is MA /\ CM, VA1 is VA /\ CM,
     findall(I-C, ( nth0(I, UComps, C), C = k(a,O,W,_,_,_), Mk is ((1 << W) - 1) << O, Mk /\ CM =:= Mk ), ICs),
     pairs_values(ICs, ACs),
-    findall(Tup-T, ( member(Key-Os, Rows), a_tuple_of_key(ACs, Key, Tup),
-                     foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), Ps0),
+    fast_acs(ACs, 1, FACs, NT),
+    findall(Ix-T, ( member(Key-Os, Rows), a_index_of_key(ACs, FACs, Key, 0, Ix),
+                    os_total(Os, 0.0, T) ), Ps0),
     msort(Ps0, Ps1), max_by_key(Ps1, Ps),
-    list_to_assoc(Ps, Assoc).
+    (   NT =< 65536
+    ->  length(L, NT), fill_tab(Ps, 0, L), T0 =.. [t|L], Tab = arr(T0)
+    ;   list_to_assoc(Ps, A0), Tab = assoc(A0) ).
+
+fast_acs([], M, [], M).
+fast_acs([k(_,O,W,R,_,Mp)|Cs], M0, [ac(O, Mask, R, CT, M0)|Fs], M) :-
+    Mask is (1 << W) - 1,
+    rd_units:eff_radix(R, Mp, E),
+    ( Mp = map(Cls, _) -> CT =.. [cls|Cls] ; CT = id ),
+    M1 is M0 * E, fast_acs(Cs, M1, Fs, M).
+
+a_index_of_key([], [], _, I, I).
+a_index_of_key([k(_,_,_,R,St,Mp)|Cs], [ac(_,_,_,_,M)|Fs], Key, I0, I) :-
+    rd_units:eff_radix(R, Mp, E), X is (Key // St) mod E,
+    I1 is I0 + X * M, a_index_of_key(Cs, Fs, Key, I1, I).
+
+os_total([], T, T).
+os_total([o(R,_,_,_)|Os], T0, T) :- rd_analyze:rate_ub(R, U), T1 is T0 + U, os_total(Os, T1, T).
+
+fill_tab([], _, L) :- maplist(=(0.0), L).
+fill_tab([Ix-T|Ps], I, [X|L]) :-
+    (   Ix =:= I -> X = T, Ps1 = Ps ; X = 0.0, Ps1 = [Ix-T|Ps] ),
+    I1 is I + 1, fill_tab(Ps1, I1, L).
 
 covered_mask(Comps, M) :- foldl([k(_,O,W,_,_),M0,M1]>>(M1 is M0 \/ (((1 << W) - 1) << O)), Comps, 0, M).
 
-old_class(OC, OIds, A, Classes, Sh, Mn) :-
-    findall(V*St-R, ( member(k(a,O,W,R,St), OC), V is (A >> O) /\ ((1 << W) - 1) ), Ps),
-    (   forall(member(V*_-R, Ps), V < R)
-    ->  foldl([V*St-_, K0, K1]>>(K1 is K0 + V*St), Ps, 0, Key),
-        nth0(Key, OIds, Id), nth0(Id, Classes, cl(Sh, Mn, _))
+% the old class of word A (the ids and classes as terms, read by arg/3: it
+% runs for every key of every alternative)
+old_class_t(OC, OIdT, A, ClassT, Sh, Mn) :-
+    (   oc_key(OC, A, 0, Key)
+    ->  K1 is Key + 1, arg(K1, OIdT, Id), I1 is Id + 1, arg(I1, ClassT, cl(Sh, Mn, _))
     ;   Sh = 1.0, Mn = default ).
+oc_key([], _, K, K).
+oc_key([k(S,O,W,R,St)|Cs], A, K0, K) :-
+    (   S == a -> V is (A >> O) /\ ((1 << W) - 1), V < R, K1 is K0 + V*St
+    ;   K1 = K0 ),
+    oc_key(Cs, A, K1, K).
 
 %% Site classes (rd_site): functions after all the others, called by name
 %% (call(site_fn(F)), numbered when the module is put together):
