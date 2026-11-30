@@ -162,6 +162,23 @@ test(arrow_chain_with_neighbor) :-
     compile('models/test/arrow_chain.pl', _, IR1, _), compile('models/test/chain.pl', _, IR2, _),
     ir_wasm(IR1, W1, _), ir_wasm(IR2, W2, _), assertion(W1 == W2).
 
+% derived keys (lib/rd_derived.pl): a sum of one-field lookups compared or
+% used in arithmetic is keyed on; a sum that is an output, or a lookup that
+% fails for some value, keeps the raw keys; each clause agrees with the
+% reference either way, and none is keyed on a sum with --no-derived
+derived_roots(IR, Rs) :-
+    IR = ir(_, _, Cases, _, _),
+    findall(R, ( member(case(_, I, _, _, KCs, _, _, _), Cases), memberchk(kd(_, _, _), KCs),
+                 rd_analyze:clause_root(I, R) ), Rs0), sort(Rs0, Rs).
+test(derived_keys_where_they_apply) :-
+    once(compile('models/test/derived_edges.pl', M, IR, _)),
+    derived_roots(IR, Rs), assertion(Rs == [1, 4]),
+    check_ir_exhaustive(M, IR, report(_, Bad)), assertion(Bad == []),
+    load_model('models/test/derived_edges.pl', [], M2), infer_cell_type(M2, CT2),
+    once(model_ir(M2, CT2, [derived(false)], IR2, _)),
+    derived_roots(IR2, Rs2), assertion(Rs2 == []),
+    check_ir_exhaustive(M2, IR2, report(_, Bad2)), assertion(Bad2 == []).
+
 :- end_tests(semantics).
 
 :- begin_tests(rejections).

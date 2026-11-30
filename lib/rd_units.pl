@@ -10,7 +10,10 @@ one br_table, then runs the UNITS of that dispatch group in order. A unit is
       Comps   key components k(Src, Off, Width, RawRadix, Stride, Map)
               Map = id (the raw field value indexes the table) or
               map(Classes, NClasses): a per-field table from raw value to
-              equivalence class (see "Equivalence classes" below)
+              equivalence class (see "Equivalence classes" below);
+              or dk(Tables, Box, Stride, Map), a derived key (the sum of
+              per-field tables, lib/rd_derived.pl), whose sum in 0..Box-1
+              Map takes to its class
       Rows    sorted Key-[o(Rate, CBits, DBits, ProgIndex)]
       Progs   copy programs: lists of cp(Src, SrcOff, Width, Dst, DstOff)
       Origins residual case ids it implements
@@ -114,7 +117,8 @@ case_unit(case(Id,_,_,tests(MA,VA,MB,VB),KCs,Rows,Copies,_),
 % choice point it left in every outcome kept every case's unit, and all
 % the garbage made beside it, alive until all were made)
 kcs_comps([], []).
-kcs_comps([kc(S,O,W,R,St)|Ks], [k(S,O,W,R,St,id)|Cs]) :- kcs_comps(Ks, Cs).
+kcs_comps([kc(S,O,W,R,St)|Ks], [k(S,O,W,R,St,id)|Cs]) :- !, kcs_comps(Ks, Cs).
+kcs_comps([kd(Ts,R,St)|Ks], [dk(Ts,R,St,id)|Cs]) :- kcs_comps(Ks, Cs).
 rows_gain_index([], _, []).
 rows_gain_index([K-Os|Rs], GLs, [K-Os1|Rs1]) :- outs_gain_index(Os, GLs, Os1), rows_gain_index(Rs, GLs, Rs1).
 outs_gain_index([], _, []).
@@ -218,7 +222,13 @@ row_peak(Os, T) :-
 % each unit's ranges, found once per round): a round costs a pass over the
 % pairs, and the pairs that recur in other dispatch groups cost a lookup.
 :- dynamic size_memo/3.
-merge_group(MaxMerge, Units, Out) :- merge_group(MaxMerge, Units, [], Out).
+% (a unit keyed on a derived key is not merged: merging reads bit ranges,
+% and a derived key reads several fields through tables)
+merge_group(MaxMerge, Units0, Out) :-
+    partition(derived_unit, Units0, Fixed, Units),
+    merge_group(MaxMerge, Units, [], Out0),
+    append(Out0, Fixed, Out).
+derived_unit(u(_, Comps, _, _, _, _)) :- memberchk(dk(_, _, _, _), Comps).
 
 merge_group(MaxMerge, Units, Failed, Out) :-
     EnumLimit is min(65536, max(4096, MaxMerge * 16)),
@@ -290,7 +300,13 @@ ranges_comps(R1, R2, Comps, Size) :-
 % (plain predicates rather than lambdas in the merging loops: a lambda is
 % copied at every call)
 comps_size([], S, S).
-comps_size([k(_,_,_,R,_,_)|Cs], S0, S) :- S1 is S0 * R, comps_size(Cs, S1, S).
+comps_size([C|Cs], S0, S) :- comp_raw_radix(C, R), S1 is S0 * R, comps_size(Cs, S1, S).
+
+comp_raw_radix(k(_,_,_,R,_,_), R).
+comp_raw_radix(dk(_,R,_,_), R).
+% the radix of a component as the table is indexed (its classes, if mapped)
+comp_eff(k(_,_,_,R,_,M), E) :- eff_radix(R, M, E).
+comp_eff(dk(_,R,_,M), E) :- eff_radix(R, M, E).
 
 src_components(Src, Rs, Comps) :-
     findall(O-r(O,W,K), member(r(Src,O,W,K), Rs), P0), keysort(P0, P1), pairs_values(P1, Sorted),
@@ -319,7 +335,9 @@ span([r(O1,W1,K1)|Rs], OF, WF, O0, E0, S0, O, E, S) :-
     span(Rs, OF, WF, Oa, Ea, Sa, O, E, S).
 
 strides([], _, []).
-strides([k(S,O,W,R,St,M)|T], St, [k(S,O,W,R,St,M)|T2]) :-
+strides([k(S,O,W,R,St,M)|T], St, [k(S,O,W,R,St,M)|T2]) :- !,
+    eff_radix(R, M, E), St2 is St*E, strides(T, St2, T2).
+strides([dk(Ts,R,St,M)|T], St, [dk(Ts,R,St,M)|T2]) :-
     eff_radix(R, M, E), St2 is St*E, strides(T, St2, T2).
 
 eff_radix(R, id, R).
@@ -551,7 +569,7 @@ classes(u(T, Comps, Size, Rows, Progs, Os), Max, u(T, Comps2, Size2, Rows2, Prog
     partitions(0, NC, Comps, Size, IdT, Max, 1, Parts),
     maplist(new_comp, Comps, Parts, Comps1),
     strides(Comps1, 1, Comps2),
-    foldl([k(_,_,_,R,_,M),P0,P1]>>(eff_radix(R,M,E), P1 is P0*E), Comps2, 1, Size2),
+    foldl([C,P0,P1]>>(comp_eff(C,E), P1 is P0*E), Comps2, 1, Size2),
     (   Size2 =:= Size -> Rows2 = Rows
     ;   S1 is Size2 - 1,
         findall(K2-Os1, ( between(0, S1, K2),
@@ -560,7 +578,7 @@ classes(u(T, Comps, Size, Rows, Progs, Os), Max, u(T, Comps2, Size2, Rows2, Prog
 partitions(I, NC, _, _, _, _, _, []) :- I >= NC, !.
 partitions(I, NC, Comps, Size, IdT, Max, P0, [Part|Parts]) :-
     comp_partition(Comps, Size, IdT, I, Part),
-    nth0(I, Comps, k(_,_,_,R,_,_)),
+    nth0(I, Comps, C), comp_raw_radix(C, R),
     ( Part = part(_, N) -> P1 is P0 * N ; P1 is P0 * R ),
     ( Max == none -> true ; P1 =< Max ),
     I1 is I + 1,
@@ -583,7 +601,8 @@ rows_list(K, Size, Rows, [[]|L]) :- K2 is K + 1, rows_list(K2, Size, Rows, L).
 
 % Partition of component I's raw values (or none, for wide components).
 comp_partition(Comps, Size, IdT, I, Part) :-
-    nth0(I, Comps, k(_,_,W,R,St,id)),
+    nth0(I, Comps, C),
+    ( C = k(_,_,W,R,St,id) -> true ; C = dk(_,R,St,id), W = 0 ),
     (   W > 16 -> Part = none
     ;   R1 is R - 1,
         % (the keys whose digit I is 0, in ascending order, generated
@@ -609,15 +628,22 @@ number_classes([Sig-_|Ps], A0, N0, N, [C|Cs]) :-
     number_classes(Ps, A1, N1, N, Cs).
 
 new_comp(k(S,O,W,R,_,id), none, k(S,O,W,R,_,id)) :- !.
-new_comp(k(S,O,W,R,_,id), part(Cls, N), K) :-
+new_comp(k(S,O,W,R,_,id), part(Cls, N), K) :- !,
     ( N =:= R -> K = k(S,O,W,R,_,id) ; K = k(S,O,W,R,_,map(Cls, N)) ).
+new_comp(dk(Ts,R,_,id), part(Cls, N), K) :-
+    ( N =:= R -> K = dk(Ts,R,_,id) ; K = dk(Ts,R,_,map(Cls, N)) ).
 
 % Raw key of the representative (first) value of each class: the class index
 % comes from the new (class) strides, the raw value is placed at the old ones.
 rep_key([], [], _, K, K).
-rep_key([k(_,_,_,_,OldSt,id)|Os], [k(_,_,_,R,St,M)|Cs], K2, Acc, Raw) :-
+rep_key([O|Os], [C|Cs], K2, Acc, Raw) :-
+    comp_old_stride(O, OldSt), comp_map(C, R, St, M),
     eff_radix(R, M, E),
     Cl is (K2 // St) mod E,
     ( M = map(Cls, _) -> once(nth0(V, Cls, Cl)) ; V = Cl ),
     Acc1 is Acc + V*OldSt,
     rep_key(Os, Cs, K2, Acc1, Raw).
+comp_old_stride(k(_,_,_,_,St,id), St).
+comp_old_stride(dk(_,_,St,id), St).
+comp_map(k(_,_,_,R,St,M), R, St, M).
+comp_map(dk(_,R,St,M), R, St, M).
