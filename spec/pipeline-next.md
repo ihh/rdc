@@ -293,3 +293,12 @@ terrain; day and night; wind), worked around in the model:
 - **A fourth bit in the head's mouth** doubled the head's clock-bound
   tables (16,384 to 32,768 keys) and helped push the cold compile over the
   stack; the mouth keeps to 8 values.
+- **Diagonal bonds in every snake rule.** Letting segments bond in all 8
+  directions (for splices) took the browser's compiler to its 2 GB of
+  memory (`rd_units:link_offsets`); restricting the pulse and neck rules
+  to orthogonal bonds and the relink to diagonal ones brought it back
+  (134 s, 1.29 GB resident).
+- **A clocked head misses slow reactions.** A head acts only on its beats,
+  and its stall counting fires at the beat rate, so a reaction of the head
+  at 60 a second (dying when its in port points at a doomed cell) fired
+  about one beat in ten; it runs at ten times the beat rate.

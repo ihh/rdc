@@ -49,7 +49,7 @@
 //       to 16 and then by doubling to 64, and it is lone exactly when the
 //       tail reaches it; ten cells store about 9, forty store 16, 32 or 64,
 //       150 store 64; the lone head regrows to its units plus one;
-//   (s) the snake dies running into its body (the rest goes through the
+//   (s) the snake dies running into its neck (the rest goes through the
 //       death throes and is gone), spikes or a flame; a lone head with nothing stored dies; it
 //       picks an object up by stepping on it (one at a time), throws it and
 //       uses it; stepping into a puddle lays a wet segment;
@@ -85,7 +85,12 @@
 //       their chances; a fast runner steps twice as often; cuts and bites
 //       land with the logistic of attack less defense (weapons, a shield
 //       worn, buffs) and weapons break at their rates; picking up a middle
-//       unit of a rope ties the runner to the rope behind it.
+//       unit of a rope ties the runner to the rope behind it;
+//   (ff) a snake crossing its body where the body turns aside splices and
+//       leaves a stable loop; a head splices into a loop where it can and
+//       crashes where it cannot; a moving snake keeps a short neck that
+//       decays from its tail end at 0.25 a beat; pulses turn neck into body;
+//       cutting a neck kills the head and the snake.
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -178,11 +183,11 @@ async function setup(seed = 1, opts = {}) {
   // holding Ls[k] (0 by default) and wet where wet[k]; the head in mode m,
   // storing S and holding O, its in port pointing back along the path
   const dirTo = ([x0, y0], [x1, y1]) => x1 > x0 ? 0 : y1 > y0 ? 2 : x1 < x0 ? 4 : 6;
-  const lay = (cells, { m = 'go', S = 0, O = 'none', Ls = [], wet = [], Wh = 'dry' } = {}) => {
+  const lay = (cells, { m = 'go', S = 0, O = 'none', Ls = [], wet = [], Wh = 'dry', neck = [] } = {}) => {
     const n = cells.length;
     for (let k = 0; k + 1 < n; k++) {
       const o = dirTo(cells[k], cells[k + 1]), i = k === 0 ? 'null' : (dirTo(cells[k - 1], cells[k]) + 4) % 8;
-      put(cells[k][0], cells[k][1], `sn(${i},${o},${Ls[k] || 0},${wet[k] ? 'wet' : 'dry'},0)`);
+      put(cells[k][0], cells[k][1], `sn(${i},${o},${Ls[k] || 0},${wet[k] ? 'wet' : 'dry'},0,${neck[k] ? 'neck' : 'body'})`);
     }
     const f = dirTo(cells[n - 2], cells[n - 1]);
     placeSnake(cells[n - 1][0], cells[n - 1][1], `hd(${(f + 4) % 8},${m},${S},${O},${Wh})`);
@@ -192,8 +197,8 @@ async function setup(seed = 1, opts = {}) {
   const OFF = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
   const piece = i => {
     const t = term(i);
-    let m = t.match(/^sn\((null|\d),(null|\d),(\d),(\w+),(\d)\)$/);
-    if (m) return { kind: 'sn', in: m[1] === 'null' ? null : +m[1], out: m[2] === 'null' ? null : +m[2], L: +m[3], wet: m[4] === 'wet' };
+    let m = t.match(/^sn\((null|\d),(null|\d),(\d),(\w+),(\d),(\w+)\)$/);
+    if (m) return { kind: 'sn', in: m[1] === 'null' ? null : +m[1], out: m[2] === 'null' ? null : +m[2], L: +m[3], wet: m[4] === 'wet', neck: m[6] === 'neck' };
     m = t.match(/^hd\((\d),(\w+),(-?\d+),(.+),(\w+)\)$/);
     if (m) return { kind: 'hd', in: +m[1], out: null, mode: m[2], S: +m[3], O: m[4] };
     m = t.match(/^lh\((\d),(\w+),(\d+),(.+)\)$/);
@@ -236,6 +241,21 @@ async function setup(seed = 1, opts = {}) {
         cells.push(j); c = j; q = r;
       }
       list.push({ cells, headed: piece(cells[cells.length - 1]).kind !== 'sn' });
+    }
+    // (and loops, closed by a splice: every cell's out partner points back,
+    // round to the start)
+    const seen = new Set(list.flatMap(l => l.cells));
+    for (const i of all) {
+      if (seen.has(i)) continue;
+      const cells = [i];
+      for (let c = i, q = piece(i); ;) {
+        if (q.kind !== 'sn' || q.out === null) break;
+        const j = step(c, q.out), r = piece(j);
+        if (!r || r.in !== (q.out + 4) % 8) break;
+        if (j === i) { list.push({ cells, headed: false, loop: true }); cells.forEach(k => seen.add(k)); break; }
+        if (seen.has(j) || cells.includes(j)) break;
+        cells.push(j); c = j; q = r;
+      }
     }
     const covered = list.reduce((n, l) => n + l.cells.length, 0);
     return covered === all.size ? list : null;
@@ -752,7 +772,7 @@ const watchBonds = S => {
     const now = new Map();
     for (const d of b.dangling) { const k = (since.get(d) || 0) + 1; assert.ok(k <= 12, `a port dangled for more than a beat: ${d}`); now.set(d, k); }
     since = now;
-    assert.ok(S.pieces(), 'every snake cell lies on a piece');
+    assert.ok(S.pieces(), 'every snake cell lies on a piece: ' + snakeCells(S).map(([i, t]) => S.xy(i) + ' ' + t).join('; '));
   };
 };
 {
@@ -768,7 +788,7 @@ const watchBonds = S => {
   S.arena(); S.place(2, 20, 'me([none,none],8,none,0,none)'); S.placeSnake(2, 5, 'lh(0,go,3,none)');
   S.shold('ArrowRight', () => S.snake.site !== S.at(2, 5), 30);
   assert.equal(headOf(S), 'hd(4,go,2,none,dry)', 'it moves, with two units left, its in port pointing back');
-  assert.equal(S.term(S.at(2, 5)), 'sn(null,0,0,dry,0)', 'its old cell is the tail, its out port pointing at the head');
+  assert.equal(S.term(S.at(2, 5)), 'sn(null,0,0,dry,0,body)', 'its old cell is the tail, its out port pointing at the head');
   const lens = [];
   S.ticks(120, () => { const c = S.chain(); assert.ok(c, 'one list from the tail to the head, every bond mutual'); lens.push(c.length); });
   assert.ok(stored(headOf(S)) <= 0, 'all paid out (below 0: tail-proximity points, see (dd))');
@@ -873,11 +893,11 @@ async function bunch(L, seed, cells, strict) {
 {
   const S = await setup(41, { snake: true });
   S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
-  // into its own body: the head at (3,6) faces north, at its second segment
-  S.lay([[2, 5], [3, 5], [4, 5], [5, 5], [5, 6], [5, 7], [4, 7], [3, 7], [3, 6]]);
+  // into its own neck: the head at (3,6) faces north, at a neck segment
+  S.lay([[2, 5], [3, 5], [4, 5], [5, 5], [5, 6], [5, 7], [4, 7], [3, 7], [3, 6]], { neck: [1, 1, 1, 1, 1, 1, 1, 1] });
   const watch = watchBonds(S);
   S.ticks(30, watch);
-  assert.ok(S.snake.removed, 'running into its own body kills the snake');
+  assert.ok(S.snake.removed, 'running into its own neck kills the snake');
   assert.equal(S.term(S.at(3, 6)), 'fixed(dead)');
   S.ticks(60 * 2, watch);
   assert.equal(snakeCells(S).length, 0, 'and the rest goes through the death throes and is gone');
@@ -965,7 +985,7 @@ async function bunch(L, seed, cells, strict) {
   assert.equal(S.snake.site, S.at(14, 5), 'it waits for an arrow');
   // it moves off, laying its tail, and regrows
   S.shold('ArrowDown', () => S.snake.site !== S.at(14, 5), 30);
-  assert.equal(S.term(S.at(14, 5)), 'sn(null,2,0,dry,0)', 'the cell it left is the tail');
+  assert.equal(S.term(S.at(14, 5)), 'sn(null,2,0,dry,0,body)', 'the cell it left is the tail');
   const lens = [];
   S.ticks(150, () => { const c = S.chain(); assert.ok(c, 'one list from the tail to the head'); lens.push(c.length); });
   assert.ok([z, z + 1, z + 2].includes(settled(lens)), `regrew to ${z} + 1 cells (${lens.slice(-20)})`);
@@ -1005,17 +1025,17 @@ const row = (x0, x1, y) => Array.from({ length: x1 - x0 + 1 }, (_, k) => [x0 + k
   S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
   S.put(20, 9, 'fixed(wall)'); S.put(10, 8, 'fixed(wood)');
   S.lay(row(2, 19, 9));
-  S.put(10, 9, 'sn(4,0,0,burning,0)');
+  S.put(10, 9, 'sn(4,0,0,burning,0,body)');
   was = new Map(); burnt = new Set();
   outs = 0; flare = null; split = null; woodLit = false; k = 0;
-  const wetNear = (x, y) => [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([a, b]) => S.term(S.at(a, b)).match(/,wet,\d\)$/));
+  const wetNear = (x, y) => [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([a, b]) => S.term(S.at(a, b)).match(/,wet,\d,\w+\)$/));
   for (; k < 60 * 3 && !(flare && split !== null && woodLit && outs > 0); k++) {
     S.game.tick();
     for (let x = 2; x <= 19; x++) {
       const t = S.term(S.at(x, 9)), t0 = was.get(x);
-      if (t.match(/,burning,\d\)$/)) burnt.add(x);
-      if (t0 && t0.match(/,burning,\d\)$/) && t.startsWith('sn(') && t.match(/,dry,\d\)$/) && !wetNear(x, 9)) outs++;
-      if (!flare && t0 && t0.match(/,burning,\d\)$/) && t === 'fixed(fire(snake))') {
+      if (t.match(/,burning,\d,\w+\)$/)) burnt.add(x);
+      if (t0 && t0.match(/,burning,\d,\w+\)$/) && t.startsWith('sn(') && t.match(/,dry,\d,\w+\)$/) && !wetNear(x, 9)) outs++;
+      if (!flare && t0 && t0.match(/,burning,\d,\w+\)$/) && t === 'fixed(fire(snake))') {
         flare = { x, k };
         // the bonds let go in the same event: the segment ahead is a tail,
         // the one behind has a null out port
@@ -1047,16 +1067,16 @@ const row = (x0, x1, y) => Array.from({ length: x1 - x0 + 1 }, (_, k) => [x0 + k
     T.arena(); T.place(2, 22, 'me([none,none],8,none,0,none)');
     T.put(20, 9, 'fixed(wall)');
     T.lay(row(2, 19, 9), { wet: { 7: true, 9: true } });
-    T.put(10, 9, 'sn(4,0,0,burning,0)');
+    T.put(10, 9, 'sn(4,0,0,burning,0,body)');
     let sawDry = false;
     for (let j = 0; j < 60; j++) {
       T.game.tick();
       for (let x = 2; x <= 19; x++) {
         const t = T.term(T.at(x, 9));
-        if (x !== 10) assert.ok(!t.match(/,burning,\d\)$/), `only the segment between the wet ones burns (${x}: ${t})`);
-        if ((x === 9 || x === 11) && t.startsWith('sn(')) assert.ok(t.match(/,wet,\d\)$/), `the wet segment stays wet (${t})`);
+        if (x !== 10) assert.ok(!t.match(/,burning,\d,\w+\)$/), `only the segment between the wet ones burns (${x}: ${t})`);
+        if ((x === 9 || x === 11) && t.startsWith('sn(')) assert.ok(t.match(/,wet,\d,\w+\)$/), `the wet segment stays wet (${t})`);
       }
-      if (T.term(T.at(10, 9)).match(/,dry,\d\)$/)) sawDry = true;
+      if (T.term(T.at(10, 9)).match(/,dry,\d,\w+\)$/)) sawDry = true;
     }
     trials++; if (sawDry) dried++;
   }
@@ -1065,7 +1085,7 @@ const row = (x0, x1, y) => Array.from({ length: x1 - x0 + 1 }, (_, k) => [x0 + k
   const U = await setup(50, { snake: true });
   U.arena(); U.place(2, 22, 'me([none,none],8,none,0,none)');
   U.put(12, 15, 'fixed(wall)'); U.lay(row(5, 11, 15), { Ls: [1, 1, 1, 1, 1, 1] });
-  U.put(10, 15, 'sn(4,0,1,burning,0)');
+  U.put(10, 15, 'sn(4,0,1,burning,0,body)');
   for (k = 0; k < 120 && !U.snake.removed; k++) U.game.tick();
   assert.ok(U.snake.removed, 'the head next to the burning segment died');
   assert.equal(U.term(U.at(11, 15)), 'fixed(dead)', 'leaving a skull');
@@ -1130,7 +1150,7 @@ const row = (x0, x1, y) => Array.from({ length: x1 - x0 + 1 }, (_, k) => [x0 + k
   const T = await setup(59, { snake: true });
   T.arena(); T.place(2, 22, 'me([none,none],8,none,0,none)');
   T.lay(row(2, 15, 9));
-  T.put(8, 9, 'fixed(fire(snake))'); T.put(7, 9, 'sn(4,null,0,dry,0)'); T.put(9, 9, 'sn(null,0,0,dry,0)');
+  T.put(8, 9, 'fixed(fire(snake))'); T.put(7, 9, 'sn(4,null,0,dry,0,body)'); T.put(9, 9, 'sn(null,0,0,dry,0,body)');
   T.ticks(36);
   for (let x = 2; x <= 7; x++) assert.ok(!T.term(T.at(x, 9)).startsWith('sn('), `the headless piece went through the throes (${x}: ${T.term(T.at(x, 9))})`);
   assert.ok(!T.snake.removed && T.pieces().some(p => p.headed), 'the part with the head goes on');
@@ -1771,7 +1791,7 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d),(\w+)\)$/);
   S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
   for (let x = 2; x <= 21; x++) S.put(x, 8, 'fixed(wall)');
   S.lay(row(2, 4, 9), { S: 6, Wh: 'wet' });
-  const wetSeen = new Set(); S.ticks(150, () => { for (const [i, t] of snakeCells(S)) if (/,wet\)$|,wet,\d\)$/.test(t)) wetSeen.add(i); });
+  const wetSeen = new Set(); S.ticks(150, () => { for (const [i, t] of snakeCells(S)) if (/,wet\)$|,wet,\d,\w+\)$/.test(t)) wetSeen.add(i); });
   assert.ok(wetSeen.size >= 1, `a wet head laid ${wetSeen.size} wet segments`);   // (it dries with chance 0.2 a step: five on average)
   // fire only dries a wet head: a wet head stalled beside a fire (with 64
   // stored, so it has stopped counting) goes dry, then dies
@@ -1817,9 +1837,9 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d),(\w+)\)$/);
   S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
   let passed = 0; const trials = 300;
   for (let t = 0; t < trials; t++) {
-    S.put(8, 9, 'fixed(wall)'); S.put(9, 9, 'sn(4,0,0,dry,1)'); S.put(10, 9, 'sn(4,0,0,dry,0)'); S.put(11, 9, 'fixed(wall)');
-    for (let k = 0; k < 30 && S.term(S.at(9, 9)) === 'sn(4,0,0,dry,1)'; k++) S.game.tick();
-    if (S.term(S.at(10, 9)) === 'sn(4,0,0,dry,1)') passed++;
+    S.put(8, 9, 'fixed(wall)'); S.put(9, 9, 'sn(4,0,0,dry,1,body)'); S.put(10, 9, 'sn(4,0,0,dry,0,body)'); S.put(11, 9, 'fixed(wall)');
+    for (let k = 0; k < 30 && S.term(S.at(9, 9)) === 'sn(4,0,0,dry,1,body)'; k++) S.game.tick();
+    if (S.term(S.at(10, 9)) === 'sn(4,0,0,dry,1,body)') passed++;
   }
   // (the pulse passed on may drop from the next segment, at 30 a second,
   // before the tick ends: seen with chance (1 - e^-0.5) / 0.5 = 0.79)
@@ -1848,7 +1868,8 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d),(\w+)\)$/);
   const share = (lo, hi) => { let a = 0, b = 0; for (const [l, [x, y]] of Object.entries(byLen)) if (+l >= lo && +l <= hi) { a += x; b += y; } return [a / Math.max(1, b), b]; };
   const [sShort, nShort] = share(4, 5), [sLong, nLong] = share(8, 99);
   assert.ok(nShort > 200 && nLong > 200, `enough beats at each length (${nShort}, ${nLong})`);
-  assert.ok(sShort > 0.75 && sLong < 0.25, `short ${sShort.toFixed(2)} of the time at 4 or 5 cells, ${sLong.toFixed(2)} at 8 or more`);
+  // (a pulse that turns neck into body is used up one time in ten, so fewer reach the head than before the neck)
+  assert.ok(sShort > 0.6 && sLong < 0.25, `short ${sShort.toFixed(2)} of the time at 4 or 5 cells, ${sLong.toFixed(2)} at 8 or more`);
   const s4 = sShort, s5 = share(5, 5)[0], s8 = sLong;
   console.log(`pipeline: pulses pass on ${(passed / trials).toFixed(2)} of the time; a snake is short ${s4.toFixed(2)} of the time at 4 or 5 cells (${s5.toFixed(2)} at 5), ${s8.toFixed(2)} at 8 or more; lengths seen ${JSON.stringify(Object.fromEntries(Object.entries(byLen).map(([l, [x, y]]) => [l, y])))}`);
 }
@@ -2266,6 +2287,125 @@ if (CODES.has('fixed(obj(torch))')) {
     assert.equal(ropeOf(term(at(5, 11)))?.in, null, `${T}: the unit ahead let go`);
   }
   console.log('pipeline: picking up a middle unit of a rope ties its incoming end to the runner (a coil from a loose unit)');
+}
+
+// --- (ff) neck and body, splicing --------------------------------------------------------------
+{
+  // a snake that runs into its own body where the body's head side lies to
+  // the side splices: the head takes the body's tail side and goes on, and
+  // the stretch from there to its old neck closes into a loop, with no
+  // head and no tail, which stays
+  const S = await setup(401, { snake: true });
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
+  // (the tail holds a unit, so it waits a beat and does not reach (3,5) first)
+  S.lay([[2, 5], [3, 5], [4, 5], [5, 5], [5, 6], [5, 7], [4, 7], [3, 7], [3, 6]], { m: 'stall', S: 0, Ls: [1] });
+  S.put(3, 4, 'fixed(wall)'); S.put(2, 6, 'fixed(wall)');
+  // (stalled, then set going: its first step is into (3,5))
+  S.placeSnake(3, 6, 'hd(2,go,0,none,dry)');
+  for (let k = 0; k < 30 && S.snake.site === S.at(3, 6); k++) S.game.tick();
+  S.ticks(3);
+  assert.ok(!S.snake.removed, 'the snake lives');
+  const ring = [[4, 5], [5, 5], [5, 6], [5, 7], [4, 7], [3, 7], [3, 6]];
+  assert.ok(ring.every(([x, y]) => S.piece(S.at(x, y))?.kind === 'sn'), `a loop is left (${ring.map(([x, y]) => S.term(S.at(x, y))).join(' ')})`);
+  assert.equal(S.piece(S.at(3, 6)).out, 7, 'the old head cell points diagonally at the body\'s head side');
+  assert.equal(S.piece(S.at(4, 5)).in, 3, 'which points back');
+  assert.deepEqual(S.bonds().crossed, [], 'every bond mutual');
+  S.ticks(120);
+  assert.ok(ring.every(([x, y]) => S.piece(S.at(x, y))?.kind === 'sn'), 'the loop stays');
+  console.log('pipeline: a snake crossing its body where the body turns aside splices, leaving a stable loop');
+}
+{
+  // a loop of body segments (no head, no tail): a head running into it
+  // splices when the segment's head side lies to the side (and absorbs the
+  // loop into its body), and crashes when it lies straight ahead
+  const S = await setup(402, { snake: true });
+  const loop = () => {   // (3,5) -> (3,4) -> (4,4) -> (4,5) -> (3,5)
+    S.put(3, 5, 'sn(0,6,0,dry,0,body)'); S.put(3, 4, 'sn(2,0,0,dry,0,body)');
+    S.put(4, 4, 'sn(4,2,0,dry,0,body)'); S.put(4, 5, 'sn(6,4,0,dry,0,body)');
+  };
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)'); loop();
+  S.lay([[2, 8], [2, 7], [2, 6], [2, 5]], { m: 'stall' }); S.placeSnake(2, 5, 'hd(6,stall,0,none,dry)');
+  S.placeSnake(2, 5, 'hd(4,go,0,none,dry)');   // (in port west: it faces east, into (3,5))
+  S.put(1, 5, 'sn(null,0,1,dry,0,body)'); S.put(2, 6, 'floor'); S.put(2, 7, 'floor'); S.put(2, 8, 'floor');
+  for (let k = 0; k < 30 && S.snake.site === S.at(2, 5); k++) S.game.tick();
+  S.ticks(2);
+  assert.equal(S.snake.site, S.at(3, 5), 'the head moved into the loop');
+  assert.match(S.term(S.snake.site), /^hd\(0,/, 'taking the segment\'s in port');
+  assert.equal(S.piece(S.at(2, 5)).out, 7, 'its old cell points at the loop\'s next segment');
+  assert.deepEqual(S.bonds().crossed, [], 'every bond mutual');
+  const c = S.chain(); assert.ok(c && c.length === 6, `one snake of six cells (${c && c.length})`);
+  // straight ahead: the loop's segment points on along the move
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)'); loop();
+  S.put(3, 7, 'sn(null,6,0,dry,0,body)'); S.placeSnake(3, 6, 'hd(2,go,0,none,dry)');
+  for (let k = 0; k < 30 && !S.snake.removed; k++) S.game.tick();
+  assert.ok(S.snake.removed, 'running into a body that cannot be joined kills the snake');
+  console.log('pipeline: a head splices into a loop where it can, and crashes where it cannot');
+}
+{
+  // the neck: a moving snake keeps a short neck at its head end that is
+  // renewed; a neck segment turns into body at 0.25 a beat (1.5 a second)
+  // once the segment behind it is body; a pulse into the neck turns it
+  // into body
+  const S = await setup(403, { snake: true });
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
+  S.placeSnake(2, 10, 'lh(0,go,16,none)');
+  S.shold('ArrowRight', () => S.snake.site !== S.at(2, 10), 30);
+  const necks = [];
+  S.ticks(180, () => {
+    const c = S.chain(); if (!c) return;
+    const ns = c.filter(i => S.piece(i).kind === 'sn' && S.piece(i).neck).length;
+    necks.push(ns);
+    // the neck is one stretch next to the head
+    const flags = c.slice(0, -1).map(i => S.piece(i).neck);
+    const first = flags.indexOf(true);
+    if (first >= 0) assert.ok(flags.slice(first).every(f => f), `the neck is one stretch at the head end (${flags.map(f => f ? 'n' : 'b').join('')})`);
+    if (S.xy(S.snake.site)[0] >= 20) { S.game.keyDown('ArrowDown', S.sid); S.game.tick(); S.game.keyUp('ArrowDown', S.sid); }
+  });
+  const mean = necks.reduce((a, b) => a + b, 0) / necks.length;
+  assert.ok(mean > 1 && mean < 8, `a short neck, ${mean.toFixed(1)} segments on average`);
+  // decay in a loop: one neck segment behind body turns in 1/1.5 s on average
+  let total = 0; const n = 200;
+  for (let t = 0; t < n; t++) {
+    S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
+    S.put(3, 5, 'sn(0,6,0,dry,0,neck)'); S.put(3, 4, 'sn(2,0,0,dry,0,body)');
+    S.put(4, 4, 'sn(4,2,0,dry,0,body)'); S.put(4, 5, 'sn(6,4,0,dry,0,body)');
+    let k = 0; for (; k < 600 && S.term(S.at(3, 5)).endsWith(',neck)'); k++) S.game.tick();
+    total += k / 60;
+  }
+  assert.ok(Math.abs(total / n - 1 / 1.5) < 0.2, `a neck behind body decays in ${(total / n).toFixed(2)} s (0.67)`);
+  // two necks in a row: the one nearer the head waits for the other
+  let order = true;
+  for (let t = 0; t < 20; t++) {
+    S.put(3, 5, 'sn(0,6,0,dry,0,neck)'); S.put(3, 4, 'sn(2,0,0,dry,0,neck)');
+    S.put(4, 4, 'sn(4,2,0,dry,0,body)'); S.put(4, 5, 'sn(6,4,0,dry,0,body)');
+    // ((3,5)'s in port points at (4,5), body; (3,4)'s at (3,5), a neck)
+    for (let k = 0; k < 600 && S.term(S.at(3, 5)).endsWith(',neck)'); k++) { S.game.tick(); if (S.term(S.at(3, 4)).endsWith(',body)') && S.term(S.at(3, 5)).endsWith(',neck)')) order = false; }
+  }
+  assert.ok(order, 'the neck shrinks from its tail end');
+  // a pulse passing into a neck turns it into body
+  S.put(3, 5, 'sn(0,6,0,dry,1,body)'); S.put(3, 4, 'sn(2,0,0,dry,0,neck)');
+  for (let k = 0; k < 30 && S.term(S.at(3, 5)).includes(',1,body'); k++) S.game.tick();
+  assert.ok(S.term(S.at(3, 4)).endsWith(',body)') || S.term(S.at(3, 5)).includes(',1,body') === false, `a pulse turned the neck into body (${S.term(S.at(3, 4))})`);
+  console.log(`pipeline: a moving snake keeps a neck of ${mean.toFixed(1)} segments; a neck decays in ${(total / n).toFixed(2)} s (0.67), from its tail end; pulses turn neck into body`);
+}
+{
+  // cutting the neck kills the head; cutting the body splits the snake
+  const S = await setup(404, { snake: true });
+  S.arena(); for (let x = 2; x <= 21; x++) S.put(x, 8, 'fixed(wall)');
+  S.lay(row(3, 12, 9), { m: 'stall', S: 3, neck: [0, 0, 0, 0, 0, 0, 1, 1, 1] });
+  let cut = false;
+  for (let t = 0; t < 20 && !cut; t++) {
+    S.place(10, 10, 'me([sword,none],8,none,6,none)');
+    S.game.keyDown('u', S.id); S.game.tick(); S.game.keyUp('u', S.id);
+    for (let k = 0; k < 20 && S.term(S.at(10, 9)).startsWith('sn('); k++) S.game.tick();
+    cut = !S.term(S.at(10, 9)).startsWith('sn(');
+  }
+  assert.ok(cut, 'the neck was cut');
+  S.ticks(30);
+  assert.ok(S.snake.removed, 'cutting the neck kills the head');
+  S.ticks(150);
+  assert.equal(snakeCells(S).length, 0, 'and the whole snake goes through the throes');
+  console.log('pipeline: cutting a neck kills the head and the snake');
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

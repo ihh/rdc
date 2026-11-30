@@ -2041,6 +2041,20 @@ With these, Pipeline has 247,261 states in 22 bits, 2,492 cases and
 1,611,064 table bytes, compiled cold in 124 s natively and 129 s in the
 browser's compiler under Node.
 
+Snake segments are neck or body (`sn/6`). The head lays neck, which decays
+to body from its tail end (0.25 a beat) and as tail-proximity pulses pass,
+so a moving snake keeps a short, renewed neck, drawn brighter. Cutting a
+neck segment leaves a doomed cell whose doom runs to the head as well as
+the tail, and a head that runs into a neck dies. A head that runs into a
+body segment splices, after the nematode game: in one pair reaction the
+head moves into the segment's cell and takes its in port (joining the
+body's tail side), and the cell it leaves becomes a neck segment pointing
+diagonally at the body's head-side partner, which a second reaction
+relinks. Segments may bond diagonally for this. Splicing into another
+snake swaps the snakes' tails; crossing one's own body leaves a stable
+loop. Where the partner lies straight ahead the join, and a push that
+would keep the bonds, are both impossible, and the snake crashes.
+
 With gases Pipeline has 12,798 states, 2,095 cases and 1,055,088 table
 bytes (363 s); with hit points and buffs 272,174 states in 23 bits, 2,199
 cases and 3,015,320 table bytes (578 s), then 249,070 in 22 bits (2,138

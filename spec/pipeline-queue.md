@@ -35,6 +35,50 @@ once the batch is merged.
   behaviors (turning, splicing, pushing, entering pipes) wherever those are
   available.
 
+### Neck and body (built)
+
+Built in step 2 of the batch of 2026-11-30. What was chosen:
+
+- `sn/6`: a last field, neck or body. The head lays neck; a new tail (from
+  a contraction, or a lone head's first step) is body. A neck segment
+  whose in partner is body, or that is a tail, turns into body at 0.25 a
+  beat (1.5 a second); a pulse that passes into a neck segment, or is taken
+  up by one, turns it into body and is used up one time in ten (half the
+  time made a snake of 4 or 5 cells short too seldom). A moving snake keeps
+  a neck of about 3 segments. The neck is drawn a little brighter and
+  glows a little more.
+- **Cutting the neck** leaves a doomed cell instead of floor; the doom runs
+  to the tail as before and toward the head too (a segment whose in port
+  points at a doomed cell is doomed, a head whose in port does dies).
+- **Crashing into a neck kills.** A lone head, or one veering off a castle
+  wall, dies against any segment, as before.
+- **Splicing, the one-pair form.** The pair is the head (cell h, moving D)
+  and the body segment X ahead (in port Xi toward A, out port Xo toward
+  B). The head moves into X's cell with X's in port, which joins it to A
+  (A already points at that cell). The cell h becomes a neck segment with
+  the head's old in port (so the old neck still points at it) and an out
+  port at B. Only h and X are written, so B's in port, still at X's cell,
+  is relinked by a second reaction between the new neck segment and B
+  (the neck points at B and B does not point back), at 3,000 a second, so
+  that it outruns a tail's beat. B is diagonal to h exactly when Xo is at
+  right angles to D, so segments may bond diagonally (both ports of a
+  segment take all 8 directions; a head's in port stays orthogonal).
+  Splicing into another snake exchanges the two snakes' tails; a snake
+  crossing its own body closes the stretch from B to its old neck into a
+  loop with no head and no tail, which stays.
+- **Not adjacent: push or crash.** When Xo lies along D, B is two cells
+  from h, in the very cell X would be pushed into, so the push cannot keep
+  X's bonds either, and the snake crashes and dies; so does a head
+  running into a tail (no in port to take) or into a segment whose in port
+  is diagonal. Pushing a segment with diagonal bonds (which only splices
+  make) is left out.
+- To keep the tables affordable, pulses pass and necks decay only along
+  orthogonal bonds, and the relink runs only along diagonal ones. With
+  diagonal bonds in every snake rule the browser's compiler ran out of
+  memory.
+- 248,905 states in 22 bits, 2,573 cases, 1,765,568 table bytes; 129 s cold natively; the
+  browser's compiler builds it in 134 s (1.29 GB resident).
+
 ## Terrain underfoot
 
 - Four terrain states: earth, paved, grass, mud. Floor cells carry one,
