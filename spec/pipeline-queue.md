@@ -94,6 +94,40 @@ Built in step 2 of the batch of 2026-11-30. What was chosen:
   bare earth at about the same rate.
 - Cost: four terrain values multiply every outdoor mover's states by 4.
 
+### Terrain underfoot (built, with deviations)
+
+Built in step 3 of the batch of 2026-11-30:
+
+- Four terrains: earth (bare floor, `floor` as before), paved, grass and
+  mud (`ground(T)`, the 16th top-level kind).
+- **Who carries it.** Puddles carry the terrain under them, `puddle(T)`.
+  The runner does not: it swaps places with the ground it steps onto, as
+  with floor, so terrain it crosses shifts a cell back along its path.
+  Carrying it was built first (the runner's tie and terrain folded into one
+  field of 6 values, and the snake, gases and projectiles carrying it too):
+  1.17 million states at first, then 445,519 with only the runner and
+  puddles carrying it, which the native compiler built in 195 s and the
+  browser's compiler did not (it ran out of its 1 GB stack). The fields on
+  the snake, gases and projectiles are there but always earth: these keep
+  to bare earth (the snake stalls at other ground, gas does not spread onto
+  it, an arrow waits before it and falls). Flames turn at it, thrown
+  objects land before it, pushed objects stop at it, fragments do not
+  wander onto it, and rope laid over it leaves earth.
+- **Speed**: a step into grass goes 0.85 of the beats it is tried, into mud
+  half; a beat that does not go is spent all the same (`reset_clock/1`).
+- **Water**: a puddle on earth leaves mud at 0.2 a second; on grass it
+  leaves mud at 0.05 and is absorbed at 0.15; on mud it is absorbed at
+  0.1; on paving it stays. Mud dries to grass or to earth at 0.01 a second
+  each (plants other than grass come with step 4). Near a drain the earth
+  turns to mud and holds a puddle about a third of the time.
+- **Combat**: the terrain bonuses (mud -1 attack and defense, paved +1
+  defense) are in the helper sums, `footing/3`, but since the runner does
+  not know the ground under it its fights count earth.
+- The level has paving at the head of the hall and grass and mud by its
+  puddle.
+- 248,911 states in 22 bits, 2,702 cases, 1,831,552 table bytes; 136 s cold natively; the
+  browser's compiler builds it in 142 s (1.28 GB resident).
+
 ## Day and night
 
 - A day/night square wave and a synchronized sinusoid (time bases), both

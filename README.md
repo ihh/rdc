@@ -2055,6 +2055,17 @@ snake swaps the snakes' tails; crossing one's own body leaves a stable
 loop. Where the partner lies straight ahead the join, and a push that
 would keep the bonds, are both impossible, and the snake crashes.
 
+Ground has a terrain: bare earth (`floor`) or `ground(T)`, paved, grass or
+mud. Puddles carry the terrain under them (`puddle(T)`): on earth a puddle
+soaks in and leaves mud, on grass it is mostly absorbed, on paving it
+stays, and mud dries to grass or earth. The runner swaps places with the
+ground it steps onto, so terrain it crosses shifts a cell back along its
+path, and a step into grass or mud goes only 0.85 or 0.5 of the beats.
+Making the runner carry its terrain took Pipeline to 445,519 states,
+which the browser's compiler could not build; the snake, gases,
+projectiles and flames keep to bare earth (spec/pipeline-queue.md,
+"Terrain underfoot (built, with deviations)").
+
 With gases Pipeline has 12,798 states, 2,095 cases and 1,055,088 table
 bytes (363 s); with hit points and buffs 272,174 states in 23 bits, 2,199
 cases and 3,015,320 table bytes (578 s), then 249,070 in 22 bits (2,138

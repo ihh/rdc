@@ -302,3 +302,22 @@ terrain; day and night; wind), worked around in the model:
   and its stall counting fires at the beat rate, so a reaction of the head
   at 60 a second (dying when its in port points at a doomed cell) fired
   about one beat in ten; it runs at ten times the beat rate.
+- **Terrain on the movers.** Every mover carrying its terrain (runner,
+  snake, gases, projectiles, puddles) gave 1,171,172 classes in the game's
+  per-state tables, past their budget of 2^20 (`state_table_over_budget`,
+  `lib/rd_keyed.pl`); the runner's tie and terrain as two fields, or as one
+  field nesting a term (`on(G)`), had sparse codes. With only the runner
+  (6 values: four terrains untied, loose, taut) and puddles carrying it,
+  445,519 states, the native compiler built Pipeline in 195 s (2.7 GB
+  resident; the analysis alone 158 s, live data 321 MB after it), and the
+  browser's compiler ran out of its 1 GB stack. A bite whose key held the
+  runner's terrain had 98,784 rows, and the uniformization bound
+  (`case_top_profile/2`) ran out of the native stack first.
+- **A rule body that only calls helpers is not unfolded on the neighbor.**
+  `entered(X, G, Y, G2) :- bare(X, G2), under(G, Y)` left the neighbor
+  whole in the step's key (`case_table_over_budget`); its clauses name the
+  neighbor's pattern.
+- **Coupled fields and the compile budget.** With the runner's terrain
+  field constrained by its tie (`footed/2`: tied runners on earth only),
+  the step rules went past the compile budget (`compile_budget_exceeded`);
+  with one field holding both they compiled.
