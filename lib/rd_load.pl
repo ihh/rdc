@@ -294,11 +294,15 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     ( memberchk(untabled(true), Options) -> Untabled = Defined ; Untabled = Untabled2 ),
     % '$rd_cell'/1: cell/1 untabled, for the compiler's legality checks
     % (legal_state/2): a tabled call on a partly bound state would table
-    % every legal state it matches, which grows with the state count
+    % every legal state it matches, which grows with the state count;
+    % '$rd_legal'/1 tables only whether one does, once per call variant
     callgraph_recursive(Other, Defined, Rec0),
     (   \+ memberchk(cell/1, Rec0), \+ memberchk(untabled(true), Options)
     ->  findall(t('$rd_cell'(CX), CB, CL, CN), member(t(cell(CX), CB, CL, CN), Other), UCs),
-        append(Other, UCs, OtherC), DefinedC = ['$rd_cell'/1|Defined], Untabled1x = ['$rd_cell'/1|Untabled]
+        % '$rd_legal'/1, tabled: one answer per call variant, the state
+        % itself, if some legal state matches it
+        LT = t('$rd_legal'(LX), (copy_term(LX, LY), once('$rd_cell'(LY))), 0, []),
+        append([Other, UCs, [LT]], OtherC), DefinedC = ['$rd_cell'/1, '$rd_legal'/1|Defined], Untabled1x = ['$rd_cell'/1|Untabled]
     ;   OtherC = Other, DefinedC = Defined, Untabled1x = Untabled ),
     install_module(M, OtherC, DefinedC, Untabled1x),
     % the predicates that (perhaps through others) read or change the game
@@ -843,10 +847,10 @@ rd_progress(Stage) :-
     (   nb_current(rd_progress, true)
     ->  format(user_error, "%%rdc-progress ~w 0 0~n", [Stage]), flush_output(user_error), nb_setval(rd_progress_step, -1)
     ;   true ).
-% legal_state(+M, +S): some state cell/1 allows matches S (through the
-% untabled copy when there is one; it binds nothing)
+% legal_state(+M, +S): some state cell/1 allows matches S (through
+% '$rd_legal'/1 when there is one; it binds nothing)
 legal_state(M, S) :-
-    (   current_predicate(M:'$rd_cell'/1) -> \+ \+ M:'$rd_cell'(S)
+    (   current_predicate(M:'$rd_legal'/1) -> \+ \+ M:'$rd_legal'(S)
     ;   \+ \+ M:cell(S) ).
 
 % rd_stage(Label): with the environment variable RDC_STAGES set, the CPU

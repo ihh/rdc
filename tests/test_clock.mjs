@@ -238,3 +238,33 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   assert.ok(r.status === 1 && /clock_depends_on_time_basis/.test(r.stderr), r.stderr);
   console.log('a declared clock that reads a basis function is rejected (clock_depends_on_time_basis)');
 }
+
+// 11. per-direction bounds of merged units (models/test/dir_merged.pl): 17
+// kinds dispatch on A's tag alone, and the drain's orthogonal rules merge
+// into a unit keyed on the lowest direction bit only. The clocked kernel
+// must run them in all four orthogonal directions: each neighbor of a drain
+// is wet half of the time under every kernel (it was 0.13 when only
+// direction 0 kept its bound).
+{
+  const { spawnSync } = await import('node:child_process'), os = await import('node:os'), path = await import('node:path');
+  const { decode } = await import('../runtime/rd_runtime.mjs');
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-dirmerged-'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/dir_merged.pl', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  const meta = JSON.parse(fs.readFileSync(`${out}/model.json`)), bytes = fs.readFileSync(`${out}/model.wasm`);
+  fs.rmSync(out, { recursive: true });
+  const code = t => { for (let c = 0n; c < 64n; c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } };
+  const line = [];
+  for (const kernel of ['uniformized', 'clocked']) {
+    const sim = await instantiate(bytes, meta), N = 30; sim.configure(N, N); sim.seed(1); sim.setKernel(kernel);
+    const g = sim.grid(); g.fill(code('floor'));
+    const drains = []; for (let y = 3; y < N; y += 6) for (let x = 3; x < N; x += 6) { g[y * N + x] = code('fixed(drain)'); drains.push(y * N + x); }
+    sim.initClocks(); let hits = 0, tot = 0;
+    for (let k = 1; k <= 400; k++) { sim.runUntil(10 + k * 0.5); const c = sim.grid();
+      for (const i of drains) for (const d of [1, -1, N, -N]) { tot++; if (c[i + d] === code('puddle')) hits++; } }
+    const f = hits / tot;
+    assert.ok(Math.abs(f - 0.5) < 0.06, `${kernel}: a drain's neighbors wet ${f.toFixed(3)} of the time, expected 0.5`);
+    line.push(`${kernel} ${f.toFixed(3)}`);
+  }
+  console.log(`merged direction bits: a drain's orthogonal neighbors wet ${line.join(', ')} of the time (0.5)`);
+}

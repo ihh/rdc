@@ -3743,12 +3743,28 @@ dir_group_ums(Comps, GIs, Groups, DirUMs) :-
 % for D where it keys on the direction bits
 units_for_dir(D, Us, UsD) :-
     include(unit_passes_dir(D), Us, Us1), maplist(unit_rows_dir(D), Us1, UsD).
+% A key component of B may hold some of the direction bits (b >> Sh, three
+% bits) or all of them: after merging, a unit can key on only the lowest
+% (the orthogonal and diagonal directions of a case shared by the four
+% orthogonal ones), or on a range that reaches below them. For each such
+% component, a row is kept if its digit is the class of some raw value
+% whose direction bits agree with D's (exact for a component within the
+% direction bits; for one that reaches outside them, a class may mix
+% directions, and keeping its rows keeps the bound a bound).
 unit_rows_dir(D, u(T, Comps, Size, Rows, Progs, Os), u(T, Comps, Size, Rows1, Progs, Os)) :-
-    rd_analyze:dir_shift(Sh),
-    (   member(k(b, Sh, _, R, St, M), Comps)
-    ->  rd_units:eff_radix(R, M, E), ( M = map(Cls, _) -> nth0(D, Cls, I) ; I = D ),
-        include({St, E, I}/[Key-_]>>( (Key // St) mod E =:= I ), Rows, Rows1)
-    ;   Rows1 = Rows ).
+    rd_analyze:dir_shift(Sh), DEnd is Sh + 3, DW is D << Sh,
+    findall(f(St, E, Is),
+            ( member(k(b, O, W, R, St, M), Comps), O < DEnd, O + W > Sh,
+              rd_units:eff_radix(R, M, E),
+              CM is (((1 << W) - 1) << O) /\ (7 << Sh),
+              R1 is R - 1,
+              findall(I, ( between(0, R1, V), (V << O) /\ CM =:= DW /\ CM,
+                           ( M = map(Cls, _) -> nth0(V, Cls, I) ; I = V ) ), Is0),
+              sort(Is0, Is) ),
+            Fs),
+    (   Fs == [] -> Rows1 = Rows
+    ;   include(dir_row(Fs), Rows, Rows1) ).
+dir_row(Fs, Key-_) :- forall(member(f(St, E, Is), Fs), ( X is (Key // St) mod E, memberchk(X, Is) )).
 
 % a unit applies to direction D's bonds unless its test on b's direction bits
 % excludes D
