@@ -57,8 +57,9 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     % type and the options: both are looked up in the compile cache,
     % lib/rd_cache.pl)
     nb_getval(rd_units_classes, Cls),
+    ct_layout(CT, Lay),
     findall(U, ( nth1(IU, Units1, U1), rd_progress(tables, IU, NU1),
-                 cached(compress(CT, Cls, U1), compress(U1, U), U) ), Units0),
+                 cached(compress(Lay, Cls, U1), compress(U1, U), U) ), Units0),
     length(Alts, NA),
     opt(Opts, max_merge, 256, MaxMerge),
     opt(Opts, merge, true, DoMerge),
@@ -72,7 +73,7 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     length(UniqGroups0, NUG),
     (   DoMerge == true
     ->  retractall(pair_memo(_, _)), retractall(size_memo(_, _, _)),
-        findall(G, ( nth1(IG, UniqGroups0, G0), rd_progress(units, IG, NUG), cached(merge(CT, Cls, MaxMerge, G0), merge_group(MaxMerge, G0, G), G) ), Groups),
+        findall(G, ( nth1(IG, UniqGroups0, G0), rd_progress(units, IG, NUG), cached(merge(Lay, Cls, MaxMerge, G0), merge_group(MaxMerge, G0, G), G) ), Groups),
         retractall(pair_memo(_, _)), retractall(size_memo(_, _, _))
     ;   Groups = UniqGroups0 ),
     length(Groups, NG),
@@ -86,6 +87,15 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     aggregate_all(sum(Z), (member(G, Groups), member(U, G), arg(3, U, Z)), Entries),
     Stats = _{ dispatch: Mode, groups: NG, cases: NC, units: NU, max_units_per_group: MaxU,
                table_entries: Entries, analyser_bound: IRBound, group_bound: GB }.
+
+% What compressing and merging read of the cell type (the links of
+% relative outcomes, link_offsets/6): the tag width and each alternative's
+% field offsets and widths, not the values the fields hold, so that an edit
+% to cell/1 that keeps the layout keeps their cache entries.
+ct_layout(ct(W, TagW, Alts), lay(W, TagW, Ls)) :- maplist(alt_layout, Alts, Ls).
+alt_layout(alt(_, Fs, PW), PW-FLs) :- maplist(fld_layout, Fs, FLs).
+fld_layout(fld(_, Off, sub(ct(W, _, _))), s(Off, W)) :- !.
+fld_layout(fld(_, Off, joint(W, _)), j(Off, W)).
 
 % An outcome's side effects ride in its program as gain(Meter, N) and
 % move(Cursor) entries, which copying ignores and the code that fires

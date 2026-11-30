@@ -84,18 +84,35 @@ clauses_ir(M, CT, Opts, IR, Log) :-
     analysis_setup(M, [], CT1, W),
     model_rclauses(M, RCs),
     model_context(M, CT1, Opts, Ctx),
+    raw_context(M, Opts, Ctx0),
     length(RCs, NRC),
-    foldl(clause_entry(M, CT, Opts, Ctx, NRC), RCs, 1-[]-[], _-CsRev-LsRev),
+    foldl(clause_entry(M, CT, Opts, Ctx-Ctx0, NRC), RCs, 1-[]-[], _-CsRev-LsRev),
     reverse(CsRev, Css), append(Css, Cases0),
     reverse(LsRev, Lss), append(Lss, Log),
     analysis_finish([], CT1, W, Cases0, IR).
 
-clause_entry(M, CT, Opts, Ctx, NRC, RC, K-Cs0-Ls0, K1-[Cs|Cs0]-[Ls|Ls0]) :-
+clause_entry(M, CT, Opts, Ctx-Ctx0, NRC, RC, K-Cs0-Ls0, K1-[Cs|Cs0]-[Ls|Ls0]) :-
     rd_progress(clauses, K, NRC), K1 is K + 1,
     RC = rc(I, H, B, Line, Names),
     reach_hash(M, B, RH),
-    cached(clause(Ctx, RH, H, B, Names), clause_result(M, CT, Opts, RC, V0), V0),
+    RawKey = raw(Ctx0, RH, H, B),
+    cached(clause(Ctx, RH, H, B, Names), raw_clause_result(RawKey, M, CT, Opts, RC, V0), V0),
+    cache_touch(RawKey),
     restore_result(V0, I, Line, v(Cs, Ls)).
+
+% A clause's analysis with the raw memo (rd_analyze, raw_memo/5): the
+% outcomes its tabulations found for each tuple of key values, kept under a
+% key without the cell type (RawKey), are read before and written after.
+raw_clause_result(_, M, CT, Opts, RC, V0) :-
+    \+ cache_enabled, !, clause_result(M, CT, Opts, RC, V0).
+raw_clause_result(RawKey, M, CT, Opts, RC, V0) :-
+    ( cache_peek(RawKey, Old0, _) -> list_to_assoc(Old0, OldA) ; empty_assoc(OldA) ),
+    retractall(rd_analyze:raw_new(_, _)),
+    setup_call_cleanup(nb_setval(rd_raw_old, memo(OldA)),
+                       clause_result(M, CT, Opts, RC, V0),
+                       nb_setval(rd_raw_old, off)),
+    findall(TK-Ps, retract(rd_analyze:raw_new(TK, Ps)), New),
+    cache_put(RawKey, New, 0).
 
 % the clause's unfolding steps and cases, with its number and line made
 % relative: I(Suffix) for an id (the clause's own, '', or a branch's,
@@ -124,6 +141,18 @@ abs_id(I, id(''), I) :- !.
 abs_id(I, id(Suf), Id) :- atom_concat(I, Suf, Id).
 abs_line(L, line, L).
 abs_line(_, abs(L1), L1).
+
+% what a body's outcomes for given inputs read besides the clause and the
+% helpers it reaches (the raw memo's context): the world (offset/2,
+% direction/1), the time bases, the bond declarations (carry/2 and
+% release/1 read them) and the options; not the cell type or cell/1
+raw_context(M, Opts, Ctx0) :-
+    model_hclauses(M, hclauses(HCs, _)),
+    findall(c(H, B), ( member(hc(H, B, _), HCs), functor(H, F, A), memberchk(F/A, [bond_dir/4, bond_type/2]) ), Bonds),
+    ( model_world(M, World) -> true ; World = none ),
+    model_time_bases(M, TBs),
+    findall(O, ( member(O, Opts), O = unfold(_) ), UOpts),
+    variant_sha1(raw_ctx(Bonds, World, TBs, UOpts), Ctx0).
 
 % the model's context: everything an analysis reads besides its clause and
 % the helpers it reaches

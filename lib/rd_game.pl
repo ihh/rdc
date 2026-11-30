@@ -261,7 +261,9 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
                           ; nth1(J, Sites, sc(H, B, _)), Dir = any, Id is -1000 - J ), Cls0),
     % (only a clause that can call key/2 can have a rate that reads a key)
     key_readers(HCs, KPs), include({KPs}/[_-_-(H-B)]>>may_read_key(KPs, H-B), Cls0, Cls),
-    model_context(Model, CT, [], Ctx), variant_sha1(Kind, KH),
+    % (a clause's runs on the kind's states read the states, not their
+    % codes: the context leaves the cell type out)
+    rd_unfold:raw_context(Model, [], Ctx), variant_sha1(Kind, KH),
     % what each key does: f(State, Dir, Swaps, NewState, Clause), NewState
     % the state the source becomes
     findall(KN-f(T, Dir, Moves, New, Id),
