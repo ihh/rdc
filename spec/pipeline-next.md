@@ -317,6 +317,11 @@ terrain; day and night; wind), worked around in the model:
   `entered(X, G, Y, G2) :- bare(X, G2), under(G, Y)` left the neighbor
   whole in the step's key (`case_table_over_budget`); its clauses name the
   neighbor's pattern.
+- **Ambient light is a constant.** `ambient_light/1` is one number that
+  the viewer applies at all times (`runtime/rd_game.mjs`); a day and night
+  cycle wants an ambient level that follows a time function (a
+  `time_basis/3` name, say). Pipeline approximates it with sky windows,
+  fixtures that turn with the square wave and emit light by day.
 - **Coupled fields and the compile budget.** With the runner's terrain
   field constrained by its tie (`footed/2`: tied runners on earth only),
   the step rules went past the compile budget (`compile_budget_exceeded`);

@@ -94,7 +94,10 @@
 //   (gg) a runner displaces the terrain it crosses; mud and grass slow it;
 //       water turns earth into mud, soaks into grass and stays on paving;
 //       mud dries; gases keep to bare earth and flames turn at other
-//       ground.
+//       ground;
+//   (hh) a sky window is day by day and night by night; bushes spread
+//       faster by day and not onto paving; a blade cuts a tree into a
+//       stick and a bush into a herb, which can be pushed.
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -407,22 +410,23 @@ async function junction(north, south, east, seed) {
   S.arena(); S.put(6, 9, 'fixed(crate)'); S.place(5, 9, 'me([none,none],8,none,0,none)');
   S.hold('ArrowRight', () => false, 40);
   assert.equal(S.term(S.at(6, 9)), 'fixed(crate)', 'no strength: the crate does not move');
-  S.place(5, 9, 'me([strength,none],8,none,0,none)');
-  S.tap('u');
+  // (strength is berserker rage half the time: drink again until it is strength)
+  for (let k = 0; k < 20 && S.term(S.me.site) !== 'me([none,none],8,strength,0,none)'; k++) { S.place(5, 9, 'me([strength,none],8,none,0,none)'); S.tap('u'); }
   assert.equal(S.term(S.me.site), 'me([none,none],8,strength,0,none)', 'u drinks the potion: strength');
   // pushes, until the strength wears off (a crate's push wears it off one
   // time in five)
   let pushes = 0;
   for (let cx = 7; cx <= 12 && S.term(S.me.site).includes(',strength,'); cx++) {
     S.hold('ArrowRight', () => S.term(S.at(cx, 9)) === 'fixed(crate)' && S.term(S.me.site).startsWith('me('));
+    // (strength also wears off with time, a beat in a hundred, on the way)
+    if (S.term(S.at(cx, 9)) !== 'fixed(crate)' && !S.term(S.me.site).includes(',strength,')) break;
     assert.equal(S.term(S.at(cx, 9)), 'fixed(crate)', `the crate moves to ${cx}`);
     pushes++;
   }
   assert.ok(pushes >= 1, `${pushes} pushes`);
   // a fresh strength, then a pipe: it wears off
   S.put(10, 12, 'pipe(v)'); S.put(10, 13, 'pipe(v)');
-  S.place(10, 11, 'me([strength,none],8,none,2,none)');
-  S.tap('u');
+  for (let k = 0; k < 20 && S.term(S.me.site) !== 'me([none,none],8,strength,2,none)'; k++) { S.place(10, 11, 'me([strength,none],8,none,2,none)'); S.tap('u'); }
   assert.equal(S.term(S.me.site), 'me([none,none],8,strength,2,none)');
   S.hold('ArrowDown', () => S.term(S.me.site).startsWith('pp('));
   S.ticks(120);
@@ -523,7 +527,7 @@ async function junction(north, south, east, seed) {
   for (const t of ['fixed(lamp)', 'fixed(drain)', 'puddle(earth)', 'fixed(wood)', 'fixed(barrel)', 'fixed(crate)', 'fixed(block)',
                    'fixed(obj(bow))', 'fixed(obj(quiver))', 'fixed(obj(match))', 'fixed(obj(bucket))', 'fixed(obj(water))',
                    'fixed(dw(outer,4))', 'fixed(dw(inner,5))', 'fixed(obj(food))', 'ground(paved)', 'ground(grass)', 'ground(mud)', 'fixed(vent(fumes))', 'fixed(obj(health))',
-                   'fixed(obj(sword))', 'fixed(obj(shield))'])
+                   'fixed(obj(sword))', 'fixed(obj(stick))', 'fixed(tree)', 'fixed(bush)', 'fixed(sky(day))'])
     assert.ok(g.includes(t), `the level has ${t}`);
   assert.equal(S.term(S.me.site), 'me([none,none],8,none,6,none)', 'the runner starts with empty hands');
   S.ticks(600);
@@ -684,7 +688,8 @@ async function junction(north, south, east, seed) {
   const nb = [[11, 10], [9, 10], [10, 11], [10, 9]];
   let wet = 0, n = 0, changes = 0, last = nb.map(() => 'floor');
   T.ticks(60 * 300, () => { nb.forEach(([x, y], k) => { const t = T.term(T.at(x, y)); if (t.startsWith('puddle(')) wet++; if (t !== last[k]) changes++; last[k] = t; }); n += 4; });
-  assert.ok(wet / n > 0.2 && wet / n < 0.5, `puddles ${(100 * wet / n).toFixed(0)}% of the time next to a drain`);
+  // (mud there grows bushes now and then, which hold no puddle)
+  assert.ok(wet / n > 0.08 && wet / n < 0.5, `puddles ${(100 * wet / n).toFixed(0)}% of the time next to a drain`);
   assert.ok(nb.some(([x, y]) => /mud/.test(T.term(T.at(x, y)))), 'and the ground there is mud');
   assert.ok(changes > 40, `water comes and goes (${changes} changes in five minutes)`);
   console.log(`pipeline: buckets put out fire and fill at puddles and drains; puddles ${(100 * wet / n).toFixed(0)}% of the time next to a drain`);
@@ -1792,7 +1797,7 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d),(\w+)\)$/);
   // other objects: picked up into an empty mouth if carried, else destroyed
   let p = eat('sword'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,sword,dry,\w+\)$/, 'an empty mouth picks up a sword');
   p = eat('bow'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,none,dry,\w+\)$/, 'a bow is destroyed');
-  p = eat('shield'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,none,dry,\w+\)$/, 'a shield is destroyed');
+  p = eat('coil'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,none,dry,\w+\)$/, 'a coil is destroyed');
   p = eat('sword', 'match'); assert.match(S.term(S.snake.site), /^hd\(\d,go,-?\d+,match,dry,\w+\)$/, 'a sword is destroyed when the mouth is full');
   // a wet head lays wet segments for a while
   S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
@@ -2220,7 +2225,10 @@ const col = (x, y0, y1) => { const out = []; for (let y = y0; y0 <= y1 ? y <= y1
   // no bonuses, 0.27 with a shield worn in the last slot (+1), 0.05 on a
   // fast runner (+3), 0.73 on a poisoned one (-1)
   const bites = [];
-  for (const [inv, B, D] of [['[none,none]', 'none', 0], ['[none,shield]', 'none', 1], ['[none,none]', 'speed', 3], ['[none,none]', 'poisoned', -1]]) {
+  const guards = [['[none,none]', 'none', 0], ['[none,none]', 'speed', 3], ['[none,none]', 'poisoned', -1]];
+  // (a shield worn in the last slot, +1, when shields are in the build)
+  if (CODES.has('me([none,shield],8,none,0,none)')) guards.push(['[none,shield]', 'none', 1]);
+  for (const [inv, B, D] of guards) {
     let bit = 0; const n = 200;
     for (let t = 0; t < n; t++) {
       S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)'); S.put(9, 10, `me(${inv},8,${B},0,none)`);
@@ -2437,10 +2445,11 @@ if (CODES.has('fixed(obj(torch))')) {
     S.ticks(120, () => { if (S.me.site !== last) { n++; last = S.me.site; } if (S.xy(S.me.site)[0] >= S.N - 3) { S.game.keyUp('ArrowRight', S.id); } });
     S.game.keyUp('ArrowRight', S.id); S.game.tick(); return n;
   };
-  const pe = pace('earth'), pg = pace('grass'), pm = pace('mud');
+  const sum = T => [0, 1, 2, 3].reduce(a => a + pace(T), 0);   // (four runs of two seconds each)
+  const pe = sum('earth'), pg = sum('grass'), pm = sum('mud');
   assert.ok(pm < 0.75 * pe && pm > 0.3 * pe, `mud halves the pace (${pm} steps against ${pe})`);
-  assert.ok(pg < pe && pg > 0.6 * pe, `grass slows it a little (${pg} against ${pe})`);
-  console.log(`pipeline: runners displace the terrain they cross; steps in two seconds: earth ${pe}, grass ${pg}, mud ${pm}`);
+  assert.ok(pg < 0.97 * pe && pg > 0.6 * pe, `grass slows it a little (${pg} against ${pe})`);
+  console.log(`pipeline: runners displace the terrain they cross; steps in eight seconds: earth ${pe}, grass ${pg}, mud ${pm}`);
 }
 {
   // water: a puddle on earth leaves mud at 0.2 a second; on grass it is
@@ -2482,6 +2491,49 @@ if (CODES.has('fixed(obj(torch))')) {
   S.ticks(120);
   assert.equal(S.term(S.at(12, 9)), 'ground(grass)', 'a flame turns at grass and leaves it');
   console.log('pipeline: gases keep to earth; flames turn at other ground');
+}
+
+// --- (hh) day and night, and plants -----------------------------------------------------------
+{
+  // a sky window is day around noon (the clock starts at noon) and night
+  // around midnight, in a day of 120 s; it lights the hall by day
+  const S = await setup(601);
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)'); S.put(12, 0, 'fixed(sky(day))');
+  const at = secs => { while (S.sim.time() < secs) S.game.tick(); return S.term(S.at(12, 0)); };
+  assert.equal(at(10), 'fixed(sky(day))', 'day near noon');
+  assert.equal(at(60), 'fixed(sky(night))', 'night at midnight');
+  assert.equal(at(110), 'fixed(sky(day))', 'day again the next morning');
+  console.log('pipeline: sky windows follow the day: day at 10 s, night at 60 s, day at 110 s');
+}
+{
+  // bushes spread onto fertile ground faster by day (0.004 a bond by night,
+  // up to 0.02 at noon), not onto paving; a blade cuts a tree into a stick
+  // and a bush into a herb, which strength pushes
+  const S = await setup(602);
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
+  const spots = []; for (let y = 3; y < 20; y += 4) for (let x = 3; x < 20; x += 4) spots.push([x, y]);
+  const count = () => [...S.sim.grid()].filter(c => decode(meta.cell_type, c) === 'fixed(bush)').length;
+  const plant = () => { S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)'); for (const [x, y] of spots) S.put(x, y, 'fixed(bush)'); };
+  plant(); const t0 = S.sim.time(); while (S.sim.time() < t0 + 20) S.game.tick();
+  const byDay = count() - spots.length;
+  while (S.sim.time() < 45) S.game.tick();
+  plant(); while (S.sim.time() < 65) S.game.tick();
+  const byNight = count() - spots.length;
+  assert.ok(byDay > 2 * byNight && byDay > 10, `bushes spread by day ${byDay} times, by night ${byNight}`);
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
+  S.put(10, 10, 'fixed(bush)'); for (const [x, y] of [[11, 10], [9, 10], [10, 11], [10, 9]]) S.put(x, y, 'ground(paved)');
+  S.ticks(60 * 20);
+  assert.equal(count(), 1, 'not onto paving');
+  S.arena(); S.put(6, 9, 'fixed(tree)');
+  for (let k = 0; k < 20 && S.term(S.at(6, 9)) === 'fixed(tree)'; k++) { S.place(5, 9, 'me([sword,none],8,none,0,none)'); S.tap('u'); }
+  assert.equal(S.term(S.at(6, 9)), 'fixed(obj(stick))', 'a sword cuts a tree into a stick');
+  S.put(6, 9, 'fixed(bush)');
+  for (let k = 0; k < 20 && S.term(S.at(6, 9)) === 'fixed(bush)'; k++) { S.place(5, 9, 'me([pickaxe,none],8,none,0,none)'); S.tap('u'); }
+  assert.equal(S.term(S.at(6, 9)), 'fixed(herb)', 'a pick-axe cuts a bush into a herb');
+  S.put(7, 9, 'floor'); S.put(8, 9, 'floor'); S.place(5, 9, 'me([none,none],8,strength,0,none)');
+  S.hold('ArrowRight', () => S.term(S.at(7, 9)) === 'fixed(herb)', 30);
+  assert.equal(S.term(S.at(7, 9)), 'fixed(herb)', 'a herb can be pushed');
+  console.log(`pipeline: bushes spread ${byDay} times by day and ${byNight} by night, not onto paving; trees cut into sticks, bushes into herbs, which are pushed`);
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

@@ -294,7 +294,8 @@ key_color(red). key_color(blue). key_color(green). key_color(yellow).   % one ke
 % kinds of magic scroll (their effects are still to be decided); a coil of
 % rope. With 5-bit slots Pipeline had 638,355 states; the native compiler
 % built it (199 s), but the browser's compiler ran out of its 1 GB stack.
-% So 15 objects are carried (core_object/1, 4-bit slots) and the other 10
+% So 15 objects are carried (core_object/1, 4-bit slots; the stick took the
+% shield's place when trees came, since cutting a tree gives one) and the other 10
 % (extra_object/1) have their rules and looks defined and come back with
 % full_objects/0 once the browser's compiler has room
 % (spec/pipeline-next.md, "Compiler notes").
@@ -304,14 +305,14 @@ full_objects :- fail.
 core_object(red_key).
 core_object(O) :- potion(O).
 core_object(food).                          % any food: +1, +2 or 0 hit points when eaten
-core_object(pickaxe). core_object(sword). core_object(shield).
+core_object(pickaxe). core_object(sword). core_object(stick).
 core_object(water).                         % a full bucket
 core_object(bucket).                        % an empty one
 core_object(match).
 core_object(bow). core_object(quiver).
 core_object(coil).                          % a coil of rope (see "rope")
 extra_object(K) :- key_item(_, K), K \== red_key.
-extra_object(stick). extra_object(torch). extra_object(oil). extra_object(firequiver).
+extra_object(shield). extra_object(torch). extra_object(oil). extra_object(firequiver).
 extra_object(bomb). extra_object(gold_scroll). extra_object(silver_scroll).
 % (objects are atoms: an object with a field, key(C), made each slot a
 % tagged union with sparse codes, 105 where 26 values would do, and the
@@ -333,7 +334,7 @@ wears_off(speed, 0.004).
 wears_off(burning, 0.05). wears_off(poisoned, 0.025).
 bleeds(burning, 0.16). bleeds(poisoned, 0.08).
 % the chance a push of each mass wears strength off
-push_wear(barrel, 0.1). push_wear(crate, 0.2). push_wear(block, 0.4). push_wear(pulley, 0.4).
+push_wear(barrel, 0.1). push_wear(crate, 0.2). push_wear(block, 0.4). push_wear(pulley, 0.4). push_wear(herb, 0.05).
 toxic(poison(dense), 3.0). toxic(poison(light), 1.5). toxic(venom, 1.5).   % poisoning a runner next to it, per bond
 scorch_hp(3).                               % a flame's damage (fire resistance: 1; a berserker takes one less)
 plasma_hp(2).                               % plasma's damage, per contact
@@ -354,7 +355,8 @@ flame_beat(R) :- flame_pace(P), R is 100 * P.
 fast(30).                                   % impulses, pulses and flights: no clock
 
 % fire and water
-flammable(wood). flammable(crate). flammable(barrel).
+flammable(wood). flammable(crate). flammable(barrel). flammable(herb).
+flammable(K) :- plant(K).
 ignite_rate(6.0).                           % a flame or a fire lighting a flammable neighbor, per bond
 burn_time(2.0).                             % mean seconds a fixture burns
 burn_out(0.5).                              % a burning snake segment going out (back to dry), a second
@@ -415,8 +417,8 @@ pj_scan(60).                                % each of a stalled projectile's two
 pj_decay(0.5).                              % a projectile falling to the floor, a second (2 s of flight on average)
 
 % pushing: masses, and the floor's friction
-pushable(barrel). pushable(crate). pushable(block). pushable(pulley).
-mass(barrel, 1). mass(crate, 2). mass(block, 4). mass(pulley, 4).
+pushable(barrel). pushable(crate). pushable(block). pushable(pulley). pushable(herb).
+mass(barrel, 1). mass(crate, 2). mass(block, 4). mass(pulley, 4). mass(herb, 1).
 friction(0.1).
 
 % the chance that a use works; a failure still costs the beat
@@ -460,6 +462,8 @@ cell(pj(K, M, A, T, earth)) :- pj_kind(K), pj_mode(M), direction(A), pj_turn(K, 
 fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
 fixture(dead). fixture(bars). fixture(wood). fixture(drain).
 fixture(lamp).                                         % a lamp: a fixed light
+fixture(K) :- plant(K).                                % trees and bushes (see "day and night")
+fixture(sky(P)) :- daypart(P).                         % a window to the sky, lit by day
 fixture(K) :- debris(K).                               % the death throes: doom(N), burst, frag
 fixture(vent(K)) :- vented(K).                         % a crack in the rock puffing out gas K
 fixture(dw(K, N)) :- wall_kind(K), direction(N).       % a directed castle wall, outward normal N
@@ -623,7 +627,8 @@ rides(none). rides(strength). rides(fireres). rides(invis). rides(speed).
 strong(strength). strong(berserk).
 weak(B) :- buff(B), \+ strong(B).
 solid(wall). solid(rock). solid(dead). solid(bars). solid(obj(_)). solid(wire(_, _)). solid(eye(_, _, _)).
-solid(wood). solid(drain). solid(lamp).
+solid(wood). solid(drain). solid(lamp). solid(sky(_)).
+solid(K) :- plant(K).
 solid(K) :- debris(K).
 solid(vent(_)).
 solid(dw(_, _)).
@@ -685,6 +690,7 @@ works(pickaxe, _, pipe(S), pipe(S2), pickaxe) :- turned(S, S2).
 works(pickaxe, _, fixed(wall), floor, none).
 works(pickaxe, _, fixed(wood), floor, none).
 works(O, _, rope(K, _, _, _), Y, O) :- blade(O), cut_rope(K, Y).   % (cutting rope keeps the blade)
+works(O, _, fixed(P), fixed(C), O) :- blade(O), cutting(P, C).   % (a blade cuts a tree into a stick and a bush into a herb)
 works(sword, _, fixed(wood), fixed(obj(stick)), sword) :- object(stick).
 works(torch, _, fixed(K), fixed(fire(K)), torch) :- flammable(K).
 works(O, _, fixed(obj(bomb)), gas(plasma, _), L) :- fuse(O, L).
@@ -861,7 +867,8 @@ fixed(imp(K, D)) + X => fixed(K) + X @ R :- dir(D), pushable(K), halts(X), fast(
 % at most all of it, less the friction
 passes(K, J, Q) :- mass(K, M1), mass(J, M2), friction(Mu), Q is min(1, 2 * M1 / (M1 + M2)) * (1 - Mu).
 immovable(wall). immovable(rock). immovable(gem). immovable(spikes). immovable(dead).
-immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(lamp).
+immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(obj(_)). immovable(lamp). immovable(sky(_)).
+immovable(K) :- plant(K).
 immovable(door(_)). immovable(wire(_, _)). immovable(eye(_, _, _)).
 immovable(K) :- debris(K).
 immovable(vent(_)).
@@ -1185,7 +1192,8 @@ stalls_solid(fixed(imp(_, _)), _). stalls_solid(ground(_), _). stalls_solid(pudd
 stalls_solid(me(_, _, _, _, _), _). stalls_solid(pp(_, _, _, _), _).
 stalls_solid(ph(_, _, _, _, _), _). stalls_solid(pj(_, _, _, _, _), _).
 stalls_solid(rope(_, _, _, taut), _). stalls_solid(rope(sheave, _, _, loose), _).
-snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain). snake_wall(lamp).
+snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain). snake_wall(lamp). snake_wall(sky(_)).
+snake_wall(K) :- plant(K).
 snake_wall(wire(_, _)). snake_wall(eye(_, _, _)).
 snake_wall(K) :- pushable(K).
 snake_wall(K) :- debris(K).
@@ -1503,6 +1511,43 @@ puddle(T) => ground(T) @ R :- puddle_soak(T, R).
 ground(mud) => ground(grass) @ R :- mud_dries(grass, R).
 ground(mud) => floor @ R :- mud_dries(earth, R).
 
+% --- day and night, and plants ---------------------------------------------------------
+%
+% Two time bases follow a day of day_length/1 seconds: night, a square wave
+% (1 by night, 0 by day, with short ramps at dusk and dawn, so that it is
+% piecewise linear), and sun, a sinusoid peaking at noon and synchronized
+% with it (night falls at a quarter to 1 and day breaks at three quarters,
+% as the sun crosses its mean). Time enters only the rates.
+%
+% Light: the viewer's ambient level is a constant (ambient_light/1), so
+% daylight comes in through windows instead: a sky cell, fixed(sky(P)), is
+% a fixture in the rock that turns to day at dawn and to night at dusk
+% (its rates follow the square wave) and gives a broad warm light by day.
+% (An ambient level that follows a time function needs the viewer and the
+% compiler; see spec/pipeline-next.md, "Compiler notes".)
+%
+% Plants: trees and bushes spread onto fertile ground next to them (bare
+% earth, grass or mud; not paving) at rates that follow the sun: a little
+% by night, most at noon. Mud grows into a bush now and then, as it dries
+% to grass or earth. A blade (pick-axe or sword) cuts a tree into a stick,
+% which can be picked up, and a bush into a herb, which can be pushed.
+% Plants and herbs burn.
+day_length(120).                            % seconds in a day
+time_basis(night, T, periodic(T, D, [0-0, 0.24-0, 0.26-1, 0.74-1, 0.76-0])) :- day_length(D).
+time_basis(sun, T, sinusoidal(T, D, 0)) :- day_length(D).
+daypart(day). daypart(night).
+plant(tree). plant(bush).
+cutting(tree, obj(stick)). cutting(bush, herb).
+fertile(floor). fertile(ground(grass)). fertile(ground(mud)).
+dawn_rate(20).                              % a sky cell turning with the square wave, a second at full strength
+grow(tree, 0.002, 0.01).                    % spreading onto a fertile neighbor, per bond: by night, and at noon
+grow(bush, 0.004, 0.02).
+mud_bush(0.003).                            % mud growing into a bush, a second
+fixed(sky(night)) => fixed(sky(day)) @ R :- basis(night, N), dawn_rate(K), R = K - K * N.
+fixed(sky(day)) => fixed(sky(night)) @ R :- basis(night, N), dawn_rate(K), R = K * N.
+fixed(P) + X => fixed(P) + fixed(P) @ R :- dir(Dn), orth(Dn), plant(P), fertile(X), grow(P, Lo, Hi), basis(sun, S), R = Lo + (Hi - Lo) * S.
+ground(mud) => fixed(bush) @ R :- mud_bush(R).
+
 % --- water --------------------------------------------------------------------------
 
 % a drain puts puddles down on the floor next to it and soaks them up again
@@ -1624,7 +1669,8 @@ pj_seen(fixed(_)). pj_seen(puddle(_)). pj_seen(pipe(_)). pj_seen(sn(_, _, _, _, 
 turn8(D, K, E) :- direction(D), E is (D + K) mod 8.
 % the fixtures without a direction (all but dw/2)
 undirected(wall). undirected(rock). undirected(gem). undirected(spikes). undirected(dead).
-undirected(bars). undirected(wood). undirected(drain). undirected(fire(_)). undirected(lamp).
+undirected(bars). undirected(wood). undirected(drain). undirected(fire(_)). undirected(lamp). undirected(sky(_)).
+undirected(K) :- plant(K).
 undirected(obj(_)). undirected(door(_)). undirected(wire(_, _)). undirected(eye(_, _, _)).
 undirected(K) :- pushable(K).
 undirected(K) :- debris(K).
@@ -1912,6 +1958,9 @@ heavy_icon(barrel, 'delapouite/barrel', '#b0773f').
 heavy_icon(crate, 'delapouite/wooden-crate', '#a0703a').
 heavy_icon(block, 'lorc/stone-block', '#a8a39a').
 heavy_icon(pulley, 'delapouite/pulley-hook', '#b8c0c8').
+heavy_icon(herb, 'delapouite/herbs-bundle', '#7ac060').
+fixture_icon(tree, 'lorc/oak', '#3f8a3a').
+fixture_icon(bush, 'lorc/sprout', '#6ab04c').
 fixture_icon(K, Ic, H) :- heavy_icon(K, Ic, H).
 fixture_icon(wood, 'delapouite/packed-planks', '#b0773f').
 
@@ -1921,6 +1970,7 @@ color(fixed(eye(_, _, _)), '#4a4440'). color(fixed(bars), '#3a3530').
 color(fixed(door(C)), H) :- hue(C, H).
 color(fixed(wood), '#4d3420'). color(fixed(fire(_)), '#5a2a10').
 color(fixed(drain), '#4a4440'). color(puddle(_), '#1d3448').
+color(fixed(sky(day)), '#8ab4d8'). color(fixed(sky(night)), '#0c1424').
 color(ground(paved), '#3a3632'). color(ground(grass), '#1d3a1c'). color(ground(mud), '#3a2a18').
 color(pipe(_), '#1d2a33'). color(pp(_, _, _, _), '#1d2a33'). color(ph(_, _, _, _, _), '#1d2a33').
 color(fixed(dead), '#4a1010').
@@ -2058,6 +2108,7 @@ icon(pj(_, _, A, _, _), Ic, Opts) :- pointer(A, '#ffe08a', Ic, Opts).
 % object yet; when there is, it gets a flickering light here.)
 ambient_light(0.25).
 light(fixed(lamp), 3, '#ffd890', flicker(0.06, 0.6)).
+light(fixed(sky(day)), 6, '#fff4d8').
 light(fixed(fire(_)), 3, '#ff4a20', flicker(0.45, 0.15)).
 light(m(_), 3, '#ff5a20', flicker(0.45, 0.15)).
 light(pj(fire, _, _, _, _), 2, '#ff7a30', flicker(0.45, 0.15)).
@@ -2121,8 +2172,8 @@ include('../lib/rows.pl').   % draw_rows/1, find_in_rows/4
 world_size(24, 19).
 begin :- rows(Rows), draw_rows(Rows).
 
-rows(['RRRRRRRRRRRRRRRRRRRRRRRR',
-      'R@   m W#   z:::##v<<<ER',
+rows(['RRRRRRRRRRRR^RRRRRRRRRRR',
+      'R@   m W# t z:::##v<<<ER',
       'R p   #*#   x    D    *R',
       'Ry  x  ##  *    [#  Y  R',
       'R w     B   k   [#   h R',
@@ -2137,7 +2188,7 @@ rows(['RRRRRRRRRRRRRRRRRRRRRRRR',
       'RRRR+=======+=======+RRR',
       'RRRRRRRRRRRR|RRRRRRRRRRR',
       'RRRRRRRRRRRR|RRRRRRRRRRR',
-      'RRRRRRRRRRo  * RRRRRRRRR',
+      'RRRRRRRRRRo  *nRRRRRRRRR',
       'RRRRRRRRRR *  LRRRRRRRRR',
       'RRRRRRRRRRRRRRRRRRRRRRRR']).
 legend('R', fixed(rock)).
@@ -2178,8 +2229,11 @@ legend('J', fixed(dw(inner, 5))).        % and the hall's inner corner, facing n
 legend(f, fixed(vent(fumes))).           % a vent puffing fumes into the hall, where the flame may set them off
 legend(c, fixed(obj(coil))).             % a coil of rope, and a pulley to thread it through
 legend('P', fixed(pulley)).
-legend(z, fixed(obj(sword))).            % a sword in the hall and a shield in the vault
-legend('Y', fixed(obj(shield))).
+legend(z, fixed(obj(sword))).            % a sword in the hall and a stick in the vault
+legend('Y', fixed(obj(stick))).
 legend(':', ground(paved)).              % paving at the head of the hall, grass and mud by its puddle
 legend('"', ground(grass)).
 legend(';', ground(mud)).
+legend(t, fixed(tree)).                  % a tree at the head of the hall, a bush in the chamber,
+legend(n, fixed(bush)).
+legend('^', fixed(sky(day))).            % and a window to the sky above the hall

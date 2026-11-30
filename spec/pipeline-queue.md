@@ -145,6 +145,34 @@ Built in step 3 of the batch of 2026-11-30:
   such as herbs (which can be pushed; later, crafting procedures for
   potions will use them).
 
+### Day and night, trees and plants (built, with deviations)
+
+Built in step 4 of the batch of 2026-11-30:
+
+- Two time bases on a day of 120 s (`day_length/1`): `night`, a square
+  wave (piecewise linear with short ramps at dusk and dawn, so it is
+  exact), and `sun`, a sinusoid peaking at noon and crossing its mean at
+  dusk and dawn. The clock starts at noon.
+- **Lighting**: the viewer's ambient level is a constant, so daylight
+  comes through sky windows, `fixed(sky(day))` and `fixed(sky(night))`,
+  fixtures whose site reactions follow the square wave and which give a
+  broad warm light by day. One sits in the rock above the hall. An
+  ambient level that follows a time function is a viewer and compiler
+  item ("Compiler notes").
+- **Plants**: trees and bushes (fixtures) spread onto fertile neighbors
+  (earth, grass, mud; not paving) at rates that follow the sun: per bond,
+  0.002 by night to 0.01 at noon for a tree, 0.004 to 0.02 for a bush (53
+  spreads by day against 7 by night in the test). Mud grows into a bush
+  at 0.003 a second. Plants and herbs burn.
+- **Cutting**: a blade (pick-axe or sword) cuts a tree into a stick (an
+  object, picked up with g) and a bush into a herb, a pushable fixture of
+  mass 1. The stick takes the shield's place among the 15 carried objects
+  (the shield's rules stay, behind `full_objects/0`).
+- The level has a tree at the head of the hall, a bush in the chamber and
+  a sky window above the hall; the vault's shield is a stick.
+- 248,923 states in 22 bits, 2,750 cases, 2,048,064 table bytes; 148 s cold natively; the
+  browser's compiler builds it in 155 s (1.44 GB resident).
+
 ## Wind, and more pushables
 
 - Wind: a directed, non-lethal gas (in the gas framework, with a heading)

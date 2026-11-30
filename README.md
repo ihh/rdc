@@ -2066,6 +2066,14 @@ which the browser's compiler could not build; the snake, gases,
 projectiles and flames keep to bare earth (spec/pipeline-queue.md,
 "Terrain underfoot (built, with deviations)").
 
+Days last 120 s: two time bases, a square wave (`night`) and a sinusoid
+peaking at noon (`sun`), drive what changes with the time of day. The
+viewer's ambient light is a constant, so daylight comes through sky
+windows, fixtures in the rock that turn to day at dawn and to night at
+dusk and light the cells around them by day. Trees and bushes spread onto
+fertile ground (not paving) faster by day than by night, mud grows bushes,
+and a blade cuts a tree into a stick and a bush into a pushable herb.
+
 With gases Pipeline has 12,798 states, 2,095 cases and 1,055,088 table
 bytes (363 s); with hit points and buffs 272,174 states in 23 bits, 2,199
 cases and 3,015,320 table bytes (578 s), then 249,070 in 22 bits (2,138
