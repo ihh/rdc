@@ -317,6 +317,15 @@ terrain; day and night; wind), worked around in the model:
   `entered(X, G, Y, G2) :- bare(X, G2), under(G, Y)` left the neighbor
   whole in the step's key (`case_table_over_budget`); its clauses name the
   neighbor's pattern.
+- **The browser's compiler at its limit.** After step 4 (248,923 states,
+  1.44 GB resident in the browser's compiler under Node) every version of
+  step 5 ran out of the 1 GB stack: with four wind directions and shoved
+  runners, without the strong runner's shove, without wind, and with one
+  wind direction and no shoving. Leaving out the fire arrows' projectile
+  kind (when fire quivers are not carried) made room for all of it
+  (165 s, 1.39 GB). Builds this close to the limit may fail on another
+  run; a larger stack in the browser's Prolog, or less garbage held across
+  the clock-bound tables, would give the next batch room.
 - **Ambient light is a constant.** `ambient_light/1` is one number that
   the viewer applies at all times (`runtime/rd_game.mjs`); a day and night
   cycle wants an ambient level that follows a time function (a

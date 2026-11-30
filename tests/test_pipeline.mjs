@@ -97,7 +97,10 @@
 //       ground;
 //   (hh) a sky window is day by day and night by night; bushes spread
 //       faster by day and not onto paving; a blade cuts a tree into a
-//       stick and a bush into a herb, which can be pushed.
+//       stick and a bush into a herb, which can be pushed;
+//   (ii) wind drifts downwind and pushes crates, shoves runners and tugs
+//       rope taut; strong runners and moving crates shove runners (a crate
+//       0.72 of the time); spikes kill a shoved runner.
 // tests/test_pipeline.mjs OUT_PIPELINE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -679,18 +682,16 @@ async function junction(north, south, east, seed) {
   assert.equal(S.term(S.me.site), 'me([water,strength],8,none,0,none)', 'and fills again at a drain');
   assert.equal(S.term(S.at(6, 9)), 'fixed(drain)');
   // a drain puts puddles down next to it and soaks them up (fill and soak at
-  // 0.1 a second each); the water also turns the earth there into mud
-  // (0.2 a second), where it is absorbed (0.1), so a neighbor holds a
-  // puddle about a third of the time, mostly over mud
+  // 0.1 a second each), so a neighbor holds a puddle about half the time
+  // (on paving, where the water neither soaks in nor grows plants)
   const T = await setup(22);
   T.arena(); T.place(2, 2, 'me([none,none],8,none,0,none)');
   T.put(10, 10, 'fixed(drain)');
   const nb = [[11, 10], [9, 10], [10, 11], [10, 9]];
-  let wet = 0, n = 0, changes = 0, last = nb.map(() => 'floor');
+  nb.forEach(([x, y]) => T.put(x, y, 'ground(paved)'));
+  let wet = 0, n = 0, changes = 0, last = nb.map(() => 'ground(paved)');
   T.ticks(60 * 300, () => { nb.forEach(([x, y], k) => { const t = T.term(T.at(x, y)); if (t.startsWith('puddle(')) wet++; if (t !== last[k]) changes++; last[k] = t; }); n += 4; });
-  // (mud there grows bushes now and then, which hold no puddle)
-  assert.ok(wet / n > 0.08 && wet / n < 0.5, `puddles ${(100 * wet / n).toFixed(0)}% of the time next to a drain`);
-  assert.ok(nb.some(([x, y]) => /mud/.test(T.term(T.at(x, y)))), 'and the ground there is mud');
+  assert.ok(Math.abs(wet / n - 0.5) < 0.12, `puddles ${(100 * wet / n).toFixed(0)}% of the time next to a drain`);
   assert.ok(changes > 40, `water comes and goes (${changes} changes in five minutes)`);
   console.log(`pipeline: buckets put out fire and fill at puddles and drains; puddles ${(100 * wet / n).toFixed(0)}% of the time next to a drain`);
 }
@@ -2534,6 +2535,65 @@ if (CODES.has('fixed(obj(torch))')) {
   S.hold('ArrowRight', () => S.term(S.at(7, 9)) === 'fixed(herb)', 30);
   assert.equal(S.term(S.at(7, 9)), 'fixed(herb)', 'a herb can be pushed');
   console.log(`pipeline: bushes spread ${byDay} times by day and ${byNight} by night, not onto paving; trees cut into sticks, bushes into herbs, which are pushed`);
+}
+
+// --- (ii) wind, and shoved runners ----------------------------------------------------------------
+{
+  // wind drifts downwind; a fan's wind pushes a crate and shoves a runner
+  // (an untied runner without a cursor), which lands on foot a cell on
+  const S = await setup(701);
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
+  S.put(5, 10, 'gas(wind(0),earth)');
+  let east = 0, seen = 0;
+  for (let k = 0; k < 20; k++) { S.game.tick(); for (let x = 1; x < S.N - 1; x++) if (S.term(S.at(x, 10)).startsWith('gas(wind(0)')) { seen++; if (x > 5) east++; } }
+  assert.ok(seen > 0 && east / seen > 0.7, `wind drifts downwind (${east} of ${seen} sightings east of where it started)`);
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
+  S.put(3, 10, 'fixed(vent(wind(0)))'); S.put(7, 10, 'fixed(crate)');
+  for (let k = 0; k < 60 * 20 && S.term(S.at(7, 10)) === 'fixed(crate)'; k++) S.game.tick();
+  assert.notEqual(S.term(S.at(7, 10)), 'fixed(crate)', 'the wind pushed the crate');
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
+  S.put(3, 10, 'fixed(vent(wind(0)))'); S.put(7, 10, 'me([food,none],5,strength,4,none)');
+  let shoved = false, landed = null;
+  for (let k = 0; k < 60 * 20 && !landed; k++) {
+    S.game.tick();
+    for (let x = 4; x < S.N - 1; x++) { const t = S.term(S.at(x, 10)); if (t.startsWith('pp(shove,')) shoved = true; if (x > 7 && t.startsWith('me(')) landed = [x, t]; }
+  }
+  assert.ok(shoved && landed, `the wind shoved the runner (${landed && landed.join(' ')})`);
+  assert.match(landed[1], /^me\(\[food,none\],5,none,0,none\)$/, 'it lands facing downwind, with its inventory and hit points and no buff');
+  console.log(`pipeline: wind drifts downwind, pushes crates and shoves runners (landed ${landed[1]})`);
+}
+{
+  // a strong runner walking into another shoves it a cell; an impulse
+  // passes from a crate to a runner with p = min(1, 2 * 2 / 5) (1 - 0.1) =
+  // 0.72; a runner shoved into spikes dies
+  const S = await setup(702);
+  S.arena(); S.put(7, 9, 'me([none,none],8,none,2,none)');
+  S.place(5, 9, 'me([none,none],8,strength,0,none)');
+  S.hold('ArrowRight', () => S.term(S.at(8, 9)).startsWith('me('), 40);
+  assert.ok(S.term(S.at(8, 9)).startsWith('me('), `the strong runner shoved the other (${[6, 7, 8, 9].map(x => S.term(S.at(x, 9)))})`);
+  let took = 0; const n = 200;
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
+  for (let t = 0; t < n; t++) {
+    S.put(6, 9, 'fixed(imp(crate,0))'); S.put(7, 9, 'me([none,none],8,none,4,none)'); S.put(8, 9, 'floor'); S.put(9, 9, 'floor');
+    for (let k = 0; k < 20 && S.term(S.at(6, 9)).startsWith('fixed(imp('); k++) S.game.tick();
+    S.ticks(10);
+    if (S.term(S.at(8, 9)).startsWith('me(')) took++;
+  }
+  assert.ok(Math.abs(took / n - 0.72) < 4 * Math.sqrt(0.72 * 0.28 / n), `a crate shoved a runner ${took} times of ${n} (0.72)`);
+  S.put(7, 9, 'pp(shove,[none,none],8,0)'); S.put(8, 9, 'fixed(spikes)');
+  S.ticks(10);
+  assert.equal(S.term(S.at(7, 9)), 'fixed(dead)', 'shoved into spikes, a runner dies');
+  console.log(`pipeline: runners shove runners; a crate shoves a runner ${took} times of ${n} (0.72); spikes kill a shoved runner`);
+}
+{
+  // wind on a loose rope unit makes it taut
+  const S = await setup(703), R = ropeTools(S);
+  S.arena(); S.place(2, 22, 'me([none,none],8,none,0,none)');
+  R.lay(col(10, 5, 13));
+  for (let y = 5; y <= 13; y++) S.put(9, y, 'gas(wind(0),earth)');
+  let taut = 0; for (let k = 0; k < 60 && !taut; k++) { for (let y = 5; y <= 13; y++) if (!S.term(S.at(9, y)).startsWith('gas(')) S.put(9, y, 'gas(wind(0),earth)'); S.game.tick(); taut = R.units().filter(([, r]) => r.T === 'taut').length; }
+  assert.ok(taut > 0, 'the wind made the rope taut');
+  console.log('pipeline: wind tugs rope taut');
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

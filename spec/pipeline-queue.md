@@ -185,6 +185,54 @@ Built in step 4 of the batch of 2026-11-30:
   the rope like a taut pulse. (The rope batch, Pipeline B, was briefed
   before this; this is a follow-up on its rope.)
 
+### Wind, and more pushables (built, with deviations)
+
+Built in step 5 of the batch of 2026-11-30:
+
+- **Wind** is a gas with a heading, `gas(wind(D), _)` (4 kinds): it is born,
+  dies and spreads as gases do and drifts toward D at 12 a second per bond,
+  so a fan, `fixed(vent(wind(D)))`, sends a stream downwind. It is neither
+  poisonous nor flammable. At 0.5 a second per bond it gives what is
+  downwind an impulse toward D: pushable objects through the existing
+  impulse rules, runners (below) and rope.
+- **Runners are pushable** (snakes are not). An untied runner that takes an
+  impulse (wind, a moving pushable object with chance passes/3 for a
+  runner's mass of 3, or a strong runner walking into it) is shoved: it
+  becomes a rider out of the pipes, `pp(shove, Inv, HP, D)`, goes a cell
+  toward D on the pipe clock and lands there (or in place when stopped,
+  passing the impulse to a pushable object; spikes and fire kill it). As
+  a rider it keeps its inventory and hit points and loses its buff. The
+  rope rules that pull a runner (haul) were left as they were.
+- **Rope**: wind makes a loose rope unit taut, a tension that travels along
+  the rope as tensions do. A unit is not moved by an impulse: moving it
+  needs the cell beyond, outside the pair, and a taut pulse is what the
+  rope already carries.
+- No fan was placed in the level: a gust that shoves the runner breaks the
+  scripted route test.
+- Fire arrows now exist only when fire quivers are carried
+  (`object(firequiver)`): their projectile kind doubled the rays' cases,
+  and without that the browser's compiler did not fit this step (every
+  version of it ran out of the 1 GB stack, even with one wind direction
+  and no shoving).
+- 257,091 states in 22 bits, 2,956 cases, 2,060,608 table bytes; the
+  browser's compiler builds it in 165 s (1.39 GB resident), close to its
+  limit.
+
+### Combat between characters (queued, not built)
+
+Requested during step 5: a damaging attack on an unbuffed victim makes it
+berserk with chance 0.8 and, independently, turns it to face the attacker
+with chance 0.8; attacks go the way the attacker faces, and the victim's
+defense is -1 when it faces 90 degrees off and -2 with its back turned; an
+uncontrolled character (`idle(G)` in its rates) attacks a neighbor it
+faces now and then, more often when berserk. Not built: the browser's
+compiler is at its limit (see above), the snake's bite with the victim's
+facing in its key would have about 86,000 rows (a bite keyed on the
+runner's terrain, 98,784 rows, already ran the native compiler out of
+stack), and a runner attacking a runner keys on both runners' weapons,
+shield, hit points, buffs and facing (about half a million rows). Runners
+fight only snakes so far.
+
 ## Objects, revised
 
 Supersedes the object list in spec/pipeline-next.md (Pipeline A built 15

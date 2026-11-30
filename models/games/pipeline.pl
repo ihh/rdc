@@ -334,7 +334,7 @@ wears_off(speed, 0.004).
 wears_off(burning, 0.05). wears_off(poisoned, 0.025).
 bleeds(burning, 0.16). bleeds(poisoned, 0.08).
 % the chance a push of each mass wears strength off
-push_wear(barrel, 0.1). push_wear(crate, 0.2). push_wear(block, 0.4). push_wear(pulley, 0.4). push_wear(herb, 0.05).
+push_wear(runner, 0.3). push_wear(barrel, 0.1). push_wear(crate, 0.2). push_wear(block, 0.4). push_wear(pulley, 0.4). push_wear(herb, 0.05).
 toxic(poison(dense), 3.0). toxic(poison(light), 1.5). toxic(venom, 1.5).   % poisoning a runner next to it, per bond
 scorch_hp(3).                               % a flame's damage (fire resistance: 1; a berserker takes one less)
 plasma_hp(2).                               % plasma's damage, per contact
@@ -374,9 +374,11 @@ gaseous(poison(light), 3, 13.5, 8, 0.05).   % a light one that spreads and thins
 gaseous(fumes, 2, 9, 4, 0.08).              % flammable fumes
 gaseous(plasma, 3, 20, 10, 0.01).           % burning gas: hot, brief
 gaseous(venom, 3.5, 12, 6, 0.06).           % a snake's breath: poison, and flammable
+gaseous(wind(D), 1, 2.5, 1, 0.01) :- orth(D).   % wind blowing toward D: it drifts that way (see "wind")
 passes_gas(steam). passes_gas(poison(light)). passes_gas(plasma).
 flammable_gas(fumes). flammable_gas(venom).
 vented(fumes). vented(poison(dense)). vented(poison(light)).
+vented(wind(D)) :- orth(D).                  % (a fan)
 vent_rate(0.5).                             % a vent puffing gas onto a floor neighbor, per bond
 boil_rate(1.0).                             % a fire boiling a neighboring puddle into steam, per bond
 gas_ignite(40.0).                           % flammable gas catching from a burning neighbor, per bond (fast, so a cloud goes up at once)
@@ -451,6 +453,7 @@ cell(me(I, H, B, F, Tie)) :- inventory(I), hp(H), buff(B), orth(F), tie(Tie).
 cell(gas(K, earth)) :- gaseous(K, _, _, _, _).   % (gases keep to bare earth: the field is always earth, see "terrain")                % a particle of gas
 cell(pp(S, I, H, D)) :- rider_at(S), inventory(I), hp(H), orth(D).   % (the segment and the traversal state as one field: jl and jb a junction left_tried and both_tried)
 rider_at(h). rider_at(v). rider_at(j). rider_at(jl). rider_at(jb).
+rider_at(shove).                            % (not in a pipe: a runner shoved by an impulse, see "wind")
 cell(hd(I, M, S, O, Wh, earth)) :- orth(I), tied_mode(M), head_count(S), mouth(O), soak(Wh).   % (the snake keeps to bare earth, see "terrain")   % the snake's head
 head_count(S) :- stored(S).
 head_count(S) :- near(S).
@@ -479,11 +482,12 @@ segment(h). segment(v). segment(j).
 traversal(h, entered). traversal(v, entered).
 traversal(j, entered). traversal(j, left_tried). traversal(j, both_tried).
 pulse(off). pulse(on).
-pj_kind(ray). pj_kind(fire). pj_kind(bres).
-ray_kind(ray). ray_kind(fire).                   % a fire arrow flies as a ray does
+pj_kind(ray). pj_kind(bres).
+pj_kind(fire) :- object(firequiver).             % (fire arrows only when fire quivers are carried: they doubled the rays' cases)
+ray_kind(ray). ray_kind(fire) :- object(firequiver).                   % a fire arrow flies as a ray does
 wall_kind(outer). wall_kind(inner).
 pj_mode(go). pj_mode(stall). pj_mode(open). pj_mode(seen).
-pj_turn(ray, 0). pj_turn(fire, 0).
+pj_turn(ray, 0). pj_turn(fire, 0) :- object(firequiver).
 pj_turn(bres, T) :- member(T, [0, 1, 7]).
 phase(armed). phase(seen). phase(spent).
 wetness(dry). wetness(wet). wetness(burning).
@@ -875,13 +879,14 @@ immovable(vent(_)).
 immovable(dw(_, _)).
 immovable(imp(_, _)).
 halts(pipe(_)). halts(ground(_)). halts(m(_)). halts(fly(_, _, _)). halts(rope(_, _, _, _)).
-halts(me(_, _, _, _, _)). halts(pp(_, _, _, _)).
+halts(me(_, _, _, _, T)) :- roped(T).   % (an untied runner takes the impulse, see "wind")
+halts(pp(_, _, _, _)).
 halts(hd(_, _, _, _, _, _)). halts(lh(_, _, _, _, _)). halts(sn(_, _, _, _, _, _, _)). halts(ph(_, _, _, _, _)).
 halts(pj(_, _, _, _, _)).
 % strain(K, B, Q): a push of K leaves the pusher's strength B with chance Q
 strain(K, strength, strength, Q) :- push_wear(K, W), Q is 1 - W.
 strain(K, strength, none, W) :- push_wear(K, W).
-strain(K, berserk, berserk, 1) :- pushable(K).          % (a berserker's rage does not wear off by pushing)
+strain(K, berserk, berserk, 1) :- push_wear(K, _).          % (a berserker's rage does not wear off by pushing)
 stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)). stays(puddle(_)). stays(ground(_)). stays(gas(plasma, _)).   % occupied, but no impulse
 stays(me(_, _, _, _, _)). stays(pp(_, _, _, _)).
 stays(hd(_, _, _, _, _, _)). stays(lh(_, _, _, _, _)). stays(sn(_, _, _, _, _, _, _)). stays(ph(_, _, _, _, _)).
@@ -1548,6 +1553,52 @@ fixed(sky(day)) => fixed(sky(night)) @ R :- basis(night, N), dawn_rate(K), R = K
 fixed(P) + X => fixed(P) + fixed(P) @ R :- dir(Dn), orth(Dn), plant(P), fertile(X), grow(P, Lo, Hi), basis(sun, S), R = Lo + (Hi - Lo) * S.
 ground(mud) => fixed(bush) @ R :- mud_bush(R).
 
+% --- wind, and shoved runners ---------------------------------------------------------
+%
+% Wind is a gas with a heading, gas(wind(D), _): it is born, dies and
+% spreads as any gas does (gaseous/5), and drifts toward D at wind_drift/1,
+% fast, so a puff from a fan, fixed(vent(wind(D))), streams downwind and
+% thins out. It is not poisonous and does not burn. Now and then (gust/1
+% per bond) it gives what is downwind of it an impulse toward D: a
+% pushable object takes it as a push does (see "pushing"), and a loose
+% unit of rope goes taut, a tension that travels along the rope as any
+% does (see "rope").
+%
+% Runners are pushable (snakes are not). An untied runner that takes an
+% impulse (from wind, a moving pushable object, or a strong runner walking
+% into it) is shoved: it becomes a rider out of the pipes, pp(shove, Inv,
+% HP, D), which goes one cell toward D on the pipe clock and lands there on
+% foot, or lands where it is when something stops it (passing the impulse
+% on to a pushable object it meets, and killed by spikes or a fire). Like
+% any rider it carries its inventory and hit points, not its buff or a
+% rope. An impulse passes from a pushable object to a runner with the
+% chance passes/3 gives for a runner's mass (3).
+mass(runner, 3).
+wind_drift(12).                             % wind drifting downwind, per bond
+gust(0.5).                                  % wind giving what is downwind an impulse, per bond
+gas(wind(D), G) + floor => floor + gas(wind(D), G) @ R :- dir(D), wind_drift(R).
+gas(wind(D), G) + fixed(K) => gas(wind(D), G) + fixed(imp(K, D)) @ R :- dir(D), pushable(K), gust(R).
+gas(wind(D), G) + me(I, H, _, _, none) => gas(wind(D), G) + pp(shove, I, H, D) @ R :- dir(D), gust(R).
+gas(wind(D), G) + rope(line, I, O, loose) => gas(wind(D), G) + rope(line, I, O, taut) @ R :- dir(D), gust(R).
+% an impulse meets an untied runner, which takes it or not by mass
+fixed(imp(K, D)) + me(I, H, B, F, none) => fixed(K) + pp(shove, I, H, D) @ R :- dir(D), passes(K, runner, Q), fast(F0), R is F0 * Q.
+fixed(imp(K, D)) + me(I, H, B, F, none) => fixed(K) + me(I, H, B, F, none) @ R :- dir(D), passes(K, runner, Q), fast(F0), R is F0 * (1 - Q).
+% a strong runner walking into an untied runner shoves it
+me(I, H, B, _, Tie) + me(J, HJ, _, _, none) => me(I, H, B2, D, Tie) + pp(shove, J, HJ, D) @ R :- dir(D), strain(runner, B, B2, Q), reset_clock(home), arrow(D, Q, R).
+% the shove: a cell on into bare ground or a thin gas, landing there; stopped
+% by anything else, landing in place
+pp(shove, I, H, D) + X => X + me(I, H, none, D, none) @ R :- dir(D), pace_into(X, _), swap, pipe_beat(R).
+pp(shove, I, H, D) + fixed(J) => me(I, H, none, D, none) + fixed(imp(J, D)) @ R :- dir(D), passes(runner, J, Q), pipe_beat(B0), R is B0 * Q.
+pp(shove, I, H, D) + fixed(J) => me(I, H, none, D, none) + fixed(J) @ R :- dir(D), passes(runner, J, Q), pipe_beat(B0), R is B0 * (1 - Q).
+pp(shove, _, _, D) + X => fixed(dead) + X @ R :- dir(D), lethal(X, none), remove(source), pipe_beat(R).
+pp(shove, I, H, D) + X => me(I, H, none, D, none) + X @ R :- dir(D), shove_stop(X), pipe_beat(R).
+shove_stop(fixed(K)) :- solid(K).
+shove_stop(fixed(K)) :- harmless_fixture(K).
+shove_stop(puddle(_)). shove_stop(pipe(_)). shove_stop(m(_)). shove_stop(fly(_, _, _)). shove_stop(rope(_, _, _, _)).
+shove_stop(me(_, _, _, _, _)). shove_stop(pp(_, _, _, _)). shove_stop(hd(_, _, _, _, _, _)). shove_stop(lh(_, _, _, _, _)).
+shove_stop(sn(_, _, _, _, _, _, _)). shove_stop(ph(_, _, _, _, _)). shove_stop(pj(_, _, _, _, _)).
+harmless_fixture(gem). harmless_fixture(door(_)). harmless_fixture(imp(_, _)).
+
 % --- water --------------------------------------------------------------------------
 
 % a drain puts puddles down on the floor next to it and soaks them up again
@@ -1972,7 +2023,7 @@ color(fixed(wood), '#4d3420'). color(fixed(fire(_)), '#5a2a10').
 color(fixed(drain), '#4a4440'). color(puddle(_), '#1d3448').
 color(fixed(sky(day)), '#8ab4d8'). color(fixed(sky(night)), '#0c1424').
 color(ground(paved), '#3a3632'). color(ground(grass), '#1d3a1c'). color(ground(mud), '#3a2a18').
-color(pipe(_), '#1d2a33'). color(pp(_, _, _, _), '#1d2a33'). color(ph(_, _, _, _, _), '#1d2a33').
+color(pipe(_), '#1d2a33'). color(pp(shove, _, _, _), '#17140f'). color(pp(_, _, _, _), '#1d2a33'). color(ph(_, _, _, _, _), '#1d2a33').
 color(fixed(dead), '#4a1010').
 color(fixed(dw(_, _)), '#2a2622').
 % a doomed cell flickers bright red and near black, phase by phase
@@ -2076,6 +2127,8 @@ gas_icon(poison(light), 'lorc/poison-gas', '#b8e070').
 gas_icon(fumes, 'lorc/fluffy-cloud', '#c09060').
 gas_icon(plasma, 'lorc/fire-zone', '#ffb040').
 gas_icon(venom, 'lorc/poison-gas', '#e0f070').
+gas_icon(wind(_), 'lorc/wind-slap', '#c8e0f0').
+icon(gas(wind(D), _), Ic, Opts) :- pointer(D, '#e8f4ff', Ic, Opts).
 icon(gas(K, _), Ic, [color(H), scale(0.8)]) :- gas_icon(K, Ic, H).
 icon(fixed(vent(_)), 'delapouite/brick-wall', [color('#7d756c')]).
 icon(fixed(vent(K)), 'lorc/vortex', [color(H), scale(0.6)]) :- gas_icon(K, _, H).
