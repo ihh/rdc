@@ -1,5 +1,8 @@
 :- module(rd_analyze, [ analyze/3,          % +Model, +Options, -IR
                         analyze_clauses/4,  % +Model, +Options, +RClauses, -IR
+                        analysis_setup/4,   % +Model, +Options, -CT, -Width
+                        analysis_finish/5,  % +Options, +CT, +Width, +Cases, -IR
+                        traced_clause/5,    % +Model, +Options, +CT, +RClause, -Case (nondet)
                         clause_plan_size/4, % +Model, +CT, +RClause, -EstimatedEntries
                         clauses_overlap/4,  % +Model, +Opts, +CT, +CombinedRClause
                         ir_outcomes/4,      % +IR, +ACode, +BCode, -Channels
@@ -64,16 +67,24 @@ analyze(Model, Opts, IR) :-
     model_rclauses(Model, RCs),
     analyze_clauses(Model, Opts, RCs, IR).
 
-analyze_clauses(Model, Opts, RCs, ir(CT, W, Cases, Bound, stats(NCases, TotalEntries, TotalOutcomes))) :-
+analyze_clauses(Model, Opts, RCs, IR) :-
+    analysis_setup(Model, Opts, CT, W),
+    length(RCs, NRC),
+    findall(Case, ( nth1(IRC, RCs, RC), rd_progress(clauses, IRC, NRC), traced_clause(Model, Opts, CT, RC, Case) ), Cases0),
+    analysis_finish(Opts, CT, W, Cases0, IR).
+
+% the cell type and width, and the globals the tabulation reads
+analysis_setup(Model, Opts, CT, W) :-
     infer_cell_type(Model, CT),
     ct_width(CT, W),
     opt(Opts, max_width, 64, MaxW),
     ( W =< MaxW -> true ; rd_error(state_encoding_too_wide, bits(W, MaxW)) ),
     model_time_bases(Model, TBs), nb_setval(rd_time_bases, TBs),
     ( model_world(Model, world(_, _, WOffs, _)) -> nb_setval(rd_world_offs, WOffs) ; nb_setval(rd_world_offs, []) ),
-    cell_check_for(Model),
-    length(RCs, NRC),
-    findall(Case, ( nth1(IRC, RCs, RC), rd_progress(clauses, IRC, NRC), traced_clause(Model, Opts, CT, RC, Case) ), Cases0),
+    cell_check_for(Model).
+
+% the cases of all clauses: numbered, within budget, and the bound
+analysis_finish(Opts, CT, W, Cases0, ir(CT, W, Cases, Bound, stats(NCases, TotalEntries, TotalOutcomes))) :-
     number_cases(Cases0, 0, Cases),
     length(Cases, NCases),
     aggregate_all(sum(S), (member(C, Cases), case_table_size(C, S)), TotalEntries0),
@@ -314,7 +325,7 @@ cell_check_for(Model) :-
 cell_check(C) :- ( nb_current(rd_cell_check, _-C0) -> C = C0 ; C = none ).
 inputs_can_be_legal(PA, PB) :-
     (   cell_check(none) -> true
-    ;   cell_check(M), \+ \+ M:cell(PA), \+ \+ M:cell(PB) ).
+    ;   cell_check(M), legal_state(M, PA), legal_state(M, PB) ).
 
 enum_keys([], [], Key, Key).
 enum_keys([R|Rs], [kc(_,_,_,_,St)|Ks], K0, Key) :-
@@ -351,7 +362,7 @@ process_outcome(CT, PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs00),
     % cell's latched taps (rd_codegen, unlatch)
     (   Rate = x(_, RE), sub_term(KX, RE), compound(KX), KX = '$key'(_) -> sort([unlatch|Gs0], Gs) ; Gs = Gs0 ),
     (   encode_out(CT, PC, PVs, 0, c, Cb, CopC), encode_out(CT, PD, PVs, 0, d, Db, CopD)
-    ->  (   cell_check(CM), CM \== none, ground(PC-PD), \+ ( CM:cell(PC), CM:cell(PD) )
+    ->  (   cell_check(CM), CM \== none, ground(PC-PD), \+ ( legal_state(CM, PC), legal_state(CM, PD) )
         ->  rd_error(illegal_output_state, clause(I, Line, Desc, inputs(PA, PB), outputs(PC, PD)))
         ;   true ),
         append(CopC, CopD, Cops), msort(Cops, CopsS),

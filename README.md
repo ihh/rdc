@@ -249,9 +249,21 @@ give those counts; Ising's stable fixed point matches the binomial balance,
 and a rate linear in the count gives the pair rule's mean field
 (`tests/test_meanfield.py`). The pair approximation does not include them.
 `tests/test_tally.mjs` runs the Gillespie comparisons under both kernels.
-For now site reactions have no effects but bond fix-ups, constant rates,
-no direction weights, and states of at most 32 bits, and the sum kernel
-does not run them. The clocked kernel does: a cell attempts at its bonds'
+For now site reactions have no effects but bond fix-ups, no direction
+weights, and states of at most 32 bits, and the sum kernel does not run
+them. A site rate may follow the time through declared basis functions
+(`time_basis/3`, other than a spike basis, below): it is stored as its
+bound over all t and thinned when chosen, so a day and night cycle on
+growth (`a => b @ R :- basis(day, G), R = 0.4 * G`) runs exactly, on the
+uniformized kernel, or on the clocked kernel when the model declares clocks
+(`models/test/site_daily.pl`, `models/test/site_daily_clocked.pl`;
+`tests/test_clock.mjs` checks both against the closed form). Such models,
+and those with time-dependent pair rates alongside site reactions, are
+thinned (no harmonic, piecewise-linear or basis mode) and never use the
+direct kernel. A declared clock's shape and mean may not read a basis
+function (`clock_depends_on_time_basis`): a gamma delay scaled by the time
+of day is exact only for clocks much faster than the day, so time enters
+through the rates of the reactions an armed cell runs. The clocked kernel does: a cell attempts at its bonds'
 total bound plus M_s, a share M_s / (that total + M_s) of the attempts
 being site attempts (walked as in the uniformized kernel), and a site
 reaction from a state with a declared clock waits for the delay like any
@@ -1219,6 +1231,35 @@ both RNG calls, the update). There is no runtime
 recursion or allocation, and scratch memory is 16 bytes. Budgets on table size
 per case, total table size and state width are enforced before any enumeration,
 and an over-budget program is rejected with the clause, its key fields and their ranges.
+
+**A staged, cached build** (`lib/rd_cache.pl`). Most of a compile is work
+whose result depends only on a small part of the model, so it is looked up
+before it is done. The analysis of each source clause (its unfolding and
+its cases) is keyed by a hash of the clause without its number and line
+(the cached cases name both relatively), the helper clauses its body
+reaches through the call graph, and the model's context: the cell type,
+the `cell/1` clauses, the world, the time bases and the options. The
+compression of each unit and the merging of each dispatch group are keyed
+by the units themselves; the per-state clock bounds of each alternative by
+its units and clock classes; a clause's effect on a character's keys by
+the clause, its helpers and the character's states; a gamma quantile table
+by its shape. Every key also holds a hash of the compiler's own sources,
+so a changed compiler never reads an old entry. Layout and code generation
+(the link) always run. The cache lives in memory for as long as the Prolog
+process does, which in the browser is the compiler's instance, from one
+edit to the next; natively it is also a file for each output directory,
+`out/.rdc-cache/HASH` (so a build into `viewer/models` leaves nothing
+there), read entry by entry at the start and written at the end with the
+entries the compile used (so it holds one model's entries and does not grow
+from compile to compile), and the viewer's worker saves the same file in
+IndexedDB, so that a reload recompiles from it. `--no-cache` turns it off. An r/5 clause is the same
+in every direction, so with r/6 it is analyzed once rather than once per
+direction. Editing one rule re-analyzes that rule (in each direction, for
+an r/6 rule) and re-merges the dispatch groups its cases reach. Editing a
+helper re-analyzes the clauses that reach it; editing `cell/1` changes the
+cell type, and with it every key. A result taken from the cache counts the
+inferences its computation counted toward the compile's budget, so whether
+a model compiles within budget does not depend on what the cache holds.
 
 ## Monitoring worst-case and measured cost
 
@@ -2341,6 +2382,66 @@ plain predicates now. The other changes, all keeping the output:
 * the wasm encoder no longer leaves a choice point per instruction. Those
   kept every earlier frame alive: Pipeline compiles within a 384 MB Prolog
   stack, where it needed between 384 and 512 MB.
+
+The second round aimed at the models the games are growing into. Pipeline
+with hit points, buffs, 5-bit object slots and gases has 181,198 states in
+20 bits and 2,157 cases; copies of it with a 2-bit and a 4-bit field added
+to every runner state (a level the rules carry from input to output) have
+697,294 and 2,761,678. User CPU and peak resident memory of a native
+compile (one machine, with other work running alongside; "cached" is a
+second compile, everything from the cache):
+
+| Model | States | Before | After, cold | After, cached |
+|---|---:|---:|---:|---:|
+| Pipeline | 12,389 | 78.6 s, 688 MB | 69.5 s, 472 MB | 10.7 s |
+| Pipeline with hit points | 181,198 | 151.3 s, 886 MB | 83.1 s, 820 MB | 16.9 s |
+| the same, 2-bit field | 697,294 | 160.0 s, 1,094 MB | 84.3 s, 873 MB | 17.6 s |
+| the same, 4-bit field | 2,761,678 | 169.4 s, 2,126 MB | 84.0 s, 866 MB | 17.6 s |
+| circuits | 38,555 | 33.3 s, 236 MB | 34.6 s, 211 MB | 3.3 s |
+| cavern_large | 263,680 | 1.9 s | 1.9 s | 0.8 s |
+| world | 2,613,140 | 3.8 s | 3.5 s | 1.9 s |
+
+The added fields now cost nothing: compile time and memory grow with the
+fields the rules read, not with the state count. Before, two stages grew
+with the states. Legality checks (`inputs_can_be_legal`, bond fix-ups,
+site classes, keyed tables) called the tabled `cell/1` on partly bound
+states, and each such call tabled every legal state it matched (2.1 GB at
+2.8 M states); they now go through `'$rd_legal'/1`, tabled with one answer
+per call variant (whether some legal state matches), over an untabled copy
+of `cell/1`. And the per-state clock bounds (`refine_clocks`, 69 s of the
+hit-point model's 151) summed, for each of up to 65,536 keys of each
+alternative, every unit of every dispatch group and of each direction's
+groups; each unit's contribution is now tabulated over the few key
+components it reads, each group's sums and each direction family's maxima
+over the union of theirs, visiting only positive entries (the floats are
+summed in unit order, so they are the same), and a key costs one lookup
+per family (69 s to about 16 s, 10.1 s to 3.1 s on Pipeline).
+
+In the browser compiler under Node, Pipeline compiles in 80.3 s (87.6 s
+before, peak resident memory 916 MB against 1,273 MB); the same instance
+recompiles it after a one-rule edit in 11.5 s, and a fresh instance given
+the cache the viewer keeps in IndexedDB in 12.8 s. Pipeline with hit
+points compiles in 93.2 s (161.1 s before), and after a one-rule edit in
+17.3 s. It had stopped fitting: the browser's SWI-Prolog has 2 GB of
+WebAssembly memory and a 1 GB stack, and the round's first changes left
+more garbage on the global stack in the clock bounds, and the wasm
+encoder copied each section's bytes twice. Now each group's table is
+folded into its family's maxima and dropped, the stack is collected
+before an alternative's keys are visited, an alternative returns its
+distinct clock classes and each key's index among them rather than a
+class term per key, and the encoder builds sections and functions as open
+lists spliced into the module. Natively the model compiles within a 320 MB
+stack, which the compiler before this round did not (peak resident memory
+under Node is 1,521 MB against 1,332 MB before: the in-memory cache).
+
+With the cache (see "How it compiles"), a rebuild after an edit to one
+rule's rate re-analyzes that rule in each direction and re-merges the
+groups it reaches; the rest of a cached compile is the link, the reading
+of the cache and the game metadata: 10.6 s for Pipeline, 16.8 s for the
+hit-point model (user CPU, native). A cold compile
+of the hit-point model now spends about 22 s analyzing (tabulating each
+clause in each of the Moore world's directions), 26 s compressing and
+merging units, 16 s on clock bounds and 11 s on the game's character keys.
 
 ## Food webs and mean field
 

@@ -24,6 +24,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_dir).
 :- use_module(lib/rd_clock).
 :- use_module(lib/rd_mf).
+:- use_module(lib/rd_cache).
 :- use_module(library(http/json)).
 :- use_module(library(main)).
 
@@ -32,7 +33,7 @@ and a diagnostic naming the clause and the failed obligation.
 main(Argv) :-
     argv_options(Argv, Pos, Opts),
     ( Pos = [Model, Out] -> true
-    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--profile] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs]~n", []),
+    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--profile] [--no-cache] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs]~n", []),
       halt(2) ),
     catch(compile(Model, Out, Opts), rd(Kind, Detail),
           ( format(user_error, "REJECTED: ~w~n  ~W~n", [Kind, Detail, [quoted(true), max_depth(12)]]), halt(1) )).
@@ -41,11 +42,12 @@ compile(Model, Out, Opts) :-
     ( memberchk(trace(true), Opts) -> setenv('RDC_TRACE', 1) ; true ),
     nb_setval(rd_inferences, 0),
     findall(O, ( memberchk(world(Wn), Opts), O = world(Wn) ; memberchk(topology(Tn), Opts), O = world(Tn) ), WOpts),
-    rd_progress(load), load_model(Model, WOpts, M),
+    cache_begin(Out, Opts),
+    rd_stage(start), rd_progress(load), load_model(Model, WOpts, M), rd_stage(load),
     nb_setval(rd_last_model, M),           % for queries (rd_repl), even if compiling fails later
     model_world(M, World), World = world(WName, _, _, _),
-    rd_progress(types), infer_cell_type(M, CT),
-    rd_progress(reactions), model_ir(M, CT, Opts, IR, Log),
+    rd_progress(types), infer_cell_type(M, CT), rd_stage(types),
+    rd_progress(reactions), model_ir(M, CT, Opts, IR, Log), rd_stage(analysis),
     findall(O, ( memberchk(profile(true), Opts), O = profile(true)
                ; memberchk(merge(false), Opts), O = merge(false)
                ; memberchk(max_merge(MM), Opts), O = max_merge(MM)
@@ -65,21 +67,20 @@ compile(Model, Out, Opts) :-
     rd_progress(clocks), compile_clocks(M, CT, [], OwnClocks),
     % site reactions (lib/rd_site.pl) run on the uniformized, direct and
     % clocked kernels, with constant rates
-    site_tables(M, CT, Site),
+    site_tables(M, CT, Site), rd_stage(clocks_sites),
     % Async: site reactions with asynchronous rates; Spike: coefficients on a
     % spike basis, applied to every cell at once at each spike (synchronous)
     (   Site = site(_, _, _, SRows, _, _, Spike, SInds, _, _) -> ( SRows == [] -> Async = false ; Async = true )
     ;   Async = false, Spike = none, SInds = [] ),
-    % rates that read key and idle indicators (pair or site) keep to the
-    % uniformized kernel; rates that depend on time itself, with site
-    % reactions, are not supported yet
-    ( ( Timed == true ; SInds \== [] ) -> Thinned = true ; Thinned = false ),
-    IR = ir(_, _, ICases, _, _),
-    (   member(case(_,_,_,_,_,TRows,_,_), ICases), member(_-TOs, TRows), member(o(x(_, TE),_,_,_), TOs),
-        sub_term(TX, TE), TX == '$t' -> TimeDep = true ; TimeDep = false ),
-    (   Async == false -> true
-    ;   TimeDep == true -> rd_error(site_reactions_with_time, 'site reactions need rates that do not depend on time (for now)')
-    ;   true ),
+    % rates that read key and idle indicators (pair or site), and
+    % time-dependent rates (pair or site: thinned against their bounds over
+    % all t), keep to the uniformized kernel, or to the clocked kernel with
+    % declared clocks (a cell's hazards after its delay are thinned too;
+    % the delay itself may not depend on time, rd_clock); never to the
+    % direct kernel, which keeps exact rates
+    (   Site = site(_, _, _, SRows1, _, _, _, _, _, _), member(row(_, _, SOs1), SRows1), member(_-x(_, _), SOs1)
+    ->  SiteTimed = true ; SiteTimed = false ),
+    ( ( Timed == true ; SiteTimed == true ; SInds \== [] ) -> Thinned = true ; Thinned = false ),
     % (a switching module: the runtime keeps site models to the uniformized
     % and direct kernels)
     % bonds (lib/rd_bond.pl): a partner fix-up lists the sites it writes, and
@@ -90,7 +91,7 @@ compile(Model, Out, Opts) :-
     World = world(_, KDeg, _, _), bond_tables(M, CT, KDeg, BondSpec),
     % neighborhood rules (lib/rd_hood.pl, update_hood/6): tabulated by brute
     % force and run only on the uniformized kernel
-    hood_tables(M, CT, KDeg, Hood),
+    hood_tables(M, CT, KDeg, Hood), rd_stage(bonds_hood),
     (   Hood == none -> HoodOpts = []
     ;   OwnClocks \== none -> rd_error(hood_rules_with_clocks, 'update_hood/6 runs on the uniformized kernel (for now)')
     ;   HoodOpts = [hood(Hood)],
@@ -106,12 +107,12 @@ compile(Model, Out, Opts) :-
     ;   Kernel == auto, Timed == false, OwnClocks == none, \+ uniformized_only(Opts)
     ->  ForceClk = true, KOpts = [kernel(auto)]
     ;   ForceClk = false, KOpts = [] ),
-    compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, [force(ForceClk)], ClockSpec),
+    compile_dirs(M, CT, DirSpec), compile_clocks(M, CT, [force(ForceClk)], ClockSpec), rd_stage(dirs_clocks),
     ( model_dir_rclauses(M, _) -> DirBits = [dir_bits(true)] ; DirBits = [] ),
     append([[dirs(DirSpec), clocks(ClockSpec), world(World), sites(Site), bonds(BondSpec)], HoodOpts, DirBits, COpts0], COpts),
     append(COpts, KOpts, COpts2),
-    ( BondSpec == none -> LiveReport = [] ; rd_progress(bonds), live_report(M, CT, IR, LiveReport) ),
-    rd_progress(tables), ir_wasm(IR, COpts2, Bytes, Meta0),
+    ( BondSpec == none -> LiveReport = [] ; rd_progress(bonds), live_report(M, CT, IR, LiveReport) ), rd_stage(live_report),
+    rd_progress(tables), ir_wasm(IR, COpts2, Bytes, Meta0), rd_stage(ir_wasm_rest),
     make_directory_path(Out),
     directory_file_path(Out, 'model.wasm', WF),
     setup_call_cleanup(open(WF, write, S, [type(binary)]), maplist(put_byte(S), Bytes), close(S)),
@@ -119,10 +120,10 @@ compile(Model, Out, Opts) :-
                  format(string(L), "clause ~w (line ~w): unfolded ~w into ~w branch(es), est. table ~D -> ~D",
                         [I,Line,G,NB,S0,S1]) ), LogS),
     file_base_name(Model, MB),
-    compile_colors(M, CT, Colors), compile_init(M, CT, Init),
-    rd_progress(game), compile_tools(M, CT, Tools), compile_game(M, CT, Game), compile_icons(M, CT, Icons), bond_styles(M, CT, KDeg, BondStyles),
+    compile_colors(M, CT, Colors), compile_init(M, CT, Init), rd_stage(colors_init),
+    rd_progress(game), compile_tools(M, CT, Tools), rd_stage(tools), compile_game(M, CT, Game), rd_stage(game), compile_icons(M, CT, Icons), rd_stage(icons), bond_styles(M, CT, KDeg, BondStyles),
     ( model_directional(M) -> Dirl = true ; Dirl = false ), _ = WName,
-    mf_class_ir(Dirl, ClockSpec, IR, MF0),
+    mf_class_ir(Dirl, ClockSpec, IR, SiteTimed, MF0), rd_stage(mean_field),
     % (the mean-field closures read the pair generator; site reactions are not in them yet)
     (   Site == none -> MF = MF0
     ;   Spike \== none
@@ -143,7 +144,8 @@ compile(Model, Out, Opts) :-
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
-    rd_progress(agents), compile_agents(M, CT, Game1, Agents),
+    rd_stage(json), rd_progress(agents), compile_agents(M, CT, Game1, Agents), rd_stage(agents),
+    cache_end, cache_stats(CHits, CMiss), ( getenv('RDC_STAGES', _) -> format(user_error, "%%rdc-cache ~w hits, ~w misses~n", [CHits, CMiss]) ; true ),
     (   Agents == null -> true
     ;   directory_file_path(Out, 'agent.json', AF),
         setup_call_cleanup(open(AF, write, AS), json_write_dict(AS, Agents, [width(100)]), close(AS)) ),
@@ -175,9 +177,9 @@ print_agents(Agents) :-
                     [P.policy, H, W, C, In.side, P.parameters, MB, P.signature]) )).
 
 % What mean field and the pair approximation give for this model (rd_mf):
-% time-dependent outcomes, clock shapes, dir/3.
-mf_class_ir(Dir, ClockSpec, IR, MF) :-
-    mf_timed(IR, Timed),
+% time-dependent outcomes (pair or site), clock shapes, dir/3.
+mf_class_ir(Dir, ClockSpec, IR, SiteTimed, MF) :-
+    mf_timed(IR, Timed0), ( SiteTimed == true -> Timed = true ; Timed = Timed0 ),
     ( ClockSpec = clocks(_, Classes, _) -> findall(Sh, ( member(cl(Sh, Mn, _), Classes), Mn \== default ), Shapes) ; Shapes = [] ),
     mf_class(Dir, Shapes, Timed, MF).
 

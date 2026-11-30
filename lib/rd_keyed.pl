@@ -43,7 +43,7 @@ keyed_table(Model, CT, Cls, Eval, _{ tag_width: TagW, alts: AltsJ, values: Value
                  findall(O-W, member(k(_, O, W, _, _), Comps), OWs),
                  foldl([O-W, K0, K1]>>(K1 is K0 \/ (((1 << W) - 1) << O)), OWs, TM, Known),
                  between(0, S1, Key), rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
-                 (   holes_decode(CT, A, Known, 0, S, [], _), \+ \+ M:cell(S), call(Eval, S, V0)
+                 (   holes_decode(CT, A, Known, 0, S, [], _), legal_state(M, S), call(Eval, S, V0)
                  ->  ( ground(V0) -> V = V0 ; rd_error(state_value_not_ground, S-V0) )
                  ;   V = null ) ), Values),
     findall([AI, B, CJ], ( member(ca(AI, Comps, B, _), CAs),
@@ -85,7 +85,7 @@ keyed_states(Model, CT, Cls, States) :-
 % the open fields filled in the type's order (not cell/1's, whose answers
 % are tabled and come in an order that differs between Prolog versions),
 % the first legal state
-complete(M, Hs, S) :- maplist([h(Vs, _, FT)]>>field_value_member(FT, Vs, _), Hs), M:cell(S).
+complete(M, Hs, S) :- maplist([h(Vs, _, FT)]>>field_value_member(FT, Vs, _), Hs), legal_state(M, S).
 
 % a field the clause reads: one its pattern gives a value (in part), names
 % twice, or whose variable the rest of the clause uses

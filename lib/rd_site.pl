@@ -17,10 +17,12 @@ copies the rest from the old state, as pair reactions pass fields through.
 A model may tally up to three patterns; a row is then a class and a count
 for each. The patterns are found by running the bodies: one tallied for the
 first time counts 0 until the tabulation is run again with it. Site
-reactions have no effects and constant rates, and states have at most 32
-bits; the uniformized kernel runs them (rd_codegen: an attempt whose draw
-falls past the pair bound is a site attempt), and so do the direct and
-clocked kernels.
+reactions have no effects, and states have at most 32 bits. A rate is
+constant, or reads declared basis functions (site_rate/5): it is then
+stored as x(U, E), its bound and its expression, and thinned when chosen.
+The uniformized kernel runs them (rd_codegen: an attempt whose draw falls
+past the pair bound is a site attempt), and so do the direct (constant
+rates only) and clocked kernels.
 
 With bonds (bond_dir/4) a site reaction's output must be legal under
 cell/1. release(home:P) and carry(home:P, home:Q) make bond fix-ups, run
@@ -62,6 +64,7 @@ site reaction matches); Copies, the copy programs ([cp(From, To, Width)]).
 :- use_module(library(apply)).
 :- use_module(rd_analyze).
 :- use_module(rd_dir).
+:- use_module(rd_texpr, [has_basis/1, basis_linear/1]).
 
 site_tables(Model, CT, Site) :-
     % (an infinite coefficient: arithmetic may yield inf while tabulating)
@@ -105,13 +108,13 @@ site_tables3(Model, CT, SCs, Ranges, Site) :-
                                    member(row(C, Ns, Os), RowsC), append(Ns, [Cn], Ns1) ), Rows0),
         nb_setval(rd_site_corner, []) ),
     findall(row(C, Ns, As), ( member(row(C, Ns, Os), Rows0), findall(X-R, member(X-R-_, Os), As0),
-                              exclude([_-R]>>(R =:= 0), As0, As), As \== [] ), Rows),
+                              exclude([_-R]>>(site_ub(R, U), U =:= 0), As0, As), As \== [] ), Rows),
     findall(row(C, Ns, Bs), ( member(row(C, Ns, Os), Rows0), findall(X-Q, member(X-_-Q, Os), Bs0),
                               exclude([_-Q]>>(Q =:= 0), Bs0, Bs), Bs \== [] ), SRows),
     spike_basis(Model, M, SCs, SRows, Spike0),
     inc_classes(CT, Pats, K, IncAlts, Incs),
     max_or(L, ( member(row(_, _, Os), Rows), length(Os, L) ), 0, Omax),
-    max_or(T, ( member(row(_, _, Os), Rows), foldl([_-X, A0, A1]>>(A1 is A0 + X), Os, 0, T) ), 0, Ms),
+    max_or(T, ( member(row(_, _, Os), Rows), foldl([_-X, A0, A1]>>(site_ub(X, UX), A1 is A0 + UX), Os, 0, T) ), 0, Ms),
     (   Spike0 = period(Per)
     ->  max_or(L2, ( member(row(_, _, Os), SRows), length(Os, L2) ), 0, SOmax), Spike = spike(Per, SRows, SOmax)
     ;   Spike = none ),
@@ -283,7 +286,7 @@ rec_var_twice(V, Recs) :-
 site_fixpoint(Model, M, CT, SCs, Classes, K, Pats0, Pats, Rows) :-
     length(Pats0, NP0),
     findall(row(Ix, Ns, Outs)-New,
-            ( member(cls(Ix, AI, S, Hs), Classes), \+ \+ M:cell(S),
+            ( member(cls(Ix, AI, S, Hs), Classes), legal_state(M, S),
               length(Ns, NP0), maplist({K}/[N]>>between(0, K, N), Ns),
               site_row(Model, M, CT, SCs, AI, S, Hs, Pats0, Ns, Outs, New) ),
             RowsNew),
@@ -316,7 +319,7 @@ site_row(Model, M, CT, SCs, AI, S, Hs, Pats, Ns, Outs, New) :-
                             % (with bonds, cell/1 may rule out some port
                             % values: the output must be legal, not only of
                             % the type)
-                            ( call(Bonds), \+ \+ M:cell(C) -> true
+                            ( call(Bonds), legal_state(M, C) -> true
                             ; call(Bonds) -> rd_error(site_output_illegal, line(L, C))
                             ; true ),
                             out_code(CT, AI, Hs, L, C, Code0, Cp0),
@@ -324,7 +327,7 @@ site_row(Model, M, CT, SCs, AI, S, Hs, Pats, Ns, Outs, New) :-
                   site(L)),
               member(Code-Cp-Same-R0-New1-Pg, As),
               indicators_at(R0, R, Kd),
-              ( lin(R, RA, RC), RA >= 0, RC >= 0 -> true ; rd_error(site_rate_not_a_number, line(L, R0)) ) ),
+              site_rate(R, L, R0, RA, RC) ),
             Raw0),
     nb_getval('$rd_tally_seen', Seen),
     findall(P, ( ( member(_-_-_-Nw, Raw0), member(P, Nw) ) ; member(P, Seen) ), New),
@@ -332,18 +335,64 @@ site_row(Model, M, CT, SCs, AI, S, Hs, Pats, Ns, Outs, New) :-
     % (an outcome is a new state with the bond fix-ups its proof made, Pg, a
     % program index, 0 for none: one unchanged state with no fix-ups is no
     % outcome)
-    findall(X, ( member(X-RA-RC-_, Raw), X = _-_-Pg-Same, ( Same == false ; Pg =\= 0 ), ( RA > 0 ; RC > 0 ) ), Xs0), sort(Xs0, Xs),
-    findall(Cf-SA-SC, ( member(X, Xs), findall(RA, member(X-RA-_-_, Raw), RAs), sum_list(RAs, SA),
+    findall(X, ( member(X-RA-RC-_, Raw), X = _-_-Pg-Same, ( Same == false ; Pg =\= 0 ), ( site_ub(RA, UA), UA > 0 ; RC > 0 ) ), Xs0), sort(Xs0, Xs),
+    findall(Cf-SA-SC, ( member(X, Xs), findall(RA, member(X-RA-_-_, Raw), RAs), site_rate_sum(RAs, SA),
                         findall(RC, member(X-_-RC-_, Raw), RCs), sum_list(RCs, SC),
                         X = Code-Cp-Pg-_, Cc is Code \/ (Pg << 32) \/ (Cp << 48),
                         % (bit 63: an answer reaching it read a key, and firing processes it)
-                        ( member(X-RA1-RC1-key, Raw), ( RA1 > 0 ; RC1 > 0 ) -> Cf is Cc \/ (1 << 63) ; Cf = Cc ) ), Outs).
+                        ( member(X-RA1-RC1-key, Raw), ( site_ub(RA1, U1), U1 > 0 ; RC1 > 0 ) -> Cf is Cc \/ (1 << 63) ; Cf = Cc ) ), Outs).
+
+% A site rate: A + C G, G the spike basis, if any. A is a number, or, when
+% it reads other declared basis functions (time_basis/3: a day and night,
+% say), x(U, E): E over the time, U its bound over all t >= 0 (as a pair
+% reaction's time-dependent rate, rd_analyze rate_value/5); the kernels
+% store U and thin the outcome by E(t)/U when it is chosen. C is a
+% number (the spike coefficient may not depend on time).
+site_rate(R, L, R0, RA, RC) :-
+    ( nb_current(rd_time_bases, Defs) -> true ; Defs = [] ),
+    findall(N, member(N-spike(_), Defs), Spikes),
+    (   \+ ( sub_term(X, R), compound(X), X = '$basis'(N), \+ memberchk(N, Spikes) ), lin(R, RA, RC) -> true
+    ;   has_basis(R)
+    ->  ( basis_linear(R) -> true ; rd_error(basis_not_linear, line(L, R0)) ),
+        spike_subst(R, Spikes, 0, RS0),
+        site_spike_coef(R, Spikes, L, R0, RC),
+        rd_analyze:rate_value(RS0, site-L-R0, R0, none, RA)
+    ;   rd_error(site_rate_not_a_number, line(L, R0)) ),
+    ( site_ub(RA, UA), UA >= 0, RC >= 0 -> true ; rd_error(site_rate_not_a_number, line(L, R0)) ).
+
+% the spike coefficient: the rate with the spike basis 1, less it with the
+% spike basis 0, the other bases 0 (the rate is linear in them)
+site_spike_coef(R, Spikes, L, R0, C) :-
+    (   Spikes == [] -> C = 0
+    ;   spike_subst(R, Spikes, 1, R1), spike_subst(R, Spikes, 0, R2),
+        other_bases_zero(R1, Z1), other_bases_zero(R2, Z2),
+        ( catch(C is Z1 - Z2, _, fail) -> true ; rd_error(site_rate_not_a_number, line(L, R0)) ) ).
+spike_subst(X, Spikes, V, Y) :- compound(X), X = '$basis'(N), memberchk(N, Spikes), !, Y = V.
+spike_subst(X, _, _, X) :- \+ compound(X), !.
+spike_subst(X, Spikes, V, Y) :- X =.. [F|As], maplist([A, B]>>spike_subst(A, Spikes, V, B), As, Bs), Y =.. [F|Bs].
+other_bases_zero(X, 0) :- compound(X), X = '$basis'(_), !.
+other_bases_zero(X, X) :- \+ compound(X), !.
+other_bases_zero(X, Y) :- X =.. [F|As], maplist(other_bases_zero, As, Bs), Y =.. [F|Bs].
+
+% a site rate's bound: itself, or U of x(U, E)
+site_ub(R, R) :- number(R), !.
+site_ub(x(U, _), U).
+
+% distinct answers reaching one outcome add: numbers, or a time-dependent
+% sum x(sum of bounds, sum of expressions)
+site_rate_sum(Rs, S) :-
+    (   maplist(number, Rs) -> sum_list(Rs, S)
+    ;   foldl([R, U0-E0, U1-E1]>>( R = x(U, E) -> U1 is U0 + U, E1 = E0 + E ; U1 is U0 + R, E1 = E0 + R ), Rs, 0.0-0, U-E2),
+        S = x(U, E2) ).
 
 % The spike basis the site reactions use (at most one), and its period.
 spike_basis(Model, M, SCs, SRows, Spike) :-
     findall(N, ( member(sc(_, B, _), SCs), sub_term(X, B), compound(X), X = basis(N, _), atom(N) ), Ns0),
     findall(N, ( member(sc(r(_, _, R), _, _), SCs), sub_term(X, R), compound(X), X = '$basis'(N) ), Ns1),
-    append(Ns0, Ns1, Ns2), sort(Ns2, Ns),
+    append(Ns0, Ns1, Ns2), sort(Ns2, Ns3),
+    % (the spike bases among them: the others make rates time-dependent)
+    model_time_bases(Model, Defs0),
+    ( include([N0]>>memberchk(N0-spike(_), Defs0), Ns3, NsS), NsS \== [] -> Ns = NsS ; Ns = Ns3 ),
     (   SRows == [] -> Spike = none
     ;   Ns = [N] -> model_time_bases(Model, Defs),
         (   memberchk(N-spike(P), Defs), number(P), P > 0 -> Spike = period(P)

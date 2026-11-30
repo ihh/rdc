@@ -193,3 +193,78 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
     console.log(`clocked release: ${n - left} of ${n} monomers decayed by t = 4 with no port dangling at any of 40 checks`);
   }
 }
+
+// 10. time-dependent site rates, thinned against their bound, on the
+// uniformized kernel (models/test/site_daily.pl) and the clocked kernel
+// (site_daily_clocked.pl): a, which declares no clock, is still a with
+// probability exp(-F(t)), F(t) = 0.2 t + (1 / pi) sin(pi t / 5); w, armed
+// after a one-second delay, with exp(-(F(t) - F(1))). A declared clock may
+// not read a basis function (reject_clock_basis.pl).
+{
+  const { spawnSync } = await import('node:child_process'), os = await import('node:os'), path = await import('node:path');
+  const { decode } = await import('../runtime/rd_runtime.mjs');
+  const build = async m => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-sitedaily-'));
+    const r = spawnSync('swipl', ['rdc.pl', '--', m, out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const sim = await load(out); fs.rmSync(out, { recursive: true }); return sim;
+  };
+  const F = t => 0.2 * t + (1 / Math.PI) * Math.sin(Math.PI * t / 5);
+  for (const [m, kind] of [['models/test/site_daily.pl', 'uniformized'], ['models/test/site_daily_clocked.pl', 'clocked']]) {
+    const sim = await build(m), meta = sim.meta, N = 96;
+    assert.equal(meta.kernel.kind, kind, m);
+    const codes = [0n, 1n, 2n, 3n].filter(c => { try { decode(meta.cell_type, c); return true; } catch { return false; } });
+    const code = t => codes.find(c => decode(meta.cell_type, c) === t), hasW = code('w') !== undefined;
+    sim.configure(N, N); sim.seed(7); const g = sim.grid();
+    for (let i = 0; i < N * N; i++) g[i] = hasW && i >= N * N / 2 ? code('w') : code('a');
+    sim.initClocks();
+    const fr = [], n = hasW ? N * N / 2 : N * N;
+    for (const t of [1, 2.5, 5, 7.5]) {
+      sim.runUntil(t);
+      const c = sim.grid(), count = s => [...c].filter(x => x === code(s)).length / n;
+      const fa = count('a'), ea = Math.exp(-F(t));
+      assert.ok(Math.abs(fa - ea) < 0.025, `${m}: at t = ${t} a fraction ${fa.toFixed(4)} still a, exact ${ea.toFixed(4)}`);
+      let line = `${t}: a ${fa.toFixed(3)} (${ea.toFixed(3)})`;
+      if (hasW && t > 1) {
+        const fw = count('w'), ew = Math.exp(-(F(t) - F(1)));
+        assert.ok(Math.abs(fw - ew) < 0.025, `${m}: at t = ${t} a fraction ${fw.toFixed(4)} still w, exact ${ew.toFixed(4)}`);
+        line += `, w ${fw.toFixed(3)} (${ew.toFixed(3)})`;
+      }
+      fr.push(line);
+    }
+    console.log(`daily site rate, ${kind} kernel: still unchanged ${fr.join('; ')}`);
+  }
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/reject_clock_basis.pl', fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-rej-'))], { encoding: 'utf8' });
+  assert.ok(r.status === 1 && /clock_depends_on_time_basis/.test(r.stderr), r.stderr);
+  console.log('a declared clock that reads a basis function is rejected (clock_depends_on_time_basis)');
+}
+
+// 11. per-direction bounds of merged units (models/test/dir_merged.pl): 17
+// kinds dispatch on A's tag alone, and the drain's orthogonal rules merge
+// into a unit keyed on the lowest direction bit only. The clocked kernel
+// must run them in all four orthogonal directions: each neighbor of a drain
+// is wet half of the time under every kernel (it was 0.13 when only
+// direction 0 kept its bound).
+{
+  const { spawnSync } = await import('node:child_process'), os = await import('node:os'), path = await import('node:path');
+  const { decode } = await import('../runtime/rd_runtime.mjs');
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-dirmerged-'));
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/dir_merged.pl', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  const meta = JSON.parse(fs.readFileSync(`${out}/model.json`)), bytes = fs.readFileSync(`${out}/model.wasm`);
+  fs.rmSync(out, { recursive: true });
+  const code = t => { for (let c = 0n; c < 64n; c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } };
+  const line = [];
+  for (const kernel of ['uniformized', 'clocked']) {
+    const sim = await instantiate(bytes, meta), N = 30; sim.configure(N, N); sim.seed(1); sim.setKernel(kernel);
+    const g = sim.grid(); g.fill(code('floor'));
+    const drains = []; for (let y = 3; y < N; y += 6) for (let x = 3; x < N; x += 6) { g[y * N + x] = code('fixed(drain)'); drains.push(y * N + x); }
+    sim.initClocks(); let hits = 0, tot = 0;
+    for (let k = 1; k <= 400; k++) { sim.runUntil(10 + k * 0.5); const c = sim.grid();
+      for (const i of drains) for (const d of [1, -1, N, -N]) { tot++; if (c[i + d] === code('puddle')) hits++; } }
+    const f = hits / tot;
+    assert.ok(Math.abs(f - 0.5) < 0.06, `${kernel}: a drain's neighbors wet ${f.toFixed(3)} of the time, expected 0.5`);
+    line.push(`${kernel} ${f.toFixed(3)}`);
+  }
+  console.log(`merged direction bits: a drain's orthogonal neighbors wet ${line.join(', ')} of the time (0.5)`);
+}

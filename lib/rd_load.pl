@@ -2,6 +2,9 @@
                      model_module/2,        % +Model, -Module
                      rd_progress/1,         % +Stage (progress reports, when switched on)
                      rd_progress/3,         % +Stage, +Done, +Total
+                     rd_stage/1,            % +Label (CPU time per stage, with RDC_STAGES set)
+                     body_call/4,           % +Body, +Polarity, -Pred, -Polarity2 (the predicates a body calls)
+                     legal_state/2,         % +Module, +State: some legal state matches (cell/1, untabled)
                      model_rclauses/2,      % +Model, -RClauses
                      model_cclauses/2,      % +Model, -CellClauses
                      model_hclauses/2,      % +Model, -HelperClauses
@@ -15,6 +18,7 @@
                      load_world/3,          % +NameOrFile, +Options, -World
                      wrap_negation/2,
                      run_bounded/3,         % +Model, :Goal, +What
+                     add_inferences/2,      % +N, +What (a cached result's share of the budget)
                      model_time_bases/2,    % +Model, -[Name-Expr] (Expr over '$t')
                      rd_error/2,            % +Kind, +Detail (throws)
                      with_effects/2,        % :Goal, -Effects (the proof's side effects)
@@ -288,7 +292,19 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     only_from([icon/3], Terms, Defined, IconOnly),
     append([Untabled0, ScriptOnly, IconOnly], Untabled1), sort(Untabled1, Untabled2),
     ( memberchk(untabled(true), Options) -> Untabled = Defined ; Untabled = Untabled2 ),
-    install_module(M, Other, Defined, Untabled),
+    % '$rd_cell'/1: cell/1 untabled, for the compiler's legality checks
+    % (legal_state/2): a tabled call on a partly bound state would table
+    % every legal state it matches, which grows with the state count;
+    % '$rd_legal'/1 tables only whether one does, once per call variant
+    callgraph_recursive(Other, Defined, Rec0),
+    (   \+ memberchk(cell/1, Rec0), \+ memberchk(untabled(true), Options)
+    ->  findall(t('$rd_cell'(CX), CB, CL, CN), member(t(cell(CX), CB, CL, CN), Other), UCs),
+        % '$rd_legal'/1, tabled: one answer per call variant, the state
+        % itself, if some legal state matches it
+        LT = t('$rd_legal'(LX), (copy_term(LX, LY), once('$rd_cell'(LY))), 0, []),
+        append([Other, UCs, [LT]], OtherC), DefinedC = ['$rd_cell'/1, '$rd_legal'/1|Defined], Untabled1x = ['$rd_cell'/1|Untabled]
+    ;   OtherC = Other, DefinedC = Defined, Untabled1x = Untabled ),
+    install_module(M, OtherC, DefinedC, Untabled1x),
     % the predicates that (perhaps through others) read or change the game
     findall(P-Q, ( member(t(H8,B8,_,_), Other), functor(H8, F8, A8), P = F8/A8,
                    body_call(B8, _, Q, _), memberchk(Q, Defined) ), Es8),
@@ -616,7 +632,17 @@ run_bounded(model(_,_,_,Opts,_), Goal, What) :-
     % the whole compilation is also bounded (the spec's I_max)
     statistics(inferences, I1),
     ( nb_current(rd_inferences, U0) -> true ; U0 = 0 ),
-    U is U0 + I1 - I0, nb_setval(rd_inferences, U),
+    U is U0 + I1 - I0, nb_setval(rd_inferences, U), nb_setval(rd_total_inference_limit, Tot),
+    ( U =< Tot -> true ; rd_error(compile_budget_exceeded_total, What-used(U, Tot)) ).
+
+%!  add_inferences(+N, +What)
+%   A result taken from the compile cache (lib/rd_cache.pl) counts the
+%   inferences its computation counted, so whether a compile stays within
+%   its budget does not depend on what the cache holds.
+add_inferences(N, What) :-
+    ( nb_current(rd_inferences, U0) -> true ; U0 = 0 ),
+    U is U0 + N, nb_setval(rd_inferences, U),
+    ( nb_current(rd_total_inference_limit, Tot) -> true ; Tot = 4_000_000_000 ),
     ( U =< Tot -> true ; rd_error(compile_budget_exceeded_total, What-used(U, Tot)) ).
 
 option_default(Opt, Opts, Default) :-
@@ -821,6 +847,20 @@ rd_progress(Stage) :-
     (   nb_current(rd_progress, true)
     ->  format(user_error, "%%rdc-progress ~w 0 0~n", [Stage]), flush_output(user_error), nb_setval(rd_progress_step, -1)
     ;   true ).
+% legal_state(+M, +S): some state cell/1 allows matches S (through
+% '$rd_legal'/1 when there is one; it binds nothing)
+legal_state(M, S) :-
+    (   current_predicate(M:'$rd_legal'/1) -> \+ \+ M:'$rd_legal'(S)
+    ;   \+ \+ M:cell(S) ).
+
+% rd_stage(Label): with the environment variable RDC_STAGES set, the CPU
+% seconds since the previous mark and the global stack in use, on stderr
+rd_stage(Label) :-
+    (   getenv('RDC_STAGES', _)
+    ->  statistics(cputime, T), ( nb_current(rd_stage_t, T0) -> true ; T0 = 0 ), nb_setval(rd_stage_t, T),
+        statistics(globalused, G), D is T - T0, GM is G / 1048576,
+        format(user_error, "%%rdc-stage ~w ~3f s (global ~1f MB)~n", [Label, D, GM])
+    ;   true ).
 rd_progress(Stage, Done, Total) :-
     (   nb_current(rd_progress, true), Total > 0
     ->  Step is Done * 20 // Total,
@@ -974,7 +1014,7 @@ carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
             VX is PX - TX, VY is PY - TY,                       % from To
             M:offset(D1, d(VX, VY)),                            % (fails: stretched)
             M:bond_dir(P1, S1, D1, End),
-            \+ \+ M:cell(S1),                                   % the port can hold it (fails: stretched)
+            legal_state(M, S1),                                   % the port can hold it (fails: stretched)
             BX is -OX, BY is -OY, M:offset(Back, d(BX, BY)),    % the partner's end points back
             WX is -VX, WY is -VY, M:offset(New, d(WX, WY)),     % and will point at To
             ( End == out -> PEnd = in ; PEnd = out ),
