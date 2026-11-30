@@ -173,7 +173,7 @@ site_classes(CT, Ranges, ClassAlts, NCl, Classes) :-
 % known part is not a legal code)
 holes_decode(ct(_, TagW, Alts), A, Known, Off, T, H0, H) :-
     I is (A >> Off) /\ ((1 << TagW) - 1), nth0(I, Alts, Alt),
-    copy_term(Alt, alt(T, Fs, _)),
+    alt_holes_copy(Alt, T, Fs),
     foldl(holes_field(A, Known, Off, TagW), Fs, H0, H).
 holes_field(A, Known, Off, TagW, fld(Hs, FOff, FT), H0, H) :-
     Abs is Off + TagW + FOff, field_type_width(FT, Wd), FM is ((1 << Wd) - 1) << Abs,
@@ -195,7 +195,7 @@ holes_encode(ct(_, TagW, Alts), T, Off, Bits, H0, H) :-
 holes_enc_field(Off, TagW, fld(Hs, FOff, FT), B0-H0, B-H) :-
     Abs is Off + TagW + FOff,
     (   FT = sub(CT2), Hs = [X], nonvar(X) -> holes_encode(CT2, X, Abs, B1, H0, H), B is B0 \/ B1
-    ;   ground(Hs), FT = joint(_, Tuples) -> once(nth0(V, Tuples, Hs)), B is B0 \/ (V << Abs), H = H0
+    ;   ground(Hs), FT = joint(_, Tuples) -> joint_index(Tuples, Hs, V), B is B0 \/ (V << Abs), H = H0
     ;   ground(Hs), FT = sub(CT2), Hs = [X] -> encode(CT2, X, V), B is B0 \/ (V << Abs), H = H0
     ;   B = B0, H = [h(Hs, Abs, FT)|H0] ).
 

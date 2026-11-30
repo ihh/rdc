@@ -1101,6 +1101,23 @@ input field the match reaches is classified:
   field of identical type. It costs a shift, a mask and an or, however large its domain.
 * *drop*: never used again.
 
+A joint field (correlated holes that `cell/1` admits only in some
+combinations, coded as an index into its list of tuples) is copied the
+same way when its holes appear only in the outputs, all together as the
+same list on a field of the same tuples; any other use makes it a key
+(an output that splits its holes demotes it, and the case is
+re-tabulated). A key on a joint field that a rule reads only in part (a
+pick-axe in the dominant hand of a (buff, dominant, off-hand) triple) is
+compressed by the classes below, the outcome stored relative to the
+input's code where the output keeps the triple, so the rule's table has a
+row per class rather than per tuple (`models/test/hands.pl`: 2,556 tuples,
+2 classes for digging). Two bundled models copy joint fields this way
+where they had keyed on them: Pipeline's snake segments (an in-port and an
+out-port that differ) and `models/test/replicate.pl`. Their tables shrink
+(2,058,736 to 1,952,416 bytes, 107,964 to 87,740) and their outcomes are
+the same (`tests/test_derived.mjs` against the previous build: 3,125,000
+and 4,205,000 sampled pairs and directions).
+
 The case table is then filled by running the body in the tabled model for every
 combination of key-field values: the product of key-field ranges, never
 `|cells|²`. A copy candidate that turns out to land somewhere its bits cannot be
@@ -1228,6 +1245,9 @@ The compiler finds K in the rule as it is written, with no declaration:
 * A group that reads one field and binds no leaf (`slot(Sh)`, a type test)
   is dropped if it succeeds for every value of the field, and otherwise
   stays in the body (the field is then a key as before).
+* A joint field counts as one field: a group may read any of its holes,
+  and is evaluated for each of its tuples (a lookup on the triple
+  `hand_attack(Buff, Dominant, Off, X)` is one term of the sum).
 
 *Why this is exact.* Each group is run at compile time for every value of
 its field and must give exactly one distinct tuple of integer values (a
@@ -1296,6 +1316,8 @@ field and the direction, such as `facing_penalty(Dir, F, P)` in a rule with
 direction's clause). A sum that is also written to a state (`H2 is H - N`
 in an output) keeps its fields as keys; that is the right place for the
 quantities a rule stores, and derived keys for the ones it only weighs.
+A lookup may read several holes of one joint field (a buff and two hands
+held as one field of legal triples): it is a lookup on that field.
 `--summary` names a derived key `sum(F1,...)` after its fields.
 
 *Measurements* (one core, `--no-cache`; browser: the browser build of the
@@ -1318,14 +1340,27 @@ the model (not committed), each on the last:
 | a shield (now carried, 16 objects) counts in either slot | over the inference budget (bite keyed on 388,416 tuples) | 135 s, 742 MB; bite 4,032 entries | 146 s, 0.81 GB |
 | the bite also reads the victim's facing (-1, -2), turns it to face the snake (0.8) and makes it berserk if unbuffed (0.8) | table over budget (1,553,664) | 159 s, 913 MB; bite 16,128 entries | 173 s, 1.36 GB |
 | a runner attacks the runner it faces (attack against defense, facing, the same follow-ups) | table over budget (10,061,824) | 161 s, 927 MB; attack 2,816 entries | 176 s, 1.51 GB |
+| the same attack driven by the `use` key (`pressed/3`) | game layer out of an 8 GB stack after 886 s | 146 s, 938 MB; game layer 9.4 s | 162 s, 1.31 GB |
 
-The last row's attack runs at a fixed rate; written with the `use` key
-(`pressed/3`), it fails later, in the game layer: the analysis of which
-clauses a character's keys act in runs the clause for each of the
-runner's 768 key classes with the victim unbound, enumerating every
-victim state, and runs out of an 8 GB stack. The bite of the second row
+The last row's attack had failed in the game layer, which worked out the
+character's keys by running the clause on each of the runner's 768 key
+classes with the victim unbound, so that the body enumerated every
+victim it could make; it now follows the clause's own classes and sums
+(see "Games", character keys), and the runner's `use` key is found in
+the attack in each direction in about 1.2 s. The bite of the second row
 agrees with the reference on 16,000 sampled (head, runner, direction)
 triples. Two shields count twice (each slot is a lookup).
+
+`models/test/hands.pl` (`tests/test_hands.mjs`) has the runner Pipeline's
+queue describes next ("Hands, classes, pushable crafting"): a buff and two
+hands as one joint field of 2,556 legal triples (12 bits, its true
+radix), a class, a level, an impulse and hit points. The attack between
+runners, driven by the `use` key, sums lookups on both runners' triple,
+class and level and is keyed on the sum and the victim's hit points (60
+entries a direction; on raw keys it would be 5,017,448,448), drinking the
+potion in front keys on the triple (2,556 values, 23 to 54 classes), and
+digging with a pick-axe reads the dominant hand (2 classes). It compiles
+in 37 s (713 MB; analysis 22 s, game layer 10 s) natively and in 38 s (0.55 GB) in the browser.
 
 **The storage/work curve.** Tabulating every ordered state pair is one end
 (O(S²) rows); straight-line tests with no tables is the other. Between them,
@@ -1380,7 +1415,8 @@ the `cell/1` clauses, the world, the time bases and the options. The
 compression of each unit and the merging of each dispatch group are keyed
 by the units themselves; the per-state clock bounds of each alternative by
 its units and clock classes; a clause's effect on a character's keys by
-the clause, its helpers and the character's states; a gamma quantile table
+the clause, its helpers, whether derived keys are on and the character's
+states; a gamma quantile table
 by its shape. Every key also holds a hash of the compiler's own sources,
 so a changed compiler never reads an old entry. Layout and code generation
 (the link) always run. The cache lives in memory for as long as the Prolog
@@ -2294,7 +2330,34 @@ backward (it swaps the cursor toward the facing direction or away), left,
 right or reverse (it turns the state a quarter counterclockwise, clockwise, or
 about). Left and right keys form a keypad, with forward above, backward
 below and reverse between when the character has them
-(`models/test/tank.pl`). The pad that moves the character sits in the
+(`models/test/tank.pl`).
+
+The compiler finds these by running each reaction clause that can read a
+key on the character's states, one state per class of the fields the
+reactions and icons read (or, past 4,096 classes, the fields their
+patterns test). A pair clause is run by the classes it distinguishes
+itself rather than once per state with the partner unbound, which made
+the body enumerate every partner it could build (for an attack on a
+runner whose defense sums lookups on several fields, every combination of
+them). For each way its patterns match (the source an alternative of the
+character's kind, the partner any), the source's fields split into raw
+keys (those the body or the rate reads, or that occur twice) and the
+rest, which only outputs use; a body that sums one-field lookups is
+rewritten as for derived keys, each sum one variable K and the lookups
+gone from the body. The character's states are grouped by their raw keys'
+values and their share of each sum, and the body runs once per group: the
+raw keys bound, each partner field the body reads bound to each of its
+values (a whole state of more than 4,096 values is left to the body),
+each K set to the group's share plus each reachable sum of the partner's
+other summed fields, the rest of the partner unbound. A state's new state
+is the outcome's, its output-only fields filled in from the state. A
+clause with no sums leaves the partner unbound, as before; every bundled
+model's keys are the same. Guards on a partner's field now see it bound:
+an attack whose rate needs `H2 > 1` was left out before (the comparison
+failed with `H2` unbound) and is found now. A group whose run fails runs
+its states one at a time as before. Site reactions run on each state.
+
+The pad that moves the character sits in the
 bottom left corner; other pads and every other key (a round button with
 its name) sit in the bottom right. The viewer never looks at a key's name
 except to label its button. `runtime/rd_game.mjs` runs the tick loop

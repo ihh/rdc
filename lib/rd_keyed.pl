@@ -53,6 +53,11 @@ keyed_table(Model, CT, Cls, Eval, _{ tag_width: TagW, alts: AltsJ, values: Value
 % The classes: ca(AI, Comps, Base, Size) for each alternative some clause
 % can match
 keyed_classes(CT, Cls, CAs) :-
+    keyed_classes(CT, Cls, CAs, N),
+    ( N =< 1 << 20 -> true ; rd_error(state_table_over_budget, N) ).
+% (and their number, unchecked: a character's keys count them to choose
+% which fields to class by)
+keyed_classes(CT, Cls, CAs, N) :-
     CT = ct(_, TagW, Alts), length(Alts, NA), NA1 is NA - 1,
     TM is (1 << TagW) - 1, NotTM is \TM,
     findall(AI-R, ( member(kc(P0, Rd0), Cls), copy_term(P0-Rd0, P-Rd),
@@ -71,8 +76,7 @@ keyed_classes(CT, Cls, CAs) :-
               foldl([k(_,_,_,Rx,_), P0, P1]>>(P1 is P0 * Rx), Comps, 1, Size),
               B1 is B0 + Size ),
           Ranges, 0-[], N-CAs0),
-    reverse(CAs0, CAs),
-    ( N =< 1 << 20 -> true ; rd_error(state_table_over_budget, N) ).
+    reverse(CAs0, CAs).
 
 % One legal state of each class; with Kind (F/A), of the alternatives
 % whose skeleton has functor F/A only (a character's states: the classes

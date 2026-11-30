@@ -252,8 +252,8 @@ split_keys(Recs, Raw, Der) :- partition([R]>>(R = derived(_, _, _, _)), Recs, De
 keys_size(Recs, S) :-
     split_keys(Recs, Raw, Der),
     maplist(key_comp, Raw, KCs), kcs_size(KCs, 1, S0),
-    derived_prepare(Der, Raw, Preps), derived_kds(Preps, KDs),
-    foldl([kd(_, B, _), P0, P1]>>(P1 is P0 * B), KDs, S0, S).
+    derived_boxes(Der, Raw, Bs),
+    foldl([B, P0, P1]>>( B == none -> P1 = P0 ; P1 is P0 * B ), Bs, S0, S).
 
 %% True if the (combined) clause has at least one non-empty case.
 clauses_overlap(Model, Opts, CT, RC) :-
@@ -308,9 +308,10 @@ classify_recs([R|Rs], AllIn, BodyVars, OutVars, Keys, Pass) :-
     ;   R = joint(Hs, _, _, _, _),
         term_variables(Hs, HVs),
         (   ( \+ is_set_of_vars(Hs)
-            ; member(X, HVs), ( member_eq(X, BodyVars) ; member_eq(X, OutVars)
-                              ; occurrences(X, AllIn, O), O > 1 ) )
+            ; member(X, HVs), ( member_eq(X, BodyVars) ; occurrences(X, AllIn, O), O > 1 ) )
         ->  Keys = [R|K1], Pass = P1
+        ;   member(X, HVs), member_eq(X, OutVars)
+        ->  Keys = K1, Pass = [R|P1]
         ;   Keys = K1, Pass = P1 )
     ),
     classify_recs(Rs, AllIn, BodyVars, OutVars, K1, P1).
@@ -361,7 +362,7 @@ tabulate(Model, Opts, CT, KeyRecs0, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), 
     ;   maplist(rec_name(Names), KeyRecs, KN),
         maplist(kc_radix, KCs, Radices),
         rd_error(case_table_over_budget, clause(I, Line, Desc, key(KN, Radices), size(TableSize, MaxT))) ),
-    maplist([whole(V,_,_,_),V]>>true, PassRecs, PVs),
+    maplist(pass_value, PassRecs, PVs),
     model_module(Model, M), cell_check_for(Model),
     raw_memo(t(PA,PB,PC,PD,PR-TVs,Body), KeyRecs, PVs, TabKey, Old),
     nb_setval(rd_raw_reused, 0), statistics(inferences, J0),
@@ -405,6 +406,12 @@ raw_memo(T, KeyRecs, PVs, TabKey, Old) :-
     ->  maplist(rec_vars, KeyRecs, KVs), variant_sha1(T-KVs-PVs, TabKey),
         ( get_assoc(TabKey, A, Pairs) -> ord_list_to_assoc(Pairs, Old) ; Old = none )
     ;   TabKey = none, Old = none ).
+
+% a pass-through field's value in the outcomes: its variable, or a joint
+% field's list of holes (copied whole when an output has the same list on
+% a field of the same type)
+pass_value(whole(V, _, _, _), V).
+pass_value(joint(Hs, _, _, _, _), Hs).
 
 rec_values([], []).
 rec_values([R|Rs], [V|Vs]) :- rec_value(R, V), rec_values(Rs, Vs).
@@ -505,10 +512,14 @@ process_outcome(CT, PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs00),
         CS2 = [CopsS|CS], Dm2 = Dm
     ;   ( ground(PC-PD) -> rd_error(illegal_output_state, clause(I, Line, Desc, inputs(PA, PB), outputs(PC, PD)))
         ; ( \+ ground(PC-PD), term_variables(PC-PD, OVs),
-            \+ (member(V, OVs), \+ member_eq(V, PVs)) ) -> true
+            term_variables(PVs, PVVs), \+ (member(V, OVs), \+ member_eq(V, PVVs)) ) -> true
         ; rd_error(unbound_output, clause(I, Line, Desc, inputs(PA, PB), outputs(PC, PD))) ),
         term_variables(PC-PD, OVs2),
-        findall(K, (nth0(K, PVs, V), member_eq(V, OVs2)), Ks),
+        % (a joint field first: an output that splits its holes is the
+        % likelier cause, and the other fields then stay copies)
+        findall(K, ( nth0(K, PVs, PV), term_variables(PV, PVs1), member(V, PVs1), member_eq(V, OVs2) ), Ks0), sort(Ks0, Ks1),
+        include([K]>>( nth0(K, PVs, PV), is_list(PV) ), Ks1, KJs),
+        ( KJs \== [] -> Ks = KJs ; Ks = Ks1 ),
         Cb = 0, Db = 0, CS2 = CS, append(Ks, Dm, Dm2) ).
 
 % a carried bond whose direction is a pass-through field: the field's place
@@ -562,7 +573,7 @@ encode_out(CT, T, PVs, Off, Dst, 0, [mp(K, Dst, Off, CT, map(From, To, M))]) :-
 encode_out(ct(_, TagW, Alts), T, PVs, Off, Dst, Bits, Copies) :-
     functor(T, TN, TA),
     alt_with_functor(Alts, TN, TA, 0, I, Alt),
-    copy_term(Alt, alt(S, Fs, _)),
+    alt_holes_copy(Alt, S, Fs),
     subsumes_term(S, T), S = T,
     foldl(encode_field(PVs, Off, TagW, Dst), Fs, 0-[], B0-Copies),
     !,
@@ -572,8 +583,10 @@ encode_field(PVs, Off, TagW, Dst, fld(Hs, FOff, FT), B0-C0, B-C) :-
     Abs is Off + TagW + FOff,
     (   FT = sub(CT2), Hs = [H]
     ->  encode_out(CT2, H, PVs, Abs, Dst, B1, C1), B is B0 \/ B1, append(C0, C1, C)
-    ;   FT = joint(_, Ts), ground(Hs), nth0(J, Ts, Hs)
-    ->  B is B0 \/ (J << Abs), C = C0 ).
+    ;   FT = joint(_, Ts), ground(Hs), joint_index(Ts, Hs, J)
+    ->  B is B0 \/ (J << Abs), C = C0
+    ;   FT = joint(_, _), nth0(K, PVs, PV), PV == Hs
+    ->  B = B0, append(C0, [cp(K, Dst, Abs, FT)], C) ).
 
 % All outcomes must copy the same pass-through fields to the same places, and
 % each copy must preserve type (identical value set, identical encoding).
@@ -585,10 +598,14 @@ consistent_copies([First|Rest], PassRecs, Copies, Bad) :-
     findall(K, ( member(OtherKey, Keys),
                  OtherKey \== FirstKey,
                  ( member(C, FirstKey) ; member(C, OtherKey) ), arg(1, C, K) ), Bad1),
-    findall(K, ( member(cp(K,_,_,DstCT), First), nth0(K, PassRecs, whole(_,_,_,SrcCT)),
+    findall(K, ( member(cp(K,_,_,DstCT), First), nth0(K, PassRecs, R), pass_type(R, SrcCT),
                  \+ SrcCT =@= DstCT ), Bad2),
     append(Bad1, Bad2, Bad0), sort(Bad0, Bad),
     findall(Cp, ( member(C0, First), located_copy(C0, PassRecs, Cp) ), Copies).
+% a pass-through field's type, as an output field's (a joint field's type
+% is its width and tuples)
+pass_type(whole(_, _, _, CT), CT).
+pass_type(joint(_, _, _, W, Ts), joint(W, Ts)).
 copy_keys([], []).
 copy_keys([Cs|Css], [Ks|Kss]) :- copy_key_list(Cs, Ks), copy_keys(Css, Kss).
 copy_key_list([], []).
@@ -596,7 +613,9 @@ copy_key_list([C|Cs], [K|Ks]) :- copy_key(C, K), copy_key_list(Cs, Ks).
 copy_key(cp(K, D, O, _), cp(K, D, O)).
 copy_key(mp(K, D, O, _, Map), mp(K, D, O, Map)).
 located_copy(cp(K, Dst, DOff, _), PassRecs, cp(Src, SOff, W, Dst, DOff)) :-
-    nth0(K, PassRecs, whole(_, Src, SOff, SCT)), ct_width(SCT, W).
+    nth0(K, PassRecs, R),
+    (   R = whole(_, Src, SOff, SCT) -> ct_width(SCT, W)
+    ;   R = joint(_, Src, SOff, W, _) ).
 % a computed copy: the source field's code through a table of 16 four-bit
 % entries packed in an i64 (15: the outcome cannot happen)
 located_copy(mp(K, Dst, DOff, DCT, Map), PassRecs, mp(Src, SOff, W, Dst, DOff, DW, Packed)) :-

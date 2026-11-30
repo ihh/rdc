@@ -1,6 +1,7 @@
 :- module(rd_derived, [ derived_rewrite/11,  % +Model, +Recs, +Names, +Body, +PR, +PC, +PD, +TVs, -Body2, -PR2, -DRecs
                         derived_reset/0,    % forget the memo (a new compile)
                         derived_prepare/3,  % +DRecs, +RawKeyRecs, -Preps
+                        derived_boxes/3,    % +DRecs, +RawKeyRecs, -[Box | none]
                         derived_enum/4,     % +Preps, +KDs, +Key0, -Key (binds each derived rec's variable)
                         derived_kds/2,      % +Preps, -KeyComps (kd(Terms, Box, _) per derived rec with outer terms)
                         derived_rec_vars/2, % +DRec, -[Var]
@@ -89,8 +90,8 @@ max_field_width(12).
 % each direction's cases. The result is kept by a hash of the inputs, with
 % the inputs as they are after it (inlining binds variables of the body),
 % so that a hit unifies the inputs with them and links the outputs.)
-:- dynamic derived_memo/2.
-derived_reset :- retractall(derived_memo(_, _)).
+:- dynamic derived_memo/2, eval_memo/2.
+derived_reset :- retractall(derived_memo(_, _)), retractall(eval_memo(_, _)).
 
 derived_rewrite(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2, PR2, DRecs) :-
     model_module(Model, Mod),
@@ -107,6 +108,8 @@ derived_rewrite1(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2, PR2, DRecs) :
     model_module(Model, Mod), nb_setval(rd_derived_module, Mod),
     single_clauses(Model, Mod, HCs),
     field_vars(Recs, Whole, AllF),
+    joint_fields(Recs, Joints),
+    Fl = fl(Whole, Joints),
     conj_goals(Body, Gs00),
     max_inline_depth(MD),
     inline_goals(Gs00, Mod, HCs, AllF, MD, Gs0),
@@ -115,7 +118,7 @@ derived_rewrite1(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2, PR2, DRecs) :
     Head = h(PC, PD, PR, TVs),
     initial_defs(Gs, AllF, Head, C0),
     C0 \== [],
-    fix_defs(Gs, Whole, AllF, Head, C0, C),
+    fix_defs(Gs, Fl, AllF, Head, C0, C),
     C \== [],
     def_vars(C, CVars),
     % the groups the definitions' leaves lie in, and the filters
@@ -123,10 +126,10 @@ derived_rewrite1(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2, PR2, DRecs) :
     components(NonC, AllF, CVars, Comps),
     leaf_vars(C, CVars, Whole, Leaves),
     include(comp_has_any(Leaves), Comps, LeafComps),
-    include(filter_comp(Whole, AllF, CVars, Head), Comps, Filters0),
+    include(filter_comp(Fl, AllF, CVars, Head), Comps, Filters0),
     exclude(comp_has_any(Leaves), Filters0, Filters1),
-    maplist(eval_comp(Mod, Whole, Leaves), LeafComps, LeafEvals),
-    partition(always_true(Mod, Whole), Filters1, Filters, _),
+    maplist(eval_comp(Mod, Fl, Leaves), LeafComps, LeafEvals),
+    partition(always_true(Mod, Fl), Filters1, Filters, _),
     append(LeafComps, Filters, Extracted),
     findall(I, ( member(comp(Ix, _), Extracted), member(I, Ix) ), XIs0), sort(XIs0, XIs),
     exclude(index_in(XIs), NonC, ResidualI), pairs_values(ResidualI, Residual),
@@ -150,6 +153,14 @@ field_vars([R|Rs], Whole, AllF) :-
     (   R = whole(V, _, _, _) -> term_variables(V, Vs), ( var(V) -> Whole = [V-R|W1] ; Whole = W1 )
     ;   R = joint(Hs, _, _, _, _), term_variables(Hs, Vs), Whole = W1 ),
     field_vars(Rs, W1, A1), append(Vs, A1, AllF).
+
+% joint fields whose holes are distinct variables (Holes-Rec): a group may
+% read any of a joint field's holes, the field being its tuple of values
+joint_fields([], []).
+joint_fields([R|Rs], Js) :-
+    (   R = joint(Hs, _, _, _, _), maplist(var, Hs), term_variables(Hs, Vs), same_length(Vs, Hs)
+    ->  Js = [Hs-R|Js1] ; Js = Js1 ),
+    joint_fields(Rs, Js1).
 
 conj_goals(G, [G]) :- var(G), !.
 conj_goals((A, B), Gs) :- !, conj_goals(A, G1), conj_goals(B, G2), append(G1, G2, Gs).
@@ -228,30 +239,31 @@ initial_defs([I-G|T], Gs, AllF, h(PC, PD, PR, TVs), C) :-
 def_vars([], []).
 def_vars([d(_, X, _)|T], [X|Xs]) :- def_vars(T, Xs).
 
-fix_defs(Gs, Whole, AllF, Head, C0, C) :-
+fix_defs(Gs, Fl, AllF, Head, C0, C) :-
     def_vars(C0, CVars),
     nonc_goals(Gs, C0, NonC),
     components(NonC, AllF, CVars, Comps),
-    include(def_ok(Gs, C0, CVars, Whole, AllF, Head, Comps), C0, C1),
+    include(def_ok(Gs, C0, CVars, Fl, AllF, Head, Comps), C0, C1),
     length(C0, N0), length(C1, N1),
-    ( N1 =:= N0 -> C = C0 ; fix_defs(Gs, Whole, AllF, Head, C1, C) ).
+    ( N1 =:= N0 -> C = C0 ; fix_defs(Gs, Fl, AllF, Head, C1, C) ).
 
 nonc_goals(Gs, C, NonC) :- exclude(is_def(C), Gs, NonC).
 is_def(C, I-_) :- memberchk(d(I, _, _), C).
 
-def_ok(Gs, C, CVars, Whole, AllF, h(PC, PD, _, TVs), Comps, d(I, X, E)) :-
+def_ok(Gs, C, CVars, Fl, AllF, h(PC, PD, _, TVs), Comps, d(I, X, E)) :-
     \+ occurs(X, PC-PD-TVs),
     forall(( member(J-G, Gs), J \== I, occurs(X, G) ),
            ( J > I, ( memberchk(d(J, _, _), C) -> true ; arith_only(X, G) ) )),
     term_variables(E, Vs),
-    forall(member(V, Vs), leaf_ok(V, I, C, CVars, Whole, AllF, PC-PD-TVs, Comps)).
+    forall(member(V, Vs), leaf_ok(V, I, C, CVars, Fl, AllF, PC-PD-TVs, Comps)).
 
-leaf_ok(V, I, C, CVars, Whole, AllF, Out, Comps) :-
+leaf_ok(V, I, C, CVars, Fl, AllF, Out, Comps) :-
+    Fl = fl(Whole, _),
     (   memq(V, CVars) -> member(d(J, X, _), C), X == V, !, J < I
     ;   member(W-_, Whole), W == V -> true
     ;   memq(V, AllF) -> fail
     ;   member(comp(Ix, Gs), Comps), member(G, Gs), occurs(V, G), !,
-        Ix \== [], syn_group(comp(Ix, Gs), Whole, AllF, CVars, Out) ).
+        Ix \== [], syn_group(comp(Ix, Gs), Fl, AllF, CVars, Out) ).
 
 % every occurrence of X in G is inside an arithmetic expression
 arith_only(X, G) :- var(G), !, G \== X.
@@ -291,18 +303,20 @@ shares(V, c(_, V2)) :- member(X, V), memq(X, V2), !.
 comp_has_any(Vs, comp(_, Gs)) :- member(V, Vs), member(G, Gs), occurs(V, G), !.
 
 % a group that may be extracted: pure goals, at most one field (a whole
-% one), no defined variable, nothing shared with the outputs or the rate
-syn_group(comp(_, Gs), Whole, AllF, CVars, Out) :-
+% one, or holes of one joint field), no defined variable, nothing shared
+% with the outputs or the rate
+syn_group(comp(_, Gs), fl(Whole, Joints), AllF, CVars, Out) :-
     maplist(pure_goal, Gs),
     term_variables(Gs, Vs),
     \+ ( member(V, Vs), memq(V, CVars) ),
     \+ ( member(V, Vs), \+ memq(V, AllF), occurs(V, Out) ),
     include(in_vars(AllF), Vs, Fs),
     (   Fs == [] -> true
-    ;   Fs = [F], member(W-_, Whole), W == F -> true ).
+    ;   Fs = [F], member(W-_, Whole), W == F -> true
+    ;   member(Hs-_, Joints), forall(member(F, Fs), memq(F, Hs)) -> true ).
 
-filter_comp(Whole, AllF, CVars, h(PC, PD, PR, TVs), comp(Ix, Gs)) :-
-    syn_group(comp(Ix, Gs), Whole, AllF, CVars, PC-PD-PR-TVs),
+filter_comp(Fl, AllF, CVars, h(PC, PD, PR, TVs), comp(Ix, Gs)) :-
+    syn_group(comp(Ix, Gs), Fl, AllF, CVars, PC-PD-PR-TVs),
     term_variables(Gs, Vs), member(V, Vs), memq(V, AllF), !.
 
 pure_goal(G) :- var(G), !, fail.
@@ -334,26 +348,48 @@ dedup_vars([V|Vs], Out) :- ( memq(V, Vs) -> Out = Out1 ; Out = [V|Out1] ), dedup
 
 % the group's field (or none) and its leaves' values for each value of the
 % field: ev(comp, Field, Leaves, Table), Table [Code-Tuple] (or [none-Tuple])
-eval_comp(Mod, Whole, Leaves, comp(Ix, Gs), ev(comp(Ix, Gs), F, Ls, Tab)) :-
+eval_comp(Mod, Fl, Leaves, comp(Ix, Gs), ev(comp(Ix, Gs), F, Ls, Tab)) :-
     include(occurs_in_goals(Gs), Leaves, Ls),
-    group_field(Gs, Whole, F),
+    group_field(Gs, Fl, F),
     list_to_conj(Gs, Conj),
     (   F == none
     ->  group_tuples(Mod, Conj, Ls, Ts), Ts = [T], Tab = [none-T]
-    ;   F = FV-whole(_, _, _, FCT), field_codes(FCT, CVs),
-        findall(Code-T, ( member(Code-Val, CVs), copy_term(FV-Conj-Ls, Val-Conj1-Ls1),
-                          group_tuples(Mod, Conj1, Ls1, Ts), ( Ts = [T] -> true ; T = bad ) ), Tab),
+    ;   F = FV-FR, rec_type(FR, FT),
+        % (the same group recurs as the clause is analyzed again, its
+        % unfolding candidates and directions: its table is kept by a hash
+        % of the group, its field's type and the module)
+        variant_sha1(Mod-FV-Conj-Ls-FT, Key),
+        (   eval_memo(Key, Tab0) -> true
+        ;   rec_codes(FR, CVs),
+            findall(Code-T, ( member(Code-Val, CVs), copy_term(FV-Conj-Ls, Val-Conj1-Ls1),
+                              group_tuples(Mod, Conj1, Ls1, Ts), ( Ts = [T] -> true ; T = bad ) ), Tab0),
+            assertz(eval_memo(Key, Tab0)) ),
+        Tab = Tab0,
         \+ memberchk(_-bad, Tab) ),
     forall(member(_-T, Tab), maplist(integer, T)).
 
 occurs_in_goals(Gs, V) :- member(G, Gs), occurs(V, G), !.
 
-group_field(Gs, Whole, F) :-
-    (   member(FV-R, Whole), member(G, Gs), occurs(FV, G) -> F = FV-R ; F = none ).
+% the group's field: FV-Rec, FV the field's variable or a joint field's
+% list of holes
+group_field(Gs, fl(Whole, Joints), F) :-
+    (   member(FV-R, Whole), member(G, Gs), occurs(FV, G) -> F = FV-R
+    ;   member(Hs-R, Joints), member(H, Hs), member(G, Gs), occurs(H, G) -> F = Hs-R
+    ;   F = none ).
 
 field_codes(FCT, CVs) :-
     ct_width(FCT, W), max_field_width(MW), W =< MW,
     findall(Code-Val, type_member(FCT, Val, Code), CVs0), sort(CVs0, CVs).
+% a field's codes with their values (a joint field's: its tuples)
+rec_codes(whole(_, _, _, FCT), CVs) :- field_codes(FCT, CVs).
+rec_codes(joint(_, _, _, W, Ts), CVs) :-
+    max_field_width(MW), W =< MW,
+    findall(Code-T, nth0(Code, Ts, T), CVs).
+rec_type(whole(_, _, _, FCT), FCT).
+rec_type(joint(_, _, _, W, Ts), joint(W, Ts)).
+% a field's identity: its variable, or a joint field's list of holes
+rec_key(whole(V, _, _, _), V).
+rec_key(joint(Hs, _, _, _, _), Hs).
 
 % the distinct tuples of leaf values (a set: answers that differ only in
 % other variables are one)
@@ -363,9 +399,9 @@ group_tuples(Mod, Conj, Ls, Ts) :-
     sort(Ts0, Ts).
 
 % a filter: succeeds for every value of its field
-always_true(Mod, Whole, comp(_, Gs)) :-
-    group_field(Gs, Whole, FV-whole(_, _, _, FCT)),
-    field_codes(FCT, CVs),
+always_true(Mod, Fl, comp(_, Gs)) :-
+    group_field(Gs, Fl, FV-FR),
+    rec_codes(FR, CVs),
     list_to_conj(Gs, Conj),
     forall(member(_-Val, CVs),
            ( copy_term(FV-Conj, Val-Conj1),
@@ -454,10 +490,16 @@ leaf_index(RefVars, L-Co, I-(L-Co)) :- nth0(I, RefVars, V), V == L, !.
 form_rec(Whole, Evals, Names, _Mod, f(_, K, LCs), derived(K, Terms, Const, Name)) :-
     foldl(leaf_contrib(Whole, Evals), LCs, c(0, []), c(Const, FCs)),
     maplist([Rec-CodeVals, term(Rec, CodeVals)]>>true, FCs, Terms),
-    findall(N, ( member(term(whole(V, Src, Off, _), _), Terms),
-                 ( member(N0=V0, Names), V0 == V -> N = N0 ; format(atom(N), '~w@~w', [Src, Off]) ) ), Ns),
+    findall(N, ( member(term(R, _), Terms), rec_name(Names, R, N) ), Ns),
     atomic_list_concat(Ns, ',', NsA),
     format(atom(Name), 'sum(~w)', [NsA]).
+
+% a field's name in the clause (a joint field's holes' names, joined by /)
+rec_name(Names, whole(V, Src, Off, _), N) :- !,
+    ( member(N0=V0, Names), V0 == V -> N = N0 ; format(atom(N), '~w@~w', [Src, Off]) ).
+rec_name(Names, joint(Hs, Src, Off, _, _), N) :-
+    (   maplist([H, N1]>>( member(N1=V1, Names), V1 == H ), Hs, Ns) -> atomic_list_concat(Ns, '/', N)
+    ;   format(atom(N), '~w@~w', [Src, Off]) ).
 
 % a leaf's contribution: Coef times a whole field's value, or times the
 % value its group gives for each value of the group's field (a constant
@@ -465,17 +507,25 @@ form_rec(Whole, Evals, Names, _Mod, f(_, K, LCs), derived(K, Terms, Const, Name)
 leaf_contrib(Whole, Evals, L-Co, c(K0, Fs0), c(K, Fs)) :-
     (   member(W-Rec, Whole), W == L
     ->  Rec = whole(_, _, _, FCT), field_codes(FCT, CVs),
-        maplist([Code-Val, Code-X]>>( integer(Val), X is Co * Val ), CVs, CXs),
+        scaled_values(CVs, Co, CXs),
         add_field(Rec, CXs, Fs0, Fs), K = K0
     ;   member(ev(_, F, Ls, Tab), Evals), nth0(J, Ls, L1), L1 == L, !,
         (   F == none -> Tab = [none-T], nth0(J, T, Val), K is K0 + Co * Val, Fs = Fs0
-        ;   F = _-Rec, maplist([Code-T, Code-X]>>( nth0(J, T, Val), X is Co * Val ), Tab, CXs),
+        ;   F = _-Rec, scaled_leaf(Tab, J, Co, CXs),
             add_field(Rec, CXs, Fs0, Fs), K = K0 ) ).
+% (plain loops: a lambda is copied at every call, and a joint field has
+% thousands of codes)
+scaled_values([], _, []).
+scaled_values([Code-Val|T], Co, [Code-X|T2]) :- integer(Val), X is Co * Val, scaled_values(T, Co, T2).
+scaled_leaf([], _, _, []).
+scaled_leaf([Code-T|Ts], J, Co, [Code-X|T2]) :- nth0(J, T, Val), X is Co * Val, scaled_leaf(Ts, J, Co, T2).
+sum_codes([], [], []).
+sum_codes([C-X|T1], [C-Y|T2], [C-Z|T3]) :- Z is X + Y, sum_codes(T1, T2, T3).
 
 add_field(Rec, CXs, Fs0, Fs) :-
-    Rec = whole(V, _, _, _),
-    (   select(R0-CXs0, Fs0, Rest), R0 = whole(V0, _, _, _), V0 == V
-    ->  maplist([C-X, C-Y, C-Z]>>(Z is X + Y), CXs0, CXs, CXs1), append(Rest, [R0-CXs1], Fs)
+    rec_key(Rec, V),
+    (   select(R0-CXs0, Fs0, Rest), rec_key(R0, V0), V0 == V
+    ->  sum_codes(CXs0, CXs, CXs1), append(Rest, [R0-CXs1], Fs)
     ;   append(Fs0, [Rec-CXs], Fs) ).
 
 derived_rec_vars(derived(K, _, _, _), [K]).
@@ -502,18 +552,31 @@ prep(RawRecs, derived(K, Terms, Const, _), dp(K, Const, Inner, Outer)) :-
         foldl(outer_table(Lo), Out, Tables, first, _),
         Outer = o(Sums, Lo, kd(Tables, Box, _)) ).
 
-inner_term(RawRecs, term(whole(V, _, _, _), _)) :- member(whole(V2, _, _, _), RawRecs), V2 == V, !.
-inner_assoc(term(whole(V, _, _, FCT), CXs), i(V, A)) :-
-    findall(Val-X, ( member(Code-X, CXs), decode(FCT, Code, Val) ), Ps), list_to_assoc(Ps, A).
+% the boxes alone (a table's size, as candidates are weighed): the width
+% of each derived record's interval of outer sums, none for one without
+derived_boxes(DRecs, RawRecs, Boxes) :- maplist(box(RawRecs), DRecs, Boxes).
+box(RawRecs, derived(_, Terms, _, _), Box) :-
+    exclude(inner_term(RawRecs), Terms, Out),
+    (   Out == [] -> Box = none
+    ;   maplist(term_values, Out, VSets), foldl(sumset, VSets, [0], Sums),
+        Sums = [Lo|_], last(Sums, Hi), Box is Hi - Lo + 1 ).
+
+inner_term(RawRecs, term(R, _)) :- rec_key(R, V), member(R2, RawRecs), R2 \= derived(_, _, _, _), rec_key(R2, V2), V2 == V, !.
+inner_assoc(term(R, CXs), i(V, A)) :-
+    rec_key(R, V), rec_codes(R, CVs), list_to_assoc(CVs, CA),
+    findall(Val-X, ( member(Code-X, CXs), get_assoc(Code, CA, Val) ), Ps), list_to_assoc(Ps, A).
 term_values(term(_, CXs), Vs) :- findall(X, member(_-X, CXs), Vs0), sort(Vs0, Vs).
 sumset(Vs, S0, S) :- findall(X, ( member(A, S0), member(B, Vs), X is A + B ), S1), sort(S1, S).
 
-outer_table(Lo, term(whole(_, Src, Off, FCT), CXs), t(Src, Off, W, Vals), First, rest) :-
-    ct_width(FCT, W), N is 1 << W, N1 is N - 1,
+outer_table(Lo, term(R, CXs), t(Src, Off, W, Vals), First, rest) :-
+    rec_place(R, Src, Off, W), N is 1 << W, N1 is N - 1,
     findall(X, member(_-X, CXs), Xs), min_list(Xs, Min),
     ( First == first -> Sh = Lo ; Sh = 0 ),
     list_to_assoc(CXs, A),
     findall(Y, ( between(0, N1, C), ( get_assoc(C, A, X) -> true ; X = Min ), Y is X - Sh ), Vals).
+
+rec_place(whole(_, Src, Off, FCT), Src, Off, W) :- ct_width(FCT, W).
+rec_place(joint(_, Src, Off, W, _), Src, Off, W).
 
 derived_kds(Preps, KDs) :- findall(KD, member(dp(_, _, _, o(_, _, KD)), Preps), KDs).
 
