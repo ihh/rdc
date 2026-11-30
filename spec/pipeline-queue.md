@@ -249,7 +249,9 @@ is a weapon. Keys:
 The buff field and the hands are one field of legal triples (buff,
 dominant, non-dominant), not three bit fields. Berserker and poisoned are
 debuffs that live in the non-dominant hand: becoming berserk or poisoned
-loses what that hand held. They stay exclusive with the other buffs, so
+loses what that hand held. When the debuff comes from a particle that is
+used up in the same reaction (a particle of poison gas), the object is put
+in the cell the particle leaves; otherwise it is destroyed. They stay exclusive with the other buffs, so
 a triple holds at most one buff or debuff. The derived keys read the
 triple as one field, so attack and defense remain sums of one-field
 lookups.
@@ -276,12 +278,13 @@ Everything else lies in the level as a pushable cell state.
 - coil of rope; rope end (carried rope);
 - empty bucket; full bucket;
 - bomb;
-- class weapons: dagger (thief or magic user, a blade), bow (fighter),
-  poisoned quiver (ranger);
+- class weapons: dagger (thief or magic user, a blade), bow (fighter:
+  comes with arrows and is used up in the end, as a quiver is), poisoned
+  quiver (ranger);
 - class objects: sword (fighter, dominant only, a blade), lock-pick set
   (thief), wand (magic user), quiver (ranger);
-- healing potion; unidentified potion (picking up a potion turns it into
-  this);
+- healing potion (stays identified when picked up); unidentified potion
+  (picking up any other potion turns it into this);
 - keys: copper, brass and iron, each a skeleton key for its own kind of
   door.
 
@@ -289,20 +292,38 @@ Debuffs in the non-dominant hand: berserker, poisoned.
 
 ### Classes
 
-Runners carry a class (fighter, ranger, thief, magic user). An object of
-another class is not picked up: to that runner it is a pushable.
+Runners carry a class (fighter, ranger, thief, magic user) and a level, 1
+to 4. An object of another class is not picked up: to that runner it is a
+pushable. A ranger who picks up a bow gets a quiver; a ranger fires
+arrows from a quiver alone, with no bow.
+
+A runner can drink any potion lying in front of it, with that potion's
+own effect, without picking it up. This is how strength, fire
+resistance, invisibility and speed are had.
 
 ### Pushables and crafting
 
 Most things in the level are pushable cell states: scrolls and potions of
-every kind, herbs, magnets, crates. A crafting reaction is a pair
+every kind, herbs, treasure, crates. A crafting reaction is a pair
 reaction in which A reacts with B only while A carries an impulse onto
 B's cell (pushing a potion onto a potion mixes them). A magic user makes
 the first potions by using a full bucket on herbs cut from plants.
 
-A magnet sends invisible directed particles out in the four directions;
-they pass through some walls and give ferromagnetic pushables an impulse
-toward the magnet. Characters can rotate magnets.
+Magnets are shelved for now. (A magnet would send invisible directed
+particles out in the four directions, passing through some walls and
+giving ferromagnetic pushables an impulse toward the magnet.)
+
+### Treasure and guilds
+
+Treasure is pushable: coins (low value) and gemstones (high value).
+Leveling up takes bringing treasure to your guild. Proposed local form: a
+guild is a fixture per class, `guild(Class, Credit)`; treasure pushed into
+it (a crafting reaction: treasure with an impulse onto the guild) is used
+up and adds its value to the credit (coins 1, gemstones 4); a runner of
+that class walking into its guild with credit enough for its next level
+goes up a level and the cost comes off the credit (cost and credit cap to
+be tuned). The runner need not be next to the guild when the treasure
+arrives, since the credit waits in the guild.
 
 Keys stay inventory objects because pushables cannot go through pipes;
 other key and door pairs may be pushable where a puzzle never needs a key
@@ -310,11 +331,14 @@ pushed through a pipe.
 
 ### Doors that lock again
 
-An open door is a pipe segment, one kind per key (copper, brass, iron):
-the key opens a locked door into its door pipe, and a door pipe can be
-locked again. Cheaper alternatives (a door displaced by whoever passes
-and snapping back, by bonds or a snap-back direction) need more careful
-level design; start with door pipes.
+Doors are not pipes (pipes strip buffs and keep debuffed runners out).
+A door has a kind (copper, brass, iron) and is locked or unlocked. Its
+key, a skeleton key kept when used, unlocks and locks it again. A runner
+walking into an unlocked door changes places with it, and the door,
+displaced, remembers the direction it came from: `door(Kind, back(D))`.
+As soon as that cell is free the door snaps back into it. Snakes smash
+through unlocked doors (the door is destroyed) and bounce off locked
+ones. Nothing is pushed through a door.
 
 ### Combat between characters (queued, not built)
 
