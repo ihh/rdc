@@ -1900,7 +1900,7 @@ resistance: 1 and no burning; a berserker takes one less); plasma next to
 the runner costs 2 at 6 a second per bond and kills outright at 1 a
 second; poison gas and venom poison. Potions are used with u: strength,
 fire resistance, berserker, health (every hit point), an antidote (cures
-poison) and an unknown potion (one of seven effects, each with chance
+poison; left out again when rope came, see below) and an unknown potion (one of seven effects, each with chance
 1/7, invisibility, poison and sedation among them); an apple restores a
 hit point. Meat, a potion of invisibility and a secret poison were built
 too (18 objects in 5-bit slots) and then left out, which takes the slots
@@ -1938,6 +1938,41 @@ cut segment is gone, the partner behind it does the death throes (its out
 port points at floor) and the one ahead becomes a tail (an in port
 pointing at floor is nulled), so the snake splits as a flare splits it.
 
+Rope is a top-level kind of its own, `rope(Kind, In, Out, Tension)`, a polymer
+on all 8 directions (the pair `r`), and a pushed object in motion became a
+fixture, `fixed(imp(K, D))`, so the top-level kinds stay 16 (bond ports
+must be fields of a top-level alternative, so rope could not be a
+fixture). A coil of rope is an object (it takes the antidote's place). The runner gains a fifth field, its
+tie: none, or the tension (loose or taut) of one more unit of rope held in
+the runner itself. u with a coil in the first slot steps the runner back a
+cell and leaves a unit whose in port points at what it faced: a crate or a
+stone block holds it, anything else lets go. The last unit's out port
+points at the runner, which has no port; a tied runner's step lays a unit
+in the cell it leaves (in port null), which the previous last unit, still
+pointing at that cell, links to at 300 a second. Only a loose runner
+steps: the unit laid takes its loose tension and the runner becomes taut,
+one unit of extension, so a taut runner cannot make taut rope. A taut
+runner with a coil in its first slot pays it out at once (the coil is used
+up and it is loose again: one more loose unit). Tensions swap along the
+rope and with the runner at 30 a second. A taut unit takes up its
+extension by hauling a taut runner back into its cell (12 a second), by
+pulling the crate or block tied at its in port into its cell (12 divided
+by the mass), or by fraying at a free end (6 a second); each removes one
+unit and one unit of extension, so the loose units, the runner's own
+counted, stay as many as they were. Loose units inside the rope wriggle
+(carrying their bonds), taut ones move only to straighten, and units at an
+end keep still (an end's partner, a runner or an object, does not point
+back, and a carry would drop it). A taut unit bent through a right angle
+around a wall, rock, castle wall or wooden wall at the inside of the bend
+snaps; a tied runner that walks into a pulley (a heavy pushable object
+that cannot be tied) changes places with it and threads the rope through
+it, a sheave, which never snaps, hauls or wriggles. Fire next to a unit
+burns it through at once (and the fire runs along the rope), a pick-axe in
+hand and an arrow cut it, and a snake's head breaks through loose rope and
+bunches (stalls) at taut rope or a sheave. Ports let go (become null) of
+floor, a snake's segment, fixtures, untied runners and units that do not
+point back; listing every kind of cell instead made some 500 cases.
+
 With gases Pipeline has 12,798 states, 2,095 cases and 1,055,088 table
 bytes (363 s); with hit points and buffs 272,174 states in 23 bits, 2,199
 cases and 3,015,320 table bytes (578 s), then 249,070 in 22 bits (2,138
@@ -1949,17 +1984,23 @@ and, so that the browser's compiler can write it, with three objects
 fewer (4-bit slots, 20-bit codes) and objects ahead of a snake dealt with
 in place, 181,198 states, 2,157 cases and 2,068,168 table bytes (802 s;
 the times were taken with two or three compiles at once on a shared
-machine). The browser's compiler builds it in a fresh instance but, in
-`tests/test_web_compiler.mjs --all`, still runs out of memory on it in
-its batch
+machine; with the compiler round merged, 156 s). With rope, 312,762
+states in 22 bits (the tie triples the runner on foot), 2,528 cases and
+1,997,136 table bytes, compiled in 146 s. The antidote made way for the
+coil, which keeps slots at 4 bits: with 16 objects in 5-bit slots (351,847
+states) the browser's compiler built Pipeline but then ran out of memory
+on a later model in the same instance of `tests/test_web_compiler.mjs
+--all`
 (spec/pipeline-snake.md, "Lights, gases, hit points
 and snake senses (built)", which lists what the build changed from the
-request; spec/pipeline-next.md, "Compiler notes", the compiler limits met
-on the way).
+request; spec/pipeline-next.md, "Rope (built)" and "Compiler notes", the
+compiler limits met on the way).
 `tests/test_pipeline.mjs` checks each mechanism (the impulse and failure
 odds over hundreds of trials, bunching against its counts, the snake's
-bonds after every tick, the chain splitting where it burns) and plays the
-level through to the last gem.
+bonds after every tick, the chain splitting where it burns; for rope, the
+loose units conserved while a runner drags a crate, haul against pull
+odds, snapping at corners and not through a pulley, threading, fraying,
+burning, cutting and snakes) and plays the level through to the last gem.
 
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On

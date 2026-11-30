@@ -1612,14 +1612,11 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d),(\w+)\)$/);
   S.place(5, 9, 'me([none,none],8,burning,0,none)'); S.put(6, 9, 'puddle');
   S.hold('ArrowRight', () => S.me.site === S.at(6, 9), 30);
   assert.match(S.term(S.me.site), /^me\(\[none,none\],\d,none,0,none\)$/, 'a puddle puts out burning');
-  // poison gas poisons; an antidote cures poison and nothing else
-  S.place(5, 9, 'me([antidote,antidote],8,strength,0,none)'); S.put(6, 9, 'gas(poison(dense))');
+  // poison gas poisons (the antidote, which cured it, is left out for now:
+  // see "rope" in spec/pipeline-next.md)
+  S.place(5, 9, 'me([apple,apple],8,strength,0,none)'); S.put(6, 9, 'gas(poison(dense))');
   for (let k = 0; k < 120 && !S.term(S.me.site).includes(',poisoned,'); k++) { S.put(6, 9, 'gas(poison(dense))'); S.game.tick(); }
-  assert.match(S.term(S.me.site), /^me\(\[antidote,antidote\],\d,poisoned,0,none\)$/, 'poison gas poisons, replacing strength');
-  S.put(6, 9, 'floor'); S.tap('u');
-  assert.match(S.term(S.me.site), /^me\(\[none,antidote\],\d,none,0,none\)$/, 'an antidote cures it (its slot left empty)');
-  S.place(5, 9, 'me([antidote,none],8,strength,0,none)'); S.tap('u');
-  assert.equal(S.term(S.me.site), 'me([none,none],8,strength,0,none)', 'and does nothing else');
+  assert.match(S.term(S.me.site), /^me\(\[apple,apple\],\d,poisoned,0,none\)$/, 'poison gas poisons, replacing strength');
   // the other potions and food
   for (const [inv, H, B, wantH, wantB] of [['health', 3, 'poisoned', 8, 'poisoned'], ['fireres', 8, 'burning', 8, 'fireres'],
                                             ['berserk', 8, 'none', 8, 'berserk'],
@@ -1640,7 +1637,7 @@ const meOf = t => { const m = t.match(/^me\((\[.*\]),(\d),(\w+),(\d),(\w+)\)$/);
   }
   for (const e of ['strength', 'fireres', 'berserk', 'invis', 'health', 'poisoned', 'sedated'])
     assert.ok(Math.abs((seen[e] || 0) / n - 1 / 7) < 4 * Math.sqrt((1 / 7) * (6 / 7) / n), `an unknown potion was ${e} ${seen[e]} times of ${n}`);
-  console.log(`pipeline: burning walkers lose ${(lost / trials).toFixed(2)} hit points in 2 s; puddles put out burning; poison gas poisons, antidotes cure; potions and food work; unknown potions ${JSON.stringify(seen)}`);
+  console.log(`pipeline: burning walkers lose ${(lost / trials).toFixed(2)} hit points in 2 s; puddles put out burning; poison gas poisons; potions and food work; unknown potions ${JSON.stringify(seen)}`);
 }
 {
   // strength wears off at a push with chance 0.1, 0.2, 0.4 by mass

@@ -37,10 +37,10 @@
 % slot it just rotates the inventory, which brings the next object to the
 % first slot, ready to throw or use.
 %
-% The objects are keys (one per color), potions (strength, health, an
-% antidote, fire resistance, berserker and an unknown potion), apples,
-% wrenches, pick-axes, full and empty buckets, matches, bows and quivers,
-% and coils of rope, object/1 below: 16 kinds in 5-bit slots. Potions and food are used with u (see "hit points"). A
+% The objects are keys (one per color), potions (strength, health, fire
+% resistance, berserker and an unknown potion), apples, wrenches,
+% pick-axes, full and empty buckets, matches, bows and quivers, and coils
+% of rope, object/1 below: 15 kinds in 4-bit slots. Potions and food are used with u (see "hit points"). A
 % wrench turns a straight pipe segment in front from
 % horizontal to vertical or back. A pick-axe breaks the wall (or wooden
 % wall) in front into floor; the outer rock does not break. A full bucket
@@ -290,15 +290,18 @@ object(bow).
 object(quiver).
 object(coil).                               % a coil of rope (see "rope")
 % potions: strength (pushes heavy objects), health (every hit point back),
-% an antidote (cures poison), fire resistance, berserker and an unknown
-% potion (its effect, invisibility, poison and sedation among them, is
-% drawn when it is drunk). With the coil that makes 16 objects, so a slot
-% takes 5 bits. With 18 objects (meat, a potion of invisibility and a
+% fire resistance, berserker and an unknown potion (its effect,
+% invisibility, poison and sedation among them, is drawn when it is
+% drunk). With the coil that makes 15 objects, so a slot takes 4 bits.
+% The antidote (it cured poison) made way for the coil: with 16 objects in
+% 5-bit slots the browser's compiler, compiling Pipeline among other models
+% in one instance, ran out of memory on a later model (spec/pipeline-next.md,
+% "Rope (built)"). With 18 objects (meat, a potion of invisibility and a
 % secret poison as well) the compiled tables once grew past what the
-% browser's compiler could write (spec/pipeline-next.md, "Compiler
-% notes"). Meat, invisibility and the secret poison have their
-% effects defined below (drink/6, swallowed/3) for when they come back.
-potion(strength). potion(health). potion(antidote). potion(fireres).
+% browser's compiler could write ("Compiler notes"). Meat, invisibility,
+% the secret poison and the antidote have their effects defined below
+% (drink/6, swallowed/3) for when they come back.
+potion(strength). potion(health). potion(fireres).
 potion(berserk). potion(unknown).
 food(apple, 1). food(meat, 2).              % the hit points a food restores
 
@@ -669,7 +672,7 @@ doused(rope, floor).
 % the beat's fate; standing still, the same chances come at pace/1 beats a
 % second through tick reactions, so a burning runner loses about a hit
 % point a second whether it walks or waits. Walking into a puddle puts out
-% burning; an antidote cures poison.
+% burning; an antidote (left out for now) would cure poison.
 %
 % Damage, by hazard:
 %   - spikes and walking into a fire kill outright (with fire resistance a
@@ -686,7 +689,7 @@ doused(rope, floor).
 %
 % Potions and food are used with u: strength, fire resistance and
 % berserker give that buff; health restores every hit point; an antidote
-% cures poison (and does nothing else); an unknown potion is any of seven
+% (left out for now) would cure poison and do nothing else; an unknown potion is any of seven
 % effects, each with chance 1/7 (strength, fire resistance, berserker,
 % invisibility, health, poisoned and sedated). An apple restores a hit
 % point (meat would restore two). Strength lets the runner push any pushable object
