@@ -1,5 +1,7 @@
 :- module(rd_unfold, [ unfold_reactions/5,  % +Model, +Opts, +CT, -RClauses, -Log
-                       model_ir/5           % +Model, +CT, +Opts, -IR, -Log
+                       model_ir/5,          % +Model, +CT, +Opts, -IR, -Log
+                       model_context/4,     % +Model, +CT, +Opts, -Hash (what an analysis reads besides its clause)
+                       reach_hash/3         % +Model, +Body, -Hash (the helper clauses a body reaches)
                      ]).
 
 /** <module> Cost-driven unfolding of helper predicates into reaction clauses.

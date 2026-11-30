@@ -75,6 +75,8 @@ second.
 :- use_module(rd_pattern).
 :- use_module(rd_tools).
 :- use_module(rd_keyed).
+:- use_module(rd_unfold, [model_context/4, reach_hash/3]).
+:- use_module(rd_cache, [cached/3]).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 
@@ -259,13 +261,12 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
                           ; nth1(J, Sites, sc(H, B, _)), Dir = any, Id is -1000 - J ), Cls0),
     % (only a clause that can call key/2 can have a rate that reads a key)
     key_readers(HCs, KPs), include({KPs}/[_-_-(H-B)]>>may_read_key(KPs, H-B), Cls0, Cls),
+    model_context(Model, CT, [], Ctx), variant_sha1(Kind, KH),
     % what each key does: f(State, Dir, Swaps, NewState, Clause), NewState
     % the state the source becomes
     findall(KN-f(T, Dir, Moves, New, Id),
-                    ( member(Dir-Id-(H-B), Cls), clause_runs(Model, M, H-B, Kind, Runs),
-                      member(T-HA-REs, Runs),
-                      member(Rt1-Es1-New, REs), sub_term(K, Rt1), compound(K), K = '$key'(KN), key_raises(Rt1, KN),
-                      ( HA =:= 5, memberchk(swap, Es1) -> Moves = true ; Moves = false ) ), KFs0),
+                    ( member(Dir-Id-(H-B), Cls), cached_key_effects(Model, Ctx, KH, M, H-B, Kind, KEs),
+                      member(KN-T-Moves-New, KEs) ), KFs0),
     sort(KFs0, KFs), pairs_keys(KFs, KNs0), sort(KNs0, KNs),
     facing(Model, M, HCs, Kind, KNs, KFs, Facing),
     findall(_{ name: KS, step: Step, relative: Rel, moves: Mv, rules: Ids },
@@ -279,6 +280,23 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
               ; Mv = true, findall(Id, member(KN-f(_, _, true, _, Id), KFs), Ids0) ),
               sort(Ids0, Ids) ),
             Keys).
+
+% (a clause's runs on a kind's states depend on them, the helper clauses
+% its body reaches and the model's context: they are looked up in the
+% compile cache, lib/rd_cache.pl)
+cached_key_effects(Model, Ctx, KH, M, H-B, Kind, KEs) :-
+    reach_hash(Model, B, RH),
+    cached(game_keys(Ctx, RH, H-B, KH), key_effects(Model, M, H-B, Kind, KEs), KEs).
+
+% the keys a clause's rates read and can raise, on each state of the kind it
+% runs on: Key-State-Moves-NewState (Moves: the outcome swaps the cursor)
+key_effects(Model, M, H-B, Kind, KEs) :-
+    clause_runs(Model, M, H-B, Kind, Runs),
+    findall(KN-T-Moves-New,
+            ( member(T-HA-REs, Runs),
+              member(Rt1-Es1-New, REs), sub_term(K, Rt1), compound(K), K = '$key'(KN), key_raises(Rt1, KN),
+              ( HA =:= 5, memberchk(swap, Es1) -> Moves = true ; Moves = false ) ), KEs0),
+    sort(KEs0, KEs).
 
 % clause_runs(+Model, +M, +H-B, +Kind, -Runs): T-HA-REs for each state T
 % of Kind that the clause's source matches, HA the head's arity and REs

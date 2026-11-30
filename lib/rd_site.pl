@@ -17,10 +17,12 @@ copies the rest from the old state, as pair reactions pass fields through.
 A model may tally up to three patterns; a row is then a class and a count
 for each. The patterns are found by running the bodies: one tallied for the
 first time counts 0 until the tabulation is run again with it. Site
-reactions have no effects and constant rates, and states have at most 32
-bits; the uniformized kernel runs them (rd_codegen: an attempt whose draw
-falls past the pair bound is a site attempt), and so do the direct and
-clocked kernels.
+reactions have no effects, and states have at most 32 bits. A rate is
+constant, or reads declared basis functions (site_rate/5): it is then
+stored as x(U, E), its bound and its expression, and thinned when chosen.
+The uniformized kernel runs them (rd_codegen: an attempt whose draw falls
+past the pair bound is a site attempt), and so do the direct (constant
+rates only) and clocked kernels.
 
 With bonds (bond_dir/4) a site reaction's output must be legal under
 cell/1. release(home:P) and carry(home:P, home:Q) make bond fix-ups, run

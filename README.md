@@ -249,9 +249,21 @@ give those counts; Ising's stable fixed point matches the binomial balance,
 and a rate linear in the count gives the pair rule's mean field
 (`tests/test_meanfield.py`). The pair approximation does not include them.
 `tests/test_tally.mjs` runs the Gillespie comparisons under both kernels.
-For now site reactions have no effects but bond fix-ups, constant rates,
-no direction weights, and states of at most 32 bits, and the sum kernel
-does not run them. The clocked kernel does: a cell attempts at its bonds'
+For now site reactions have no effects but bond fix-ups, no direction
+weights, and states of at most 32 bits, and the sum kernel does not run
+them. A site rate may follow the time through declared basis functions
+(`time_basis/3`, other than a spike basis, below): it is stored as its
+bound over all t and thinned when chosen, so a day and night cycle on
+growth (`a => b @ R :- basis(day, G), R = 0.4 * G`) runs exactly, on the
+uniformized kernel, or on the clocked kernel when the model declares clocks
+(`models/test/site_daily.pl`, `models/test/site_daily_clocked.pl`;
+`tests/test_clock.mjs` checks both against the closed form). Such models,
+and those with time-dependent pair rates alongside site reactions, are
+thinned (no harmonic, piecewise-linear or basis mode) and never use the
+direct kernel. A declared clock's shape and mean may not read a basis
+function (`clock_depends_on_time_basis`): a gamma delay scaled by the time
+of day is exact only for clocks much faster than the day, so time enters
+through the rates of the reactions an armed cell runs. The clocked kernel does: a cell attempts at its bonds'
 total bound plus M_s, a share M_s / (that total + M_s) of the attempts
 being site attempts (walked as in the uniformized kernel), and a site
 reaction from a state with a declared clock waits for the delay like any

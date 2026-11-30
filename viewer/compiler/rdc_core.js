@@ -96,7 +96,18 @@
       return out;
     }
     const play = { load: playLoad, seed: playSeed, run: playRun, paint: playPaint, spawns: playSpawns, counts: { begin: 0, happen: 0 } };
-    return { compile, query, play };
+    // The compile cache (lib/rd_cache.pl) lives in this instance's memory
+    // from one compile to the next. To keep it across instances (the viewer
+    // saves it in IndexedDB), useCacheFile(bytes) restores a saved cache, or
+    // starts one (bytes null), before the first compile, and cacheFile()
+    // gives the cache as the last compile left it.
+    const CACHE = OUT + '/.rdc-cache';
+    function useCacheFile(bytes) {
+      if (bytes) write(CACHE, bytes);
+      swipl.prolog.query('nb_setval(rd_cache_file, true)').once();
+    }
+    function cacheFile() { return FS.analyzePath(CACHE).exists ? FS.readFile(CACHE) : null; }
+    return { compile, query, play, useCacheFile, cacheFile };
   }
   const api = { create };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

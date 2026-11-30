@@ -55,6 +55,7 @@ where GTable samples a unit-mean gamma as g(q), q ~ Exp(1) (see below).
 :- use_module(rd_analyze).
 :- use_module(rd_dir).
 :- use_module(rd_texpr, [has_basis/1]).
+:- use_module(rd_cache, [cached/3]).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(assoc)).
@@ -85,7 +86,8 @@ compile_clocks(Model, CT, Opts, Spec) :-
                     maplist({Classes,AI}/[Sh-Mn, Id]>>nth0(Id, Classes, cl(Sh, Mn, AI)), Vals, Ids),
                 ATs, AltsOut),
         findall(Sh, (member(cl(Sh,_,_), Classes), Sh =\= 1.0), Shs0), sort(Shs0, Shs),
-        maplist([Sh, Sh-T]>>gamma_g_table(Sh, 0, T), Shs, Tables),
+        % (a shape's table depends on the shape alone: kept in the compile cache)
+        maplist([Sh, Sh-T]>>cached(gamma_g(Sh), gamma_g_table(Sh, 0, T), T), Shs, Tables),
         Spec = clocks(AltsOut, Classes, Tables) ).
 
 % One clause case: key fields read by the body, shape and mean; rows give

@@ -116,7 +116,6 @@ compile(Model, Out, Opts) :-
     make_directory_path(Out),
     directory_file_path(Out, 'model.wasm', WF),
     setup_call_cleanup(open(WF, write, S, [type(binary)]), maplist(put_byte(S), Bytes), close(S)),
-    cache_end, cache_stats(CHits, CMiss), ( getenv('RDC_STAGES', _) -> format(user_error, "%%rdc-cache ~w hits, ~w misses~n", [CHits, CMiss]) ; true ),
     findall(L, ( member(unfolded(I,Line,G,NB,S0,S1), Log),
                  format(string(L), "clause ~w (line ~w): unfolded ~w into ~w branch(es), est. table ~D -> ~D",
                         [I,Line,G,NB,S0,S1]) ), LogS),
@@ -146,6 +145,7 @@ compile(Model, Out, Opts) :-
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
     rd_stage(json), rd_progress(agents), compile_agents(M, CT, Game1, Agents), rd_stage(agents),
+    cache_end, cache_stats(CHits, CMiss), ( getenv('RDC_STAGES', _) -> format(user_error, "%%rdc-cache ~w hits, ~w misses~n", [CHits, CMiss]) ; true ),
     (   Agents == null -> true
     ;   directory_file_path(Out, 'agent.json', AF),
         setup_call_cleanup(open(AF, write, AS), json_write_dict(AS, Agents, [width(100)]), close(AS)) ),

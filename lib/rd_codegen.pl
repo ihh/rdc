@@ -32,6 +32,7 @@ bounding the total outgoing hazard of every (A,B).
 
 :- use_module(rd_wasm).
 :- use_module(rd_load, [rd_stage/1]).
+:- use_module(rd_cache, [cached/3]).
 :- use_module(rd_type).
 :- use_module(rd_units).
 :- use_module(rd_clock).
@@ -3493,7 +3494,13 @@ refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBoun
     findall(ACls, ( between(0, NA1, AI),
                     nth0(AI, Alts, alt(OC, OIds)),
                     alt_group_indices(Dispatch, TagW, NA, AI, GIs),
-                    refine_alt(AI, OC, OIds, Classes, GIs, Groups, GroupMaxes, AltBounds, ACls) ), PerAlt),
+                    % (an alternative's classes depend only on these inputs: they
+                    % are looked up in the compile cache, lib/rd_cache.pl)
+                    findall(G, ( member(GI, GIs), nth0(GI, Groups, G) ), AGs),
+                    nb_getval(rd_dir_tagw, DTW), ( nb_current(rd_dir_bits, DBs) -> true ; DBs = false ),
+                    nb_getval(rd_clock_degree, CDg),
+                    cached(refine(AI, OC, OIds, Classes, GIs, AGs, AltBounds, DTW, DBs, CDg),
+                           refine_alt(AI, OC, OIds, Classes, GIs, Groups, GroupMaxes, AltBounds, ACls), ACls) ), PerAlt),
     findall(Cl, ( member(at(_, Vals), PerAlt), member(Cl, Vals) ), All0),
     list_to_set(All0, Classes1),
     % (each class's index from an assoc, not a search of the list)
@@ -3643,8 +3650,13 @@ group_space(HG, UA, S) :-
 space_table(CompT, AI, S, unit(U), T) :-
     findall(J-k(O, R), ( member(J, S), arg(J, CompT, k(_, O, _, R, _)) ), JOs),
     foldl([_-k(_, R), P0, P1]>>(P1 is P0 * R), JOs, 1, P), P1 is P - 1,
-    findall(V, ( between(0, P1, I), space_word(JOs, I, 1, AI, A), um_contrib(U, A, V) ), Vs),
+    unit_values(0, P1, JOs, AI, U, Vs),
     T =.. [t|Vs].
+
+unit_values(I, P1, _, _, _, []) :- I > P1, !.
+unit_values(I, P1, JOs, AI, U, [V|Vs]) :-
+    space_word(JOs, I, 1, AI, A), um_contrib(U, A, V),
+    I1 is I + 1, unit_values(I1, P1, JOs, AI, U, Vs).
 
 space_word([], _, _, A, A).
 space_word([_-k(O, R)|JOs], I, M, A0, A) :-
@@ -3662,20 +3674,47 @@ accumulate(CompT, U, Children, Op, Acc) :-
     child_mults(U, CompT, 1, UMs),
     space_size(U, CompT, P),
     length(L, P), maplist(=(0.0), L), Acc =.. [t|L],
-    forall(member(ut(S, T), Children), add_child(CompT, U, UMs, S, T, Op, Acc)).
+    forall(member(ut(S, T), Children), add_child(CompT, U, UMs, S, T, Op, P, Acc)).
 
 space_size([], _, 1).
 space_size([J|Js], CompT, P) :- space_size(Js, CompT, P0), arg(J, CompT, k(_, _, _, R, _)), P is P0 * R.
 
-add_child(CompT, U, UMs, S, T, Op, Acc) :-
+% (a child that covers the whole space is combined entry by entry in one
+% pass, any other by visiting its positive entries; plain
+% recursion rather than forall/2, which costs several times as much per
+% entry)
+add_child(_, U, _, S, T, Op, _, Acc) :-
+    S == U, !,
+    zip_child(Op, 1, T, Acc).
+add_child(CompT, U, UMs, S, T, Op, _, Acc) :-
     findall(R-M, ( member(J, S), arg(J, CompT, k(_, _, _, R, _)), memberchk(J-M, UMs) ), SDs),
     findall(R-M, ( member(J, U), \+ memberchk(J, S), arg(J, CompT, k(_, _, _, R, _)), memberchk(J-M, UMs) ), RDs),
     findall(Off, rest_offset(RDs, 0, Off), Offs),
     functor(T, _, NT),
-    forall(( between(1, NT, I1), arg(I1, T, C), C > 0.0 ),
-           ( I is I1 - 1, sub_base(SDs, I, 1, 0, B),
-             forall(member(Off, Offs),
-                    ( K is B + Off + 1, arg(K, Acc, X), acc_op(Op, X, C, Y), nb_setarg(K, Acc, Y) )) )).
+    sparse_child(1, NT, T, SDs, Offs, Op, Acc).
+
+sparse_child(I1, NT, _, _, _, _, _) :- I1 > NT, !.
+sparse_child(I1, NT, T, SDs, Offs, Op, Acc) :-
+    arg(I1, T, C),
+    (   C > 0.0
+    ->  I is I1 - 1, sub_base(SDs, I, 1, 0, B), B1 is B + 1, spread_at(Offs, B1, C, Op, Acc)
+    ;   true ),
+    I2 is I1 + 1, sparse_child(I2, NT, T, SDs, Offs, Op, Acc).
+
+spread_at([], _, _, _, _).
+spread_at([Off|Offs], B1, C, Op, Acc) :-
+    K is B1 + Off, arg(K, Acc, X), acc_op(Op, X, C, Y), nb_setarg(K, Acc, Y),
+    spread_at(Offs, B1, C, Op, Acc).
+
+% the entries of a child over the whole space, combined with the
+% accumulator's in place (positive ones only, as above)
+zip_child(Op, K, T, Acc) :-
+    (   arg(K, T, C)
+    ->  ( C > 0.0 -> arg(K, Acc, X), acc_op(Op, X, C, Y), nb_setarg(K, Acc, Y) ; true ),
+        K1 is K + 1, zip_child(Op, K1, T, Acc)
+    ;   true ).
+
+
 
 acc_op(sum, X, C, Y) :- Y is X + C.
 acc_op(max, X, C, Y) :- Y is max(X, C).
