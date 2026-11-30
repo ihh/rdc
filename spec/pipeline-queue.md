@@ -218,6 +218,20 @@ Built in step 5 of the batch of 2026-11-30:
   browser's compiler builds it in 165 s (1.39 GB resident), close to its
   limit.
 
+### Shoved runners keep their buff (queued, after derived keys)
+
+Requested 2026-11-30. A shoved runner stays a runner instead of becoming
+`pp(shove, Inv, HP, D)`: the tie field gets a fourth value,
+`tie(none | loose | taut | shoved)`, and the shove's direction is the
+runner's facing (the landing already turns it that way). Only untied
+runners are shoved, so the value never meets a rope, and the buff is kept
+through the shove. Rules that match the tie field generically need a guard
+so a shoved runner does not walk, drink or fight mid-shove; rules that
+match `none` already exclude it. Cost: 65,536 runner states for the new
+value less the 8,192 shove riders, about 315,000 states in all. Waits for
+the derived keys (compiler round 4) to free browser headroom, since the
+shove rules would then read the buff field.
+
 ### Combat between characters (queued, not built)
 
 Requested during step 5: a damaging attack on an unbuffed victim makes it
