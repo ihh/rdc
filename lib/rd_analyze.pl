@@ -97,7 +97,9 @@ analysis_finish(Opts, CT, W, Cases0, ir(CT, W, Cases, Bound, stats(NCases, Total
     CT = ct(_, TopTagW, _),
     TopMask is (1 << TopTagW) - 1,
     nb_setval(rd_top_tag_mask, TopMask), nb_setval(rd_width, W),
-    uniformization_bound(Cases, Bound).
+    % (bound(false): one direction's IR, merged with the others' before
+    % its bound is wanted)
+    ( memberchk(bound(false), Opts) -> Bound = 0.0 ; uniformization_bound(Cases, Bound) ).
 
 % With --trace (env RDC_TRACE=1), report each clause's tabulation time and
 % table sizes, to find the clauses that dominate compilation.
@@ -342,12 +344,19 @@ rec_value(whole(V, _, _, _), V).
 rec_value(joint(Hs, _, _, _, _), Hs).
 
 raw_outs(Old, Vals, M, Body, o(PVs, PA, PB, PC, PD, PRT), N, Outs) :-
-    (   Old \== none, get_assoc(Vals, Old, N-Outs0)
-    ->  Outs = Outs0,
+    (   Old \== none, get_assoc(Vals, Old, N-Kept)
+    ->  unkept(Kept, PA, PB, Outs),
         nb_getval(rd_raw_reused, R0), R1 is R0 + N, nb_setval(rd_raw_reused, R1)
     ;   statistics(inferences, I0),
         findall(o(PVs, PA, PB, PC, PD, PRT, Gs), with_effects(M:Body, Gs), Outs),
         statistics(inferences, I1), N is I1 - I0 ).
+
+% An outcome is kept without its inputs, which the tuple's key values give
+% and which only messages read: k(PVs, C, D, Rate-TimeVars, Effects)
+kept([], []).
+kept([o(PVs, _, _, PC, PD, PRT, Gs)|Os], [k(PVs, PC, PD, PRT, Gs)|Ks]) :- kept(Os, Ks).
+unkept([], _, _, []).
+unkept([k(PVs, PC, PD, PRT, Gs)|Ks], PA, PB, [o(PVs, PA, PB, PC, PD, PRT, Gs)|Os]) :- unkept(Ks, PA, PB, Os).
 
 % the reused tuples' inferences count as if they had run: toward the
 % clause's limit and the compile's
@@ -366,7 +375,7 @@ raw_keep(TabKey, Raw0, Raw) :-
     (   TabKey == none -> true
     ;   keysort(Ps0, Ps), retractall(raw_new(TabKey, _)), assertz(raw_new(TabKey, Ps)) ).
 raw_split([], [], []).
-raw_split([Key-Vals-N-Outs|T], [Key-Outs|R], [Vals-(N-Outs)|P]) :- raw_split(T, R, P).
+raw_split([Key-Vals-N-Outs|T], [Key-Outs|R], [Vals-(N-Kept)|P]) :- kept(Outs, Kept), raw_split(T, R, P).
 
 % Models with bonds: a port is a field of its own (rd_type), so the type
 % holds some states cell/1 forbids; rows whose inputs cannot be legal are

@@ -39,12 +39,35 @@ non-recursive helpers are unfolded, to a bounded depth.
 %   (rd_analyze, merge_direction_irs/2).
 model_ir(M, CT, Opts, IR, Log) :-
     (   model_dir_rclauses(M, Rs)
-    ->  length(Rs, K), K1 is K - 1,
-        findall(IRd-Logd, ( between(0, K1, D), rd_progress(reactions, D, K), model_direction(M, D, Md0),
-                            prune_direction(Md0, Md), clauses_ir(Md, CT, Opts, IRd, Logd) ), Ps),
-        pairs_keys_values(Ps, IRs, Logs), append(Logs, Log0), list_to_set(Log0, Log),
+    ->  length(Rs, K), K1 is K - 1, numlist(0, K1, Ds),
+        empty_assoc(S0),
+        direction_irs(Ds, M, CT, Opts, K, S0, IRs, Logs),
+        append(Logs, Log0), list_to_set(Log0, Log),
         merge_direction_irs(IRs, IR)
     ;   clauses_ir(M, CT, Opts, IR, Log) ).
+
+% Each direction's IR, its cases equal to another direction's the same term
+% (an r/5 clause's cases recur in every direction: as copies, the eight
+% directions of the Moore world held eight of each until they were merged),
+% and without the uniformization bound, which only the merged IR's is used
+% for. (A loop, not a findall, which would copy them apart again.)
+direction_irs([], _, _, _, _, _, [], []).
+direction_irs([D|Ds], M, CT, Opts, K, S0, [IRd|IRs], [Logd|Logs]) :-
+    rd_progress(reactions, D, K),
+    % (once: a choice point left here would keep each direction's work alive)
+    once(( model_direction(M, D, Md0), prune_direction(Md0, Md),
+           clauses_ir(Md, CT, [bound(false)|Opts], ir(CT1, W, Cs0, B, St), Logd) )),
+    share_cases(Cs0, S0, S1, Cs), IRd = ir(CT1, W, Cs, B, St),
+    direction_irs(Ds, M, CT, Opts, K, S1, IRs, Logs).
+
+% (by clause and line, then ==: cases of one clause are few)
+share_cases([], S, S, []).
+share_cases([C0|Cs0], S0, S, [C|Cs]) :-
+    C0 = case(_, I, L, _, _, _, _, _),
+    (   get_assoc(I-L, S0, Bucket)
+    ->  ( member(C1, Bucket), C1 == C0 -> C = C1, S1 = S0 ; C = C0, put_assoc(I-L, S0, [C0|Bucket], S1) )
+    ;   C = C0, put_assoc(I-L, S0, [C0], S1) ),
+    share_cases(Cs0, S1, S, Cs).
 % A direction's clauses without those that cannot fire in it: a clause
 % one of whose states, with the direction bound (a heading field that
 % dir/1 names, say), matches no legal state, or whose body calls a helper
@@ -89,7 +112,8 @@ clauses_ir(M, CT, Opts, IR, Log) :-
     foldl(clause_entry(M, CT, Opts, Ctx-Ctx0, NRC), RCs, 1-[]-[], _-CsRev-LsRev),
     reverse(CsRev, Css), append(Css, Cases0),
     reverse(LsRev, Lss), append(Lss, Log),
-    analysis_finish([], CT1, W, Cases0, IR).
+    ( memberchk(bound(false), Opts) -> FOpts = [bound(false)] ; FOpts = [] ),
+    analysis_finish(FOpts, CT1, W, Cases0, IR).
 
 clause_entry(M, CT, Opts, Ctx-Ctx0, NRC, RC, K-Cs0-Ls0, K1-[Cs|Cs0]-[Ls|Ls0]) :-
     rd_progress(clauses, K, NRC), K1 is K + 1,

@@ -159,7 +159,9 @@ cache_touch(Key) :- ( enabled, key_hash(Key, H), entry(H, _) -> use(H) ; true ).
 % run_bounded/3: an entry keeps its computation's share)
 inferences_used(U) :- ( nb_current(rd_inferences, U0) -> U = U0 ; U = 0 ).
 
-count(K) :- Old =.. [K, N], retract(Old), N1 is N + 1, New =.. [K, N1], assertz(New).
+% (once: retract/1 can leave a choice point, which in a loop over the
+% clauses kept every clause's work alive)
+count(K) :- Old =.. [K, N], once(retract(Old)), N1 is N + 1, New =.. [K, N1], assertz(New).
 
 % The compiler's sources (every rd_ module's file): a changed compiler
 % never reads an old entry. (Model modules, rdm_ and rdu_, have no file.)
