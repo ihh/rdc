@@ -2251,7 +2251,7 @@ second compile, everything from the cache):
 | Model | States | Before | After, cold | After, cached |
 |---|---:|---:|---:|---:|
 | Pipeline | 12,389 | 78.6 s, 688 MB | 69.5 s, 472 MB | 10.7 s |
-| Pipeline with hit points | 181,198 | 151.3 s, 886 MB | 83.5 s, 872 MB | 16.9 s |
+| Pipeline with hit points | 181,198 | 151.3 s, 886 MB | 83.1 s, 820 MB | 16.9 s |
 | the same, 2-bit field | 697,294 | 160.0 s, 1,094 MB | 84.3 s, 873 MB | 17.6 s |
 | the same, 4-bit field | 2,761,678 | 169.4 s, 2,126 MB | 84.0 s, 866 MB | 17.6 s |
 | circuits | 38,555 | 33.3 s, 236 MB | 34.6 s, 211 MB | 3.3 s |
@@ -2278,12 +2278,24 @@ In the browser compiler under Node, Pipeline compiles in 80.3 s (87.6 s
 before, peak resident memory 916 MB against 1,273 MB); the same instance
 recompiles it after a one-rule edit in 11.5 s, and a fresh instance given
 the cache the viewer keeps in IndexedDB in 12.8 s. Pipeline with hit
-points: WEBBENCH.
+points compiles in 93.2 s (161.1 s before), and after a one-rule edit in
+17.3 s. It had stopped fitting: the browser's SWI-Prolog has 2 GB of
+WebAssembly memory and a 1 GB stack, and the round's first changes left
+more garbage on the global stack in the clock bounds, and the wasm
+encoder copied each section's bytes twice. Now each group's table is
+folded into its family's maxima and dropped, the stack is collected
+before an alternative's keys are visited, an alternative returns its
+distinct clock classes and each key's index among them rather than a
+class term per key, and the encoder builds sections and functions as open
+lists spliced into the module. Natively the model compiles within a 320 MB
+stack, which the compiler before this round did not (peak resident memory
+under Node is 1,521 MB against 1,332 MB before: the in-memory cache).
 
 With the cache (see "How it compiles"), a rebuild after an edit to one
 rule's rate re-analyzes that rule in each direction and re-merges the
 groups it reaches; the rest of a cached compile is the link, the reading
-of the cache and the game metadata: EDITTIME for Pipeline. A cold compile
+of the cache and the game metadata: 10.6 s for Pipeline, 16.8 s for the
+hit-point model (user CPU, native). A cold compile
 of the hit-point model now spends about 22 s analyzing (tabulating each
 clause in each of the Moore world's directions), 26 s compressing and
 merging units, 16 s on clock bounds and 11 s on the game's character keys.
