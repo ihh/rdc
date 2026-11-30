@@ -31,6 +31,7 @@ bounding the total outgoing hazard of every (A,B).
 */
 
 :- use_module(rd_wasm).
+:- use_module(rd_load, [rd_stage/1]).
 :- use_module(rd_type).
 :- use_module(rd_units).
 :- use_module(rd_clock).
@@ -55,7 +56,16 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % harmonic mode is decided first: it lets plan_units bound M by the peak
     % of each row's summed (A, B, C) vector
     findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases), member(_-COs, CRows),
-                 member(o(x(_, E),_,_,_), COs) ), CEs0),
+                 member(o(x(_, E),_,_,_), COs) ), CEsP),
+    % site reactions with time-dependent rates (lib/rd_site.pl, site_rate):
+    % thinned, so the exact modes (harmonic, piecewise linear, basis) are off
+    ( memberchk(sites(site(_, _, _, SRowsT, _, _, _, _, _, _)), Opts) -> true ; SRowsT = [] ),
+    findall(E, ( member(row(_, _, SOs), SRowsT), member(_-x(_, E), SOs) ), SiteEs0),
+    list_to_set(SiteEs0, SiteEs), nb_setval(rd_site_texprs, SiteEs),
+    % (likewise any time-dependent rate alongside site reactions: the site
+    % attempts' share of the bound is constant)
+    ( ( SiteEs \== [] ; SRowsT \== [], CEsP \== [] ) -> SiteTimed = true ; SiteTimed = false ),
+    append(CEsP, SiteEs, CEs0),
     % Gaps between board-level attempts (see epoch_gap/2): batches of B
     % attempts with Gamma(B) durations; B = 1 is Exp(1) gaps, B = 0 the mean.
     % Constant-rate models default to mean steps, which keep the tighter
@@ -78,10 +88,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     nb_setval(rd_epochs, Epochs),
     list_to_set(CEs0, CEs),
     % --basis puts basis mode first (for comparisons)
-    ( memberchk(basis(true), Opts) -> HMode = none ; harmonic_mode(CEs, Opts, HMode) ), nb_setval(rd_harmonic, HMode),
-    ( HMode == none, \+ memberchk(basis(true), Opts) -> pl_mode(CEs, Opts, PMode) ; PMode = none ), nb_setval(rd_pl, PMode),
+    ( ( memberchk(basis(true), Opts) ; SiteTimed == true ) -> HMode = none ; harmonic_mode(CEs, Opts, HMode) ), nb_setval(rd_harmonic, HMode),
+    ( HMode == none, \+ memberchk(basis(true), Opts), SiteTimed == false -> pl_mode(CEs, Opts, PMode) ; PMode = none ), nb_setval(rd_pl, PMode),
     nb_setval(rd_basis_chans, []),
-    (   HMode == none, PMode == none, CEs \== [], \+ memberchk(basis(false), Opts), Ind == false,
+    (   HMode == none, PMode == none, CEs \== [], \+ memberchk(basis(false), Opts), Ind == false, SiteTimed == false,
         ( memberchk(clocks(BCS), Opts) -> BCS == none ; true ),
         basis_mode(CEs, BM0),
         basis_plan(IR, Opts, BM0, Chans, PlanStats0), basis_mean_rate(Chans, BMR),
@@ -92,7 +102,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  BMode = BM0, PlanStats = PlanStats0,
         Chans = [ch(_, _, _, Dispatch, _, Bound0)|_],
         findall(G, ( member(ch(_, _, _, _, Gs, _), Chans), member(G, Gs) ), Groups)
-    ;   BMode = none, plan_units(IR, Opts, plan(Dispatch, Groups, Bound0), PlanStats) ),
+    ;   BMode = none, plan_units(IR, Opts, plan(Dispatch, Groups, Bound0), PlanStats) ), rd_stage(plan_units),
     % harmonic and piecewise-linear modes: the attempt rate follows the day
     % (envelope/3, pl_envelope/3); Bound is then its daily mean, used for
     % reporting and for the u scale's units
@@ -124,12 +134,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % time-dependent rates: distinct expressions get indices 1.. (0 = constant)
     findall(E, ( member(G, Groups), member(u(_,_,_,Rows,_,_), G), member(_-Os, Rows),
                  member(o(x(_, E),_,_,_), Os) ), Es0),
-    list_to_set(Es0, TExprs0), nb_setval(rd_texprs, TExprs0),
+    list_to_set(Es0, TExprsP), nb_getval(rd_site_texprs, SiteEs1),
+    findall(E, ( member(E, SiteEs1), \+ ( member(E1, TExprsP), E1 == E ) ), SiteEs2),
+    append(TExprsP, SiteEs2, TExprs0), nb_setval(rd_texprs, TExprs0),
     % basis mode: the kernel evaluates the thinned channels' c * phi; the
     % model's rates are reported
     ( BMode \== none -> TExprs = CEs ; TExprs = TExprs0 ),
     tables_base(TB),
-    layout_groups(Groups, TB, Placed, End0),
+    layout_groups(Groups, TB, Placed, End0), rd_stage(layout_groups),
     ( memberchk(dirs(DirSpec), Opts) -> true ; DirSpec = none ),
     DirOff is (End0 + 7) // 8 * 8,
     dir_layout(DirSpec, DirOff, DirPlaced, DirEnd, DirBytes0),
@@ -140,10 +152,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     nb_setval(rd_dir_tagw, CTTagW),
     ( memberchk(world(world(_, KDeg, _, _)), Opts) -> true ; KDeg = 4 ),
     nb_setval(rd_clock_degree, KDeg),
-    refine_clocks(ClockSpec, Dispatch, Groups, CTTagW, NAlts, AltBounds, ClockSpec1),
+    refine_clocks(ClockSpec, Dispatch, Groups, CTTagW, NAlts, AltBounds, ClockSpec1), rd_stage(refine_clocks),
     % kernel(auto): both kernels in one module (see "Kernel switching")
     ( memberchk(kernel(auto), Opts), ClockSpec1 \== none -> Switch = true ; Switch = false ),
-    clock_layout(ClockSpec1, AltBounds, ClockOff, ClockPlaced, ClockEnd, ClockBytes),
+    clock_layout(ClockSpec1, AltBounds, ClockOff, ClockPlaced, ClockEnd, ClockBytes), rd_stage(clock_layout),
     % log table (for the division-free ln): 128 x (1/c_j, ln c_j), c_j = 1 + j/128
     MathOff is (ClockEnd + 7) // 8 * 8, nb_setval(rd_ln_table, MathOff),
     findall(B, ( between(0, 127, J), C is 1 + J/128, R is 1/C, L is log(C),
@@ -221,16 +233,19 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         SiteBits is (End1b + 7) // 8 * 8, SiteRows is (SiteBits + 4 * NInc + 7) // 8 * 8,
         nb_setval(rd_site_classes, sc(SClsAlts, SIncAlts, SiteBits, SCopies, CT)),
         findall(B, ( member(Inc, SIncs), u32_le(Inc, Bs4), member(B, Bs4) ), SBitBytes),
+        % (with time-dependent site rates an outcome is 24 bytes: its
+        % bound, its word and its expression index, 0 for a constant rate)
+        ( member(row(_, _, TOs), SRows), member(_-x(_, _), TOs) -> SES = 24 ; SES = 16 ), nb_setval(rd_site_es, SES),
         site_rows_bytes(SNCl, SK1, SNP, SNC, SRows, SOmax, SRowBytes), length(SRowBytes, NR1),
         SpikeRows is (SiteRows + NR1 + 7) // 8 * 8,
-        (   SSpike = spike(_, PRows, POmax) -> site_rows_bytes(SNCl, SK1, SNP, SNC, PRows, POmax, PRowBytes)
+        (   SSpike = spike(_, PRows, POmax) -> nb_setval(rd_site_es, 16), site_rows_bytes(SNCl, SK1, SNP, SNC, PRows, POmax, PRowBytes), nb_setval(rd_site_es, SES)
         ;   PRowBytes = [] ),
         length(PRowBytes, NR2), End0s is SpikeRows + NR2,
         ( NR1 + NR2 =< 8 << 20 -> true ; rd_error(site_table_over_budget, NR1 + NR2) ),
         ( SRows == [] -> nb_setval(rd_site_layout, none) ; nb_setval(rd_site_layout, sl(SiteBits, SiteRows, SK2, SOmax)) ),
         ( SSpike = spike(_, _, POmax1) -> nb_setval(rd_sweep_layout, sl(SiteBits, SpikeRows, SK2, POmax1)) ; nb_setval(rd_sweep_layout, none) ),
         SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes), data(SpikeRows, PRowBytes)]
-    ;   End0s = End1b, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []),
+    ;   End0s = End1b, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_site_es, 16), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []),
         ( nb_current(rd_site_classes, _) -> nb_delete(rd_site_classes) ; true ) ),
     % neighborhood rules: a u16 per state code (its dense index, 65535 for
     % none), a u32 per row (the address of its block of outcomes, 0 for none),
@@ -269,7 +284,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     GridOff is (GridOff0 + 7) // 8 * 8, nb_setval(rd_grid_off, GridOff),
     Pages is GridOff // 65536 + 1,
     findall(Bs, (member(G, Placed), member(PU, G), unit_data(PU, Bs)), DataLists),
-    append(DataLists, TableBytes),
+    append(DataLists, TableBytes), rd_stage(table_bytes),
     (   memberchk(world(world(WName, K, Offs, facts(_, _, Bnd))), Opts) -> true
     ;   WName = vn, K = 4, Offs = [d(1,0),d(0,1),d(-1,0),d(0,-1)], Bnd = periodic ),
     ( Bnd = sheared(ShearN) -> nb_setval(rd_world_shear, ShearN) ; ShearN = 0, nb_setval(rd_world_shear, none) ),
@@ -467,8 +482,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( SegBytes == [] -> Data4 = Data3 ; append(Data3, [data(SegOff, SegBytes)], Data4) ),
     append([Data4, [data(ZigOff, ZigBytes)], SiteData, HoodData, BondData], Data),
     % the site class functions after the others, and the calls to them numbered
-    with_site_fns(Funcs, Funcs2),
-    wasm_module_bytes(module(Types, Funcs2, mem(Pages), Globals, Exports, Data), Bytes),
+    with_site_fns(Funcs, Funcs2), rd_stage(code),
+    wasm_module_bytes(module(Types, Funcs2, mem(Pages), Globals, Exports, Data), Bytes), rd_stage(wasm_bytes),
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
     (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost0),
         clock_cost_parts(ClockFns0, CFixed, CPerLevel),
@@ -493,7 +508,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   KernelJ = _{ kind: "uniformized" } ),
     % a switching module reports the uniformized kernel's certificate (the
     % others are in kernel)
-    ( Switch == true -> CertMain = CertU ; CertMain = Cert ),
+    ( Switch == true -> CertMain = CertU ; CertMain = Cert ), rd_stage(certificates),
     length(Bytes, CodeBytes),
     TableBytesN is End - TB,
     ct_json(CT, TypeJson),
@@ -1098,6 +1113,7 @@ kappa_addr(G, [i32_const(S), i32_load(0), global_get(G), i32_const(2), i32_shl, 
 % (with key and idle indicators, NC corners per (code, counts), the corner
 % innermost: a row's counts then end with its corner)
 site_rows_bytes(NCl, K, NP, NC, Rows, Omax, Bytes) :-
+    nb_getval(rd_site_es, ES),
     NC1 is NC - 1,
     findall((C0-Ns)-Os, member(row(C0, Ns, Os), Rows), KVs), list_to_assoc(KVs, RowA),
     findall(Bs, ( between(1, NCl, C1), C0 is C1 - 1, length(Ns0, NP),
@@ -1105,10 +1121,16 @@ site_rows_bytes(NCl, K, NP, NC, Rows, Omax, Bytes) :-
                   between(0, NC1, Cn), ( NC > 1 -> append(Ns0, [Cn], NsC) ; NsC = Ns0 ),
                   ( get_assoc(C0-NsC, RowA, Os) -> true ; Os = [] ),
                   length(Os, NO), Pad is Omax - NO,
-                  findall(EB, ( member(Cc-R, Os), ( float(R), R > 1.0e308 -> RF = inf ; RF is float(R) ), f64_bytes(RF, RB), u64_bytes(Cc, CB), append(RB, CB, EB) ), EBs),
-                  length(Zs, Pad), maplist([Z]>>( length(Z, 16), maplist(=(0), Z) ), Zs),
+                  findall(EB, ( member(Cc-R0, Os), site_entry_rate(R0, R, EI), ( float(R), R > 1.0e308 -> RF = inf ; RF is float(R) ), f64_bytes(RF, RB), u64_bytes(Cc, CB),
+                                ( ES =:= 24 -> u64_bytes(EI, IB), append([RB, CB, IB], EB) ; append(RB, CB, EB) ) ), EBs),
+                  length(Zs, Pad), maplist({ES}/[Z]>>( length(Z, ES), maplist(=(0), Z) ), Zs),
                   append(EBs, Zs, EBs1), append(EBs1, Bs) ), Bss),
     append(Bss, Bytes).
+
+% a site outcome's stored rate and expression index (rd_texprs, 1..; 0
+% for a constant rate)
+site_entry_rate(x(U, E), U, EI) :- !, nb_getval(rd_texprs, Es), nth1(EI, Es, E0), E0 == E, !.
+site_entry_rate(R, R, 0).
 
 u32_le(X, [B0, B1, B2, B3]) :- B0 is X /\ 255, B1 is (X >> 8) /\ 255, B2 is (X >> 16) /\ 255, B3 is (X >> 24) /\ 255.
 
@@ -1177,7 +1199,8 @@ site_fire(GridOff, Scale, NbIs, PairFire, Fire) :-
 % a site attempt with u' (in local 30) below Ms: count the neighbours, find
 % the row and walk it
 site_body(GridOff, NbIs, sl(_, RowsOff, K1, Omax), Site) :-
-    O16 is Omax * 16,
+    nb_getval(rd_site_es, ES),
+    O16 is Omax * ES,
     % (unrolled over the k directions, so the certificate's static count is exact)
     nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1,
     findall(Is, ( between(0, Deg1, D),
@@ -1185,12 +1208,13 @@ site_body(GridOff, NbIs, sl(_, RowsOff, K1, Omax), Site) :-
                            [ local_get(14), local_get(4), i32_const(3), i32_shl, i64_load(GridOff),
                              call(site_fn(inc)), i32_add, local_set(14) ] ], Is) ), Iss),
     append(Iss, Count),
-    findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
+    findall(E, ( between(1, Omax, E1), O is RowsOff + ES * (E1 - 1), O8 is O + 8,
                  site_word(O8, GridOff, Word),
                  site_checked(Word,
                               [L, W]>>( site_write(2, GridOff, L, W0), append(W0, [local_get(8), i32_const(1), i32_add, local_set(8)], W) ),
                               Write),
-                 append(Write, [br(1)], Then),
+                 site_thin(ES, O, Thin),
+                 append([Thin, Write, [br(1)]], Then),
                  E = [ local_get(30), local_get(12), f64_load(O), f64_sub, local_tee(30), f64_const(0.0), f64_lt,
                        if(Then) ] ), Walks),
     append(Walks, Walk),
@@ -1199,6 +1223,18 @@ site_body(GridOff, NbIs, sl(_, RowsOff, K1, Omax), Site) :-
                local_get(6), call(site_fn(class)), i32_const(K1), i32_mul, local_get(14), i32_add ], Corner, [
                i32_const(O16), i32_mul, local_set(12),
                block(Walk) ] ], Site).
+
+% A time-dependent site outcome (24-byte entries, its expression index at
+% +16) is thinned when chosen: it happens with probability r(now) / U, U the
+% stored bound (as a pair outcome's, timed_pieces/3); otherwise nothing
+% happens (the branch leaves the walk's block)
+site_thin(16, _, []) :- !.
+site_thin(_, O, [ local_get(12), i32_load(O16), if([ local_get(12), i32_load(O16), global_get(9), call(23),
+                                                      call(0), i64_const(11), i64_shr_u, f64_convert_i64_u,
+                                                      f64_const(1.1102230246251565e-16), f64_mul,
+                                                      local_get(12), f64_load(O), f64_mul,
+                                                      f64_le, br_if(2) ]) ]) :-
+    O16 is O + 16.
 
 % A neighborhood rule's attempt (update_hood/6, lib/rd_hood.pl) with u' (in
 % local 30) below Mh: the row of the cell (local 2, state in local 6) and its
@@ -2218,7 +2254,9 @@ certificate(Dispatch, Placed, StepPlain, DirCost, Cert) :-
     ->  Worst = Worst0 ; Worst = 2 ),
     instr_count(StepPlain, S0), next_instrs(NB), length(NB, LNB),
     epoch_worst(EW), basis_cost(StepPlain, BC),
-    Step is S0 + 2*LNB + 5 + DirCost + EW + BC,  % RNG calls, loop exit and back edge, direction choice, epoch gaps
+    % (a thinned site outcome: a uniform and a rate evaluation)
+    ( nb_current(rd_site_es, 24) -> eval_worst(SEW), SiteThin is SEW + LNB ; SiteThin = 0 ),
+    Step is S0 + 2*LNB + 5 + DirCost + EW + BC + SiteThin,  % RNG calls, loop exit and back edge, direction choice, epoch gaps
     Total is Worst + Step,
     ( aggregate_all(max(M), (member(G, Placed), member(pu(_,_,_,_,_,M), G)), MaxRow0) -> MaxRow = MaxRow0 ; MaxRow = 0 ),
     Cert = _{ unit: "wasm instructions executed (static count)",
@@ -3516,19 +3554,15 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
         findall(UMs, ( member(G, GIs), nth0(G, Groups, Us), maplist(unit_amax_on(Comps), Us, UMs) ), GroupUMs),
         dir_group_ums(Comps, GIs, Groups, DirUMs),
         OIdT =.. [ids|OIds], ClassT =.. [classes|Classes],
+        CompT =.. [comps|Comps],
+        family_tables(CompT, AI, [GroupUMs], [], Memo, [BT]),
+        ( DirUMs == none -> DTs = none ; family_tables(CompT, AI, DirUMs, Memo, _, DTs) ),
         findall(cl(Sh, Mn, BndD),
                 ( between(0, S1, Key), rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
                   old_class_t(OC, OIdT, A, ClassT, Sh, Mn),
-                  findall(Sum, ( member(UMs, GroupUMs),
-                                 ums_sum(UMs, A, 0.0, Sum) ), Sums),
-                  max_list([0.0|Sums], Bnd0), Bnd is float(Bnd0),
+                  ft_value(BT, Key, Bnd),
                   % (r/6: the bound of each direction's bonds)
-                  (   DirUMs == none -> BndD = Bnd
-                  ;   findall(BD, ( member(GUMs, DirUMs),
-                                    findall(Sum, ( member(UMs, GUMs),
-                                                   ums_sum(UMs, A, 0.0, Sum) ), SumsD),
-                                    max_list([0.0|SumsD], BD0), BD is float(BD0) ), DB),
-                      BndD = Bnd-DB ) ), Vals)
+                  ( DTs == none -> BndD = Bnd ; ft_values(DTs, Key, DB), BndD = Bnd-DB ) ), Vals)
     ;   Comps = OC, nth0(AI, AltBounds, B),
         (   nb_current(rd_dir_bits, true)
         ->  nb_getval(rd_clock_degree, K), K1 is K - 1,
@@ -3544,6 +3578,117 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
 % predicate: it runs for every key of every alternative)
 ums_sum([], _, S, S).
 ums_sum([UM|UMs], A, S0, S) :- um_contrib(UM, A, C), S1 is S0 + C, ums_sum(UMs, A, S1, S).
+
+% The bound of a family of groups (each a list of um's, the units of one
+% dispatch group) for every key of the chosen components: the largest of
+% 0.0 and the group sums of the units' largest row totals consistent with
+% the key, each summed in unit order from 0.0 (as ums_sum, so the values
+% are the same floats). A unit depends only on the components its tests and
+% A components touch; its contributions are tabulated over those (a few),
+% each group's sums over the union of its units' components, and the
+% family's maxima over the union of its groups', so that a key costs one
+% lookup instead of a pass over every unit of every group.
+% ft(Digits, Table): Digits d(Stride, Radix, Mult) give a key's index in
+% Table, the sum of ((Key // Stride) mod Radix) * Mult.
+% (directions whose families are the same, as the even or the odd ones of
+% the Moore world often are, share one table)
+% (and the units they share, their tables by hash in an assoc, are tabulated once)
+family_tables(_, _, [], Memo, Memo, []).
+family_tables(CompT, AI, [F|Fs], Memo0, Memo, [T|Ts]) :-
+    ( Memo0 == [] -> empty_assoc(UA0), FM0 = [] ; Memo0 = m(FM0, UA0) ),
+    variant_sha1(F, H),
+    (   memberchk(H-T0, FM0) -> T = T0, Memo1 = Memo0
+    ;   family_table(CompT, AI, F, UA0, UA1, T), Memo1 = m([H-T|FM0], UA1) ),
+    family_tables(CompT, AI, Fs, Memo1, Memo, Ts).
+
+family_table(CompT, AI, Groups, UA0, UA, ft(Ds, Tab)) :-
+    findall(H-U, ( member(G, Groups), member(U, G), variant_sha1(U, H), \+ get_assoc(H, UA0, _) ), HUs0), sort(1, @<, HUs0, HUs),
+    foldl(unit_entry(CompT, AI), HUs, UA0, UA),
+    findall(GS-HG, ( member(G, Groups), maplist(variant_sha1, G, HG), group_space(HG, UA, GS) ), GSs0), sort(GSs0, GSs),
+    findall(gt(S, T), ( member(S-HG, GSs),
+                        findall(ut(US, UT), ( member(H, HG), get_assoc(H, UA, ut(US, UT)) ), Cs),
+                        accumulate(CompT, S, Cs, sum, T) ), GTs),
+    findall(J, ( member(gt(S, _), GTs), member(J, S) ), Js0), sort(Js0, FS),
+    findall(ut(S, T), member(gt(S, T), GTs), GCs0), sort(GCs0, GCs),
+    accumulate(CompT, FS, GCs, max, Tab),
+    space_digits(CompT, FS, 1, Ds).
+
+unit_entry(CompT, AI, H-U, UA0, UA) :-
+    unit_space(CompT, U, S), space_table(CompT, AI, S, unit(U), T),
+    put_assoc(H, UA0, ut(S, T), UA).
+
+ft_values([], _, []).
+ft_values([F|Fs], Key, [V|Vs]) :- ft_value(F, Key, V), ft_values(Fs, Key, Vs).
+ft_value(ft(Ds, Tab), Key, V) :- ft_index(Ds, Key, 0, I), I1 is I + 1, arg(I1, Tab, V).
+ft_index([], _, I, I).
+ft_index([d(St, R, M)|Ds], Key, I0, I) :- I1 is I0 + ((Key // St) mod R) * M, ft_index(Ds, Key, I1, I).
+
+space_digits(_, [], _, []).
+space_digits(CompT, [J|Js], M, [d(St, R, M)|Ds]) :-
+    arg(J, CompT, k(_, _, _, R, St)), M1 is M * R, space_digits(CompT, Js, M1, Ds).
+
+% the components (indices in CompT) whose bits a unit reads: its tests
+% (within the chosen bits) and its A components
+unit_space(CompT, um(MA, _, FACs, _), S) :-
+    acs_mask(FACs, MA, D),
+    functor(CompT, _, N),
+    findall(J, ( between(1, N, J), arg(J, CompT, k(_, O, W, _, _)), (((1 << W) - 1) << O) /\ D =\= 0 ), S).
+acs_mask([], D, D).
+acs_mask([ac(O, Mask, _, _, _)|Fs], D0, D) :- D1 is D0 \/ (Mask << O), acs_mask(Fs, D1, D).
+group_space(HG, UA, S) :-
+    findall(J, ( member(H, HG), get_assoc(H, UA, ut(US, _)), member(J, US) ), S0), sort(S0, S).
+
+% A unit's table over the space of components S (mixed radix, the first
+% least significant): its contribution for the word of each index.
+space_table(CompT, AI, S, unit(U), T) :-
+    findall(J-k(O, R), ( member(J, S), arg(J, CompT, k(_, O, _, R, _)) ), JOs),
+    foldl([_-k(_, R), P0, P1]>>(P1 is P0 * R), JOs, 1, P), P1 is P - 1,
+    findall(V, ( between(0, P1, I), space_word(JOs, I, 1, AI, A), um_contrib(U, A, V) ), Vs),
+    T =.. [t|Vs].
+
+space_word([], _, _, A, A).
+space_word([_-k(O, R)|JOs], I, M, A0, A) :-
+    D is (I // M) mod R, A1 is A0 \/ (D << O), M1 is M * R,
+    space_word(JOs, I, M1, A1, A).
+
+% accumulate(+CompT, +U, +Children, +Op, -Acc): a table over the space of
+% components U from tables over subspaces of it, ut(S, T), taken in order:
+% sum, each entry 0.0 plus the children's values at it, in order; max, the
+% largest of 0.0 and theirs. Only a child's positive entries are visited,
+% each spread over the components of U it does not name; adding or taking
+% the maximum with 0.0 changes nothing, so the values are the same floats
+% as a pass over every entry.
+accumulate(CompT, U, Children, Op, Acc) :-
+    child_mults(U, CompT, 1, UMs),
+    space_size(U, CompT, P),
+    length(L, P), maplist(=(0.0), L), Acc =.. [t|L],
+    forall(member(ut(S, T), Children), add_child(CompT, U, UMs, S, T, Op, Acc)).
+
+space_size([], _, 1).
+space_size([J|Js], CompT, P) :- space_size(Js, CompT, P0), arg(J, CompT, k(_, _, _, R, _)), P is P0 * R.
+
+add_child(CompT, U, UMs, S, T, Op, Acc) :-
+    findall(R-M, ( member(J, S), arg(J, CompT, k(_, _, _, R, _)), memberchk(J-M, UMs) ), SDs),
+    findall(R-M, ( member(J, U), \+ memberchk(J, S), arg(J, CompT, k(_, _, _, R, _)), memberchk(J-M, UMs) ), RDs),
+    findall(Off, rest_offset(RDs, 0, Off), Offs),
+    functor(T, _, NT),
+    forall(( between(1, NT, I1), arg(I1, T, C), C > 0.0 ),
+           ( I is I1 - 1, sub_base(SDs, I, 1, 0, B),
+             forall(member(Off, Offs),
+                    ( K is B + Off + 1, arg(K, Acc, X), acc_op(Op, X, C, Y), nb_setarg(K, Acc, Y) )) )).
+
+acc_op(sum, X, C, Y) :- Y is X + C.
+acc_op(max, X, C, Y) :- Y is max(X, C).
+
+rest_offset([], O, O).
+rest_offset([R-M|RDs], O0, O) :- R1 is R - 1, between(0, R1, D), O1 is O0 + D * M, rest_offset(RDs, O1, O).
+
+sub_base([], _, _, B, B).
+sub_base([R-M|SDs], I, SM, B0, B) :-
+    D is (I // SM) mod R, B1 is B0 + D * M, SM1 is SM * R, sub_base(SDs, I, SM1, B1, B).
+
+child_mults([], _, _, []).
+child_mults([J|Js], CompT, M, [J-M|Ms]) :- arg(J, CompT, k(_, _, _, R, _)), M1 is M * R, child_mults(Js, CompT, M1, Ms).
 
 % r/6: for each direction, the units of each of the alternative's groups that
 % the direction's bonds pass (their direction-bit test), as um's

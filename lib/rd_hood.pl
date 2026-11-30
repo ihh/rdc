@@ -84,7 +84,7 @@ hood_outcomes(Model, M, CT, Ss, Bonds, A0, Bs0, Outs) :-
 repaired(M, A0, Bs0, A, Bs) :-
     findall(P-E, M:bond_dir(P, A0, _, E), PEs0), sort(PEs0, PEs),
     foldl(repair_center(M, Bs0), PEs, A0, A1),
-    ( \+ \+ M:cell(A1) -> A = A1 ; A = A0 ),
+    ( legal_state(M, A1) -> A = A1 ; A = A0 ),
     length(Bs0, K), K1 is K - 1, numlist(0, K1, Ds),
     maplist(repair_neighbor(M, A), Ds, Bs0, Bs).
 repair_center(M, Bs, P-E, A0, A) :-
@@ -96,7 +96,7 @@ repair_neighbor(M, A, D, B0, B) :-
     opposite(M, D, Back),
     findall(P-E, ( M:bond_dir(P, B0, Back1, E), Back1 == Back ), PEs),
     foldl([P-E, X0, X]>>( other_end(E, E1), \+ ( M:bond_dir(_, A, D1, E1), D1 == D ),
-                            with_port(M, P, E, X0, null, X1), \+ \+ M:cell(X1)
+                            with_port(M, P, E, X0, null, X1), legal_state(M, X1)
                           -> X = X1
                           ;  X = X0 ), PEs, B0, B).
 % the neighbor B in direction D has a port of the other end pointing back

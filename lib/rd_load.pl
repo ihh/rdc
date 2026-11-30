@@ -2,6 +2,9 @@
                      model_module/2,        % +Model, -Module
                      rd_progress/1,         % +Stage (progress reports, when switched on)
                      rd_progress/3,         % +Stage, +Done, +Total
+                     rd_stage/1,            % +Label (CPU time per stage, with RDC_STAGES set)
+                     body_call/4,           % +Body, +Polarity, -Pred, -Polarity2 (the predicates a body calls)
+                     legal_state/2,         % +Module, +State: some legal state matches (cell/1, untabled)
                      model_rclauses/2,      % +Model, -RClauses
                      model_cclauses/2,      % +Model, -CellClauses
                      model_hclauses/2,      % +Model, -HelperClauses
@@ -288,7 +291,15 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     only_from([icon/3], Terms, Defined, IconOnly),
     append([Untabled0, ScriptOnly, IconOnly], Untabled1), sort(Untabled1, Untabled2),
     ( memberchk(untabled(true), Options) -> Untabled = Defined ; Untabled = Untabled2 ),
-    install_module(M, Other, Defined, Untabled),
+    % '$rd_cell'/1: cell/1 untabled, for the compiler's legality checks
+    % (legal_state/2): a tabled call on a partly bound state would table
+    % every legal state it matches, which grows with the state count
+    callgraph_recursive(Other, Defined, Rec0),
+    (   \+ memberchk(cell/1, Rec0), \+ memberchk(untabled(true), Options)
+    ->  findall(t('$rd_cell'(CX), CB, CL, CN), member(t(cell(CX), CB, CL, CN), Other), UCs),
+        append(Other, UCs, OtherC), DefinedC = ['$rd_cell'/1|Defined], Untabled1x = ['$rd_cell'/1|Untabled]
+    ;   OtherC = Other, DefinedC = Defined, Untabled1x = Untabled ),
+    install_module(M, OtherC, DefinedC, Untabled1x),
     % the predicates that (perhaps through others) read or change the game
     findall(P-Q, ( member(t(H8,B8,_,_), Other), functor(H8, F8, A8), P = F8/A8,
                    body_call(B8, _, Q, _), memberchk(Q, Defined) ), Es8),
@@ -821,6 +832,20 @@ rd_progress(Stage) :-
     (   nb_current(rd_progress, true)
     ->  format(user_error, "%%rdc-progress ~w 0 0~n", [Stage]), flush_output(user_error), nb_setval(rd_progress_step, -1)
     ;   true ).
+% legal_state(+M, +S): some state cell/1 allows matches S (through the
+% untabled copy when there is one; it binds nothing)
+legal_state(M, S) :-
+    (   current_predicate(M:'$rd_cell'/1) -> \+ \+ M:'$rd_cell'(S)
+    ;   \+ \+ M:cell(S) ).
+
+% rd_stage(Label): with the environment variable RDC_STAGES set, the CPU
+% seconds since the previous mark and the global stack in use, on stderr
+rd_stage(Label) :-
+    (   getenv('RDC_STAGES', _)
+    ->  statistics(cputime, T), ( nb_current(rd_stage_t, T0) -> true ; T0 = 0 ), nb_setval(rd_stage_t, T),
+        statistics(globalused, G), D is T - T0, GM is G / 1048576,
+        format(user_error, "%%rdc-stage ~w ~3f s (global ~1f MB)~n", [Label, D, GM])
+    ;   true ).
 rd_progress(Stage, Done, Total) :-
     (   nb_current(rd_progress, true), Total > 0
     ->  Step is Done * 20 // Total,
@@ -974,7 +999,7 @@ carry_end(M, End, P0, S0, FromS, FX, FY, P1, S1, TX, TY, MX, MY) :-
             VX is PX - TX, VY is PY - TY,                       % from To
             M:offset(D1, d(VX, VY)),                            % (fails: stretched)
             M:bond_dir(P1, S1, D1, End),
-            \+ \+ M:cell(S1),                                   % the port can hold it (fails: stretched)
+            legal_state(M, S1),                                   % the port can hold it (fails: stretched)
             BX is -OX, BY is -OY, M:offset(Back, d(BX, BY)),    % the partner's end points back
             WX is -VX, WY is -VY, M:offset(New, d(WX, WY)),     % and will point at To
             ( End == out -> PEnd = in ; PEnd = out ),

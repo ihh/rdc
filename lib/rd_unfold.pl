@@ -27,6 +27,9 @@ non-recursive helpers are unfolded, to a bounded depth.
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(pairs)).
+:- use_module(library(assoc)).
+:- use_module(library(ugraphs)).
+:- use_module(rd_cache).
 
 %!  model_ir(+Model, +CT, +Opts, -IR, -Log)
 %   The IR of a model's reaction clauses (unfolded unless unfold(false) is
@@ -63,14 +66,99 @@ can_fire(Mod, HCs, rc(_, Head, Body, _, _)) :-
          term_variables(G, Vs), term_variables(t(A, B, Before), Seen),
          \+ ( member(V, Vs), member(W, Seen), V == W ),
          \+ bounded_true(Mod, G) ).
-legal_pattern(Mod, X) :- ( var(X) -> true ; bounded_true(Mod, cell(X)) ).
+legal_pattern(Mod, X) :- ( var(X) -> true ; current_predicate(Mod:'$rd_cell'/1) -> bounded_true(Mod, '$rd_cell'(X)) ; bounded_true(Mod, cell(X)) ).
 % G succeeds, or its search runs out of budget (or fails to run)
 bounded_true(Mod, G) :- catch(call_with_inference_limit(\+ \+ Mod:G, 200000, _), _, true).
 
+% Each source clause is unfolded and analyzed on its own, its cases and
+% unfolding steps looked up in the compile cache (lib/rd_cache.pl) by a
+% hash of what they depend on: the clause (without its number and line,
+% which the cached result names relatively), the helper clauses its body
+% reaches, and the model's context (the cell type, cell/1, the world, the
+% time bases, the options). An r/5 clause is the same in every direction,
+% so with r/6 it is analyzed once rather than once per direction; and an
+% edit to one rule re-analyzes that rule.
 clauses_ir(M, CT, Opts, IR, Log) :-
-    ( memberchk(unfold(false), Opts) -> model_rclauses(M, RCs), Log = []
-    ; unfold_reactions(M, [], CT, RCs, Log) ),
-    analyze_clauses(M, [], RCs, IR).
+    analysis_setup(M, [], CT1, W),
+    model_rclauses(M, RCs),
+    model_context(M, CT1, Opts, Ctx),
+    length(RCs, NRC),
+    foldl(clause_entry(M, CT, Opts, Ctx, NRC), RCs, 1-[]-[], _-CsRev-LsRev),
+    reverse(CsRev, Css), append(Css, Cases0),
+    reverse(LsRev, Lss), append(Lss, Log),
+    analysis_finish([], CT1, W, Cases0, IR).
+
+clause_entry(M, CT, Opts, Ctx, NRC, RC, K-Cs0-Ls0, K1-[Cs|Cs0]-[Ls|Ls0]) :-
+    rd_progress(clauses, K, NRC), K1 is K + 1,
+    RC = rc(I, H, B, Line, Names),
+    reach_hash(M, B, RH),
+    cached(clause(Ctx, RH, H, B, Names), clause_result(M, CT, Opts, RC, V0), V0),
+    restore_result(V0, I, Line, v(Cs, Ls)).
+
+% the clause's unfolding steps and cases, with its number and line made
+% relative: I(Suffix) for an id (the clause's own, '', or a branch's,
+% '.3'), and line(_) for its line
+clause_result(M, CT, Opts, RC, v(Cs, Ls)) :-
+    RC = rc(I, _, _, Line, _),
+    (   memberchk(unfold(false), Opts) -> Bs = [RC], Ls0 = []
+    ;   opt(Opts, unfold_depth, 4, Depth), unfold_clause(M, [], CT, Depth, RC, Bs, Ls0) ),
+    findall(C, ( member(B, Bs), traced_clause(M, [], CT, B, C) ), Cs0),
+    maplist(rel_case(I, Line), Cs0, Cs),
+    % (in the order unfold_reactions/5 gives them: each clause's steps reversed)
+    reverse(Ls0, Ls1), maplist(rel_step(I, Line), Ls1, Ls).
+
+rel_case(I, L, case(N, Id, L1, T, K, R, Cp, Inf), case(N, Rel, LR, T, K, R, Cp, Inf)) :- rel_id(I, Id, Rel), rel_line(L, L1, LR).
+rel_step(I, L, unfolded(Id, L1, G, NB, S0, S1), unfolded(Rel, LR, G, NB, S0, S1)) :- rel_id(I, Id, Rel), rel_line(L, L1, LR).
+rel_id(I, Id, id(Suf)) :- atom_string(I, IS), atom_string(Id, IdS),
+    ( string_concat(IS, Suf0, IdS) -> atom_string(Suf, Suf0) ; throw(error(rd_cache_relative_id(I, Id), _)) ).
+rel_line(L, L1, line) :- L1 == L, !.
+rel_line(_, L1, abs(L1)).
+
+restore_result(v(Cs0, Ls0), I, L, v(Cs, Ls)) :-
+    maplist(abs_case(I, L), Cs0, Cs), maplist(abs_step(I, L), Ls0, Ls).
+abs_case(I, L, case(N, Rel, LR, T, K, R, Cp, Inf), case(N, Id, L1, T, K, R, Cp, Inf)) :- abs_id(I, Rel, Id), abs_line(L, LR, L1).
+abs_step(I, L, unfolded(Rel, LR, G, NB, S0, S1), unfolded(Id, L1, G, NB, S0, S1)) :- abs_id(I, Rel, Id), abs_line(L, LR, L1).
+abs_id(I, id(''), I) :- !.
+abs_id(I, id(Suf), Id) :- atom_concat(I, Suf, Id).
+abs_line(L, line, L).
+abs_line(_, abs(L1), L1).
+
+% the model's context: everything an analysis reads besides its clause and
+% the helpers it reaches
+model_context(M, CT, Opts, Ctx) :-
+    model_hclauses(M, hclauses(HCs, _)),
+    findall(c(H, B), member(hc(cell(H), B, _), HCs), Cells),
+    ( model_world(M, World) -> true ; World = none ),
+    model_time_bases(M, TBs),
+    ( memberchk(hc(bond_dir(_, _, _, _), _, _), HCs) -> Bonds = true ; Bonds = false ),
+    findall(O, ( member(O, Opts), O = unfold(_) ), UOpts),
+    variant_sha1(ctx(CT, Cells, World, TBs, Bonds, UOpts), Ctx).
+
+% A hash of the helper clauses a body reaches (through the predicates it
+% calls, and theirs), clause text without lines. The model's call graph
+% and each predicate's clause hash are found once per model.
+reach_hash(M, Body, RH) :-
+    model_module(M, Mod),
+    (   nb_current(rd_reach_graph, Mod-G-PH) -> true
+    ;   model_hclauses(M, hclauses(HCs, _)),
+        findall(F/A, ( member(hc(H, _, _), HCs), functor(H, F, A) ), Ps0), sort(Ps0, Ps),
+        findall(P-Q, ( member(hc(H, B, _), HCs), functor(H, F, A), P = F/A,
+                       body_call(B, pos, Q, _), memberchk(Q, Ps) ), Es0), sort(Es0, Es),
+        vertices_edges_to_ugraph(Ps, Es, G),
+        findall(P-Hh, ( member(P, Ps), P = F/A, functor(T, F, A),
+                        findall(c(T, B), member(hc(T, B, _), HCs), Cl), variant_sha1(Cl, Hh) ), PH0),
+        list_to_assoc(PH0, PH),
+        nb_setval(rd_reach_graph, Mod-G-PH) ),
+    findall(Q, ( body_call(Body, pos, Q, _), get_assoc(Q, PH, _) ), Qs0), sort(Qs0, Qs),
+    reach_closure(Qs, G, [], Reach),
+    findall(Hh, ( member(P, Reach), get_assoc(P, PH, Hh) ), Hs),
+    variant_sha1(Hs, RH).
+
+reach_closure([], _, Seen, Reach) :- sort(Seen, Reach).
+reach_closure([P|Ps], G, Seen, Reach) :-
+    (   memberchk(P, Seen) -> reach_closure(Ps, G, Seen, Reach)
+    ;   ( memberchk(P-Ns, G) -> true ; Ns = [] ),
+        append(Ns, Ps, Ps1), reach_closure(Ps1, G, [P|Seen], Reach) ).
 
 opt(Opts, Name, Default, V) :- Opt =.. [Name, V], ( memberchk(Opt, Opts) -> true ; V = Default ).
 

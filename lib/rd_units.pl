@@ -38,6 +38,7 @@ analyser's case-level bound; the plan uses the smaller of the two.
 :- use_module(library(aggregate)).
 :- use_module(library(pairs)).
 :- use_module(rd_texpr).
+:- use_module(rd_cache, [cached/3]).
 
 opt(Opts, Name, Default, V) :- Opt =.. [Name, V], ( memberchk(Opt, Opts) -> true ; V = Default ).
 
@@ -52,7 +53,12 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     ( memberchk(classes(false), Opts) -> nb_setval(rd_units_classes, false) ; nb_setval(rd_units_classes, true) ),
     maplist(case_unit, Cases, Units1),
     length(Units1, NU1),
-    findall(U, ( nth1(IU, Units1, U1), rd_progress(tables, IU, NU1), compress(U1, U) ), Units0),
+    % (compressing a unit and merging a group depend only on them, the cell
+    % type and the options: both are looked up in the compile cache,
+    % lib/rd_cache.pl)
+    nb_getval(rd_units_classes, Cls),
+    findall(U, ( nth1(IU, Units1, U1), rd_progress(tables, IU, NU1),
+                 cached(compress(CT, Cls, U1), compress(U1, U), U) ), Units0),
     length(Alts, NA),
     opt(Opts, max_merge, 256, MaxMerge),
     opt(Opts, merge, true, DoMerge),
@@ -66,7 +72,7 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     length(UniqGroups0, NUG),
     (   DoMerge == true
     ->  retractall(pair_memo(_, _)), retractall(size_memo(_, _, _)),
-        findall(G, ( nth1(IG, UniqGroups0, G0), rd_progress(units, IG, NUG), merge_group(MaxMerge, G0, G) ), Groups),
+        findall(G, ( nth1(IG, UniqGroups0, G0), rd_progress(units, IG, NUG), cached(merge(CT, Cls, MaxMerge, G0), merge_group(MaxMerge, G0, G), G) ), Groups),
         retractall(pair_memo(_, _)), retractall(size_memo(_, _, _))
     ;   Groups = UniqGroups0 ),
     length(Groups, NG),

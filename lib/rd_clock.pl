@@ -54,6 +54,7 @@ where GTable samples a unit-mean gamma as g(q), q ~ Exp(1) (see below).
 :- use_module(rd_type).
 :- use_module(rd_analyze).
 :- use_module(rd_dir).
+:- use_module(rd_texpr, [has_basis/1]).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(assoc)).
@@ -105,6 +106,12 @@ clock_case(Model, CT, I, hc(H, Body, Line), cc(I, MA, VA, KCs, Assoc)) :-
     sort(Rows0, Rows), Rows \== [],
     list_to_assoc(Rows, Assoc).
 
+% A declared clock's delay may not follow the time of day: scaling a gamma
+% delay by a basis function is exact only for clocks much faster than the
+% basis cycle. (Rates may: a cell's hazards after its delay are thinned.)
+clock_value(Sh, Mn, I, Line, _) :-
+    ( has_basis(Sh) ; Mn \== auto, has_basis(Mn) ), !,
+    rd_error(clock_depends_on_time_basis, clause(I, Line, shape(Sh), mean(Mn))-'a declared clock''s shape and mean may not read basis/2; put the time dependence in the rates of its reactions').
 clock_value(Sh, Mn, I, Line, S-M) :-
     num(Sh, I, Line, S0), S is float(S0),
     ( S > 0, S =< 10000 -> true ; rd_error(clock_shape_out_of_range, clause(I, Line, S)) ),
