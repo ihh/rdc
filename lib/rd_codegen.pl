@@ -53,6 +53,9 @@ ir_wasm(IR, Bytes, Meta) :- ir_wasm(IR, [], Bytes, Meta).
 
 ir_wasm(IR, Opts, Bytes, Meta) :-
     IR = ir(CT, W, Cases, _, _),
+    % (the cases' metadata now: the cases are garbage once the units are planned)
+    length(Cases, NCases),
+    maplist(case_meta, Cases, CaseMeta),
     ( memberchk(dir_bits(true), Opts) -> nb_setval(rd_dir_bits, true) ; nb_setval(rd_dir_bits, false) ),
     % harmonic mode is decided first: it lets plan_units bound M by the peak
     % of each row's summed (A, B, C) vector
@@ -286,7 +289,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     Pages is GridOff // 65536 + 1,
     % (the units' bytes as one open list, each unit's appended in turn and
     % the list spliced into the module without a copy: rd_wasm, data/3)
-    placed_bytes(Placed, TableBytes, TableTail), rd_stage(table_bytes),
+    placed_bytes(Placed, TableStrs, []), rd_stage(table_bytes),
     (   memberchk(world(world(WName, K, Offs, facts(_, _, Bnd))), Opts) -> true
     ;   WName = vn, K = 4, Offs = [d(1,0),d(0,1),d(-1,0),d(0,-1)], Bnd = periodic ),
     ( Bnd = sheared(ShearN) -> nb_setval(rd_world_shear, ShearN) ; ShearN = 0, nb_setval(rd_world_shear, none) ),
@@ -477,7 +480,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 export(cos, func, 22), export(eval_rate, func, 23), export(set_now, func, 24),
                 export(exp1, func, 27), export(epoch_batch, func, 28) | SwitchExports1x ],
     append(SwitchExports, SweepExports, SwitchExports1x),
-    Data0 = [ data(DB, DirBytes), data(TB, dl(TableBytes, TableTail)) ],
+    Data0 = [ data(DB, DirBytes), data(TB, strs(TableStrs)) ],
     ( DirBytes0 == [] -> Data1 = Data0 ; append(Data0, [data(DirOff, DirBytes0)], Data1) ),
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
     append(Data2, [data(MathOff, MathBytes)], Data3),
@@ -511,12 +514,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % a switching module reports the uniformized kernel's certificate (the
     % others are in kernel)
     ( Switch == true -> CertMain = CertU ; CertMain = Cert ), rd_stage(certificates),
-    length(Bytes, CodeBytes),
+    string_length(Bytes, CodeBytes),
     TableBytesN is End - TB,
     ct_json(CT, TypeJson),
     ct_count(CT, NStates),
-    length(Cases, NCases),
-    maplist(case_meta, Cases, CaseMeta),
     findall(GM, (member(G, Placed), group_meta(G, GM)), GroupMeta),
     prof_bins(NB),
     dir_meta(DirSpec, DirMeta),
@@ -661,10 +662,12 @@ outcome_slot(P, R, Slot) :-
     (   R = x(_, E) -> nb_getval(rd_texprs, Es), nth1(EI, Es, E0), E0 == E, ! ; EI = 0 ),
     Slot is P \/ (EI << 32).
 
+% (each unit's bytes as a string: the tables of Pipeline as a list of
+% byte codes were the compile's largest term, 45 MB)
 placed_bytes([], T, T).
 placed_bytes([G|Gs], L, T) :- group_bytes(G, L, T1), placed_bytes(Gs, T1, T).
 group_bytes([], T, T).
-group_bytes([PU|PUs], L, T) :- unit_data(PU, Bs), append(Bs, T1, L), group_bytes(PUs, T1, T).
+group_bytes([PU|PUs], [S|L], T) :- unit_data(PU, Bs), string_codes(S, Bs), group_bytes(PUs, L, T).
 
 unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
     U0 = u(_,Comps,Size,Rows,_,_),
@@ -3622,16 +3625,62 @@ ums_sum([UM|UMs], A, S0, S) :- um_contrib(UM, A, C), S1 is S0 + C, ums_sum(UMs, 
 
 % The family tables of an alternative's groups and of each direction's
 % (a predicate of its own, so that the units' tables are garbage once it
-% returns and the keys are enumerated with only the families' tables alive)
+% returns and the keys are enumerated with only the families' tables alive).
+% A family is a list of groups, each a list of unit hashes; each distinct
+% unit (or a direction's rows of it) is tabulated once, over the components
+% it reads, as it is first met, and its largest row totals (unit_amax_on)
+% are garbage as soon as its table is made: those of every unit of every
+% group of every direction are never alive together.
 alt_tables(Comps, AI, GIs, Groups, BT, DTs) :-
-    findall(UMs, ( member(G, GIs), nth0(G, Groups, Us), maplist(unit_amax_on(Comps), Us, UMs) ), GroupUMs),
-    dir_group_ums(Comps, GIs, Groups, DirUMs),
     CompT =.. [comps|Comps],
-    family_tables(CompT, AI, [GroupUMs], [], Memo, [BT]),
-    ( DirUMs == none -> DTs = none ; family_tables(CompT, AI, DirUMs, Memo, _, DTs) ).
+    empty_assoc(UA0),
+    group_hashes(GIs, Groups, Comps, CompT, AI, UA0, UA1, HGroups),
+    (   nb_current(rd_dir_bits, true)
+    ->  nb_getval(rd_clock_degree, K), K1 is K - 1, numlist(0, K1, Ds),
+        foldl(dir_family(GIs, Groups, HGroups, Comps, CompT, AI), Ds, DirFams, UA1, UA)
+    ;   UA = UA1, DirFams = none ),
+    family_tables(CompT, UA, [HGroups], [], Memo, [BT]),
+    ( DirFams == none -> DTs = none ; family_tables(CompT, UA, DirFams, Memo, _, DTs) ).
 
-% The bound of a family of groups (each a list of um's, the units of one
-% dispatch group) for every key of the chosen components: the largest of
+% each group's unit hashes, the units tabulated into UA
+group_hashes([], _, _, _, _, UA, UA, []).
+group_hashes([G|GIs], Groups, Comps, CompT, AI, UA0, UA, [HG|HGs]) :-
+    nth0(G, Groups, Us),
+    unit_hashes(Us, Comps, CompT, AI, UA0, UA1, HG),
+    group_hashes(GIs, Groups, Comps, CompT, AI, UA1, UA, HGs).
+unit_hashes([], _, _, _, UA, UA, []).
+unit_hashes([U|Us], Comps, CompT, AI, UA0, UA, [H|Hs]) :-
+    unit_tab(U, Comps, CompT, AI, UA0, UA1, H),
+    unit_hashes(Us, Comps, CompT, AI, UA1, UA, Hs).
+% (a unit is known by the hash of its largest row totals over the chosen
+% components, which units that differ only in B or in their outcomes share)
+unit_tab(U, Comps, CompT, AI, UA0, UA, H) :-
+    unit_amax_on(Comps, U, UM), variant_sha1(UM, H),
+    (   get_assoc(H, UA0, _) -> UA = UA0
+    ;   unit_space(CompT, UM, S), space_table(CompT, AI, S, unit(UM), T),
+        put_assoc(H, UA0, ut(S, T), UA) ).
+
+% direction D's family: the units of each group its bonds pass, with their
+% rows for D (a unit that does not key on the direction bits is itself)
+dir_family(GIs, Groups, HGroups, Comps, CompT, AI, D, Fam, UA0, UA) :-
+    dir_groups(GIs, HGroups, Groups, D, Comps, CompT, AI, UA0, UA, Fam).
+dir_groups([], [], _, _, _, _, _, UA, UA, []).
+dir_groups([G|GIs], [HG|HGs], Groups, D, Comps, CompT, AI, UA0, UA, [HD|HDs]) :-
+    nth0(G, Groups, Us),
+    dir_units(Us, HG, D, Comps, CompT, AI, UA0, UA1, HD),
+    dir_groups(GIs, HGs, Groups, D, Comps, CompT, AI, UA1, UA, HDs).
+dir_units([], [], _, _, _, _, UA, UA, []).
+dir_units([U|Us], [H0|H0s], D, Comps, CompT, AI, UA0, UA, Hs) :-
+    (   unit_passes_dir(D, U)
+    ->  unit_rows_dir(D, U, UD),
+        ( UD = u(_, _, _, Rows, _, _), arg(4, U, Rows0), Rows == Rows0 -> H = H0, UA1 = UA0
+        ; unit_tab(UD, Comps, CompT, AI, UA0, UA1, H) ),
+        Hs = [H|Hs1]
+    ;   UA1 = UA0, Hs = Hs1 ),
+    dir_units(Us, H0s, D, Comps, CompT, AI, UA1, UA, Hs1).
+
+% The bound of a family of groups (each a list of unit hashes, the units of
+% one dispatch group) for every key of the chosen components: the largest of
 % 0.0 and the group sums of the units' largest row totals consistent with
 % the key, each summed in unit order from 0.0 (as ums_sum, so the values
 % are the same floats). A unit depends only on the components its tests and
@@ -3643,19 +3692,15 @@ alt_tables(Comps, AI, GIs, Groups, BT, DTs) :-
 % Table, the sum of ((Key // Stride) mod Radix) * Mult.
 % (directions whose families are the same, as the even or the odd ones of
 % the Moore world often are, share one table)
-% (and the units they share, their tables by hash in an assoc, are tabulated once)
 family_tables(_, _, [], Memo, Memo, []).
-family_tables(CompT, AI, [F|Fs], Memo0, Memo, [T|Ts]) :-
-    ( Memo0 == [] -> empty_assoc(UA0), FM0 = [] ; Memo0 = m(FM0, UA0) ),
+family_tables(CompT, UA, [F|Fs], FM0, FM, [T|Ts]) :-
     variant_sha1(F, H),
-    (   memberchk(H-T0, FM0) -> T = T0, Memo1 = Memo0
-    ;   family_table(CompT, AI, F, UA0, UA1, T), Memo1 = m([H-T|FM0], UA1) ),
-    family_tables(CompT, AI, Fs, Memo1, Memo, Ts).
+    (   memberchk(H-T0, FM0) -> T = T0, FM1 = FM0
+    ;   family_table(CompT, UA, F, T), FM1 = [H-T|FM0] ),
+    family_tables(CompT, UA, Fs, FM1, FM, Ts).
 
-family_table(CompT, AI, Groups, UA0, UA, ft(Ds, Tab)) :-
-    findall(H-U, ( member(G, Groups), member(U, G), variant_sha1(U, H), \+ get_assoc(H, UA0, _) ), HUs0), sort(1, @<, HUs0, HUs),
-    foldl(unit_entry(CompT, AI), HUs, UA0, UA),
-    findall(GS-HG, ( member(G, Groups), maplist(variant_sha1, G, HG), group_space(HG, UA, GS) ), GSs0), sort(GSs0, GSs),
+family_table(CompT, UA, HGroups, ft(Ds, Tab)) :-
+    findall(GS-HG, ( member(HG, HGroups), group_space(HG, UA, GS) ), GSs0), sort(GSs0, GSs),
     findall(J, ( member(S-_, GSs), member(J, S) ), Js0), sort(Js0, FS),
     % (each group's table is made, taken into the family's maxima and
     % dropped, so that one group's table is alive at a time)
@@ -3672,10 +3717,6 @@ family_groups([S-HG|GSs], UA, CompT, FS, FMs, P, Tab) :-
     family_groups(GSs, UA, CompT, FS, FMs, P, Tab).
 
 unit_table(UA, H, ut(US, UT)) :- get_assoc(H, UA, ut(US, UT)).
-
-unit_entry(CompT, AI, H-U, UA0, UA) :-
-    unit_space(CompT, U, S), space_table(CompT, AI, S, unit(U), T),
-    put_assoc(H, UA0, ut(S, T), UA).
 
 ft_values([], _, []).
 ft_values([F|Fs], Key, [V|Vs]) :- ft_value(F, Key, V), ft_values(Fs, Key, Vs).
@@ -3699,17 +3740,23 @@ group_space(HG, UA, S) :-
     findall(J, ( member(H, HG), get_assoc(H, UA, ut(US, _)), member(J, US) ), S0), sort(S0, S).
 
 % A unit's table over the space of components S (mixed radix, the first
-% least significant): its contribution for the word of each index.
-space_table(CompT, AI, S, unit(U), T) :-
+% least significant): its contribution for the word of each index, kept
+% sparse, sp(Entries) with an entry Index1-C (Index1 the index plus 1) for
+% each positive contribution in order of index. Only those are ever read
+% (add_child), and a unit that reads every chosen component would
+% otherwise hold a float for each of up to 65,536 keys: the units of
+% Pipeline's runner held 200 MB.
+space_table(CompT, AI, S, unit(U), sp(Ps)) :-
     findall(J-k(O, R), ( member(J, S), arg(J, CompT, k(_, O, _, R, _)) ), JOs),
     foldl([_-k(_, R), P0, P1]>>(P1 is P0 * R), JOs, 1, P), P1 is P - 1,
-    unit_values(0, P1, JOs, AI, U, Vs),
-    T =.. [t|Vs].
+    unit_values(0, P1, JOs, AI, U, Ps).
 
 unit_values(I, P1, _, _, _, []) :- I > P1, !.
-unit_values(I, P1, JOs, AI, U, [V|Vs]) :-
+unit_values(I, P1, JOs, AI, U, Ps) :-
     space_word(JOs, I, 1, AI, A), um_contrib(U, A, V),
-    I1 is I + 1, unit_values(I1, P1, JOs, AI, U, Vs).
+    I1 is I + 1,
+    ( V > 0.0 -> Ps = [I1-V|Ps1] ; Ps = Ps1 ),
+    unit_values(I1, P1, JOs, AI, U, Ps1).
 
 space_word([], _, _, A, A).
 space_word([_-k(O, R)|JOs], I, M, A0, A) :-
@@ -3743,15 +3790,25 @@ space_size([J|Js], CompT, P) :- space_size(Js, CompT, P0), arg(J, CompT, k(_, _,
 % pass, any other by visiting its positive entries; plain
 % recursion rather than forall/2, which costs several times as much per
 % entry)
+% (a unit's table is sparse, sp(Entries), a group's dense)
 add_child(_, U, _, S, T, Op, _, Acc) :-
     S == U, !,
-    zip_child(Op, 1, T, Acc).
+    ( T = sp(Ps) -> zip_sparse(Ps, Op, Acc) ; zip_child(Op, 1, T, Acc) ).
 add_child(CompT, U, UMs, S, T, Op, _, Acc) :-
     findall(R-M, ( member(J, S), arg(J, CompT, k(_, _, _, R, _)), memberchk(J-M, UMs) ), SDs),
     findall(R-M, ( member(J, U), \+ memberchk(J, S), arg(J, CompT, k(_, _, _, R, _)), memberchk(J-M, UMs) ), RDs),
     findall(Off, rest_offset(RDs, 0, Off), Offs),
-    functor(T, _, NT),
-    sparse_child(1, NT, T, SDs, Offs, Op, Acc).
+    (   T = sp(Ps) -> spread_sparse(Ps, SDs, Offs, Op, Acc)
+    ;   functor(T, _, NT), sparse_child(1, NT, T, SDs, Offs, Op, Acc) ).
+
+spread_sparse([], _, _, _, _).
+spread_sparse([I1-C|Ps], SDs, Offs, Op, Acc) :-
+    I is I1 - 1, sub_base(SDs, I, 1, 0, B), B1 is B + 1, spread_at(Offs, B1, C, Op, Acc),
+    spread_sparse(Ps, SDs, Offs, Op, Acc).
+zip_sparse([], _, _).
+zip_sparse([K-C|Ps], Op, Acc) :-
+    arg(K, Acc, X), acc_op(Op, X, C, Y), nb_setarg(K, Acc, Y),
+    zip_sparse(Ps, Op, Acc).
 
 sparse_child(I1, NT, _, _, _, _, _) :- I1 > NT, !.
 sparse_child(I1, NT, T, SDs, Offs, Op, Acc) :-
@@ -3788,16 +3845,6 @@ sub_base([R-M|SDs], I, SM, B0, B) :-
 
 child_mults([], _, _, []).
 child_mults([J|Js], CompT, M, [J-M|Ms]) :- arg(J, CompT, k(_, _, _, R, _)), M1 is M * R, child_mults(Js, CompT, M1, Ms).
-
-% r/6: for each direction, the units of each of the alternative's groups that
-% the direction's bonds pass (their direction-bit test), as um's
-dir_group_ums(Comps, GIs, Groups, DirUMs) :-
-    (   nb_current(rd_dir_bits, true)
-    ->  nb_getval(rd_clock_degree, K), K1 is K - 1,
-        findall(GUMs, ( between(0, K1, D),
-                        findall(UMs, ( member(G, GIs), nth0(G, Groups, Us), units_for_dir(D, Us, UsD),
-                                       maplist(unit_amax_on(Comps), UsD, UMs) ), GUMs) ), DirUMs)
-    ;   DirUMs = none ).
 
 % the units that direction D's bonds can use, each keeping only the rows
 % for D where it keys on the direction bits

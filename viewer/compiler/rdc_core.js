@@ -18,7 +18,7 @@
 
   // onProgress({stage, done, total}): called as the compiler reports its
   // stages (lib/rd_load.pl rd_progress), while it runs.
-  async function create({ SWIPL, locateFile, sources, onProgress }) {
+  async function create({ SWIPL, locateFile, sources, onProgress, stages }) {
     let log = [];
     const out = x => {
       const m = onProgress && /^%%rdc-progress (\S+) (\d+) (\d+)/.exec(x);
@@ -35,6 +35,8 @@
     const loaded = swipl.prolog.query("working_directory(_, '/rdc'), consult('/rdc/rdc.pl'), consult('/rdc/web_helper.pl')").once();
     if (!loaded.success) throw new Error('could not load rdc: ' + log.slice(-5).join('\n'));
     if (onProgress) swipl.prolog.query('nb_setval(rd_progress, true)').once();
+    // stages: CPU time and memory per stage in the log (lib/rd_load.pl rd_stage)
+    if (stages) swipl.prolog.query("setenv('RDC_STAGES', 1)").once();
 
     // Compile `text` as the file at `path` (relative to the project, so its
     // include/1 paths resolve). world: a world name, or '' for the model's own.
