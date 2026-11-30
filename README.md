@@ -1733,8 +1733,8 @@ reactions, and adds a second character, a snake (`spec/pipeline-snake.md`).
 The runner collects gems in rooms joined by pipes, on a clock of 6 steps a
 second. Arrows step or turn it; g rotates its inventory (2 slots by
 default, `inv_size/1`) with the cell in front, t throws the first object,
-and u uses it. The objects are keys, strength potions (2 crate pushes
-each, worn off by entering a pipe), wrenches that turn a straight pipe,
+and u uses it. The objects are keys, potions and food (see the hit points
+below), wrenches that turn a straight pipe,
 pick-axes that break a wall, full buckets that put out a flame or a fire
 and are then empty, empty buckets that fill at a puddle or a drain, and
 matches that light a flammable fixture or start a flame on bare floor.
@@ -1755,7 +1755,8 @@ p = min(1, 2 m1/(m1 + m2)) (1 - mu), mu = 0.1, as two reactions at rates
 r p and r (1 - p): a crate moves a barrel 9 times in 10, a barrel moves a
 stone block 9 times in 25.
 
-A player in a pipe is `pp(Segment, Traversal, Inventory, Heading)` on a
+A player in a pipe is `pp(Segment, Inventory, HP, Heading)` (a junction's
+traversal state folded into the segment field) on a
 faster clock. A straight segment passes the player on, lets it out onto
 floor, or bounces it back. A junction tries left, then right, then ahead,
 then back, a beat for each attempt, and turns only into a straight segment
@@ -1766,9 +1767,10 @@ a chain of wall cells that each point to the next, and a pulse that
 reaches the gate cell shuts it with bars or opens it again.
 
 The snake is a polymer: a chain of segments `sn(In, Out, L, W)` joined by
-mutual bonds (`bond_dir/4`, drawn by `bond_style/2`), each in port pointing
+mutual bonds (`bond_dir/4`, drawn by `bond_style/2`; a fifth field, a
+pulse, came later), each in port pointing
 at the segment behind and each out port at the segment ahead, ending in a
-head `hd(In, Mode, S, O)` whose in port points back at the last segment.
+head `hd(In, Mode, S, O)` (later with a wetness) whose in port points back at the last segment.
 L is a stored unit (0 or 1), W a wet flag, S the head's stored length and
 O the one object it carries. The snake moves only by the slithering-snake
 move (no segment moves on its own): the head steps
@@ -1854,6 +1856,106 @@ mirrored whole, its turn negated. A snake head veers left or right on its
 next step (two more head modes) or, sent back, stalls. With them Pipeline
 has 12,389 states, 1,952 cases and 993,456 table bytes, compiled in
 about 332 s.
+
+The board is dim (`ambient_light(0.25)`) and some things glow (`light/3`,
+`light/4`): a lamp fixture gives a steady warm light with a slight flicker,
+fire and flames a bright red one that flickers hard, snake segments a pale
+blue glow a cell around and a snake's head a bluish white one two cells
+around (one cell when the snake is short), and walls and rock a very
+faint green. The hand-made level has, off its scripted route, three
+lamps, a drain, a puddle, a wooden wall over the gem pocket, a barrel, a
+stone block, a bow, a quiver, a match, an empty bucket, castle walls along
+the hall and a vent of flammable fumes.
+
+Gases are the 16th top-level kind, `gas(K)` (the runner no longer waits
+for a pushed crate to move and follows it, which made room: it stays put
+and steps into the gap on its next beat). Each kind
+declares `gaseous(K, Birth, Death, Diffuse, Mass)`: a particle walks onto
+floor neighbors at Diffuse per bond, puts a copy onto a floor neighbor at
+Birth per bond and vanishes at Death, which outweighs four births, so a
+puff billows and dies away. Kinds in `passes_gas/1` swap with other gases
+at Diffuse min(1, M1/M2). The kinds are steam (from a flame going out in a
+puddle, or a fire boiling one), a dense and a light poison gas, flammable
+fumes (from vents), venom (a snake's breath, poisonous and flammable) and
+plasma: flammable gas next to anything burning catches at 40 a second per
+bond and becomes plasma, which lives 1/20 s, lights what is next to it
+(so a cloud goes up at once), and hurts or kills. Everything passes
+through a gas or scatters it: the runner swaps places with it, a crate, a
+thrown object, a projectile, a snake's head and a flame scatter it.
+
+Runners have hit points and one buff or debuff,
+`me(Inv, HP, Buff, Face)`: 8 hit points and none, strength, fire
+resistance, berserker, invisibility, poisoned, sedated or burning.
+Strength replaces the old push count: it wears off at a push with chance
+0.1, 0.2 or 0.4 by the mass pushed, and with chance 0.01 a beat. Entering
+a pipe takes the buff away (`pp/4` carries the hit points; its first
+field folds a junction's traversal state into the segment, which keeps
+the runner's codes to 22 bits). The runner
+acts on its clock, so what happens over time happens on its beats: a step
+carries the beat's chances (burning costs a hit point one beat in six,
+poison one in twelve), and a runner standing still gets the same chances
+at its pace through tick reactions. Spikes and walking into a fire kill
+outright; a flame costs 3 hit points and sets the runner burning (fire
+resistance: 1 and no burning; a berserker takes one less); plasma next to
+the runner costs 2 at 6 a second per bond and kills outright at 1 a
+second; poison gas and venom poison. Potions are used with u: strength,
+fire resistance, berserker, health (every hit point), an antidote (cures
+poison) and an unknown potion (one of seven effects, each with chance
+1/7, invisibility, poison and sedation among them); an apple restores a
+hit point. Meat, a potion of invisibility and a secret poison were built
+too (18 objects in 5-bit slots) and then left out, which takes the slots
+to 4 bits: the browser's compiler could not write the larger tables. A berserker's pick-axe never fails, eyes do not see an invisible
+runner (drawn faint), and a sedated runner's clock runs at half pace (taps
+stay latched 0.4 s, `key_latch/2`, so its slow beat takes them). Hit
+points are drawn as pips over the runner and the buff tints it:
+`gain/2` credits only the source's terminal, and most damage comes from
+the other cell's side, so no meter could track them. With the hit points
+the runner has about 65,000 states on foot, and the objects it holds are
+no longer drawn on it, since the compiler works out a character's keys
+from one state per combination of the fields its icons read.
+
+Snakes carry what they did (keys and tools); a head with a body deals
+with an object ahead in place, on a beat, then steps on: it swallows
+potions and food and destroys any other object it cannot carry. Every
+potion wets the head, `hd(In, Mode, S, O, Wet)` (dry or wet; a lone head
+is always dry); food, health and the protections (fire resistance,
+berserker, invisibility, an antidote) add stored units. A wet head lays
+wet segments and dries with chance 0.2 a step, and fire next to a wet
+head dries it instead of killing it. Holding b breathes venom (a moving
+head waits while it does). Now and then (once a second) the
+segment ahead of the tail takes up a pulse (a field of `sn/5`), which each
+segment passes on with chance 0.5; a head with nothing stored that
+receives one gains a tail-proximity point (S = -1, -2, in the stored-length
+field), losing one with chance 0.01 a step. A point restarts the head's
+clock and costs it half a beat on average, so the segment that passed
+the pulse takes a unit in return half the time and the tail pauses a beat
+for it (so the length wanders by a few cells). A snake holding a point is
+short: 0.98 of the beats at 4 or 5 cells, none at 8 or more. A short snake cannot
+breathe venom, its head lights one cell, and it pushes and bites less: a
+snake that is not short pushes any pushable object (0.8 a beat) and bites
+a runner in front (2 hit points, 0.5 a beat). A pick-axe cuts a snake: the
+cut segment is gone, the partner behind it does the death throes (its out
+port points at floor) and the one ahead becomes a tail (an in port
+pointing at floor is nulled), so the snake splits as a flare splits it.
+
+With gases Pipeline has 12,798 states, 2,095 cases and 1,055,088 table
+bytes (363 s); with hit points and buffs 272,174 states in 23 bits, 2,199
+cases and 3,015,320 table bytes (578 s), then 249,070 in 22 bits (2,138
+cases, 2,330,992 table bytes, 562 s) once the runner stopped following
+pushed crates and the pipe rider's fields were folded; with the snake's
+wetness 251,199 states, 2,176 cases, 2,720,144 table bytes (688 s); with
+its senses 251,797 states, 2,245 cases, 2,866,720 table bytes (754 s);
+and, so that the browser's compiler can write it, with three objects
+fewer (4-bit slots, 20-bit codes) and objects ahead of a snake dealt with
+in place, 181,198 states, 2,157 cases and 2,068,168 table bytes (802 s;
+the times were taken with two or three compiles at once on a shared
+machine). The browser's compiler builds it in a fresh instance but, in
+`tests/test_web_compiler.mjs --all`, still runs out of memory on it in
+its batch
+(spec/pipeline-snake.md, "Lights, gases, hit points
+and snake senses (built)", which lists what the build changed from the
+request; spec/pipeline-next.md, "Compiler notes", the compiler limits met
+on the way).
 `tests/test_pipeline.mjs` checks each mechanism (the impulse and failure
 odds over hundreds of trials, bunching against its counts, the snake's
 bonds after every tick, the chain splitting where it burns) and plays the

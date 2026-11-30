@@ -418,6 +418,220 @@ Deviations:
   fixtures: compile time rose from 255 s to 332 s, and the worst case per
   attempt from 8,927 to 10,974 instructions.
 
+## Lights, gases, hit points and snake senses (built)
+
+Five steps, each checked in `tests/test_pipeline.mjs` ((z) to (dd)). The
+compile times were measured with two or three compiles at once on a
+shared machine, so they run high.
+
+| step | states | cases | table bytes | compile |
+|---|---|---|---|---|
+| before | 12,389 | 1,952 | 993,456 | 332 s |
+| 0. lights | 12,390 | 1,952 | 993,456 | 331 s |
+| 1. the new objects in the level | 12,390 | 1,952 | 993,456 | 329 s |
+| 2. gases | 12,798 | 2,095 | 1,055,088 | 363 s |
+| 3. hit points, buffs and debuffs | 272,174 | 2,199 | 3,015,320 | 578 s |
+| fewer runner states (below) | 249,070 | 2,138 | 2,330,992 | 562 s |
+| 4. snakes and objects | 251,199 | 2,176 | 2,720,144 | 688 s |
+| 5. snake senses | 251,797 | 2,245 | 2,866,720 | 754 s |
+| fewer objects, objects gulped (below) | 181,198 | 2,157 | 2,111,720 | 774 s |
+| projectiles' looks on any fixture, drinks leave the slot | 181,198 | 2,157 | 2,068,168 | 802 s |
+
+**Lights.** `ambient_light(0.25)`; a lamp fixture, `fixed(lamp)`, gives a
+steady warm light of radius 3 with a 6% flicker; fire, flames and burning
+segments a red light that flickers by 45% on a time scale of 0.15 s
+(plasma brighter and faster); snake segments pale blue, radius 1; a
+snake's head bluish white, radius 2 (1 when the snake is short); walls and
+rock a very faint green, radius 1. There is no torch object yet, so no
+torch light.
+
+**The level** gains, off the scripted route: three lamps, a drain beside
+the vault's pipe, a puddle in the hall, a wooden wall over the gem pocket
+(a match opens it as the pick-axe does), a barrel, a stone block, a bow, a
+quiver, a match, an empty bucket, west-facing castle walls along the hall
+with an inner corner, a vent of fumes in the hall's south wall and a
+health potion in the vault. The scripted run still takes every gem.
+
+**Gases.** `gas(K)`, the 16th top-level kind. To make room, the runner's
+waiting and fumbling states first shared one kind, `busy(Mode, ...)`
+(written as two clauses with constant first arguments they were two
+alternatives, 17 kinds in all, and the compile time doubled;
+spec/pipeline-next.md, "Compiler notes"); after step 3 the waiting state
+went altogether (below). `gaseous(K, Birth, Death, Diffuse, Mass)` gives each
+kind's rates: a walk onto floor neighbors at Diffuse per bond, a copy onto
+a floor neighbor at Birth per bond, death at Death, with Death > 4 Birth,
+so a puff is a subcritical birth-death process that billows and dies
+away. A kind in `passes_gas/1` swaps with another kind at Diffuse
+min(1, M1 / M2). The kinds: steam (3, 13, 8, 0.02; from a flame going out
+in a puddle and a fire boiling a puddle), dense poison (1.1, 5, 1.5, 0.2),
+light poison (3, 13.5, 8, 0.05), flammable fumes (2, 9, 4, 0.08; puffed
+by vents), venom (3.5, 12, 6, 0.06; a snake's breath, poisonous and
+flammable) and plasma (3, 20, 10, 0.01). Flammable gas next to anything
+burning catches at 40 a second per bond; plasma lights wooden fixtures at
+the same rate, so a cloud goes up at once. Everything passes through a gas
+or scatters it: the runner swaps places with it, and a sliding crate, a
+thrown object, a projectile, a snake's head and a flame scatter it.
+Walking into plasma kills.
+
+**Hit points, buffs and debuffs.** `me(Inv, HP, Buff, Face)`,
+`busy(Mode, Inv, HP, Buff, Face)`, `pp(S, T, Inv, HP, D)`: 8 hit points and
+one of none, strength, fire resistance, berserker, invisibility, poisoned,
+sedated or burning. The objects are 15 in 4-bit slots (the potions of
+strength, health, antidote, fire resistance, berserker and an unknown
+potion; apples; and the old ones; see "Fewer objects" below).
+The runner acts on its clock, so time passes for it in beats: a step
+carries the beat's chances, `fate/5` (burning: a hit point one beat in six,
+worn off one in twenty; poison: one in twelve and one in forty; buffs wear
+off about one beat in a hundred), and a runner standing still takes the
+same chances through tick reactions at its pace. Damage: spikes and walking
+into a fire kill outright (with fire resistance a fire costs a hit point);
+a flame costs 3 and sets the runner burning (fire resistance: 1, no
+burning; a berserker takes one less); plasma next to the runner costs 2 at
+6 a second per bond and kills outright at 1 a second (fire resistance
+halves the damage and prevents the kill); poison gas and venom poison; a
+snake's bite costs 2. A puddle puts out burning, an antidote cures poison,
+entering a pipe ends any buff or debuff. Strength wears off at a push with
+chance 0.1, 0.2 or 0.4 for a barrel, a crate or a stone block. A
+berserker's pick-axe never fails; eyes do not see an invisible runner,
+which is drawn faint; a sedated runner's clock runs at half pace (taps
+stay latched 0.4 s so that its beat takes them). An unknown potion is one
+of seven effects with chance 1/7; health restores every hit point and an
+apple one. Drinking or eating leaves the slot empty (a used-up tool still
+moves the next object up; for the drink that kept its table keyed on the
+second slot, and it was cut for the browser's compiler, below).
+
+**Fewer runner states.** With hit points and buffs the runner had 272,174
+states in 23-bit codes, and the snake's wetness on top of them ran the
+compiler out of stack writing the module (3.7 MB of tables, 804 s with a
+larger stack). Two changes take the runner back to 22-bit codes, which
+halves the legality bitmap of the bond checks (one bit per code): the
+runner no longer waits for a pushed crate to move and follows it (it
+stays put, and its next step takes it into the gap), so the waiting state
+is gone and the fumbling one is `fumble(Inv, HP, Buff, Face)` again; and a
+runner in a pipe is `pp(S, Inv, HP, D)`, the segment and the junction's
+traversal state one field (h, v, j, and jl, jb for a junction tried to the
+left and both ways).
+
+**Fewer objects.** With all five steps the browser's compiler
+(`tests/test_web_compiler.mjs`) ran out of memory writing the module,
+which the native compiler still wrote; it wrote the model with 2.3 MB of
+tables and failed at 2.6 MB. Three objects went: meat, the potion of
+invisibility and the secret poison (crafting is still to come, and the
+unknown potion can still be poison or invisibility). With 15 objects a
+slot takes 4 bits and the runner's codes 20, which quarters the legality
+bitmap again and cuts the runner's states to about 65,000 on foot. Their
+effects stay defined (`drink/6`, `swallowed/3`) for when they come back.
+That still did not fit when the browser's compiler had compiled other
+models first, as the test does in its batches; the last cut was in the
+projectiles: a stalled projectile's looks now take every fixture for an
+obstacle (a directed wall too, which they used to wait beside), so their
+tables, six cases keyed on the whole fixture field and half of all the
+table entries, no longer key on it. Those tables were sparse, so that
+took off only 43 KB, and the browser's compiler still runs out of memory
+on Pipeline in its batch (spec/pipeline-next.md, "Compiler notes"), though
+it compiles the model on its own in a fresh instance.
+
+Measured: burning from 8 hit points costs 2.84 on average and kills one
+time in nine; the unknown potion's seven effects come up 40 to 55 times
+each in 350; pushes wear strength off 0.09, 0.19, 0.41 of the time.
+
+Deviations:
+
+- **No hit-point meter.** `gain/2` credits only the terminal at the source
+  cell, and most damage comes from the other cell. Hit points are pips over
+  the runner and the buff tints it.
+- **Held objects are not drawn on the runner.** The keys of a character
+  are worked out from one state per combination of the fields its icons
+  read; with the objects drawn that was 92,416 states and the compiler ran
+  out of stack.
+- **Apples are objects**, `fixed(obj(apple))`; the snake still eats them
+  for 4 units.
+
+**Snakes and objects.** A snake carries what it did (keys and tools,
+`mouth/1`). A head with a body deals with an object ahead in place, on a
+beat (`gulp/5`), and steps into its cell on the next: it swallows potions
+and food and destroys any other object it cannot carry (the bow, the
+quiver, a tool when its mouth is full). The beat costs the snake a cell,
+which a unit more to store pays back. (Done within the step, as at
+first, the object cases made the step's tables several times as large and
+the browser's compiler ran out of memory; a turn onto an object waits, and
+a veer off a castle wall goes onto bare floor only, for the same reason.)
+A lone head still swallows or picks up as it steps. Every potion wets the head, `hd(In, Mode, S, O, Wet)`,
+Wet dry or wet. Food, health and the protections (fire resistance,
+berserker, invisibility, an antidote) add stored units (apple 4, meat 8,
+health 4, protections 2). A wet head lays wet segments and dries with
+chance 0.2 a step; fire next to a wet head dries it instead of killing it.
+Holding b breathes puffs of venom onto the floor in front; a moving head's
+step waits while b is held (spec/pipeline-next.md, "Compiler notes", on
+why).
+
+Deviations:
+
+- **Two levels of wetness.** The request had the protections make the
+  head wetter than other potions. With three levels (dry, wet, soaked) on
+  the head, the lone head and the pipe rider, and then on the head alone,
+  the compile of step 5 ran out of stack in the code emitter (3.7 MB of
+  tables at step 4); with two the protections wet the head as any potion
+  does and add units instead.
+- **A lone head is always dry.** Going lone, riding a pipe or regrowing
+  from a lone head dries the head, which keeps the lone head's states as
+  they were.
+- **The step into a puddle** still lays a wet segment in the cell it
+  steps from, and does not wet the head.
+
+**Snake senses.** Now and then (once a second) the segment just ahead of
+the tail takes up a pulse (the fifth field of `sn/5`; the tail
+itself is clocked, and a pulse held there took its beats, so the snake
+grew). A
+segment passes it on to the one its out port points at with chance
+q = 0.5 and drops it otherwise, at 60 a second. A
+head with nothing stored that receives one gains a tail-proximity point,
+S = -1 and then -2 in the stored-length field, and each step fades a point
+with chance 0.01; a stalled head spends pulses. A point gained changes
+the head's state, which starts its clock's delay again and costs it a
+step (the part of a beat it had waited, half a beat on average), while
+the tail keeps contracting, so at first a snake of 4 shrank a cell at
+every point; now the segment that passes the pulse takes a unit (L = 1)
+in return half the time, and the tail pauses a beat for it when it gets
+there, as for any unit, so the length holds on average and wanders by a
+few cells. The snake is short while it holds a point; a stalled head
+counts its beats up from its points, and a head going lone forgets them.
+Measured on snakes running round an open row (from 4, 5, 8 and 9 cells,
+90 s each): short 0.98 of the beats at 4 or 5 cells and 0.00 at 8 or
+more. A short snake
+cannot breathe venom, its head lights one cell, and it pushes (0.3 a beat,
+against 0.8) and bites (0.15, against 0.5) less. A snake that is not short
+pushes any pushable object in front of it; a failed push stalls it, so a
+blocked object does not hold it forever. A pick-axe in the runner's first
+slot, or a lone head's mouth, cuts the segment in front: the segment is
+gone, the partner behind (its out port pointing at floor) does the death
+throes and so does the rest of that part, and the partner ahead has its
+in port nulled (a new rule for an in port pointing at floor, at the doom
+rate), so the part with the head gains a tail.
+
+Deviations:
+
+- **The cut releases no bonds itself.** Written with `release(neighbor)`
+  it lengthened the compiled attempt by half and the compiler ran out of
+  stack writing the module; the partners let go by the rules above,
+  within a tick.
+- **Bites.** Pipeline's snakes had no attack; "attack rate" is read as a
+  bite at a runner in front (2 hit points).
+- **The snake's length wanders.** A point restarts the head's clock (the
+  compiler restarts a clocked cell's delay at any change of its state), and
+  the repayment is right only on average, so a snake's length drifts by a
+  cell at a point; with a pulse a second and points lasting about a
+  hundred steps, snakes starting at 4 and 5 cells were seen between 2 and
+  7 over 90 s.
+- **A push, a bite, a breath and a shot take the beat** with
+  `reset_clock(home)`: they leave the actor's own state as it was, and a
+  clocked cell whose state does not change stays armed and acts again at
+  once (without it a snake bit a third of its beats instead of half, and a
+  held arrow pushed a crate on and on).
+- **Points and stalls.** A stalled head keeps its points in the field and
+  counts its beats up from them; clearing them in the stall rules made the
+  tables explode (spec/pipeline-next.md, "Compiler notes").
+
 ## Fire
 
 - **Snakes burn.** First designed as a slow fuse (a flame that meets the
