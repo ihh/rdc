@@ -281,10 +281,11 @@ function draw() {
   if (!sim || !pix) return;
   const g = sim.grid();
   const wide = meta.state_bits > 32;
-  const u32 = new Uint32Array(g.buffer, g.byteOffset, g.length * 2);
+  // (a state of several words: the grid is a view of BigInt codes, keys too)
+  const words = sim.words > 1, u32 = words ? null : new Uint32Array(g.buffer, g.byteOffset, g.length * 2);
   const counts = (legendTick++ % 15 === 0) ? new Map() : null;
   for (let i = 0; i < g.length; i++) {
-    const key = wide ? u32[2 * i] + u32[2 * i + 1] * 4294967296 : u32[2 * i];
+    const key = words ? g[i] : wide ? u32[2 * i] + u32[2 * i + 1] * 4294967296 : u32[2 * i];
     let c = colorCache.get(key);
     if (c === undefined) { c = rgbOf(g[i]); colorCache.set(key, c); if (colorCache.size > 200000) colorCache.clear(); }
     if (S === 1) pix[i] = abgr(c);

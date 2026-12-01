@@ -84,7 +84,7 @@ bond_tables(Model, CT, K, Spec) :-
         findall(Bs, ( member(desc(Mask, Encs, _), Descs), maplist(i64_bytes, [Mask|Encs], Bss), append(Bss, Bs) ), DBss),
         findall(KI, ( member(desc(_, _, Kd), Descs), nth0(KI, Kinds, Kd) ), KIs),
         append([Zeros|DBss], DescI64s), append([DescI64s, [0], KIs], DescBytes),
-        legal_tables(Leg, Legal),
+        legal_tables(Leg, CT, Legal),
         Spec = bonds(layout(TagW, MaxP, AltBytes, DescBytes, NDesc, CompatBytes, Legal, NameBytes), Kinds, Pairs),
         _ = NK ).
 
@@ -110,7 +110,22 @@ alt_legal_state(CT, Leg, Tag, S, C) :-
 % code is legal if its masked bits are 0 and for each slot the byte at
 % base + ((code >> shift) /\ mask) is 1: a few loads and no enumeration of
 % the states.
-legal_tables(legality(TagW, AT), legal(Bytes, RecSize, NSlots, MapOff)) :-
+%
+% A state of several words (rd_type ct_words/2): the kernels test word 0,
+% which holds the ports and every field cell/1 correlates with them (rd_type,
+% layout_cell_type). Its masked bits are those no field of the alternative
+% uses there (with bit 63, which a port encoding that cannot be written
+% sets), and its pieces those within it. The pieces elsewhere are fields
+% holding codes of their type, which tabulation and copies keep, as they
+% keep the bits above a payload 0: an outcome whose ports change is legal
+% if word 0 is.
+legal_tables(legality(TagW, AT0), CT, legal(Bytes, RecSize, NSlots, MapOff)) :-
+    (   ct_words(CT, 1) -> AT = AT0
+    ;   AT0 =.. [F|As0], CT = ct(_, _, Alts),
+        findall(a(Hi, Ps), ( nth0(T, As0, a(_, Ps0)),
+                             ( nth0(T, Alts, alt(_, Fs, _)) -> word0_used(TagW, Fs, U), Hi is 0xFFFFFFFFFFFFFFFF /\ \ U ; Hi = -1 ),
+                             include([p(O, W, _)]>>( O + W =< 64 ), Ps0, Ps) ), As1),
+        AT =.. [F|As1] ),
     AT =.. [_|As],
     findall(N, ( member(a(_, Ps), As), length(Ps, N) ), Ns), max_list(Ns, NSlots),
     findall(W-Set, ( member(a(_, Ps), As), member(p(_, W, Set), Ps) ), Maps0), sort(Maps0, Maps),
@@ -130,6 +145,12 @@ legal_tables(legality(TagW, AT), legal(Bytes, RecSize, NSlots, MapOff)) :-
     length(RecBytes, MapOff),
     append(RecBytes, MapBytes, Bytes),
     _ = TagW.
+
+% the bits of word 0 an alternative's tag and fields use
+word0_used(TagW, Fs, U) :-
+    foldl({TagW}/[fld(_, Off, FT), U0, U1]>>( field_type_width(FT, W), A is TagW + Off,
+                                             ( A < 64 -> U1 is U0 \/ ((((1 << W) - 1) << A) /\ 0xFFFFFFFFFFFFFFFF) ; U1 = U0 ) ),
+          Fs, (1 << TagW) - 1, U).
 
 i32_bytes(X, [B0, B1, B2, B3]) :- B0 is X /\ 255, B1 is (X >> 8) /\ 255, B2 is (X >> 16) /\ 255, B3 is (X >> 24) /\ 255.
 
@@ -242,7 +263,8 @@ i64_bytes(X, Bs) :- U is X /\ 0xFFFFFFFFFFFFFFFF, findall(B, ( between(0, 7, J),
 live_report(Model, CT, ir(_, _, Cases, _, _), Report) :-
     legality(Model, CT, Leg),
     % (an r/6 case also tests its direction, in bits above the state's)
-    ct_width(CT, W), SM is (1 << W) - 1,
+    % (in a state of several words they sit in word 0's bits 61..63)
+    ct_width(CT, W), SM is ((1 << W) - 1) /\ \ (7 << 61),
     findall(I-c(Line, Desc, L, T),
             ( member(case(_, I, Line, tests(MA0, VA0, MB0, VB0), KCs, Rows, Copies, info(Desc, _, _)), Cases),
               memberchk(mp(_,_,_,_,_,_,_), Copies),

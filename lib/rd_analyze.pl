@@ -80,8 +80,9 @@ analyze_clauses(Model, Opts, RCs, IR) :-
 analysis_setup(Model, Opts, CT, W) :-
     infer_cell_type(Model, CT),
     ct_width(CT, W),
-    opt(Opts, max_width, 64, MaxW),
-    ( W =< MaxW -> true ; rd_error(state_encoding_too_wide, bits(W, MaxW)) ),
+    % (no limit on the width: a state wider than 64 bits takes several words,
+    % rd_type ct_words/2; --max-width=N sets one)
+    ( opt(Opts, max_width, none, MaxW), MaxW \== none, W > MaxW -> rd_error(state_encoding_too_wide, bits(W, MaxW)) ; true ),
     model_time_bases(Model, TBs), nb_setval(rd_time_bases, TBs),
     ( model_world(Model, world(_, _, WOffs, _)) -> nb_setval(rd_world_offs, WOffs) ; nb_setval(rd_world_offs, []) ),
     cell_check_for(Model).
@@ -660,7 +661,9 @@ dir_shift(61).
 merge_direction_irs(IRs, ir(CT, W, Cases, Bound, stats(NCases, TotalEntries, TotalOutcomes))) :-
     IRs = [ir(CT, W, _, _, _)|_],
     dir_shift(Sh),
-    ( W =< Sh -> true ; rd_error(state_encoding_too_wide_for_directions, bits(W, Sh)) ),
+    % (a state of more than one word keeps the direction's bits free in word
+    % 0: rd_type, layout_cell_type)
+    ( ( W =< Sh ; W > 64 ) -> true ; rd_error(state_encoding_too_wide_for_directions, bits(W, Sh)) ),
     length(IRs, K),
     findall(H-D, ( nth0(D, IRs, ir(_, _, Cs, _, _)), member(C, Cs), case_hash(C, H) ), HDs0),
     sort(HDs0, HDs), group_pairs_by_key(HDs, HGs),
@@ -789,7 +792,7 @@ ir_outcomes(ir(CT, _, Cases, _, _), A, B, Channels) :-
               ( nb_current(rd_time, Tnow) -> true ; Tnow = 0.0 ), rate_at(R0, Tnow, R), R > 0,
               apply_copies(Copies, c, A, B, Cb, Cc),
               apply_copies(Copies, d, A, B, Db, Dc),
-              dir_shift(Sh), B0 is B /\ ((1 << Sh) - 1),       % (b without direction bits, r/6)
+              dir_shift(Sh), B0 is B /\ \ (7 << Sh),           % (b without direction bits, r/6)
               \+ (Cc =:= A, Dc =:= B0),
               decode(CT, Cc, C), decode(CT, Dc, D) ),
             Ps),

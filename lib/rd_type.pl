@@ -5,6 +5,7 @@
                      set_has/2,            % +CodeSet, +Code (Legality's pieces)
                      type_of_set/2,        % +SortedGroundTerms, -CT
                      ct_width/2,           % +CT, -Bits
+                     ct_words/2,           % +CT, -Words (64 bits each)
                      ct_count/2,           % +CT, -NumberOfValues
                      ct_maxcode/2,         % +CT, -MaxCode
                      encode/3,             % +CT, +GroundTerm, -Code
@@ -75,7 +76,126 @@ cell_type(Model, CT, Cons) :-
     pairs_keys_values(Pairs, Alts0, Cons),
     ( Alts0 == [] -> rd_error(empty_cell_type, cell/1) ; true ),
     check_disjoint(Alts0),
-    make_union(Alts0, CT).
+    make_union(Alts0, CT0),
+    layout_cell_type(Model, Cons, CT0, CT).
+
+%% ---------------------------------------------------------------------------
+%% Layout: where each field's bits go
+%
+% The kernels hold a cell in words of 64 bits (ct_words/2). make_union lays
+% each alternative's fields out one after another, after the tag; a type of
+% at most 64 bits keeps that layout under the default mode (packed), so its
+% codes are the same as ever. Wider types, and every type under the other
+% modes, are laid out again here (relayout/5):
+%
+%   packed   each field in the first word with room for it, in field order,
+%            so that no field straddles a word boundary (a field wider than
+%            a word, a nested union, starts a word of its own and is laid
+%            out by the same rule inside); fewest words, fields at any bit
+%   aligned  each field in a slot of 8, 16, 32 or 64 bits (its width
+%            rounded up) at a multiple of the slot's size; more words, and
+%            a key on a field in a word past the first is a narrow load
+%
+% Word 0 is the one the kernels pass in a local and the one every per-cell
+% table reads (bond ports, legality, clock and direction classes, site
+% classes): an alternative's ports and the fields cell/1 correlates with
+% them go there first, packed under either mode, and then any field the
+% layout's priority names
+% (rd_layout_priority: AltIndex-FieldIndex pairs, set by rdc.pl for the
+% fields those tables read); word 0 keeps bits 61..63 free in a model with
+% r/6 (the direction rides there, rd_analyze dir_shift/1) and bit 63 in a
+% model with bonds (a port encoding that cannot be written sets it).
+%
+% The mode is the global rd_layout (packed, the default, or aligned).
+
+%!  ct_words(+CT, -Words) is det.
+%   The number of 64-bit words a cell of type CT takes.
+ct_words(ct(W, _, _), K) :- K is max(1, (W + 63) // 64).
+
+layout_cell_type(Model, Cons, CT0, CT) :-
+    ( nb_current(rd_layout, Mode0), Mode0 \== [] -> Mode = Mode0 ; Mode = packed ),
+    CT0 = ct(W0, _, Alts),
+    (   Mode == packed, W0 =< 64 -> CT = CT0
+    ;   ( nb_current(rd_layout_priority, P0), P0 \== [] -> Extra = P0 ; Extra = [] ),
+        ( model_dir_rclauses(Model, _) -> Cap = 61
+        ; model_hclauses(Model, hclauses(HCs, _)), memberchk(hc(bond_dir(_, _, _, _), _, _), HCs) -> Cap = 63
+        ; Cap = 64 ),
+        length(Alts, NA), NA1 is NA - 1,
+        findall(Is, ( between(0, NA1, AI), nth0(AI, Alts, Alt),
+                      ( nth0(AI, Cons, C0) -> true ; C0 = [] ),
+                      copy_term(Alt-C0, alt(S, Fs, _)-C),
+                      port_vars(Model, S, Ports),
+                      findall(FI, ( nth0(FI, Fs, fld(Hs, _, _)),
+                                    ( member(AI-FI, Extra) -> true ; port_field(Ports, C, Hs) ) ), Is) ), Prios),
+        relayout(Mode, CT0, Prios, Cap, CT) ).
+
+% a field that holds a port, or that cell/1 correlates with one (Cons: the
+% alternative's pc(FieldHoles, Holes, Tuples) components)
+port_field(Ports, _, Hs) :- member(H, Hs), member_eq(H, Ports), !.
+port_field(_, Cons, Hs) :- member(pc(FHss, _, _), Cons), member(FHs, FHss), FHs == Hs, !.
+
+%!  relayout(+Mode, +CT0, +Prios, +Cap, -CT) is det.
+%   CT0 laid out again under Mode; Prios, a list of field indices per
+%   alternative, go to word 0 first; Cap, the bits of word 0 fields may use.
+relayout(Mode, ct(_, TagW, Alts0), Prios, Cap, ct(W, TagW, Alts)) :-
+    length(Alts0, NA), length(Prios0, NA), maplist(=([]), Prios0),
+    ( Prios == [] -> Ps = Prios0 ; Ps = Prios ),
+    maplist(relayout_alt(Mode, TagW, Cap), Alts0, Ps, Alts),
+    foldl([alt(_, _, PW), M0, M1]>>(M1 is max(M0, PW)), Alts, 0, MaxPW),
+    W is TagW + MaxPW.
+
+relayout_alt(Mode, TagW, Cap, alt(S, Fs0, _), Prio, alt(S, Fs, PW)) :-
+    length(Fs0, NF), NF1 is NF - 1,
+    ( NF =:= 0 -> Order = [] ; numlist(0, NF1, All), exclude([I]>>memberchk(I, Prio), All, Rest), append(Prio, Rest, Order) ),
+    foldl(place_field(Mode, Cap, Fs0, Prio), Order, [TagW]-[], _-Placed),
+    % (no findall: the fields' holes are the skeleton's variables)
+    ( NF =:= 0 -> Fs = [] ; numlist(0, NF1, Ix), maplist(placed_field(Fs0, Placed, TagW), Ix, Fs) ),
+    foldl([_-Abs-FT, E0, E1]>>( field_type_width(FT, FW), E1 is max(E0, Abs + FW) ), Placed, TagW, End),
+    PW is End - TagW.
+
+placed_field(Fs0, Placed, TagW, I, fld(Hs, Off, FT)) :-
+    nth0(I, Fs0, fld(Hs, _, _)), memberchk(I-Abs-FT, Placed), Off is Abs - TagW.
+
+% place_field(+Mode, +Cap, +Fields, +I, +Free0-Placed0, -Free-Placed): field
+% I at the first position that fits; Free is the next free bit of each word
+% (absolute), Placed I-Position-FieldType (the type laid out again where its
+% own layout must change). The fields word 0 must hold (Prio) are packed
+% there under either mode: word 0 is in a local, where a byte boundary
+% saves nothing.
+place_field(Mode0, Cap, Fs, Prio, I, Free0-P0, Free-[I-Pos-FT|P0]) :-
+    nth0(I, Fs, fld(_, _, FT0)),
+    ( memberchk(I, Prio) -> Mode = packed ; Mode = Mode0 ),
+    field_relayout(Mode, FT0, FT),
+    field_type_width(FT, W),
+    (   W =:= 0 -> Free0 = [F0|_], Pos = F0, Free = Free0
+    ;   Mode == aligned, W =< 64 -> slot(W, R), fit(Free0, 0, Cap, R, R, Pos, Free)
+    ;   W =< 64 -> fit(Free0, 0, Cap, W, 1, Pos, Free)
+    ;   length(Free0, NW), Pos is NW * 64, NFull is W // 64, End is Pos + W,
+        length(Full, NFull), maplist(=(full), Full),
+        ( End mod 64 =:= 0 -> Last = [] ; Last = [End] ),
+        append([Free0, Full, Last], Free) ).
+
+% the slot of a field of W bits under the aligned layout
+slot(W, R) :- ( W =< 8 -> R = 8 ; W =< 16 -> R = 16 ; W =< 32 -> R = 32 ; R = 64 ).
+
+% fit(+Free, +K, +Cap, +W, +Align, -Pos, -Free1): the first word (from K)
+% whose next free bit, rounded up to Align, leaves room for W bits within
+% the word (word 0 within Cap bits); a new word if none does
+fit([], K, _, W, _, Pos, [End]) :- !, Pos is K * 64, End is Pos + W.
+fit([F|Fs], K, Cap, W, A, Pos, Free) :-
+    ( K =:= 0 -> WordEnd = Cap ; WordEnd is K * 64 + 64 ),
+    (   F \== full, P is (F + A - 1) // A * A, P + W =< WordEnd
+    ->  Pos = P, F1 is P + W, Free = [F1|Fs]
+    ;   K1 is K + 1, fit(Fs, K1, Cap, W, A, Pos, Free1), Free = [F|Free1] ).
+
+% a nested union laid out again: always under the aligned layout (its
+% fields' slots inside the field's), and under the packed one when it is
+% wider than a word (it starts a word of its own)
+field_relayout(Mode, sub(CT0), sub(CT)) :-
+    CT0 = ct(W0, _, _),
+    ( Mode == aligned ; W0 > 64 ), !,
+    relayout(Mode, CT0, [], 64, CT).
+field_relayout(_, FT, FT).
 
 % Each alternative comes with the components of its clause that correlate
 % a port with other fields: pc(FieldHoles, Holes, Tuples), FieldHoles the
@@ -339,7 +459,7 @@ cons_piece(TagW, Fs, pc(FHss, Holes, Ts), p(Abs, W, Set)) :-
     sort(Set0, Set).
 
 join_pieces([p(O1, W1, S1), p(O2, W2, S2)|Ps], Out) :-
-    O2 =:= O1 + W1, W1 + W2 =< 12, !,
+    O2 =:= O1 + W1, W1 + W2 =< 12, O1 // 64 =:= (O2 + W2 - 1) // 64, !,   % (within a word)
     W is W1 + W2,
     findall(C, ( member(B, S2), member(A, S1), C is A + (B << W1) ), S),
     join_pieces([p(O1, W, S)|Ps], Out).
@@ -384,8 +504,14 @@ disjoint_pair(A1, A2) :-
 field_type_width(sub(CT), W) :- ct_width(CT, W).
 field_type_width(joint(W,_), W).
 
-ct_count(ct(_,_,Alts), N) :- foldl([A,N0,N1]>>(alt_count(A,C), N1 is N0+C), Alts, 0, N).
-alt_count(alt(_,Fs,_), N) :- foldl([fld(_,_,FT),N0,N1]>>(field_type_count(FT,C), N1 is N0*C), Fs, 1, N).
+% (plain recursion: a field of thousands of integers is counted for every
+% draw of a random state)
+ct_count(ct(_,_,Alts), N) :- alts_count(Alts, 0, N).
+alts_count([], N, N).
+alts_count([A|As], N0, N) :- alt_count(A, C), N1 is N0 + C, alts_count(As, N1, N).
+alt_count(alt(_,Fs,_), N) :- flds_count(Fs, 1, N).
+flds_count([], N, N).
+flds_count([fld(_,_,FT)|Fs], N0, N) :- field_type_count(FT, C), N1 is N0 * C, flds_count(Fs, N1, N).
 field_type_count(sub(CT), N) :- ct_count(CT, N).
 field_type_count(joint(_,Ts), N) :- length(Ts, N).
 
@@ -410,11 +536,36 @@ decode(CT, Code, Term) :- once(type_member(CT, Term, Code)).
 
 %% type_member(+CT, ?Term, ?Code): enumerate values with their codes; if Term
 %% is ground it is matched (not enumerated); if Code is bound it is decoded.
+type_member(ct(_,_,Alts), Term, Code) :-
+    var(Code), atomic(Term), Alts = [_, _, _, _, _, _, _, _, _|_],
+    constant_index(Alts, Term, I0), !,
+    I0 >= 0, Code = I0.
 type_member(ct(_,TagW,Alts), Term, Code) :-
     ( integer(Code) ->
         I is Code /\ ((1 << TagW) - 1), nth0(I, Alts, Alt)
     ; nth0(I, Alts, Alt) ),
     alt_member1(Alt, TagW, Term, Code, I).
+
+% constant_index(+Alts, +Constant, -Index): the code of a constant in a
+% union of constants (a field of integers, say), -1 if it is not one, by
+% a table made once per union (kept by its length and first and last
+% constants, and checked); fails if the union is not all constants. A
+% search of its thousands of alternatives made encoding a wide state's
+% outcomes slow.
+constant_index(Alts, Term, I) :-
+    Alts = [alt(F, [], _)|_], atomic(F), last(Alts, alt(L, [], _)), atomic(L),
+    length(Alts, N), K = N-F-L,
+    ( catch(nb_getval(rd_cidx, C0), _, fail) -> true ; empty_assoc(C0) ),
+    (   get_assoc(K, C0, A) -> true
+    ;   (   forall(member(alt(S, Fs, _), Alts), ( Fs == [], atomic(S) ))
+        ->  findall(S-J, nth0(J, Alts, alt(S, _, _)), Ps), list_to_assoc(Ps, A)
+        ;   A = none ),
+        put_assoc(K, C0, A, C1), nb_setval(rd_cidx, C1) ),
+    A \== none,
+    (   get_assoc(Term, A, I), nth0(I, Alts, alt(S1, _, _)), S1 == Term -> true
+    ;   % (another union of the same length and ends: searched)
+        nth0(I, Alts, alt(S2, _, _)), S2 == Term -> true
+    ;   I = -1 ).
 
 alt_member(Alt, Term, Code) :- alt_member1(Alt, 0, Term, Code, 0).
 

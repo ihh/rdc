@@ -37,6 +37,9 @@ for (const m of process.argv.slice(2)) {
   let worstSeen = 0;
   for (const [name, init] of Object.entries(scenarios)) {
     for (const sim of [fast, prof]) { sim.configure(N, N); sim.seed(11); init(sim, lcg(5)); }
+    // (KERNEL=uniformized: the fast build runs the profiling build's kernel,
+    // for timing one against the other's counts)
+    if (process.env.KERNEL && fast.switching) fast.setKernel(process.env.KERNEL);
     for (let w = 0; w < WINDOWS; w++) {
       const n = SWEEPS * N * N;
       resetProfile(prof);

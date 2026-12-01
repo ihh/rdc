@@ -27,6 +27,9 @@ export class Simulation {
     // site reactions (tally/2): the uniformized, direct and clocked kernels
     // run them, not the sum kernel
     this.sites = !!meta.site_reactions;
+    // a state wider than 64 bits takes several words (meta.cell_words): the
+    // grid holds them in planes, word 0 of every cell, then word 1, and so on
+    this.words = meta.cell_words || 1;
   }
   configure(w, h, topology) {
     if (w < 3 || h < 3) throw RangeError('grid must be at least 3x3');
@@ -44,7 +47,7 @@ export class Simulation {
     // the direct kernel's bond totals follow the leaves: 8 deg bytes per cell
     const bonds = this.switching && this.x.run_direct ? 8 * this.meta.world.degree * w * h + 64 + (this.sites ? 8 * w * h : 0) : 0;   // (and the site rates)
     const trees = this.clocked || (this.switching && this.canClock);
-    let need = this.x.grid_ptr() + 8 * w * h + (trees ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 + bonds : 0);
+    let need = this.x.grid_ptr() + 8 * this.words * w * h + (trees ? 8 * p4 + 64 + 16 * Math.ceil(p4 / 3) + 64 + bonds : 0);
     // a spike basis: the next board is built in scratch memory after everything else
     if (this.meta.sweep) { this.sweepPtr = Math.ceil(need / 8) * 8; need = this.sweepPtr + 8 * w * h; }
     // key and idle indicators (key/2, idle/1 in rates): a mask per site, its
@@ -141,7 +144,16 @@ export class Simulation {
     return true;
   }
   seed(s) { this.x.seed(BigInt.asUintN(64, BigInt(s))); }
-  grid() { return new BigUint64Array(this.x.memory.buffer, this.x.grid_ptr(), this.w * this.h); }
+  // The grid as an array of BigInt codes: the module's memory itself for a
+  // state of one word, a view that puts the words together for a wider one
+  // (wideGrid, below).
+  grid() {
+    if (this.words === 1) return new BigUint64Array(this.x.memory.buffer, this.x.grid_ptr(), this.w * this.h);
+    return wideGrid(this.x.memory, this.x.grid_ptr(), this.w * this.h, this.words);
+  }
+  // The grid's bytes (every plane), and the inverse, for saving a board.
+  gridBytes() { return new Uint8Array(this.x.memory.buffer, this.x.grid_ptr(), 8 * this.words * this.w * this.h).slice(); }
+  setGridBytes(bytes) { new Uint8Array(this.x.memory.buffer, this.x.grid_ptr(), bytes.length).set(bytes); }
   // n attempts; returns accepted (state-changing or identity) events
   run(n) {
     if (!this.switching) {
@@ -300,16 +312,32 @@ export class Simulation {
   indicators(i) { return new Uint32Array(this.x.memory.buffer, this.kappaPtr, this.w * this.h)[i]; }
   setIndicators(i, mask) { new Uint32Array(this.x.memory.buffer, this.kappaPtr, this.w * this.h)[i] = mask >>> 0; }
 
-  // All outcomes for an ordered pair, as [c, d, rate] with BigInt codes.
+  // All outcomes for an ordered pair, as [c, d, rate] with BigInt codes
+  // (enumerate writes them past the grid: a rate, C's words, D's words).
   outcomes(a, b) {
-    const out = 16; // reuse low scratch? no: use a region past the grid
-    const base = this.scratch();
-    const n = this.x.enumerate(BigInt.asIntN(64, a), BigInt.asIntN(64, b), base);
-    const f = new Float64Array(this.x.memory.buffer, base, n * 3);
-    const u = new BigUint64Array(this.x.memory.buffer, base, n * 3);
+    const base = this.scratch(), K = this.words, E = 1 + 2 * K;
+    const n = this.withCells(a, b, (a0, b0) => this.x.enumerate(a0, b0, base));
+    const f = new Float64Array(this.x.memory.buffer, base, n * E);
+    const u = new BigUint64Array(this.x.memory.buffer, base, n * E);
+    const word = (i, o) => { let v = 0n; for (let w = K - 1; w >= 0; w--) v = (v << 64n) | u[E * i + o + w]; return v; };
     const res = [];
-    for (let i = 0; i < n; i++) res.push([u[3 * i + 1], u[3 * i + 2], f[3 * i]]);
+    for (let i = 0; i < n; i++) res.push([word(i, 1), word(i, 1 + K), f[E * i]]);
     return res;
+  }
+  // The direct kernel's total rate of a pair (pair_total).
+  pairTotal(a, b) { return this.withCells(a, b, (a0, b0) => this.x.pair_total(a0, b0)); }
+  // Calls the module with A and B: word 0 of each as an argument (signed),
+  // and for a wide state their other words in the module's scratch cells
+  // (meta.wide.cells_in), which set_cells points the module at; afterwards
+  // the module is pointed back at the grid's planes.
+  withCells(a, b, f) {
+    a = BigInt(a); b = BigInt(b);
+    if (this.words === 1) return f(BigInt.asIntN(64, a), BigInt.asIntN(64, b));
+    const K = this.words, at = this.meta.wide.cells_in, u = new BigUint64Array(this.x.memory.buffer, at, 2 * K);
+    for (let w = 0; w < K; w++) { u[w] = BigInt.asUintN(64, a >> BigInt(64 * w)); u[K + w] = BigInt.asUintN(64, b >> BigInt(64 * w)); }
+    this.x.set_cells(at + 8, at + 8 * K + 8, 8);
+    try { return f(BigInt.asIntN(64, a), BigInt.asIntN(64, b)); }
+    finally { this.x.set_cells(0, 0, 8 * (this.w || 0) * (this.h || 0)); }
   }
   // What reactions with gain(Meter, N) have added since the last call
   // (counters in module memory, written by the kernel when such an outcome
@@ -383,23 +411,59 @@ export class Simulation {
   // Set the global clock (for tests of time-dependent rates).
   setTime(t) { this.x.set_now(t); if (this.switching) { this.tBase = t; this.aBase = this.attempts; } }
   attempt(a, b, u) {
-    const fired = this.x.attempt(BigInt.asIntN(64, a), BigInt.asIntN(64, b), u);
+    const fired = this.withCells(a, b, (a0, b0) => this.x.attempt(a0, b0, u));
+    if (!fired) return null;
     const m = new BigUint64Array(this.x.memory.buffer, 0, 2);
-    return fired ? [m[0], m[1]] : null;
+    if (this.words === 1) return [m[0], m[1]];
+    // (a wide state: the outcome's other words in scratch, meta.wide)
+    const K = this.words, wc = new BigUint64Array(this.x.memory.buffer, this.meta.wide.out_c, 2 * (K - 1));
+    let c = 0n, d = 0n;
+    for (let w = K - 1; w >= 1; w--) { c = (c << 64n) | wc[w - 1]; d = (d << 64n) | wc[K - 1 + w - 1]; }
+    return [(c << 64n) | m[0], (d << 64n) | m[1]];
   }
   scratch() {
     const cells = (this.w || 0) * (this.h || 0);
-    const base = this.x.grid_ptr() + 8 * cells;
-    const need = base + 24 * 4096;
+    const base = this.x.grid_ptr() + 8 * this.words * cells;
+    const need = base + 8 * (1 + 2 * this.words) * 4096;
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
     return base;
   }
 }
 
+// A wide state's grid as an array of BigInt codes: indexing reads and
+// writes every word of a cell (each plane holds one word of every cell);
+// length, fill, set, slice, iteration and the usual array methods work.
+export function wideGrid(memory, ptr, n, words) {
+  const planes = Array.from({ length: words }, (_, w) => new BigUint64Array(memory.buffer, ptr + 8 * n * w, n));
+  const get = i => { let v = 0n; for (let w = words - 1; w >= 0; w--) v = (v << 64n) | planes[w][i]; return v; };
+  const put = (i, v) => { v = BigInt(v); for (let w = 0; w < words; w++) { planes[w][i] = BigInt.asUintN(64, v); v >>= 64n; } };
+  const all = () => Array.from({ length: n }, (_, i) => get(i));
+  const methods = {
+    length: n, words,
+    fill(v, a = 0, b = n) { for (let i = a; i < b; i++) put(i, v); return proxy; },
+    set(src, off = 0) { for (let i = 0; i < src.length; i++) put(off + i, src[i]); },
+    slice(a = 0, b = n) { const out = []; for (let i = a; i < Math.min(b, n); i++) out.push(get(i)); return out; },
+    *[Symbol.iterator]() { for (let i = 0; i < n; i++) yield get(i); },
+  };
+  const proxy = new Proxy(methods, {
+    get(t, p) {
+      if (typeof p === 'string' && p.length && p.charCodeAt(0) >= 48 && p.charCodeAt(0) <= 57) return get(+p);
+      if (p in t) return t[p];
+      const f = Array.prototype[p];
+      return typeof f === 'function' ? (...args) => f.apply(all(), args) : undefined;
+    },
+    set(t, p, v) {
+      if (typeof p === 'string' && p.length && p.charCodeAt(0) >= 48 && p.charCodeAt(0) <= 57) { put(+p, v); return true; }
+      t[p] = v; return true;
+    },
+  });
+  return proxy;
+}
+
 // Decode a state code to a Prolog-like term string using meta.cell_type.
 export function decode(ct, code) {
-  code = BigInt.asUintN(64, BigInt(code));
+  code = BigInt.asUintN(Math.max(64, ct.width || 0), BigInt(code));
   const tagMask = (1n << BigInt(ct.tag_width)) - 1n;
   const alt = ct.alts[Number(code & tagMask)];
   if (!alt) return '?';

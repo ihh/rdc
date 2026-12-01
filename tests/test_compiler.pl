@@ -27,6 +27,17 @@ rejects(File, Kind) :-
 
 :- begin_tests(semantics).
 
+% a state wider than a word: two words, no field straddling one, and the IR
+% agrees with the reference
+test(state_wider_than_a_word, [nondet]) :-
+    compile('models/test/wide_fields.pl', M, IR, _),
+    IR = ir(CT, _, _, _, _), ct_words(CT, K), assertion(K == 2),
+    CT = ct(_, TagW, Alts),
+    forall(( member(alt(_, Fs, _), Alts), member(fld(_, O, FT), Fs) ),
+           ( field_type_width(FT, W), A is TagW + O, assertion(A // 64 =:= (A + W - 1) // 64) )),
+    check_ir_sampled(M, IR, 100, report(_, Bad)), assertion(Bad == []),
+    ir_wasm(IR, _, Meta), assertion(Meta.cell_words == 2).
+
 test(set_semantics_within_clause_additive_across) :-
     compile('models/test/set_semantics.pl', M, IR, _),
     ref_channels(M, x, y, Ch1), assertion(Ch1 == [(y-x)-0.1]),
@@ -205,7 +216,10 @@ test(unstratified)        :- rejects('models/test/reject_unstratified.pl', unstr
 test(table_budget)        :- rejects('models/test/reject_table_budget.pl', case_table_over_budget).
 test(overlapping_cells)   :- rejects('models/test/reject_overlapping_cells.pl', overlapping_cell_clauses).
 test(unconstrained_cell)  :- rejects('models/test/reject_unconstrained_cell.pl', unconstrained_cell_variable).
-test(state_too_wide)      :- rejects('models/test/reject_too_wide.pl', state_encoding_too_wide).
+test(state_too_wide)      :-
+    load_model('models/test/wide_fields.pl', [], M), infer_cell_type(M, CT),
+    catch((model_ir(M, CT, [max_width(64)], _, _), Got = compiled), rd(Got0, _), Got = Got0),
+    assertion(Got == state_encoding_too_wide).
 
 test(unexported_world_predicate) :- rejects('models/test/reject_unexported.pl', predicate_not_allowed).
 test(world_predicate_redefined)   :- rejects('models/test/reject_world_redefined.pl', redefines_world_predicate).
