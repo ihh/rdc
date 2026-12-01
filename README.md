@@ -1089,9 +1089,9 @@ functor, and split into the finest product partition of argument positions.
 Constant fields fold into the skeleton and single-alternative sub-types are
 inlined. The result is a tagged union of products with a bit layout.
 Alternatives from different `cell/1` clauses must be disjoint (checked) so the
-encoding is injective. A state may take any number of bits: one wider than 64
-takes several words, and where each field goes is the compiler's choice (see
-"Wide cells and the cell layout" below).
+encoding is injective. States are limited to 64 bits by default. With
+`--wide` a state may take any number of bits: one wider than 64 takes
+several words (see "Wide cells and the cell layout" below).
 
 **Specialization on A and B** (`lib/rd_analyze.pl`). Each reaction clause is
 matched, by Prolog unification, against every alternative its input patterns
@@ -1487,9 +1487,17 @@ forced and 75 s when the compiler chooses it (below: it builds the module
 under both layouts, then again under the one it keeps, mostly from the
 compile cache).
 
-*Choosing the layout.* `--layout=packed` or `--layout=aligned` forces one.
-By default a type of at most 64 bits keeps the packed layout without
-trying another: in one word the aligned layout has the same instructions
+*Choosing the layout.* Wide cells and the layout choice are off by
+default: a model wider than 64 bits is rejected unless compiled with
+`--wide`, and the layout is packed unless `--layout=aligned` forces the
+other or `--layout=auto` lets the cost model below choose. Both stay
+opt-in until a model needs them: no bundled game is wider than 64 bits,
+and aligned has not beaten packed on any model measured. Packed is plain
+bit fields (each field takes the bits of its value count rounded up to a
+power of two); mixed-radix packing of the cell code is not implemented,
+though the tables index fields by their true radix. Under `--layout=auto`
+a type of at most 64 bits keeps the packed layout without trying
+another: in one word the aligned layout has the same instructions
 or more (its byte loads help only past word 0, which is in a local). A
 wider type is built under each layout and the cheaper by the cost model is
 kept, the packed one unless another is cheaper by 3%:

@@ -80,9 +80,13 @@ analyze_clauses(Model, Opts, RCs, IR) :-
 analysis_setup(Model, Opts, CT, W) :-
     infer_cell_type(Model, CT),
     ct_width(CT, W),
-    % (no limit on the width: a state wider than 64 bits takes several words,
-    % rd_type ct_words/2; --max-width=N sets one)
-    ( opt(Opts, max_width, none, MaxW), MaxW \== none, W > MaxW -> rd_error(state_encoding_too_wide, bits(W, MaxW)) ; true ),
+    % (64 bits by default; --wide lifts the limit, and a state wider than 64
+    % bits then takes several words, rd_type ct_words/2; --max-width=N sets
+    % another)
+    ( opt(Opts, wide, false, true) -> DefW = none ; DefW = 64 ),
+    ( opt(Opts, max_width, DefW, MaxW), MaxW \== none, W > MaxW
+    ->  rd_error(state_encoding_too_wide, bits(W, MaxW, hint('compile with --wide to allow several words per cell')))
+    ;   true ),
     model_time_bases(Model, TBs), nb_setval(rd_time_bases, TBs),
     ( model_world(Model, world(_, _, WOffs, _)) -> nb_setval(rd_world_offs, WOffs) ; nb_setval(rd_world_offs, []) ),
     cell_check_for(Model).

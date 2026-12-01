@@ -225,16 +225,16 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/route.pl out/test_route > /dev/null
 	$(SWIPL) rdc.pl -- models/test/wide_game.pl out/test_wide_game > /dev/null
 	$(SWIPL) rdc.pl -- models/test/lights.pl out/test_lights > /dev/null
-	$(SWIPL) rdc.pl -- models/test/wide_game_words.pl out/test_wide_game_words > /dev/null
+	$(SWIPL) rdc.pl -- models/test/wide_game_words.pl out/test_wide_game_words --wide > /dev/null
 	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_hexsight out/test_memory out/test_route out/test_wide_game out/test_lights out/test_wide_game_words
 	$(SWIPL) rdc.pl -- models/test/inert.pl out/test_inert > /dev/null
 	node tests/test_stop.mjs out/excitable out/ticker out/clocks_mixed out/decay_clock out/test_inert
 	# states wider than 64 bits, and the cell layouts
-	$(SWIPL) rdc.pl -- models/test/wide_state.pl out/test_wide_state --vectors=40 > /dev/null
+	$(SWIPL) rdc.pl -- models/test/wide_state.pl out/test_wide_state --wide --vectors=40 > /dev/null
 	node tests/test_wasm.mjs out/test_wide_state
-	$(SWIPL) rdc.pl -- models/test/wide_clocked.pl out/test_wide_clocked > /dev/null
+	$(SWIPL) rdc.pl -- models/test/wide_clocked.pl out/test_wide_clocked --wide > /dev/null
 	node tests/test_wide.mjs out/test_wide_state out/test_wide_clocked
-	$(SWIPL) rdc.pl -- models/test/wide_state.pl out/test_wide_state_aligned --layout=aligned > /dev/null
+	$(SWIPL) rdc.pl -- models/test/wide_state.pl out/test_wide_state_aligned --wide --layout=aligned > /dev/null
 	node tests/test_layout.mjs out/test_wide_state out/test_wide_state_aligned --per-alt=25
 	for m in cavern_tiny cavern_large; do $(SWIPL) rdc.pl -- models/$$m.pl out/$${m}_aligned --layout=aligned > /dev/null || exit 1; done
 	node tests/test_layout.mjs out/cavern_tiny out/cavern_tiny_aligned
@@ -242,7 +242,7 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/chain.pl out/test_chain > /dev/null
 	$(SWIPL) rdc.pl -- models/test/chain.pl out/test_chain_aligned --layout=aligned > /dev/null
 	node tests/test_layout.mjs out/test_chain out/test_chain_aligned
-	$(SWIPL) rdc.pl -- models/test/hands.pl out/test_hands_aligned --layout=aligned > /dev/null
+	$(SWIPL) rdc.pl -- models/test/hands.pl out/test_hands_aligned --wide --layout=aligned > /dev/null
 	node tests/test_layout.mjs out/test_hands out/test_hands_aligned --per-alt=30
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)
 	cd v0 && $(SWIPL) -q -g run_tests -t halt -s tests/test_compiler.pl && node tests/test_runtime.mjs

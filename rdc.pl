@@ -33,7 +33,7 @@ and a diagnostic naming the clause and the failed obligation.
 main(Argv) :-
     argv_options(Argv, Pos, Opts),
     ( Pos = [Model, Out] -> true
-    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--no-derived] [--profile] [--no-cache] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs] [--layout=auto|packed|aligned] [--max-width=N]~n", []),
+    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--no-derived] [--profile] [--no-cache] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs] [--layout=packed|aligned|auto] [--wide] [--max-width=N]~n", []),
       halt(2) ),
     catch(compile(Model, Out, Opts), rd(Kind, Detail),
           ( format(user_error, "REJECTED: ~w~n  ~W~n", [Kind, Detail, [quoted(true), max_depth(12)]]), halt(1) )).
@@ -41,11 +41,11 @@ main(Argv) :-
 compile(Model, Out, Opts) :-
     ( memberchk(trace(true), Opts) -> setenv('RDC_TRACE', 1) ; true ),
     nb_setval(rd_inferences, 0),
-    % --layout=packed|aligned forces the cell layout (rd_type, "Layout");
-    % auto (the default) chooses (choose_layout/5)
-    ( memberchk(layout(LM), Opts) -> true ; LM = auto ),
-    ( memberchk(LM, [auto, packed, aligned]) -> true ; format(user_error, "unknown layout ~w (auto, packed, aligned)~n", [LM]), halt(2) ),
-    ( LM == auto -> nb_setval(rd_layout, packed) ; nb_setval(rd_layout, LM) ), nb_setval(rd_layout_priority, []),
+    % --layout=packed (the default) or aligned sets the cell layout (rd_type,
+    % "Layout"); --layout=auto lets the cost model choose (choose_layout/5)
+    ( memberchk(layout(LM), Opts) -> true ; LM = default ),
+    ( memberchk(LM, [default, auto, packed, aligned]) -> true ; format(user_error, "unknown layout ~w (auto, packed, aligned)~n", [LM]), halt(2) ),
+    ( memberchk(LM, [auto, default]) -> nb_setval(rd_layout, packed) ; nb_setval(rd_layout, LM) ), nb_setval(rd_layout_priority, []),
     findall(O, ( memberchk(world(Wn), Opts), O = world(Wn) ; memberchk(topology(Tn), Opts), O = world(Tn) ), WOpts),
     cache_begin(Out, Opts),
     rd_stage(start), rd_progress(load), load_model(Model, WOpts, M), rd_stage(load),
@@ -199,7 +199,7 @@ finish_compile(M, Opts, Out, CT, MB, Meta0, Site, Async, Spike, LiveReport, MF0,
 % each layout and the one the cost model rates cheapest is kept, packed on
 % a tie (layout_cost/3).
 choose_layout(Mode, M, Opts, CT0, built(CT, Built)) :-
-    (   ( Mode \== auto ; ct_words(CT0, 1) )
+    (   ( Mode \== auto ; ct_words(CT0, 1) )   % (default: packed, no choice)
     ->  CT = CT0, build_module(M, CT, Opts, Built),
         nb_getval(rd_typical_attempt, T), layout_cost(CT, T, C),
         nb_getval(rd_layout, L), nb_setval(rd_layout_choice, choice(Mode, L, [L-C]))
@@ -237,11 +237,12 @@ layout_word_cost(16).
 layout_report(CT) :-
     ct_words(CT, K), ct_width(CT, W),
     nb_getval(rd_layout_choice, choice(Mode, L, LCs)),
-    (   Mode \== auto -> memberchk(L-C, LCs), nb_getval(rd_typical_attempt, T),
+    (   \+ memberchk(Mode, [auto, default]) -> memberchk(L-C, LCs), nb_getval(rd_typical_attempt, T),
         format("  layout ~w (forced): ~w bits in ~w word(s), a typical attempt ~1f instructions, cost ~1f~n", [L, W, K, T, C])
     ;   true ),
     (   K =:= 1 -> true
-    ;   (   Mode \== auto -> format(string(Why), "chosen by --layout=~w", [L])
+    ;   (   Mode == default -> Why = "the packed layout, the default (--layout=auto lets the cost model choose)"
+        ;   Mode \== auto -> format(string(Why), "chosen by --layout=~w", [L])
         ;   L == packed, LCs = [_] -> Why = "the packed layout; no other could be built"
         ;   L == packed -> findall(S, ( member(L2-C2, LCs), L2 \== packed, memberchk(packed-CP, LCs),
                                         format(string(S), "~w ~2f", [L2, C2 / CP]) ), Ss),
@@ -261,7 +262,7 @@ word0_fields(M, CT0, CT) :-
     ;   compile_clocks(M, CT0, [], Cl), compile_dirs(M, CT0, Di),
         findall(AI-O-W, ( Cl = clocks(As, _, _), nth0(AI, As, alt(Cs, _)), member(k(a, O, W, _, _), Cs), O + W > 64 ), P1),
         findall(AI-O-W, ( Di = dirs(Ts), member(topo(_, spec(As, _)), Ts), nth0(AI, As, alt(Cs, _)), member(k(a, O, W, _, _), Cs), O + W > 64 ), P2),
-        analysis_setup(M, [], _, _),                  % (the globals site tabulation reads)
+        analysis_setup(M, [wide(true)], _, _),        % (the globals site tabulation reads; the width was checked by the caller)
         site_tables(M, CT0, Si),
         findall(AI-O-W, ( Si = site(_, _, incs(IAs, _), _, _, _, _, _, classes(CAs, _), _),
                           ( member(ca(AI, Cs, _, _), CAs) ; member(ca(AI, Cs, _, _), IAs) ),

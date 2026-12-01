@@ -30,7 +30,8 @@ rejects(File, Kind) :-
 % a state wider than a word: two words, no field straddling one, and the IR
 % agrees with the reference
 test(state_wider_than_a_word, [nondet]) :-
-    compile('models/test/wide_fields.pl', M, IR, _),
+    load_model('models/test/wide_fields.pl', [inference_limit(2_000_000)], M),
+    infer_cell_type(M, CT0), model_ir(M, CT0, [wide(true)], IR, _),
     IR = ir(CT, _, _, _, _), ct_words(CT, K), assertion(K == 2),
     CT = ct(_, TagW, Alts),
     forall(( member(alt(_, Fs, _), Alts), member(fld(_, O, FT), Fs) ),
@@ -218,7 +219,7 @@ test(overlapping_cells)   :- rejects('models/test/reject_overlapping_cells.pl', 
 test(unconstrained_cell)  :- rejects('models/test/reject_unconstrained_cell.pl', unconstrained_cell_variable).
 test(state_too_wide)      :-
     load_model('models/test/wide_fields.pl', [], M), infer_cell_type(M, CT),
-    catch((model_ir(M, CT, [max_width(64)], _, _), Got = compiled), rd(Got0, _), Got = Got0),
+    catch((model_ir(M, CT, [], _, _), Got = compiled), rd(Got0, _), Got = Got0),
     assertion(Got == state_encoding_too_wide).
 
 test(unexported_world_predicate) :- rejects('models/test/reject_unexported.pl', predicate_not_allowed).
