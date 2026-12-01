@@ -161,6 +161,11 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_scrn.mjs
 	python3 tests/test_meanfield.py
 	$(SWIPL) -g run_tests -t halt tests/test_rdsim.pl
+	# the clock and direction bounds against the interval analysis of the pair program (lib/rd_ir.pl)
+	for m in cavern_tiny cavern_large games/snake bench/fire test/heading test/clocked_heading test/derived_key test/derived_edges test/ticker; do \
+	  $(SWIPL) rdc.pl -- models/$$m.pl out/ir_check --ir-check --no-cache > /dev/null 2> out/ir_check.log || { cat out/ir_check.log; exit 1; }; \
+	  grep 'ir check' out/ir_check.log; done
+	$(SWIPL) rdc.pl -- models/test/walker.pl out/ir_check --world=moore --ir-check --no-cache > /dev/null 2> out/ir_check.log || { cat out/ir_check.log; exit 1; }
 	$(SWIPL) rdc.pl -- models/test/tools.pl out/test_tools > /dev/null
 	node tests/test_tools.mjs out/test_tools out/rps out/decay
 	node tools/web_bundle.mjs > /dev/null
@@ -217,6 +222,16 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/derived_key.pl out/test_derived_key_raw --no-derived > /dev/null
 	node tests/test_wasm.mjs out/test_derived_key
 	node tests/test_derived.mjs out/test_derived_key out/test_derived_key_raw
+	# the code lowering (lib/rd_lower.pl) against the tables, pair by pair, and against the reference
+	$(SWIPL) rdc.pl -- models/test/derived_key.pl out/test_derived_key_code --lower=code --vectors=4000 > /dev/null
+	node tests/test_wasm.mjs out/test_derived_key_code
+	node tests/test_lower.mjs out/test_derived_key_code out/test_derived_key --sweep-every=20
+	$(SWIPL) rdc.pl -- models/test/lower_code.pl out/test_lower_code_table > /dev/null
+	$(SWIPL) rdc.pl -- models/test/lower_code.pl out/test_lower_code --lower=code --vectors=all > /dev/null
+	node tests/test_wasm.mjs out/test_lower_code
+	node tests/test_lower.mjs out/test_lower_code out/test_lower_code_table
+	$(SWIPL) rdc.pl -- models/test/cursor_effects.pl out/test_cursor_effects_code --lower=code > /dev/null
+	node tests/test_cursor_effects.mjs out/test_cursor_effects_code
 	node tests/test_rates.mjs out/test_derived_key out/test_derived_key_raw
 	$(SWIPL) rdc.pl -- models/test/hands.pl out/test_hands --vectors=1000 > /dev/null
 	node tests/test_wasm.mjs out/test_hands

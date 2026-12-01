@@ -1079,6 +1079,9 @@ model.pl --rd_load--> sandboxed tabled module + clause data
          --rd_type--> factored cell type with a bit layout
          --rd_unfold--> reaction clauses with helpers unfolded where it pays
          --rd_analyze--> residual cases: tests, key fields, copies, tables, bound M
+                         (--rd_lower--> or a clause body as code: paths, leaf tables)
+         --rd_units--> dispatch groups of merged, compressed units
+         --rd_ir--> the pair program (a register-machine IR), its bounds and certificate
          --rd_codegen + rd_wasm--> model.wasm + model.json (metadata, certificate)
 ```
 
@@ -1181,7 +1184,16 @@ an exact 1.45 (it counts identity outcomes).
 **Dispatch and merging** (`lib/rd_units.pl`). `attempt(a, b, u)` starts with
 one `br_table` on the top-level tags of A and B, selecting the group of cases
 compatible with that pair; tag tests the dispatch has established are dropped
-from the cases. Within a group, cases are then merged greedily into *units*,
+from the cases. Dispatch is on both tags while the table of labels has at
+most 4,096 entries (tags of up to 6 bits, 64 top-level alternatives), then on
+A's tag alone up to 1,024 alternatives (`--dispatch=a` forces A's tag alone,
+for tests). On A's tag alone a group holds every unit whose A matches, for
+every B, and merging and laying out such groups grows faster than their
+units: with the limit at 256 labels (4-bit tags), a 17th top-level
+alternative in Pipeline took the compile from 171 s and 964 MB to 317 s and
+1.43 GB and the worst case from 21,371 to 44,282 instructions an attempt,
+and a three-slot bag as the 17th ran the native compiler out of its 1 GB
+stack; with dispatch on both tags the bag compiles in 195 s and 966 MB. Within a group, cases are then merged greedily into *units*,
 the inverse of unfolding: a merged unit's key is the union of the bit ranges
 both cases read (their keys and remaining mask tests), so one lookup replaces
 two sets of tests, keys and row skips. Each stored outcome carries the index
@@ -1399,6 +1411,207 @@ Neumann, hexagonal (axial) and Moore neighborhoods are runtime options.
 Physical time is `attempts / (bonds × M)`. Keys are bounds-checked, so even
 illegal state codes cannot read outside the tables.
 
+**The pair program** (`lib/rd_ir.pl`). The attempt function, its
+enumerating twin and the direct kernel's pair total are built as one
+program for a small register machine and then lowered to WebAssembly. The
+machine has no calls and no loop but the walk of a row, which the table
+bounds. Registers r0 and r1 hold word 0 of a and b, r2 the uniform u, r3
+the key, r4 and r5 the current entry and the row's end. Statements:
+
+| statement | meaning |
+|---|---|
+| `switch(e, labels, default, arms)` | run the arm the integer e selects (the tag dispatch, the choice of a copy program) |
+| `unit(pu, mode, body)` | a scope; `exit` leaves it |
+| `guard(src, m, v)` | leave the unit unless `src & m == v` |
+| `key(e, check)` | r3 := e; leave the unit if r3 is past the table (when the components can form such a key) |
+| `row(rb)` | r4, r5 := the bounds of row r3 |
+| `walk(stride, maxrow, s)` | s for each entry of the row, at most maxrow times |
+| `draw(rate, fire)` | u := u - rate; fire if u < 0 |
+| `if`, `set`, `store`, `ret`, `value` | the usual |
+| `effect(kind, prog)` | a service of the kernel on firing: meters, cursors, bond partners, clock resets |
+| `scope(s)`, `exit_unless(c)` | a path of a unit of code: leave the scope unless c |
+
+Expressions are typed integer and f64 trees: constants, registers, fields
+of a or b, ALU operations (WebAssembly's add, sub, mul, and, or, shifts,
+comparisons, conversions, select), table loads (`cmap`, a class map;
+`dtab`, a derived key's per-field table; `totals`, row totals; `ltab`, a
+leaf table of a unit of code, a power of two entries with its index
+masked), the
+current entry's fields (`ent`), the kernel's time functions (`trig(sin,
+m)`, globals), intrinsics (`call(0)` the uniform generator, `call(23)` a
+time-dependent rate now) and `pmap`, a carried port's 4-bit code that can
+veto the outcome. `ranged(R, field)` records that a legal state's field
+holds a code below R, for the analyses. A unit is its guards, its key, the
+row skip, the row and a walk of draws.
+
+The lowering is exact. Every model the browser check builds
+(`node tests/test_web_compiler.mjs --all`) and the Makefile's variants
+(worlds, epochs, basis, wide, aligned, profiling builds), 216 builds of
+which 157 compile and 59 are rejected alike, give `model.wasm` and
+`model.json` byte-identical to those of the code generator before the IR.
+
+*Bounds.* M is computed by interval analysis over the program on every
+compile. A cell is abstracted by the bits of its word 0 that are known,
+an integer expression by its set of values or "any": a field by the codes
+its unknown bits allow (below its radix), a table load by the image of its
+index set, sums and products elementwise; a guard whose known bits
+disagree excludes its unit. A unit's hazard is the largest row total over
+its key's set (a table load's interval is the table's exact maximum), a
+group's the sum over its units, a switch's the largest over the arms it
+can reach. Rates of one row share the time t: in the peak domain a row's
+total is the largest value their sum takes over t (the harmonic peak, the
+largest knot); in the plain domain each rate is its own interval. M is
+the analyser's bound or the peak hazard with nothing known, whichever is
+smaller, and equals the planner's group bound to the last bit (checked on
+every compile). Each top-level alternative's bound is the plain hazard
+with a's tag known. The per-state clock bounds and direction bounds keep
+their fast tabulation; `--ir-check` runs the analysis key by key against
+it (in `make test` on ten models). Over the 97 bundled builds with clocks
+every bound agrees, except keys where a derived key component reads a's
+known fields: the tabulation maximizes over a derived component as over a
+field of b, and the analysis there is tighter (`test/derived_edges`: 12 of
+19 keys, 2.982 against 2.993 for one).
+
+*Certificate.* The worst case and the typical attempt (the layout's cost
+model) are a pass over the program's units: for each, its prefix, the
+walk's step before and after the draw, the costliest path through its
+fire and its longest row, each the instruction count of its lowering.
+
+*Analyses that still read tables.* Mean field and the pair approximation
+read the cases' rows; on the IR they would evaluate the program on each
+pair of their classes' states (the enumerate entry does this). The game
+layer's key analysis asks which rows depend on key indicators; on the IR
+it is a dependence analysis of which rate expressions reach the indicator
+intrinsic. Output legality is checked on tabulated outcomes; on the IR it
+is the range of each output field's expression, by construction for
+copies and stored codes. The clock refinement and direction tables read
+the units' rows directly. The conformance check (`--check`) already
+compares the enumerate entry with the reference.
+
+*Dispatch as rewrites.* The walk over a pair's applicable units is an
+inverse-CDF scan, the same in any back end. The law depends only on which
+interval of [0, M) u falls in, so ordering units by expected rate, leaving
+a group when u exceeds the largest total its units can offer (a guard on a
+table of group totals), and a binary search on cumulative totals in place
+of a walk are rewrites of a switch arm that keep the law. None is
+implemented yet.
+
+**The code lowering** (`lib/rd_lower.pl`; `--lower=table|code|auto`,
+`--lower-lines=L1,L2`, `--lower-above=N`). A clause body becomes code of the
+pair program instead of a table. The table lowering runs the body for every
+tuple of its key fields; the code lowering runs it once, with the key fields
+symbolic. A field of integers is a symbolic integer (an i32 expression, the
+field decoded, and the set of values it can take); any other field of at
+most 65,536 codes is a symbolic enumerated value (its code and the values
+of its codes); joint fields and larger fields are split into the arms of a
+switch on their codes. The body is interpreted goal by goal:
+
+- `X is E` gives an integer expression with its value set, or an f64
+  expression with its interval; a subexpression with `exp`, `log` and the
+  like is tabulated over its operands' values (the stored doubles are
+  Prolog's);
+- a comparison the value sets do not decide branches into two paths, the
+  condition and its negation;
+- unifying with a constant adds the equality; with a pattern, a guard on
+  the matching codes, and the pattern's variables become tables over the
+  code;
+- a model predicate called with symbolic arguments is a leaf function when
+  it has at most one answer (as a set) for each combination of their
+  values: its outputs are table loads, and a table of flags guards the
+  combinations with no answer. An if-then-else's condition and a negated
+  goal become tables of the goal's first answer. Other calls are
+  interpreted clause by clause, and as a last resort their arguments are
+  split, a path per value.
+
+A unit of code is its tests, the key of its split fields, a skip (u at or
+past the unit's bound B: u less B, leave), a switch to an arm, and
+`return 0`. Each path of an arm is a scope: its steps (registers set,
+guards that leave the scope), a flag, its outputs, the set-semantics checks
+and a draw of its rate. The unit offers the mass B, so u below B that no
+draw takes ends the attempt with nothing, and each outcome still fires with
+probability rate / M.
+
+*Set semantics.* Two paths give the same answer only if both can hold.
+They are proved distinct when a guard of one contradicts a guard of the
+other on the same expression, when their outputs differ in a bit neither
+computes, or when their constant rates differ; otherwise the later path
+checks at run time that no earlier path whose flag is set gave the same
+outputs and rate.
+
+*Bounds.* A path's rate interval comes from its operands' sets and
+intervals (a table load's range is the table's). An arm's bound is the
+largest sum of its paths' upper ends over the assignments of the input
+expressions the paths test against constants, so exclusive paths are not
+summed. M, the alternatives' bounds and the clock and direction bounds see
+a unit of code as offering B whatever its key; a per-state bound is capped
+by its alternative's.
+
+*Legality and exactness.* Each output field's value set must lie in its
+type (its code is computed from the value or the source code, through a
+table where the codes differ), else the clause is tabulated. Integer and
+IEEE arithmetic run in the order of Prolog's `is`, and transcendentals are
+tables of Prolog's doubles, so rates are the table lowering's to the bit.
+
+*Choice.* `--lower=auto` lowers a clause whose table on raw keys would
+pass the case budget, 2^20 entries (`--lower-above=N`). Before tabulating,
+the raw size is all that is known; classes and merging often make the
+stored table far smaller, and a unit of code is not merged (with a rule of
+65,536 entries, Pipeline with a three-slot bag lowered 44 clauses and its
+tables grew from 3.84 to 4.18 MB). Clauses with bonds, time-dependent or indicator rates
+(keys, `idle/1`) and states over 64 bits are tabulated. With units of code
+`--check` is skipped; `--vectors` and `tests/test_wasm.mjs` compare the
+module with the reference, and `tests/test_lower.mjs` compares two modules
+pair by pair (enumerate, pair totals, and attempt swept over u).
+
+*Results.* With every clause forced to code where it can be lowered, 22
+bundled models (rps, cavern_tiny, cavern_large, excitable, decay,
+runtumble, counter, foodweb/web, bench/fire, the games dungeon, gems,
+keys, snake and sokoban, and test models for headings, walkers, hands,
+clocked keys, derived edges, tickers, chains and cursor effects) give the
+tables' outcomes for every pair (or 40 states drawn per alternative), with
+M equal on 18 and looser on rps (2.72 against 1.37), cavern_tiny (1.55
+against 1.45), cavern_large (2.35 against 2.25) and snake (2,400 against
+1,600): a unit of code offers one bound for all its keys, where a table
+offers each row's. `models/test/derived_key.pl` with all its fights in
+code: 13,424 table bytes against 43,024 with derived keys and 951,760
+without, M 3.81 against 4.07 for both (the four directions' units of
+code exclude each other, and the exact largest pair total is 1.91), 2.0 s
+against 1.7 s to compile (1.7 s and
+0.18 GB in the browser's compiler), worst case 2,543 instructions an
+attempt against 1,403, and a mean of 199 to 300 against 198 to 254 on
+`tests/perf.mjs`'s trajectories. A copy of Pipeline whose runner fights
+turn the victim to face its attacker (the three fight clauses, constant
+rates, keyed on both runners' kits, levels, factions and the victim's
+pose and hit points; 25,165,824 raw entries each) compiles with tables in
+232 s, 2.18 GB and 8,817,640 table bytes, and with the three clauses in
+code (54 paths, 1,237 leaf entries each) in 176 s, 1.46 GB and 3,077,608
+bytes; in the browser's compiler 258 s and 1.61 GB against 185 s and
+1.57 GB. The outcomes agree on 845,000 sampled pairs and directions and on
+80,000 random pairs of runners. Its worst case rises from 21,209 to 34,050
+instructions an attempt; the mean on random boards is unchanged (1,680 to
+1,960 instructions) and the largest attempt seen rises from 2,215 to
+6,157.
+
+*What the code lowering does not do yet.* A field of more than 65,536
+codes is split, so a key on a whole neighbor of a large type cannot be
+lowered: with a six-slot bag (16^6 x 5 bag states) the snake head's stall
+clause keys on its neighbor X, whose codes reach 4,194,040 in the probe of
+the turning victim and 2,684,354,544 with the bag, and the compile is
+rejected (`case_table_over_budget`) before anything else; a symbolic value
+over a union would test the tag and make each alternative's fields
+symbolic in turn. Rates with key, idle or time indicators, bonds and
+states over 64 bits stay in tables. A unit of code offers one bound for
+all its keys (a table of bounds over the fields its paths test would make
+M the tables'), is not merged, and is copied for each direction under
+r/6. Its code is large: with 56 Pipeline clauses lowered by an earlier,
+looser auto rule the module writer ran out of its 1 GB stack, and a 5.6 MB
+module ran about 0.8 of the tables' attempts a second in
+`tests/perf.mjs` (4.3 to 5.1 million against 5.5 to 6.4, other jobs
+running). The six-slot bag and the separate buff field also meet
+walls the code lowering does not touch: the compiler enumerates every
+legal state for its per-state tables (84 million states with the bag,
+945,280 in the buff probe).
+
 **Wide cells and the cell layout** (`lib/rd_type.pl`, "Layout";
 `lib/rd_codegen.pl`, "Wide cells"). A state of W bits takes ceil(W/64)
 words of 64 bits. Where its fields go is the layout, chosen per model:
@@ -1563,7 +1776,8 @@ alternative from `cavern_large`, `hands` (two words aligned, with site
 reactions) and `wide_state` (two words against three).
 
 **Certificate** (in `model.json`). The worst-case number of wasm instructions
-executed by one attempt is computed by counting the emitted code: for the
+executed by one attempt is computed over the pair program's units (above),
+counting each statement's lowering: for the
 costliest dispatch group, every unit's prefix plus one full row scan and the
 costliest fire, plus the fixed per-attempt overhead of `run` (bond choice,
 both RNG calls, the update). There is no runtime

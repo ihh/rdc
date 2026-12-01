@@ -66,7 +66,8 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     length(Alts, NA),
     opt(Opts, max_merge, 256, MaxMerge),
     opt(Opts, merge, true, DoMerge),
-    dispatch_mode(TagW, NA, Mode),
+    % (--dispatch=a forces dispatch on A's tag alone, for tests)
+    ( memberchk(dispatch(a), Opts), TagW > 0 -> Mode = a ; dispatch_mode(TagW, NA, Mode) ),
     group_keys(Mode, TagW, NA, Keys),            % [ta-tb] (any = -1)
     group_all(Mode, TagW, Units0, Keys, GroupUnits0),
     % identical groups share code
@@ -104,6 +105,13 @@ fld_layout(fld(_, Off, joint(W, _)), j(Off, W)).
 % move(Cursor) entries, which copying ignores and the code that fires
 % the outcome turns into counter and cursor-slot updates: one program per
 % distinct list of effects in the case.
+% (a clause lowered to code, lib/rd_lower.pl: a unit of its own, not
+% merged; its programs are its paths' effects, which the code generator
+% reads to set up meters and cursors)
+case_unit(case(Id,_,_,tests(MA,VA,MB,VB),[],code(Spec, St),_,_), u(t(MA,VA,MB,VB), [], 1, code(Spec, St), Progs, [Id])) :- !,
+    Spec = cspec(_, Arms, _, _),
+    findall(Es, ( member(_-arm(Ps, _), Arms), member(p(_, _, _, _, _, Es, _, _), Ps) ), Ess),
+    ( Ess == [] -> Progs = [[]] ; sort(Ess, Progs) ).
 case_unit(case(Id,_,_,tests(MA,VA,MB,VB),KCs,Rows,Copies,_),
           u(t(MA,VA,MB,VB), Comps, Size, Rows1, Progs, [Id])) :-
     kcs_comps(KCs, Comps),
@@ -126,8 +134,15 @@ outs_gain_index([o(R,C,D,G)|Os], GLs, [o(R,C,D,I)|Os1]) :- index_of(GLs, G, 0, I
 % the index of the first element of a list equal to X
 index_of([Y|Ys], X, I0, I) :- ( Y == X -> I = I0 ; I1 is I0 + 1, index_of(Ys, X, I1, I) ).
 
+% Dispatch on both tags while the table of labels has at most 4,096 entries
+% (up to 64 top-level alternatives, 6-bit tags). On A's tag alone a group
+% holds every unit whose A matches, for every B, and merging and laying out
+% such groups grows faster than their units: with the limit at 256 entries
+% a trivial 17th alternative (a 5-bit tag) took Pipeline from 171 s and
+% 964 MB to 317 s and 1.43 GB, and a three-slot bag as the 17th ran the
+% native compiler out of its 1 GB stack.
 dispatch_mode(0, _, none) :- !.
-dispatch_mode(TagW, _, ab) :- 1 << (2*TagW) =< 256, !.
+dispatch_mode(TagW, _, ab) :- 1 << (2*TagW) =< 4096, !.
 dispatch_mode(TagW, _, a) :- 1 << TagW =< 1024, !.
 dispatch_mode(_, _, none).
 
@@ -194,6 +209,7 @@ dispatch_term(ab, TagW, Labels, ab(TagW, Labels)).
 group_bound(Units, S) :-
     foldl([U,A0,A1]>>(unit_max_row(U, M), A1 is A0+M), Units, 0.0, S).
 
+unit_max_row(u(_,_,_,code(cspec(_, _, _, B), _),_,_), B) :- !.
 unit_max_row(u(_,_,_,Rows,_,_), M) :-
     ( aggregate_all(max(T), (member(_-Os, Rows), row_peak(Os, T)), M0) -> M = M0 ; M = 0.0 ).
 
@@ -229,6 +245,7 @@ merge_group(MaxMerge, Units0, Out) :-
     merge_group(MaxMerge, Units, [], Out0),
     append(Out0, Fixed, Out).
 derived_unit(u(_, Comps, _, _, _, _)) :- memberchk(dk(_, _, _, _), Comps).
+derived_unit(u(_, _, _, code(_, _), _, _)).
 
 merge_group(MaxMerge, Units, Failed, Out) :-
     EnumLimit is min(65536, max(4096, MaxMerge * 16)),
@@ -448,6 +465,7 @@ prog_indices([P|Ps], Progs, [I|Is]) :- index_of(Progs, P, 0, I), prog_indices(Ps
 %    Components wider than 16 bits keep raw indexing.
 
 compress(U, U) :- nb_getval(rd_units_classes, false), !.
+compress(U, U) :- arg(4, U, code(_, _)), !.
 compress(U0, U) :-
     link_outcomes(U0, U1),
     classes(U1, none, U).

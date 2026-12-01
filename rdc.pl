@@ -33,7 +33,7 @@ and a diagnostic naming the clause and the failed obligation.
 main(Argv) :-
     argv_options(Argv, Pos, Opts),
     ( Pos = [Model, Out] -> true
-    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--no-derived] [--profile] [--no-cache] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs] [--layout=packed|aligned|auto] [--wide] [--max-width=N]~n", []),
+    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--no-derived] [--profile] [--no-cache] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs] [--layout=packed|aligned|auto] [--wide] [--max-width=N] [--ir-check] [--dispatch=a] [--lower=table|code|auto] [--lower-lines=L1,L2] [--lower-above=N]~n", []),
       halt(2) ),
     catch(compile(Model, Out, Opts), rd(Kind, Detail),
           ( format(user_error, "REJECTED: ~w~n  ~W~n", [Kind, Detail, [quoted(true), max_depth(12)]]), halt(1) )).
@@ -80,7 +80,9 @@ build_module(M, CT, Opts, b(IR, Log, Bytes, Meta0, Site, Async, Spike, KDeg, Liv
                ; memberchk(harmonic(false), Opts), O = harmonic(false)
                ; memberchk(basis(B), Opts), O = basis(B)
                ; memberchk(exact_epochs(true), Opts), O = exact_epochs(true)
-               ; memberchk(epoch_batch(EB), Opts), O = epoch_batch(EB) ), COpts0),
+               ; memberchk(epoch_batch(EB), Opts), O = epoch_batch(EB)
+               ; memberchk(ir_check(true), Opts), O = ir_check(true)
+               ; memberchk(dispatch(DM), Opts), O = dispatch(DM) ), COpts0),
     % Kernel (--kernel=auto|uniformized|clocked; --clocked = --kernel=clocked).
     % clock/2,3 always use the clocked kernel. time/1 alone keeps the
     % uniformized kernel (thinning at each attempt's time) unless clocked is
@@ -333,6 +335,9 @@ vectors_from(M, IR, CT, File, Out) :-
                    decode(CT, Ac, A), decode(CT, Bc, B) ), Pairs),
     write_vector_file(M, IR, CT, Pairs, Out, 'vectors-harvest.json').
 
+self_check(_, IR) :-
+    IR = ir(_, _, Cases, _, _), aggregate_all(count, member(case(_,_,_,_,_,code(_, _),_,_), Cases), NC), NC > 0, !,
+    format("IR vs reference: not run (~D cases lowered to code, lib/rd_lower.pl: the module's enumerate against the reference, --vectors and tests/test_wasm.mjs)~n", [NC]).
 self_check(M, IR) :-
     IR = ir(CT, _, _, _, _), ct_count(CT, N),
     (   N =< 400

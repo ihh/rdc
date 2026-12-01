@@ -171,6 +171,8 @@ simple(i64_shl,0x86). simple(i64_shr_u,0x88).
 simple(f64_add,0xA0). simple(f64_sub,0xA1). simple(f64_mul,0xA2). simple(f64_div,0xA3).
 simple(i32_wrap_i64,0xA7). simple(i64_extend_i32_u,0xAD).
 simple(f64_convert_i32_u,0xB8). simple(f64_convert_i64_u,0xBA).
+% (the code lowering's integer comparisons and division, lib/rd_lower.pl)
+simple(i32_le_s,0x4C). simple(i32_div_s,0x6D). simple(i32_rem_s,0x6F). simple(i32_shr_s,0x75).
 
 %% LEB128
 uleb(E) --> { N is E, ( N < 0 -> throw(rd(negative_unsigned_immediate, N)) ; true ) }, uleb1(N).
