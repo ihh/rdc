@@ -1079,6 +1079,8 @@ model.pl --rd_load--> sandboxed tabled module + clause data
          --rd_type--> factored cell type with a bit layout
          --rd_unfold--> reaction clauses with helpers unfolded where it pays
          --rd_analyze--> residual cases: tests, key fields, copies, tables, bound M
+         --rd_units--> dispatch groups of merged, compressed units
+         --rd_ir--> the pair program (a register-machine IR) and its certificate
          --rd_codegen + rd_wasm--> model.wasm + model.json (metadata, certificate)
 ```
 
@@ -1399,6 +1401,47 @@ Neumann, hexagonal (axial) and Moore neighborhoods are runtime options.
 Physical time is `attempts / (bonds × M)`. Keys are bounds-checked, so even
 illegal state codes cannot read outside the tables.
 
+**The pair program** (`lib/rd_ir.pl`). The attempt function, its
+enumerating twin and the direct kernel's pair total are built as one
+program for a small register machine and then lowered to WebAssembly. The
+machine has no calls and no loop but the walk of a row, which the table
+bounds. Registers r0 and r1 hold word 0 of a and b, r2 the uniform u, r3
+the key, r4 and r5 the current entry and the row's end. Statements:
+
+| statement | meaning |
+|---|---|
+| `switch(e, labels, default, arms)` | run the arm the integer e selects (the tag dispatch, the choice of a copy program) |
+| `unit(pu, mode, body)` | a scope; `exit` leaves it |
+| `guard(src, m, v)` | leave the unit unless `src & m == v` |
+| `key(e, check)` | r3 := e; leave the unit if r3 is past the table (when the components can form such a key) |
+| `row(rb)` | r4, r5 := the bounds of row r3 |
+| `walk(stride, maxrow, s)` | s for each entry of the row, at most maxrow times |
+| `draw(rate, fire)` | u := u - rate; fire if u < 0 |
+| `if`, `set`, `store`, `ret`, `value` | the usual |
+| `effect(kind, prog)` | a service of the kernel on firing: meters, cursors, bond partners, clock resets |
+
+Expressions are typed integer and f64 trees: constants, registers, fields
+of a or b, ALU operations (WebAssembly's add, sub, mul, and, or, shifts,
+comparisons, conversions, select), table loads (`cmap`, a class map;
+`dtab`, a derived key's per-field table; `totals`, row totals), the
+current entry's fields (`ent`), the kernel's time functions (`trig(sin,
+m)`, globals), intrinsics (`call(0)` the uniform generator, `call(23)` a
+time-dependent rate now) and `pmap`, a carried port's 4-bit code that can
+veto the outcome. A unit is its guards, its key, the row skip, the row and
+a walk of draws.
+
+The lowering is exact. For the 184 models that
+`node tests/test_web_compiler.mjs --all` builds and 32 variant builds from
+the Makefile (worlds, epochs, basis mode, wide and aligned layouts,
+profiling), of which 157 compile and 59 are rejected alike, `model.wasm`
+and `model.json` are byte-identical to those of the code generator before
+the IR, natively and in the browser's compiler.
+
+*Certificate.* The worst case and the typical attempt (the layout's cost
+model) are a pass over the program's units: for each, its prefix, the
+walk's step before and after the draw, the costliest path through its
+fire and its longest row, each the instruction count of its lowering.
+
 **Wide cells and the cell layout** (`lib/rd_type.pl`, "Layout";
 `lib/rd_codegen.pl`, "Wide cells"). A state of W bits takes ceil(W/64)
 words of 64 bits. Where its fields go is the layout, chosen per model:
@@ -1563,7 +1606,8 @@ alternative from `cavern_large`, `hands` (two words aligned, with site
 reactions) and `wide_state` (two words against three).
 
 **Certificate** (in `model.json`). The worst-case number of wasm instructions
-executed by one attempt is computed by counting the emitted code: for the
+executed by one attempt is computed over the pair program's units (above),
+counting each statement's lowering: for the
 costliest dispatch group, every unit's prefix plus one full row scan and the
 costliest fire, plus the fixed per-attempt overhead of `run` (bond choice,
 both RNG calls, the update). There is no runtime

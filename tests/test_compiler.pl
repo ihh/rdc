@@ -193,6 +193,27 @@ test(derived_keys_where_they_apply) :-
 
 :- end_tests(semantics).
 
+% The pair program's IR (lib/rd_ir.pl): its lowering. (Every bundled
+% model's module is byte-identical to the code generator's before the IR.)
+:- begin_tests(pair_ir).
+
+test(lower_unit) :-
+    nb_setval(rd_words, 1),
+    rd_ir:ir_lower([unit(none, attempt, [guard(a, 3, 1), key(op(i32_add, [c(i32, 2), field(b, 4, 2, i32)]), below(5)), exit])], Is),
+    assertion(Is == [block([ local_get(0), i64_const(3), i64_and, i64_const(1), i64_ne, br_if(0),
+                             i32_const(2), local_get(1), i64_const(4), i64_shr_u, i64_const(3), i64_and, i32_wrap_i64, i32_add,
+                             local_tee(3), i32_const(5), i32_ge_u, br_if(0), local_get(3), local_set(3),
+                             br(0) ])]).
+
+test(lower_walk_draw) :-
+    rd_ir:ir_lower([walk(24, 3, [draw(ent(f64, 0), [ret(c(i32, 1))])])], Is),
+    assertion(Is == [loop([ local_get(4), local_get(5), i32_ge_u, br_if(1),
+                            local_get(2), local_get(4), f64_load(0), f64_sub, local_tee(2), f64_const(0.0), f64_lt,
+                            if([i32_const(1), return]),
+                            local_get(4), i32_const(24), i32_add, local_set(4), br(0) ])]).
+
+:- end_tests(pair_ir).
+
 :- begin_tests(rejections).
 
 test(arrow_no_rate)        :- rejects('models/test/reject_arrow_no_rate.pl', reaction_without_rate).
