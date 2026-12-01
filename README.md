@@ -224,7 +224,7 @@ top-level alternative and the values of the fields some site reaction for
 that alternative reads (a field its pattern tests, or one its body or rate
 uses); the other fields are left open, and an outcome copies them from the
 old state. `s(a, I, O) => s(g, I, O)` keys on the base and copies the two
-ports, so states of up to 32 bits keep small tables: in
+ports, so wide states keep small tables: in
 `models/test/rna_decay.pl` (21-bit states) bases decay with `release` and
 mutate with their ports copied (`tests/test_rna.mjs`). A neighbor's
 increment of the row index is keyed the same way, on the fields the tallied
@@ -249,9 +249,10 @@ give those counts; Ising's stable fixed point matches the binomial balance,
 and a rate linear in the count gives the pair rule's mean field
 (`tests/test_meanfield.py`). The pair approximation does not include them.
 `tests/test_tally.mjs` runs the Gillespie comparisons under both kernels.
-For now site reactions have no effects but bond fix-ups, no direction
-weights, and states of at most 32 bits, and the sum kernel does not run
-them. A site rate may follow the time through declared basis functions
+For now site reactions have no effects but bond fix-ups and no direction
+weights, and the sum kernel does not run them. On a state of more than 32
+bits an outcome's program bits are stored apart from its code (see "Wide
+cells and the cell layout"), and a spike basis is limited to 32 bits. A site rate may follow the time through declared basis functions
 (`time_basis/3`, other than a spike basis, below): it is stored as its
 bound over all t and thinned when chosen, so a day and night cycle on
 growth (`a => b @ R :- basis(day, G), R = 0.4 * G`) runs exactly, on the
@@ -1088,7 +1089,9 @@ functor, and split into the finest product partition of argument positions.
 Constant fields fold into the skeleton and single-alternative sub-types are
 inlined. The result is a tagged union of products with a bit layout.
 Alternatives from different `cell/1` clauses must be disjoint (checked) so the
-encoding is injective. States wider than 64 bits are rejected.
+encoding is injective. A state may take any number of bits: one wider than 64
+takes several words, and where each field goes is the compiler's choice (see
+"Wide cells and the cell layout" below).
 
 **Specialization on A and B** (`lib/rd_analyze.pl`). Each reaction clause is
 matched, by Prolog unification, against every alternative its input patterns
@@ -1395,6 +1398,161 @@ coordinates wrap by compare-and-subtract, with no integer division. Von
 Neumann, hexagonal (axial) and Moore neighborhoods are runtime options.
 Physical time is `attempts / (bonds × M)`. Keys are bounds-checked, so even
 illegal state codes cannot read outside the tables.
+
+**Wide cells and the cell layout** (`lib/rd_type.pl`, "Layout";
+`lib/rd_codegen.pl`, "Wide cells"). A state of W bits takes ceil(W/64)
+words of 64 bits. Where its fields go is the layout, chosen per model:
+
+* *packed*, the default. A type of at most 64 bits keeps the layout type
+  inference makes, the fields one after another after the tag, so every
+  such model compiles byte for byte as before. A wider type puts each
+  field in the first word with room for it, in field order, so that no
+  field straddles a word boundary; a nested union wider than a word starts
+  a word of its own and is laid out the same way inside. This takes the
+  fewest words a no-straddle layout can.
+* *aligned*. Each field sits in a slot of 8, 16, 32 or 64 bits (its width
+  rounded up) at a multiple of the slot's size, so that a key on a field in
+  a word past the first is one narrow load (`i32.load8_u` of its byte, say)
+  instead of a 64-bit load, a shift and a mask. It takes more words.
+
+Word 0 is special. The kernels hand word 0 of A and B to `attempt` in
+locals, and every per-cell table reads word 0 alone: the bond ports and
+their legality test, the classes of declared clocks, of `dir/3` and of site
+reactions, and the default clocks' per-state bounds. So word 0 holds an
+alternative's ports and the fields `cell/1` correlates with them first,
+packed under either layout; then the fields those tables read, which
+`rdc.pl` finds by compiling the tables against a first layout and laying
+the type out again with them in word 0 (`word0_fields/3`; a field that
+cannot fit there is an error). The default clocks' classes simply read
+word 0's fields and take the largest bound over the rest, which is valid
+for any bound. In a model with `r/6` word 0 keeps bits 61 to 63 for the
+direction, and in a model with bonds bit 63 (a port encoding that cannot be
+written sets it, and the legality test rejects it).
+
+The grid holds a wide state in planes: word 0 of every cell where the grid
+always was, then word 1 of every cell, and so on, each plane `cells * 8`
+bytes after the last. `attempt` reads the other words of A and B from
+memory, at an address in a global for each (word w + 1 a stride after word
+w), which each kernel sets before it calls `attempt` and which a call from
+JavaScript points at two cells of scratch (`set_cells`). Mask tests split
+into one test per word; a key component reads one word (a component that
+merging made span two words, by joining fields across a boundary, is put
+together from both); copies go word by word, a copy of a whole state or of
+a field wider than a word cut at the boundaries. An outcome stores C's and
+D's other words after the rest of its table entry, and `attempt` writes
+them to scratch beside the two words at 0 and 8; a kernel that fires the
+outcome stores them to the grid. Relative outcomes add a copy to its word
+alone, modulo 2^64, so a stored offset keeps each word's own value: where
+subtracting the copied value borrows from the word above, the borrow is
+given back there (`rd_units`, `rel_sub/4`). The event kernels compare every
+word when they decide whether a cell changed (a declared clock restarts on
+any change, and the direct kernel's pair totals read every word); the sum
+kernel compares word 0 only, since a cell's bound reads only word 0. The
+legality test of a model with bonds reads word 0, which holds the ports and
+every field correlated with them; the fields elsewhere hold codes of their
+type, which tabulation and copies keep, as they keep bits above a payload
+at 0, so an outcome whose ports change is legal exactly when word 0 is.
+Site reactions on a state of more than 32 bits store each outcome's program
+bits apart from its code, which then takes whole words (a long entry: the
+rate, the program bits, the expression index if any, the words), and their
+copy programs run word by word (`site_copyl`); the 32-bit limit on site
+reactions is gone with it. Neighborhood rules and site reactions on a
+spike basis are rejected for wide states. On the JavaScript side
+`sim.grid()` of a wide state is a view whose elements are the cells'
+BigInt codes, put together from the planes on read and split on write;
+`outcomes`, `attempt` and `pairTotal` pass the extra words through the
+scratch cells; `gridBytes` and `setGridBytes` save and restore every plane
+(the sandbox's saved worlds use them). Decoding, `typeCodes`, the game
+layer and the script interpreter read codes as BigInts and need nothing
+else.
+
+`models/test/wide_state.pl` is the test model: walkers of 11 fields (84
+bits, two words under the packed layout, three under the aligned one)
+that step, eat, heal, pay, dig, fight by rank and are promoted, rules that
+read and write fields in both words, a chain of bonded segments, and two
+site reactions, one of which copies a walker's fields in both words.
+`models/test/wide_clocked.pl` adds declared clocks whose classes read the
+rank, which then moves to word 0. `models/test/wide_game_words.pl` is the
+game of `wide_game.pl` with a player of 66 bits. `tests/test_wasm.mjs`
+checks each sampled pair's outcomes against the reference, and
+`tests/test_wide.mjs` runs boards under every kernel (uniformized,
+clocked and direct, which run site reactions, and the declared clocks'
+event kernel), checking that every cell stays a state, that the fields
+that only move (id, badge, experience; across both words) stay with their
+walker, that ranks only rise and that every bond's two ports point at each
+other, and that the kernels' mean counts after one time unit agree within
+sampling error (40 runs each). `tests/test_game.mjs` plays the two-word
+game to its end. Compiling `wide_state.pl` takes 28 s with the layout
+forced and 75 s when the compiler chooses it (below: it builds the module
+under both layouts, then again under the one it keeps, mostly from the
+compile cache).
+
+*Choosing the layout.* `--layout=packed` or `--layout=aligned` forces one.
+By default a type of at most 64 bits keeps the packed layout without
+trying another: in one word the aligned layout has the same instructions
+or more (its byte loads help only past word 0, which is in a local). A
+wider type is built under each layout and the cheaper by the cost model is
+kept, the packed one unless another is cheaper by 3%:
+
+    cost = I + 16 (K - 1)
+
+with I the instructions of a typical attempt counted on the emitted code
+(the per-attempt overhead of the main certificate's kernel, the dispatch,
+and averaged over the dispatch groups every unit's prefix plus one unit's
+first entry and fire, averaged over the group's units: the certificate's
+counts, on the common path rather than the worst one; it counts the extra
+words' loads, stores and change checks), and K the words. The second term
+is the memory a word adds: another plane, so another cache line for each
+of the two cells an attempt reads. It was calibrated by running forced
+layouts under `tests/perf.mjs` (128x128, uniformized kernel, 60 sweeps a
+window, three initial conditions, four repeats; one core):
+
+| Model | Layout | Bits | Words | Measured instructions/attempt | M attempts/s |
+|---|---|---:|---:|---:|---:|
+| `test/wide_state` | packed | 84 | 2 | 366.6 | 38.5 |
+| | aligned | 132 | 3 | 372.7 | 35.3 |
+| `test/hands` | packed | 25 | 1 | 331.8 | 37.5 |
+| | aligned | 66 | 2 | 332.2 | 36.1 |
+| `games/pipeline` (clocked kernel) | packed | 22 | 1 | 1,725.9 | 7.3 |
+| | aligned | 50 | 1 | 1,815.0 | 7.2 |
+| `circuits/circuits` | packed | 21 | 1 | 351.8 | 46.6 |
+| | aligned | 42 | 1 | 351.8 | 46.6 |
+| `cavern_large` | packed | 19 | 1 | 323.6 | 40.8 |
+| | aligned | 51 | 1 | 323.6 | 43.2 |
+| `test/wide_game` | packed | 18 | 1 | 203.7 | 70.3 |
+| | aligned | 30 | 1 | 203.7 | 68.9 |
+
+Time per attempt follows the instruction count at 0.061 to 0.083 ns per
+instruction across these models, and repeated runs of one build differ by
+up to 6% (the identical instruction counts of `cavern_large`,
+`circuits` and `wide_game` under both layouts bound the noise). A word
+more costs what its loads and stores add, which I counts, plus a residual:
+on `wide_state` (two words to three) 9.1% more time against 1.7% more
+instructions, about 18 typical-attempt instructions per word beyond those
+counted, and on `hands` (one to two) 3.9% more time against 0.1%, within
+the noise. 16 instructions a word is the round figure between them, about
+1.2 ns. Under this model every bundled model keeps its packed layout
+(none is wider than 64 bits, and their modules are byte-identical to the
+previous compiler's), and the wide test models keep the packed layout
+too: `wide_state`'s aligned layout costs 9% more by the model (909.5
+against 850.3 instructions and a third word) and 9% more measured;
+`wide_clocked`'s ties within 3%. So no model now gets a layout other than
+packed, and the aligned layout's byte loads have not paid for its extra
+words on any model measured; it stays a candidate for a model whose keys
+read many byte-sized fields past word 0.
+
+When the chosen layout takes more than one word the compiler warns with
+the width, the words and the reason; where it chooses another layout than
+packed the warning gives the estimated speedup:
+
+    warning: the state takes 84 bits in 2 words of 64 (layout packed): the fewest words; the cost model rates the others no cheaper (relative cost: aligned 1.09)
+
+`tests/test_layout.mjs` compiles a model both ways and checks that the
+two modules give the same outcomes for every pair of states (each state
+carried from one layout to the other field by field) and the same pair
+totals: all pairs of `cavern_tiny` and `chain` (bonds), states drawn per
+alternative from `cavern_large`, `hands` (two words aligned, with site
+reactions) and `wide_state` (two words against three).
 
 **Certificate** (in `model.json`). The worst-case number of wasm instructions
 executed by one attempt is computed by counting the emitted code: for the
@@ -2506,7 +2664,7 @@ and models with more than 256 states.
   Eleven rejection tests each name the failed obligation: unbound output,
   illegal output state, negative rate, infinite `cell/1`, directive, impure
   builtin, unstratified negation, table over budget, overlapping `cell/1`
-  clauses, unconstrained cell variable, state wider than 64 bits.
+  clauses, unconstrained cell variable, state wider than `--max-width`.
 * `tests/test_wasm.mjs`. The compiled module's `enumerate` matches the reference
   generator on all 16,641 pairs of `cavern_tiny` and 3,000 random pairs of
   `cavern_large`. Every pair's total hazard is at most M, and sweeping `u`
@@ -3070,6 +3228,15 @@ its fields copied instead it takes milliseconds).
   them leaves the clause on raw keys, and so does a lookup that fails for
   some value of its field. A unit keyed on a sum is not merged with other
   units.
+* **Wide cells.** Every per-cell table reads word 0, so the fields they read
+  must fit there together with the ports; neighborhood rules and spike-basis
+  site reactions take states of one word (32 bits for the spike basis).
+  The layout search tries two layouts and builds the module under each,
+  which makes a wide model's compile 2.7 times as long (75 s against 28 s
+  for `wide_state.pl`); a mixed-radix packing that
+  shares a word between fields whose ranges are not powers of two, an
+  order that puts the most-read fields in word 0, and interleaving a
+  cell's words in one cache line instead of planes are not tried.
 * **Demand analysis.** A key field is currently tabulated in full whenever the
   body mentions it. A body that only inspects part of a term (its functor, say)
   could key on that part.

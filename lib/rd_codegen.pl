@@ -53,6 +53,12 @@ ir_wasm(IR, Bytes, Meta) :- ir_wasm(IR, [], Bytes, Meta).
 
 ir_wasm(IR, Opts, Bytes, Meta) :-
     IR = ir(CT, W, Cases, _, _),
+    % cells of several words (see "Wide cells")
+    ct_words(CT, NWords), nb_setval(rd_words, NWords),
+    (   NWords > 1
+    ->  ( memberchk(hood(_), Opts) -> rd_error(wide_state_with_neighborhood_rules, bits(W)) ; true ),
+        ( memberchk(sites(site(_, _, _, _, _, _, spike(_, _, _), _, _, _)), Opts) -> rd_error(wide_state_with_spike_basis, bits(W)) ; true )
+    ;   true ),
     % (the cases' metadata now: the cases are garbage once the units are planned)
     length(Cases, NCases),
     maplist(case_meta, Cases, CaseMeta),
@@ -226,6 +232,15 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         nb_setval(rd_bond_layout, bl(BondK, BTagW, BMaxP, BondA, BondD, BKindOff, BondC, BNK, BKinds, BondL, lg(LRec, LSlots, LMapOff)))
     ;   BondFx = false, End1b = End1r, BondData = [], nb_setval(rd_dirty_off, none) ),
     nb_setval(rd_bond_fx, BondFx),
+    % wide cells: globals after the others (and after 37, 38 when present):
+    % the addresses of A's and B's word 1, the stride from one word to the
+    % next there, and the grid's (a plane of cells * 8 bytes per word)
+    ( CursorFx == false, Ind == false, BondFx == false -> GW0 = 37 ; GW0 = 39 ),
+    (   NWords > 1
+    ->  GW1 is GW0 + 1, GW2 is GW0 + 2, GW3 is GW0 + 3, nb_setval(rd_wide_globals, wg(GW0, GW1, GW2, GW3)),
+        WideGlobals = [ global(i32, true, i32_const(0)), global(i32, true, i32_const(0)),
+                        global(i32, true, i32_const(0)), global(i32, true, i32_const(0)) ]
+    ;   nb_setval(rd_wide_globals, none), WideGlobals = [] ),
     % site reactions: an i32 per neighbour class (its increment of a row
     % index: rd_site), then rows of Omax (f64 rate, i64 outcome word) per
     % (site class, counts) and, for coefficients on a spike basis, rows of
@@ -239,7 +254,16 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         findall(B, ( member(Inc, SIncs), u32_le(Inc, Bs4), member(B, Bs4) ), SBitBytes),
         % (with time-dependent site rates an outcome is 24 bytes: its
         % bound, its word and its expression index, 0 for a constant rate)
-        ( member(row(_, _, TOs), SRows), member(_-x(_, _), TOs) -> SES = 24 ; SES = 16 ), nb_setval(rd_site_es, SES),
+        % (a state of more than 32 bits, a long entry: its bound, its program
+        % bits apart, its expression index if any, then the new state's
+        % words: site_long_write)
+        ( member(row(_, _, TOs), SRows), member(_-x(_, _), TOs) -> STimed = true ; STimed = false ), nb_setval(rd_site_timed, STimed),
+        CT = ct(CTW, _, _),
+        (   CTW > 32
+        ->  ( SSpike == none -> true ; rd_error(spike_basis_with_more_than_32_state_bits, bits(CTW)) ),
+            ( STimed == true -> SWO = 24 ; SWO = 16 ), SES is SWO + 8 * NWords, nb_setval(rd_site_long, SWO)
+        ;   ( STimed == true -> SES = 24 ; SES = 16 ), nb_setval(rd_site_long, false) ),
+        nb_setval(rd_site_es, SES),
         site_rows_bytes(SNCl, SK1, SNP, SNC, SRows, SOmax, SRowBytes), length(SRowBytes, NR1),
         SpikeRows is (SiteRows + NR1 + 7) // 8 * 8,
         (   SSpike = spike(_, PRows, POmax) -> nb_setval(rd_site_es, 16), site_rows_bytes(SNCl, SK1, SNP, SNC, PRows, POmax, PRowBytes), nb_setval(rd_site_es, SES)
@@ -250,6 +274,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         ( SSpike = spike(_, _, POmax1) -> nb_setval(rd_sweep_layout, sl(SiteBits, SpikeRows, SK2, POmax1)) ; nb_setval(rd_sweep_layout, none) ),
         SiteData = [data(SiteBits, SBitBytes), data(SiteRows, SRowBytes), data(SpikeRows, PRowBytes)]
     ;   End0s = End1b, SiteData = [], nb_setval(rd_site_layout, none), nb_setval(rd_site_es, 16), nb_setval(rd_sweep_layout, none), nb_setval(rd_site_inds, []),
+        nb_setval(rd_site_timed, false), nb_setval(rd_site_long, false),
         ( nb_current(rd_site_classes, _) -> nb_delete(rd_site_classes) ; true ) ),
     % neighborhood rules: a u16 per state code (its dense index, 65535 for
     % none), a u32 per row (the address of its block of outcomes, 0 for none),
@@ -281,10 +306,16 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   nb_getval(rd_site_layout, sl(_, _, _, _)), ClockPlaced = cp(_, _, SPCls, _, _)
     ->  length(SPCls, SPN), SPOff is (EndH + 7) // 8 * 8, End is SPOff + 16 * SPN, nb_setval(rd_site_prob, SPOff)
     ;   End = EndH, nb_setval(rd_site_prob, none) ),
+    % wide cells: the outcome's words past the first (C's, then D's), and two
+    % cells of input for calls from JavaScript (A's words, then B's)
+    (   NWords > 1
+    ->  XOff is (End + 7) // 8 * 8, XD is XOff + 8 * (NWords - 1), XIn is XD + 8 * (NWords - 1),
+        EndX is XIn + 16 * NWords, nb_setval(rd_wide, wide(XOff, XD, XIn))
+    ;   EndX = End, nb_setval(rd_wide, none) ),
     (   Profile == true
-    ->  ProfOff is (End + 7) // 8 * 8, prof_bins(NBins),
+    ->  ProfOff is (EndX + 7) // 8 * 8, prof_bins(NBins),
         GridOff0 is ProfOff + 4*NBins + 32
-    ;   ProfOff = 0, GridOff0 = End ),
+    ;   ProfOff = 0, GridOff0 = EndX ),
     GridOff is (GridOff0 + 7) // 8 * 8, nb_setval(rd_grid_off, GridOff),
     Pages is GridOff // 65536 + 1,
     % (the units' bytes as one open list, each unit's appended in turn and
@@ -306,7 +337,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   ClockPlaced == none
     ->  run_body(GridOff, Bound, Profile, ProfOff, DirMode, RunBody, StepPlain), Clocked = false
     ;   event_run_body(GridOff, Profile, ProfOff, DirMode, ClockPlaced, RunBody, StepPlain), Clocked = true ),
-    RunLocals = [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,i32,i32,i32],
+    run_locals(RunLocals),
     (   Switch == true
     ->  run_body(GridOff, Bound, Profile, ProfOff, DirMode, UniBody, UniStep),
         class_load_body(GridOff, ClockPlaced, LoadBody),
@@ -348,12 +379,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   Profile == true -> instrument(AttemptBody0, AttemptBody) ; AttemptBody = AttemptBody0 ),
     epoch_batch_body(EpochBatch0),
     (   Profile == true -> instrument(EpochBatch0, EpochBatch) ; EpochBatch = EpochBatch0 ),
-    Types = [ func([], [i64]), func([i64,i64,f64],[i32]), func([i64,i64,i32],[i32]),
+    Types0 = [ func([], [i64]), func([i64,i64,f64],[i32]), func([i64,i64,i32],[i32]),
               func([i32],[i32]), func([i32,i32,i32],[]), func([i64],[]),
               func([],[i32]), func([],[f64]), func([i64,i32],[i32]),
               func([f64],[f64]), func([i64],[i32]), func([i32],[f64]), func([i32],[]), func([],[]),
               func([i32,f64],[f64]), func([f64],[]), func([f64],[i32]),
               func([i64,i64],[f64]), func([i32,i32],[i32]), func([i64,i64],[i64]) ],
+    % (long site entries with copies: site_copyl, type 20)
+    ( \+ nb_getval(rd_site_long, false), nb_current(rd_site_classes, sc(_, _, _, [_|_], _)) -> append(Types0, [func([i32,i32,i32],[i64])], Types) ; Types = Types0 ),
     next_instrs(NextBody),
     % (the partner fix-up's locals follow the attempt's own: 9 site, 10
     % direction, 11 partner, 12 shear, 13 x, 14 y, 15 dbase, 16 scratch, 17
@@ -385,6 +418,11 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                      local_get(0), global_get(11), i32_sub, local_get(0), i32_rem_u, global_set(12) ]
     ;   ShearCfg = [] ),
     ( ClockPlaced == none -> TreeCfg = [] ; tree_layout_instrs(GridOff, TreeCfg) ),
+    % (wide cells: the strides of the grid's planes, cells * 8)
+    (   nb_getval(rd_wide_globals, wg(_, _, WGS0, WGP0))
+    ->  WideCfg = [ global_get(10), i32_const(3), i32_shl, global_set(WGS0),
+                    global_get(10), i32_const(3), i32_shl, global_set(WGP0) ]
+    ;   WideCfg = [] ),
     ( Bound > 0 -> DtNum is 1.0 / (K * Bound) ; DtNum = 0.0 ),
     (   nb_getval(rd_harmonic, harmonic(_))
     ->  % global 18 = cells * deg (attempt rate per unit of m(t))
@@ -411,7 +449,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     append([ [ local_get(0), global_set(1), local_get(1), global_set(2),
                i32_const(0), global_set(4), i32_const(K), global_set(3),
                local_get(0), local_get(1), i32_mul, global_set(10) ],
-             TreeCfg, [ f64_const(0.0), global_set(9),
+             WideCfg, TreeCfg, [ f64_const(0.0), global_set(9),
                         f64_const(1.0), local_get(0), f64_convert_i32_u, f64_div, global_set(14),
                         % dt per uniformized attempt: 1 / (cells * deg * M) (0 if M = 0)
                         f64_const(DtNum), local_get(0), local_get(1), i32_mul, f64_convert_i32_u, f64_div,
@@ -469,7 +507,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
                 global(i32, true, i32_const(0)) | MoveGlobals1 ],
     % 37, 38: the sites of the attempt being fired (only with move/1)
     ( CursorFx == false, Ind == false, BondFx == false -> MoveGlobals = [] ; MoveGlobals = [global(i32, true, i32_const(0)), global(i32, true, i32_const(0))] ),
-    MoveGlobals1 = MoveGlobals,
+    append(MoveGlobals, WideGlobals, MoveGlobals1),
     Exports = [ export(memory, memory, 0), export(attempt, func, 1), export(enumerate, func, 2),
                 export(run, func, 3), export(configure, func, 4), export(seed, func, 5),
                 export(grid_ptr, func, 6), export(bound, func, 7), export(state_bits, func, 8),
@@ -487,8 +525,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( SegBytes == [] -> Data4 = Data3 ; append(Data3, [data(SegOff, SegBytes)], Data4) ),
     append([Data4, [data(ZigOff, ZigBytes)], SiteData, HoodData, BondData], Data),
     % the site class functions after the others, and the calls to them numbered
-    with_site_fns(Funcs, Funcs2), rd_stage(code),
-    wasm_module_bytes(module(Types, Funcs2, mem(Pages), Globals, Exports, Data), Bytes), rd_stage(wasm_bytes),
+    with_site_fns(Funcs, Funcs1), rd_stage(code),
+    % wide cells: the grid's planes (configure), and set_cells(a, b, stride)
+    % for calls from JavaScript, after every other function
+    (   nb_getval(rd_wide_globals, wg(WGA, WGB, WGS, _))
+    ->  length(Funcs1, NF1), append(Funcs1, [fn(4, [], [local_get(0), global_set(WGA), local_get(1), global_set(WGB), local_get(2), global_set(WGS)])], Funcs2),
+        append(Exports, [export(set_cells, func, NF1)], Exports2)
+    ;   Funcs2 = Funcs1, Exports2 = Exports ),
+    wasm_module_bytes(module(Types, Funcs2, mem(Pages), Globals, Exports2, Data), Bytes), rd_stage(wasm_bytes),
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
     (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost0),
         clock_cost_parts(ClockFns0, CFixed, CPerLevel),
@@ -514,6 +558,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % a switching module reports the uniformized kernel's certificate (the
     % others are in kernel)
     ( Switch == true -> CertMain = CertU ; CertMain = Cert ), rd_stage(certificates),
+    % (the typical attempt under the main certificate's kernel: rdc.pl, layout_cost)
+    typical_attempt(Dispatch, Placed, CertMain.per_attempt_overhead, Typical), nb_setval(rd_typical_attempt, Typical),
     string_length(Bytes, CodeBytes),
     TableBytesN is End - TB,
     ct_json(CT, TypeJson),
@@ -541,7 +587,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     format(string(WNameS), '~w', [WName]),
     findall([X,Y], member(d(X,Y), Offs), OffsJ),
     ( nb_getval(rd_epochs, batch(_)) -> EpochsJ = batch ; nb_getval(rd_epochs, EpochsJ) ),
-    Meta = _{ format: "rd-wasm-v3", world: _{name: WNameS, degree: K, neighbours: OffsJ, shear: ShearN},
+    Meta1 = _{ format: "rd-wasm-v3", world: _{name: WNameS, degree: K, neighbours: OffsJ, shear: ShearN},
               state_bits: W, states: NStates, bound: Bound,
               grid_offset: GridOff, initial_pages: Pages, cases: NCases,
               module_bytes: CodeBytes, table_bytes: TableBytesN,
@@ -549,7 +595,11 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
               plan: PlanStats, groups: GroupMeta, directions: DirMeta, time_rates: TExprsJ,
               time_mode: TMode, indicators: IndicatorsJ, gains: _{ offset: GainOff, meters: GainMetersJ }, cursors: CursorsJ, site_reactions: SiteJ, sweep: SweepJ, epochs: EpochsJ, epoch_batch: EpB, exp_sampler: _{ kind: "ziggurat", layers: 256, table_offset: ZigOff },
               clocks: ClockMeta, clock_cost: ClockCert, alt_bounds: AltBounds, kernel: KernelJ,
-              certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta }.
+              certificate: CertMain, cell_type: TypeJson, case_info: CaseMeta },
+    % wide cells: the words, and the scratch addresses of calls from JavaScript
+    (   nb_getval(rd_wide, wide(MXC, MXD, MXIn))
+    ->  Meta = Meta1.put(_{ cell_words: NWords, wide: _{ out_c: MXC, out_d: MXD, cells_in: MXIn } })
+    ;   Meta = Meta1 ).
 
 %% ---------------------------------------------------------------------------
 %% Table layout. Per unit: row index (u32 x Size+1, absolute addresses), row
@@ -568,9 +618,11 @@ layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     U1 = u(T, Comps1, Size, Rows, Progs, Origins),
     RB is (Off1 + 3) // 4 * 4,
     TB is (RB + 4*(Size+1) + 7) // 8 * 8,
-    ( harmonic_unit(U) -> nb_getval(rd_harmonics, HK), TotW is 8*(2*HK + 1), Stride is 32 + 16*HK
-    ; pl_unit(U) -> nb_getval(rd_pl, pl(_, Xs)), length(Xs, NK), TotW is 16*NK, Stride is 32 + 16*NK
-    ; TotW = 8, ( Progs = [_], \+ unit_timed(U) -> Stride = 24 ; Stride = 32 ) ),
+    ( harmonic_unit(U) -> nb_getval(rd_harmonics, HK), TotW is 8*(2*HK + 1), Stride0 is 32 + 16*HK
+    ; pl_unit(U) -> nb_getval(rd_pl, pl(_, Xs)), length(Xs, NK), TotW is 16*NK, Stride0 is 32 + 16*NK
+    ; TotW = 8, ( Progs = [_], \+ unit_timed(U) -> Stride0 = 24 ; Stride0 = 32 ) ),
+    % (wide cells: each outcome's words of C and D past the first, last)
+    nb_getval(rd_words, NW), Stride is Stride0 + 16 * (NW - 1),
     OB is TB + TotW*Size,
     aggregate_all(sum(L), (member(_-Os, Rows), length(Os, L)), NOut),
     ( aggregate_all(max(L), (member(_-Os, Rows), length(Os, L)), MaxRow0) -> MaxRow = MaxRow0 ; MaxRow = 0 ),
@@ -687,6 +739,7 @@ group_bytes([PU|PUs], [S|L], T) :- unit_data(PU, Bs), string_codes(S, Bs), group
 
 unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
     U0 = u(_,Comps,Size,Rows,_,_),
+    nb_getval(rd_words, NW), NW1 is NW - 1,
     maps_bytes(Comps, RB, MapBytes, MapEnd),
     PadM is RB - MapEnd, length(PadMB, PadM), maplist(=(0), PadMB),
     row_index(0, Size, Rows, OB, Stride, Index),
@@ -701,11 +754,16 @@ unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
                   ;   pl_unit(U0) -> rd_analyze:rate_ub(R, RU), rate_knots(R, Vs), seg_pairs(Vs, SPs),
                                      maplist(f64_bytes, SPs, SPBs), append(SPBs, Tail)
                   ;   rd_analyze:rate_ub(R, RU), Tail = [] ),
-                  f64_bytes(RU, RBs), u64_bytes(Cb, CBs), u64_bytes(Db, DBs),
-                  ( Stride >= 32 -> outcome_slot(P, R, Slot), u64_bytes(Slot, PBs) ; PBs = [] ),
-                  append([RBs, CBs, DBs, PBs, Tail], Bs) ), OBs0),
+                  f64_bytes(RU, RBs), word_bytes(Cb, 0, CBs), word_bytes(Db, 0, DBs),
+                  ( Stride - 16 * (NW - 1) >= 32 -> outcome_slot(P, R, Slot), u64_bytes(Slot, PBs) ; PBs = [] ),
+                  findall(XBy, ( member(X, [Cb, Db]), between(1, NW1, Wd), word_bytes(X, Wd, XBs), member(XBy, XBs) ), XWBs),
+                  append([RBs, CBs, DBs, PBs, Tail, XWBs], Bs) ), OBs0),
     append(OBs0, OBytes),
     append([MapBytes, PadMB, IB, PadBytes, TotBytes, OBytes], Bytes).
+
+% word Wd of a code (or of a stored outcome, which relative outcomes may
+% make negative), 8 bytes
+word_bytes(X, Wd, Bs) :- V is (X >> (64 * Wd)) /\ 0xFFFFFFFFFFFFFFFF, u64_bytes(V, Bs).
 
 maps_bytes(Comps, RB, Bytes, End) :-
     findall(B, ( member(C, Comps), comp_blob(C, B) ), Bls),
@@ -886,6 +944,8 @@ timed_pieces(enumerate, pieces(P, LP, Fire, Post), pieces(P, LP1, Fire, Post)) :
 
 unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, LoopPost)) :-
     U = u(t(MA,VA,MB,VB),Comps,Size,_,Progs,_),
+    % (wide cells: an entry's words past the first follow the rest of it)
+    nb_getval(rd_words, NW), XB is Stride - 16 * (NW - 1), enum_entry(ES),
     test_instrs(0, MA, VA, TA), test_instrs(1, MB, VB, TBi),
     key_instrs(Comps, KI0),
     % Memory safety for arbitrary (even illegal) state codes.
@@ -935,11 +995,11 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
     (   Mode == attempt
     ->  append([ [ local_get(4), local_get(5), i32_ge_u, br_if(1), local_get(2) ], Rate, Checked,
                  [ f64_sub, local_tee(2), f64_const(0.0), f64_lt ] ], LoopPre),
-        maplist(fire_attempt, Progs, FireBodies)
+        maplist(fire_attempt(XB), Progs, FireBodies)
     ;   append([ [ local_get(4), local_get(5), i32_ge_u, br_if(1),
-                   local_get(2), local_get(6), i32_const(24), i32_mul, i32_add, local_set(7),
+                   local_get(2), local_get(6), i32_const(ES), i32_mul, i32_add, local_set(7),
                    local_get(7) ], Rate, [ f64_store(0) ] ], LoopPre),
-        maplist(fire_enumerate, Progs, FireBodies0),
+        maplist(fire_enumerate(XB), Progs, FireBodies0),
         FireBodies = FireBodies0 ),
     (   FireBodies = [F1] -> Fire0 = F1
     ;   length(FireBodies, NP), NP1 is NP - 1, numlist(0, NP1, Ls),
@@ -948,8 +1008,9 @@ unit_pieces1(Mode, pu(U, RB, TB, _, Stride, _), pieces(Prefix, LoopPre, Fire, Lo
     ;   append(Fire0, [local_get(6), i32_const(1), i32_add, local_set(6)], Fire) ),
     LoopPost = Advance.
 
-fire_attempt(Copies, Body) :-
+fire_attempt(XB, Copies, Body) :-
     copy_instrs(Copies, c, CC), copy_instrs(Copies, d, CD),
+    extra_words_out(attempt, XB, Copies, XW),
     gain_instrs(Copies, GI), all_gain_instrs(Copies, AI), unlatch_instrs(Copies, UI), remove_instrs(Copies, RI), swap_instrs(Copies, SI), reset_instrs(Copies, RSI),
     bondfix_instrs(Copies, check, BC0), bondfix_instrs(Copies, write, BI),
     ( memberchk(mp(_,_,_,_,_,_,_), Copies) -> legal_outputs_check(LC), append(LC, BC0, BC1) ; BC1 = BC0 ),
@@ -959,7 +1020,25 @@ fire_attempt(Copies, Body) :-
     ;   BC = BC1 ),
     append([ [i32_const(0), local_get(4), i64_load(8)], CC,
              [i64_store(0), i32_const(0), local_get(4), i64_load(16)], CD,
-             [i64_store(8)], BC, GI, AI, UI, RI, SI, RSI, BI, [i32_const(1), return] ], Body).
+             [i64_store(8)], XW, BC, GI, AI, UI, RI, SI, RSI, BI, [i32_const(1), return] ], Body).
+
+% Wide cells: an outcome's words past the first, each its stored word (at
+% XB in the entry, C's words then D's) plus the copies into it; attempt
+% writes them to the scratch words (rd_wide), enumerate after word 0 of C
+% and of D in its entry (local 7)
+extra_words_out(Mode, XB, Copies, Is) :-
+    nb_getval(rd_words, K),
+    (   K =:= 1 -> Is = []
+    ;   nb_getval(rd_wide, wide(XC, XD, _)), K1 is K - 1,
+        findall(I, ( between(1, K1, Wd), member(Dst-Base, [c-0, d-1]),
+                     LO is XB + 8 * (Base * K1 + Wd - 1),
+                     copy_instrs_word(Copies, Dst, Mode, Wd, CI),
+                     (   Mode == attempt
+                     ->  ( Dst == c -> SO is XC + 8 * (Wd - 1) ; SO is XD + 8 * (Wd - 1) ),
+                         append([[i32_const(0), local_get(4), i64_load(LO)], CI, [i64_store(SO)]], I)
+                     ;   SO is 8 + 8 * (Base * K + Wd),
+                         append([[local_get(7), local_get(4), i64_load(LO)], CI, [i64_store(SO)]], I) ) ), Iss),
+        append(Iss, Is) ).
 
 % bondfix(From, D0, End, Back, New, Kind): a carried bond's partner, the
 % neighbour of From's site (home: global 37, neighbour: 38) in direction D0,
@@ -994,7 +1073,7 @@ bondfix_instrs(Copies, Pass, Is) :-
 bondsym_dirs(From, Src, Off, FCT, To, M, Dirs) :-
     nb_getval(rd_bond_layout, bl(K, _, _, _, _, _, _, _, _, _, _)),
     nb_getval(rd_bond_offs, Offs),
-    ct_width(FCT, W), Mask is (1 << W) - 1, src_local(Src, L),
+    ct_width(FCT, W), word0(Off, W), Mask is (1 << W) - 1, src_local(Src, L),
     NC is 1 << W, NC1 is NC - 1,
     findall(E, ( between(0, NC1, C), ( catch(decode(FCT, C, V), _, fail), integer(V) -> E = V ; E = 15 ) ), Dec),
     K1 is K - 1,
@@ -1153,8 +1232,13 @@ site_rows_bytes(NCl, K, NP, NC, Rows, Omax, Bytes) :-
                   between(0, NC1, Cn), ( NC > 1 -> append(Ns0, [Cn], NsC) ; NsC = Ns0 ),
                   ( get_assoc(C0-NsC, RowA, Os) -> true ; Os = [] ),
                   length(Os, NO), Pad is Omax - NO,
-                  findall(EB, ( member(Cc-R0, Os), site_entry_rate(R0, R, EI), ( float(R), R > 1.0e308 -> RF = inf ; RF is float(R) ), f64_bytes(RF, RB), u64_bytes(Cc, CB),
-                                ( ES =:= 24 -> u64_bytes(EI, IB), append([RB, CB, IB], EB) ; append(RB, CB, EB) ) ), EBs),
+                  findall(EB, ( member(Cc-R0, Os), site_entry_rate(R0, R, EI), ( float(R), R > 1.0e308 -> RF = inf ; RF is float(R) ), f64_bytes(RF, RB),
+                                ( nb_getval(rd_site_timed, true) -> u64_bytes(EI, IB) ; IB = [] ),
+                                (   Cc = sw(Code, Mt)
+                                ->  word_bytes(Mt, 0, MB), nb_getval(rd_words, NW), NW1 is NW - 1,
+                                    findall(B, ( between(0, NW1, Wd), word_bytes(Code, Wd, WB), member(B, WB) ), CBs),
+                                    append([RB, MB, IB, CBs], EB)
+                                ;   u64_bytes(Cc, CB), append([RB, CB, IB], EB) ) ), EBs),
                   length(Zs, Pad), maplist({ES}/[Z]>>( length(Z, ES), maplist(=(0), Z) ), Zs),
                   append(EBs, Zs, EBs1), append(EBs1, Bs) ), Bss),
     append(Bss, Bytes).
@@ -1241,10 +1325,12 @@ site_body(GridOff, NbIs, sl(_, RowsOff, K1, Omax), Site) :-
                              call(site_fn(inc)), i32_add, local_set(14) ] ], Is) ), Iss),
     append(Iss, Count),
     findall(E, ( between(1, Omax, E1), O is RowsOff + ES * (E1 - 1), O8 is O + 8,
-                 site_word(O8, GridOff, Word),
-                 site_checked(Word,
-                              [L, W]>>( site_write(2, GridOff, L, W0), append(W0, [local_get(8), i32_const(1), i32_add, local_set(8)], W) ),
-                              Write),
+                 (   nb_getval(rd_site_long, false)
+                 ->  site_word(O8, GridOff, Word),
+                     site_checked(Word,
+                                  [L, W]>>( site_write(2, GridOff, L, W0), append(W0, [local_get(8), i32_const(1), i32_add, local_set(8)], W) ),
+                                  Write)
+                 ;   site_long_write(O, 2, [local_get(8), i32_const(1), i32_add, local_set(8)], Write) ),
                  site_thin(ES, O, Thin),
                  append([Thin, Write, [br(1)]], Then),
                  E = [ local_get(30), local_get(12), f64_load(O), f64_sub, local_tee(30), f64_const(0.0), f64_lt,
@@ -1335,9 +1421,14 @@ site_write(SiteLocal, GridOff, Load, Is) :-
 % where the fired program and the indicators find them; without them the
 % kernels are unchanged.
 fire_calls(Is0, Is) :-
-    (   \+ nb_getval(rd_cursor_fx, true), \+ nb_getval(rd_indicators, true), \+ nb_getval(rd_bond_fx, true) -> Is = Is0
+    (   \+ nb_getval(rd_cursor_fx, true), \+ nb_getval(rd_indicators, true), \+ nb_getval(rd_bond_fx, true),
+        nb_getval(rd_words, 1) -> Is = Is0
     ;   maplist(fire_call, Is0, Iss), append(Iss, Is) ).
-fire_call(call(1), [local_get(2), global_set(37), local_get(4), global_set(38), call(1)]) :- !.
+fire_call(call(1), Is) :- !,
+    (   \+ nb_getval(rd_cursor_fx, true), \+ nb_getval(rd_indicators, true), \+ nb_getval(rd_bond_fx, true) -> M = []
+    ;   M = [local_get(2), global_set(37), local_get(4), global_set(38)] ),
+    wide_cells_at(2, 4, X),
+    append([M, X, [call(1)]], Is).
 fire_call(block(B), [block(B1)]) :- !, fire_calls(B, B1).
 fire_call(block(T, B), [block(T, B1)]) :- !, fire_calls(B, B1).
 fire_call(loop(B), [loop(B1)]) :- !, fire_calls(B, B1).
@@ -1407,14 +1498,28 @@ swap_instrs(Copies, Is) :-
                  KS, SF ], Is)
     ;   Is = [] ).
 
-fire_enumerate(Copies, Body) :-
+fire_enumerate(XB, Copies, Body) :-
     copy_instrs(Copies, c, enumerate, CC), copy_instrs(Copies, d, enumerate, CD),
+    extra_words_out(enumerate, XB, Copies, XW),
+    nb_getval(rd_words, K), DO is 8 + 8 * K,
     append([ [local_get(7), local_get(4), i64_load(8)], CC,
              [i64_store(8), local_get(7), local_get(4), i64_load(16)], CD,
-             [i64_store(16)] ], Body).
+             [i64_store(DO)], XW ], Body).
 
+% the bytes of an outcome in enumerate's output: its rate, C's words and
+% D's words
+enum_entry(ES) :- nb_getval(rd_words, K), ES is 8 + 16 * K.
+
+% mask tests on A (local 0) or B (local 1): one per word the mask reaches
 test_instrs(_, 0, _, []) :- !.
-test_instrs(L, M, V, [local_get(L), i64_const(M), i64_and, i64_const(V), i64_ne, br_if(0)]).
+test_instrs(L, M, V, Is) :-
+    nb_getval(rd_words, K),
+    (   K =:= 1 -> Is = [local_get(L), i64_const(M), i64_and, i64_const(V), i64_ne, br_if(0)]
+    ;   src_local(Src, L), K1 is K - 1,
+        findall(I, ( between(0, K1, Wd), Mw is (M >> (64 * Wd)) /\ 0xFFFFFFFFFFFFFFFF, Mw =\= 0,
+                     Vw is (V >> (64 * Wd)) /\ 0xFFFFFFFFFFFFFFFF, src_word(Src, Wd, SW),
+                     append(SW, [i64_const(Mw), i64_and, i64_const(Vw), i64_ne, br_if(0)], I) ), Iss),
+        append(Iss, Is) ).
 
 key_instrs([], [i32_const(0)]).
 key_instrs([K|Ks], Is) :-
@@ -1424,9 +1529,8 @@ key_instrs([K|Ks], Is) :-
 % a derived key: the sum of each field's i32 table entry, then its class
 key_comp_instrs(dk(Ts, _, St, M), Is) :- !,
     maplist([t(Src, Off, W, _, Base), I]>>(
-                src_local(Src, L), Mask is (1 << W) - 1,
-                ( Off =:= 0 -> Sh = [] ; Sh = [i64_const(Off), i64_shr_u] ),
-                append([[local_get(L)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64, i32_const(2), i32_shl, i32_load(Base)]], I) ),
+                field_i32(Src, Off, W, F),
+                append([F, [i32_const(2), i32_shl, i32_load(Base)]], I) ),
             Ts, [I0|Iss]),
     foldl([I1, A0, A]>>append([A0, I1, [i32_add]], A), Iss, I0, Sum),
     (   M = map(_, _, Base, 1) -> Cls = [i32_load8_u(Base)]
@@ -1435,31 +1539,168 @@ key_comp_instrs(dk(Ts, _, St, M), Is) :- !,
     ( St =:= 1 -> Mul = [] ; Mul = [i32_const(St), i32_mul] ),
     append([Sum, Cls, Mul], Is).
 key_comp_instrs(k(Src, Off, W, _, St, M), Is) :-
-    src_local(Src, L), Mask is (1 << W) - 1,
-    ( Off =:= 0 -> Sh = [] ; Sh = [i64_const(Off), i64_shr_u] ),
+    field_i32(Src, Off, W, F),
     (   M = map(_, _, Base, 1) -> Cls = [i32_load8_u(Base)]
     ;   M = map(_, _, Base, 2) -> Cls = [i32_const(1), i32_shl, i32_load16_u(Base)]
     ;   Cls = [] ),
     ( St =:= 1 -> Mul = [] ; Mul = [i32_const(St), i32_mul] ),
-    append([[local_get(L)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64], Cls, Mul], Is).
+    append([F, Cls, Mul], Is).
 
 src_local(a, 0).
 src_local(b, 1).
 
+%% ---------------------------------------------------------------------------
+%% Wide cells. A state of more than 64 bits (rd_type ct_words/2) takes K
+%% words. The grid holds them in planes: word 0 of every cell as before,
+%% then word 1 of every cell (a plane of cells * 8 bytes, global GPL), and
+%% so on. The kernels pass word 0 of A and B to attempt in locals as ever;
+%% the others it reads from memory, at the address of A's word 1 (global
+%% GXA) or B's (GXB), word w + 1 a stride (GST) after word w. Each kernel
+%% sets GXA and GXB before it calls attempt (fire_calls) and stores the
+%% outcome's words past the first, from scratch, when it fires; a call from
+%% JavaScript points them at two cells of scratch with a stride of 8
+%% (set_cells). The layout keeps every field within a word (rd_type,
+%% relayout), so a key, a test or a copy reads one word; a key component
+%% that merging made straddle two words is put together from both. Word 0
+%% holds everything the per-cell tables read (ports, legality pieces with
+%% them, clock, direction and site classes).
+
+% wide_cells_at(+LA, +LB, -Is): GXA and GXB at the cells of the sites in
+% locals LA and LB (nothing for a state of one word)
+wide_cells_at(LA, LB, Is) :-
+    (   nb_getval(rd_wide_globals, wg(GA, GB, _, GP))
+    ->  nb_getval(rd_grid_off, GridOff),
+        Is = [ local_get(LA), i32_const(3), i32_shl, global_get(GP), i32_add, i32_const(GridOff), i32_add, global_set(GA),
+               local_get(LB), i32_const(3), i32_shl, global_get(GP), i32_add, i32_const(GridOff), i32_add, global_set(GB) ]
+    ;   Is = [] ).
+
+% the grid address (less GridOff) of word Wd >= 1 of the site in local L
+plane_addr(L, Wd, Is) :-
+    nb_getval(rd_wide_globals, wg(_, _, _, GP)),
+    ( Wd =:= 1 -> P = [global_get(GP)] ; P = [global_get(GP), i32_const(Wd), i32_mul] ),
+    append([[local_get(L), i32_const(3), i32_shl], P, [i32_add]], Is).
+
+% wide_store(+L, +Out, -Is): the fired outcome's words past the first of C
+% (Out c) or D (d), from scratch, to the site in local L
+wide_store(L, Out, Is) :-
+    nb_getval(rd_words, K),
+    (   K =:= 1 -> Is = []
+    ;   nb_getval(rd_wide, wide(XC, XD, _)), nb_getval(rd_grid_off, GridOff), K1 is K - 1,
+        ( Out == c -> X = XC ; X = XD ),
+        findall(I, ( between(1, K1, Wd), plane_addr(L, Wd, PA), XO is X + 8 * (Wd - 1),
+                     append(PA, [i32_const(0), i64_load(XO), i64_store(GridOff)], I) ), Iss),
+        append(Iss, Is) ).
+
+% wide_differs(+L, +Out, +Op, -Is): 1 if some word past the first of the
+% site in local L differs (Op i64_ne) from C's or D's in scratch, or all
+% are equal (Op i64_eq, and the results anded); 0 (or 1) for one word
+wide_differs(L, Out, Op, Is) :-
+    nb_getval(rd_words, K),
+    ( Op == i64_ne -> Comb = i32_or, None = 0 ; Comb = i32_and, None = 1 ),
+    (   K =:= 1 -> Is = [i32_const(None)]
+    ;   nb_getval(rd_wide, wide(XC, XD, _)), nb_getval(rd_grid_off, GridOff), K1 is K - 1,
+        ( Out == c -> X = XC ; X = XD ),
+        findall(I, ( between(1, K1, Wd), plane_addr(L, Wd, PA), XO is X + 8 * (Wd - 1),
+                     ( Wd =:= 1 -> C = [] ; C = [Comb] ),
+                     append([PA, [i64_load(GridOff), i32_const(0), i64_load(XO), Op], C], I) ), Iss),
+        append(Iss, Is) ).
+
+% The event kernels' flags (run locals 34, 35, 36: i's words past the first
+% change, j's do, C's are j's old ones), the stores of those words, and
+% j's flag ored into its change (the stack holds word 0's)
+wide_flags(Flags, Store, WJ) :-
+    (   nb_getval(rd_words, 1) -> Flags = [], Store = [], WJ = []
+    ;   wide_differs(2, c, i64_ne, F1), wide_differs(4, d, i64_ne, F2), wide_differs(4, c, i64_eq, F3),
+        append([F1, [local_set(34)], F2, [local_set(35)], F3, [local_set(36)]], Flags),
+        wide_store(2, c, S1), wide_store(4, d, S2), append(S1, S2, Store),
+        WJ = [local_get(35), i32_or] ).
+wide_or(L, Is) :- ( nb_getval(rd_words, 1) -> Is = [] ; Is = [local_get(L), i32_or] ).
+wide_and(L, Is) :- ( nb_getval(rd_words, 1) -> Is = [] ; Is = [local_get(L), i32_and] ).
+wide_reset(L, Is) :- ( nb_getval(rd_words, 1) -> Is = [] ; Is = [i32_const(0), local_set(L)] ).
+% the run functions' locals: three more for wide cells
+run_locals(Ls) :-
+    Ls0 = [i32,i32,i32,i32,i32,i64,i64,i32,i64,i32,i32,i32,i32,i32,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,f64,i32,i32,i32],
+    ( nb_getval(rd_words, 1) -> Ls = Ls0 ; append(Ls0, [i32, i32, i32], Ls) ).
+
+% a field a per-cell table reads lies in word 0 (rdc.pl word0_fields puts
+% it there)
+word0(O, W) :- ( O + W =< 64 -> true ; rd_error(per_cell_table_reads_past_word_0, bits(O, W)) ).
+
+% word Wd of A (Src a) or B (b) on the stack, an i64
+src_word(Src, 0, [local_get(L)]) :- !, src_local(Src, L).
+src_word(Src, Wd, Is) :- word_addr(Src, Wd, A), append(A, [i64_load(0)], Is).
+
+% the address of word Wd >= 1 of A or B
+word_addr(Src, Wd, Is) :-
+    nb_getval(rd_wide_globals, wg(GA, GB, GS, _)),
+    ( Src == a -> G = GA ; G = GB ),
+    (   Wd =:= 1 -> Is = [global_get(G)]
+    ;   Wd =:= 2 -> Is = [global_get(G), global_get(GS), i32_add]
+    ;   W1 is Wd - 1, Is = [global_get(G), global_get(GS), i32_const(W1), i32_mul, i32_add] ).
+
+% field_i64(+Src, +Off, +W, -Is): bits Off .. Off + W - 1 of A or B, an i64
+field_i64(Src, Off, W, Is) :-
+    Wd is Off // 64, S is Off mod 64, Mask is (1 << W) - 1,
+    (   S + W =< 64
+    ->  src_word(Src, Wd, SW),
+        ( S =:= 0 -> Sh = [] ; Sh = [i64_const(S), i64_shr_u] ),
+        append([SW, Sh, [i64_const(Mask), i64_and]], Is)
+    ;   % (straddling two words: a key component merging made)
+        src_word(Src, Wd, SW0), Wd1 is Wd + 1, src_word(Src, Wd1, SW1),
+        Lo is 64 - S, MaskHi is (1 << (W - Lo)) - 1,
+        append([SW0, [i64_const(S), i64_shr_u], SW1, [i64_const(MaskHi), i64_and, i64_const(Lo), i64_shl, i64_or]], Is) ).
+
+% field_i32(+Src, +Off, +W, -Is): the same as an i32 (W =< 32); in a word
+% past the first, within an aligned byte, half or whole i32 of it, by one
+% narrow load
+field_i32(Src, Off, W, Is) :-
+    Wd is Off // 64, S is Off mod 64,
+    (   Wd > 0, S + W =< 64, member(Z-Op, [8-i32_load8_u, 16-i32_load16_u, 32-i32_load]),
+        Start is S // Z * Z, S + W =< Start + Z
+    ->  word_addr(Src, Wd, A), B is Start // 8, Load =.. [Op, B],
+        Sh is S - Start,
+        ( Sh =:= 0 -> Shr = [] ; Shr = [i32_const(Sh), i32_shr_u] ),
+        ( Sh + W =:= Z -> Msk = [] ; Mask is (1 << W) - 1, Msk = [i32_const(Mask), i32_and] ),
+        append([A, [Load], Shr, Msk], Is)
+    ;   field_i64(Src, Off, W, F), append(F, [i32_wrap_i64], Is) ).
+
+% copy_segment(+SO, +W, +DO, -S, -SW, -D): the pieces of a copy of W bits
+% from SO to DO cut where its source or its destination crosses a word
+% boundary (a copy of a whole state, or of a field wider than a word; such
+% a copy is never relative, so its pieces add up to it); a copy within a
+% word is its own piece
+copy_segment(SO, W, DO, S, SW, D) :-
+    (   SO mod 64 + W =< 64, DO mod 64 + W =< 64 -> S = SO, SW = W, D = DO
+    ;   L is min(64 - SO mod 64, 64 - DO mod 64),
+        (   S = SO, SW = L, D = DO
+        ;   SO1 is SO + L, DO1 is DO + L, W1 is W - L, copy_segment(SO1, W1, DO1, S, SW, D) ) ).
+
 copy_instrs(Copies, Dst, Is) :- copy_instrs(Copies, Dst, attempt, Is).
+copy_instrs(Copies, Dst, Mode, Is) :- copy_instrs_word(Copies, Dst, Mode, 0, Is).
+% the copies into word Wd of the output Dst: each adds its field's value,
+% shifted into place (a field never straddles a word of an output)
 % (enumerate: an outcome that cannot happen is listed with rate 0, local 7
 % its entry, instead of ending the attempt)
-copy_instrs(Copies, Dst, Mode, Is) :-
+copy_instrs_word(Copies, Dst, Mode, Wd, Is) :-
     ( Mode == enumerate -> Cannot = [local_get(7), f64_const(0.0), f64_store(0)] ; Cannot = [i32_const(0), return] ),
-    findall(I, ( member(cp(Src, SO, W, Dst1, DO), Copies), Dst1 == Dst,
-                 src_local(Src, L), Mask is (1 << W) - 1,
-                 ( SO =:= 0 -> S1 = [] ; S1 = [i64_const(SO), i64_shr_u] ),
+    findall(I, ( member(cp(Src, SO1, W1, Dst1, DO1), Copies), Dst1 == Dst,
+                 copy_segment(SO1, W1, DO1, SO, W, DO0), DO0 // 64 =:= Wd,
+                 DO is DO0 mod 64,
+                 field_i64(Src, SO, W, F0),
+                 % (a wide state with r/6: B's word 0 carries the direction in
+                 % bits 61..63, which no field uses there; a copy of a whole
+                 % state leaves them out)
+                 (   Src == b, SO < 64, SO + W > 61, nb_current(rd_dir_bits, true), \+ nb_getval(rd_words, 1)
+                 ->  DM is ((1 << W) - 1) /\ \ ((7 << 61) >> SO), append(F0, [i64_const(DM), i64_and], F)
+                 ;   F = F0 ),
                  ( DO =:= 0 -> S2 = [] ; S2 = [i64_const(DO), i64_shl] ),
-                 append([[local_get(L)], S1, [i64_const(Mask), i64_and], S2, [i64_add]], I) ), Iss),
+                 append([F, S2, [i64_add]], I) ), Iss),
     % computed copies (a carried port): the source field's code indexes a
     % table of 4-bit codes packed in an i64; 15 means the outcome cannot
-    % happen (a stretched bond), and the attempt returns 0
-    findall(I, ( member(mp(Src, SO, W, Dst1, DO, _, Packed), Copies), Dst1 == Dst,
+    % happen (a stretched bond), and the attempt returns 0 (ports are in
+    % word 0)
+    findall(I, ( member(mp(Src, SO, W, Dst1, DO, _, Packed), Copies), Dst1 == Dst, Wd =:= 0,
+                 ( SO + W =< 64, DO + W =< 64 -> true ; rd_error(port_outside_word_0, mp(Src, SO, W, Dst, DO)) ),
                  src_local(Src, L), Mask is (1 << W) - 1, signed64(Packed, PS),
                  ( SO =:= 0 -> S1 = [] ; S1 = [i64_const(SO), i64_shr_u] ),
                  ( DO =:= 0 -> S2 = [] ; S2 = [i64_const(DO), i64_shl] ),
@@ -1502,7 +1743,7 @@ structured(if(T), if(T1)) :- instrument(T, T1).
 structured(if(T,E), if(T1,E1)) :- instrument(T, T1), instrument(E, E1).
 
 control(br(_)). control(br_if(_)). control(br_table(_,_)). control(return).
-control(call(N)) :- N =\= 0.
+control(call(N)) :- N \== 0.          % (call(0), the RNG, is not; nor a site function before it is numbered)
 
 cost_add(N, [global_get(5), i32_const(N), i32_add, global_set(5)]).
 %% ---------------------------------------------------------------------------
@@ -1522,6 +1763,8 @@ run_body(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     fire_calls(Body0, Body), fire_calls(StepPlain0, StepPlain).
 run_body0(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
     dirs_base(DB),
+    wide_store(2, c, WSA), wide_store(4, d, WSB),
+    append([WSA, WSB, [local_get(8), i32_const(1), i32_add, local_set(8)]], WideEv),
     Scale is Bound * 2.0 ** -53,
     Exit = [ local_get(1), local_get(0), i32_ge_u, br_if(1) ],
     % Division-free bond selection. Draw 1: x = (lo32 * W) >> 32, y = (hi32 * H) >> 32.
@@ -1534,8 +1777,7 @@ run_body0(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
              local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(Scale), f64_mul,
              call(1),
              if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
-                  local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
-                  local_get(8), i32_const(1), i32_add, local_set(8) ]) ],
+                  local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff) | WideEv ]) ],
     XY = [   call(0), local_tee(9), i64_const(0xFFFFFFFF), i64_and,
              global_get(1), i64_extend_i32_u, i64_mul, i64_const(32), i64_shr_u, i32_wrap_i64,
              local_set(10),
@@ -1587,8 +1829,7 @@ run_body0(GridOff, Bound, Profile, ProfOff, DirMode, Body, StepPlain) :-
              local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(Scale), f64_mul,
              call(1),
              if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
-                  local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
-                  local_get(8), i32_const(1), i32_add, local_set(8) ]) ]], PairFire),
+                  local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff) | WideEv ]) ]], PairFire),
     site_fire(GridOff, Scale, NbIs, PairFire, AttemptFire),
     append([NbIs, [
              local_get(2), i32_const(3), i32_shl, i64_load(GridOff), local_set(6),
@@ -2123,13 +2364,14 @@ basis_attempt_body(BChans, Body) :-
 % enumerate: every channel's outcomes, each rate scaled by phi_k(now)
 % (locals: 9 the channel's first entry, 10 phi)
 basis_enum_body(BChans, Body) :-
+    enum_entry(ES),
     findall(B, ( member(b(_, Phi, Fam, D, Pl, _, _), BChans),
                  dispatch_open(enumerate, D, Pl, B0),
                  (   ( Fam = const ; Fam = thin(_) ) -> Scale = []
                  ;   texpr_wasm(Phi, 10, PhiCode),
                      append([ [global_get(9), local_set(10)], PhiCode, [local_set(10)],
                               [ block([ loop([ local_get(9), local_get(6), i32_ge_u, br_if(1),
-                                               local_get(2), local_get(9), i32_const(24), i32_mul, i32_add, local_tee(7),
+                                               local_get(2), local_get(9), i32_const(ES), i32_mul, i32_add, local_tee(7),
                                                local_get(7), f64_load(0), local_get(10), f64_mul, f64_store(0),
                                                local_get(9), i32_const(1), i32_add, local_set(9), br(0) ]) ]) ] ], Scale) ),
                  append([ [local_get(6), local_set(9)], B0, Scale ], B) ), Bs),
@@ -2300,7 +2542,7 @@ certificate(Dispatch, Placed, StepPlain, DirCost, Cert) :-
     instr_count(StepPlain, S0), next_instrs(NB), length(NB, LNB),
     epoch_worst(EW), basis_cost(StepPlain, BC),
     % (a thinned site outcome: a uniform and a rate evaluation)
-    ( nb_current(rd_site_es, 24) -> eval_worst(SEW), SiteThin is SEW + LNB ; SiteThin = 0 ),
+    ( nb_current(rd_site_timed, true) -> eval_worst(SEW), SiteThin is SEW + LNB ; SiteThin = 0 ),
     Step is S0 + 2*LNB + 5 + DirCost + EW + BC + SiteThin,  % RNG calls, loop exit and back edge, direction choice, epoch gaps
     Total is Worst + Step,
     ( aggregate_all(max(M), (member(G, Placed), member(pu(_,_,_,_,_,M), G)), MaxRow0) -> MaxRow = MaxRow0 ; MaxRow = 0 ),
@@ -2311,6 +2553,23 @@ certificate(Dispatch, Placed, StepPlain, DirCost, Cert) :-
               max_outcomes_per_row: MaxRow,
               runtime_recursion: 0, heap_allocation_per_attempt: 0,
               scratch_bytes: 16 }.
+
+% The instructions of a typical attempt, for comparing cell layouts
+% (rdc.pl, choose_layout): the per-attempt overhead and the dispatch, then,
+% averaged over the dispatch groups, every unit's prefix (its tests, keys
+% and row skip) and one unit's first entry and fire, averaged over its
+% units. Static counts of the emitted code, like the certificate's, but of
+% the common path rather than the worst one.
+typical_attempt(Dispatch, Placed, Step, T) :-
+    ( Dispatch == none -> DCost = 0 ; Dispatch = a(_,_) -> DCost = 6 ; DCost = 12 ),
+    findall(G1, ( member(G, Placed), G \== [],
+                  findall(P-F, ( member(PU, G), unit_pieces(attempt, PU, pieces(Prefix, LoopPre, Fire, LoopPost)),
+                                 instr_count(Prefix, NP), instr_count(LoopPre, NB), instr_count(LoopPost, NA),
+                                 worst_path(Fire, NF), P is 1 + NP, F is NB + NA + 4 + NF ), PFs),
+                  pairs_keys_values(PFs, Ps, Fs), sum_list(Ps, SP), sum_list(Fs, SF), length(Fs, NU),
+                  G1 is SP + SF / NU ), Gs),
+    ( Gs == [] -> Mean = 0 ; sum_list(Gs, S), length(Gs, NG), Mean is S / NG ),
+    T is Step + DCost + Mean.
 
 % a unit scanning its longest row in full (and firing once), with a rate
 % evaluation per outcome when its outcomes are thinned
@@ -2480,7 +2739,7 @@ dir_topo_code(dt(_, ND, CumBase, Alts), Code) :-
 
 dir_alt_code(ND, CumBase, Comps, Base, Size, Code) :-
     (   Comps == [] -> KI = [i32_const(0)]
-    ;   findall(I, ( member(k(a,O,W,_,St), Comps), Mask is (1 << W) - 1,
+    ;   findall(I, ( member(k(a,O,W,_,St), Comps), word0(O, W), Mask is (1 << W) - 1,
                      ( O =:= 0 -> Sh = [] ; Sh = [i64_const(O), i64_shr_u] ),
                      ( St =:= 1 -> Mu = [] ; Mu = [i32_const(St), i32_mul] ),
                      append([[local_get(0)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64], Mu], I) ), [I0|Is]),
@@ -2605,7 +2864,7 @@ class_body(AltsP, TagW, Is) :-
 % locals: 0 a, 1 key
 class_alt(Comps, Base, Size, Code) :-
     (   Comps == [] -> KI = [i32_const(0)]
-    ;   findall(I, ( member(k(a,O,W,_,St), Comps), Mask is (1 << W) - 1,
+    ;   findall(I, ( member(k(a,O,W,_,St), Comps), word0(O, W), Mask is (1 << W) - 1,
                      ( O =:= 0 -> Sh = [] ; Sh = [i64_const(O), i64_shr_u] ),
                      ( St =:= 1 -> Mu = [] ; Mu = [i32_const(St), i32_mul] ),
                      append([[local_get(0)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64], Mu], I) ), [I0|Is]),
@@ -2711,16 +2970,19 @@ exp1_body(Is) :- zig_fast(0, 1, 2, Is).
 
 % configure: k = ceil(log4 cells), then A after the grid, then the times.
 % locals 3 s (= 4^k), 4 k
-tree_layout_instrs(GridOff, [
-    i32_const(1), local_set(3), i32_const(0), local_set(4),
-    block([loop([ local_get(3), global_get(10), i32_ge_u, br_if(1),
-                  local_get(3), i32_const(2), i32_shl, local_set(3),
-                  local_get(4), i32_const(1), i32_add, local_set(4), br(0) ])]),
-    local_get(4), global_set(13),
-    local_get(3), i32_const(1), i32_sub, i32_const(3), i32_div_u, global_set(7),
-    i32_const(GridOff + 31), global_get(10), i32_const(3), i32_shl, i32_add,
-    i32_const(-32), i32_and, i32_const(24), i32_add, global_set(8),
-    global_get(8), global_get(7), i32_const(3), i32_shl, i32_add, global_set(6) ]).
+% (the grid's bytes: cells << 3, or cells * 8 K for a state of K words)
+tree_layout_instrs(GridOff, Is) :-
+    nb_getval(rd_words, K),
+    ( K =:= 1 -> GBytes = [i32_const(3), i32_shl] ; GB is 8 * K, GBytes = [i32_const(GB), i32_mul] ),
+    append([ [ i32_const(1), local_set(3), i32_const(0), local_set(4),
+               block([loop([ local_get(3), global_get(10), i32_ge_u, br_if(1),
+                             local_get(3), i32_const(2), i32_shl, local_set(3),
+                             local_get(4), i32_const(1), i32_add, local_set(4), br(0) ])]),
+               local_get(4), global_set(13),
+               local_get(3), i32_const(1), i32_sub, i32_const(3), i32_div_u, global_set(7),
+               i32_const(GridOff + 31), global_get(10) ], GBytes,
+             [ i32_add, i32_const(-32), i32_and, i32_const(24), i32_add, global_set(8),
+               global_get(8), global_get(7), i32_const(3), i32_shl, i32_add, global_set(6) ] ], Is).
 
 % Times are nonnegative, so their bit patterns order as unsigned i64s. The tree
 % compares them as integers, which compile to conditional moves; f64 minima
@@ -2862,10 +3124,16 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
     ;   Dir = [ local_get(9), i64_const(0xFFFFFFFF), i64_and, global_get(3), i64_extend_i32_u, i64_mul,
                 i64_const(32), i64_shr_u, i32_wrap_i64, local_set(3) ] ),
     dirb(3, DB3),
-    FireTail = [ if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
-                      local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
-                      local_get(8), i32_const(1), i32_add, local_set(8),
-                      i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ]) ],
+    % (wide cells: whether i's and j's words past the first change, locals
+    % 34 and 35, and whether i's new ones are j's old ones, 36, all before
+    % they are stored)
+    wide_flags(WFlags, WStore, WJ), wide_or(34, WI), wide_and(36, WS36), wide_reset(34, WR34),
+    append([ WFlags,
+             [ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
+               local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff) ], WStore,
+             [ local_get(8), i32_const(1), i32_add, local_set(8),
+               i32_const(0), i64_load(8), local_get(7), i64_ne ], WJ, [ local_set(14) ] ], FireIf),
+    FireTail = [ if(FireIf) ],
     % r/6: the bond is chosen in proportion to its direction's bound B_d, and
     % u scaled to B_d / (mean * sum B), from the class's direction table
     % (address at its record + 24; per direction an f64 cumulative weight and
@@ -2919,7 +3187,7 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
         % (reset_clock: bit 1 of the reset flag word restarts i, bit 2 j)
         nb_getval(rd_reset_flag, RFw),
         RB1 = [i32_const(RFw), i32_load(0), i32_const(1), i32_and], RB2 = [i32_const(RFw), i32_load(0), i32_const(2), i32_and, i32_const(0), i32_ne],
-        append([GA, [local_get(6), i64_ne], Flag6, [i32_eqz, i32_or], RB1, [i32_or, if(RI, ARI)]], RIc),
+        append([GA, [local_get(6), i64_ne], WI, Flag6, [i32_eqz, i32_or], RB1, [i32_or, if(RI, ARI)]], RIc),
         % a swap (its flag word, set by the outcome's swap effect) moves the
         % clocks with the cells: the partner's pending time and armed byte go
         % to i (a fresh delay instead if its state changed beyond the
@@ -2928,7 +3196,7 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
         nb_getval(rd_swap_flag, SFw), taddr(2, TA2), taddr(4, TA4), armed_addr(4, AA4),
         append([ [i32_const(SFw), i32_const(0), i32_store(0)],
                  TA4, [f64_load(0), local_set(17)], AA4, [i32_load8_u(0), local_set(13)],
-                 GA, [local_get(7), i64_eq], RB1, [i32_eqz, i32_and,
+                 GA, [local_get(7), i64_eq], WS36, RB1, [i32_eqz, i32_and,
                       if(Keep, RI), local_get(2), call(15)],
                  RJ, [local_get(4), call(15)] ], SwapCase),
         append([TA2, [local_get(17), f64_store(0)], AA2, [local_get(13), i32_store8(0)]], Keep),
@@ -2948,7 +3216,7 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
                local_get(2), f64_convert_i32_u, f64_const(0.5), f64_add, global_get(14), f64_mul,
                i32_trunc_f64_u, local_set(11),
                local_get(2), local_get(11), global_get(1), i32_mul, i32_sub, local_set(10) ],
-             GA, [local_set(6), call(0), local_set(9), i32_const(0), local_set(14)],
+             GA, [local_set(6), call(0), local_set(9), i32_const(0), local_set(14)], WR34,
              Act,
              [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
     append([RJ, [local_get(4), call(15)]], RJT),
@@ -3214,10 +3482,14 @@ sum_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, Ste
                local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
                f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
                call(1),
-               if([ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
-                    local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
-                    local_get(8), i32_const(1), i32_add, local_set(8),
-                    i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ]) ] ], Main),
+               if(FireIf) ] ], Main),
+    % (wide cells: the words past the first stored too; a cell's bound reads
+    % only word 0, so whether they changed does not matter here)
+    wide_store(2, c, WSA), wide_store(4, d, WSB),
+    append([ [ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
+               local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff) ], WSA, WSB,
+             [ local_get(8), i32_const(1), i32_add, local_set(8),
+               i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ] ], FireIf),
     sum_leaf_changed(31, GridOff, ClsBase, LeafPU), dirty_loop(LeafPU, Partners),
     append([ [ global_get(8), f64_load(0), local_tee(16), f64_const(0.0), f64_le,   % every cell idle
                if([ global_get(35), global_set(9), br(2) ]),
@@ -3271,7 +3543,7 @@ site_addr(C, [global_get(36), global_get(10), global_get(3), i32_mul, local_get(
               i32_const(3), i32_shl, i32_add]).
 site_direct_fns(GridOff, [fn(3, [i32], RowBody), fn(12, [i32], StoreBody)]) :-
     nb_getval(rd_site_layout, sl(_, RowsOff, K1, Omax)),
-    nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1, O16 is Omax * 16,
+    nb_getval(rd_world_degree, Deg), Deg1 is Deg - 1, nb_getval(rd_site_es, ES), O16 is Omax * ES,
     % site_row(c) -> the byte offset of c's row (locals 0 c, 1 count)
     findall(Is, ( between(0, Deg1, D),
                   Is = [ local_get(1), local_get(0), i32_const(D), call(38), i32_const(3), i32_shl,
@@ -3283,7 +3555,7 @@ site_direct_fns(GridOff, [fn(3, [i32], RowBody), fn(12, [i32], StoreBody)]) :-
                local_get(1), i32_add, i32_const(O16), i32_mul ] ], RowBody),
     % site_store(c): c's site rate := its row's total (locals 0 c, 1 row)
     site_addr(0, SA),
-    findall([local_get(1), f64_load(O), f64_add], ( between(1, Omax, E), O is RowsOff + 16 * (E - 1) ), Adds0),
+    findall([local_get(1), f64_load(O), f64_add], ( between(1, Omax, E), O is RowsOff + ES * (E - 1) ), Adds0),
     append(Adds0, Adds),
     append([ SA, [ local_get(0), call(43), local_set(1), f64_const(0.0) ], Adds, [ f64_store(0) ] ], StoreBody).
 
@@ -3411,10 +3683,11 @@ refresh_body(GridOff, Is) :-
              [ if(Back) ],
              [ local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], Inner),
     dirb(3, DB3), dirb(1, DB1),
-    append([BN, GN, GC, DB3, [call(37), f64_store(0)]], Back),
+    wide_cells_at(2, 0, XNC), wide_cells_at(0, 2, XCN),
+    append([BN, XNC, GN, GC, DB3, [call(37), f64_store(0)]], Back),
     append([ [ local_get(1), global_get(3), i32_ge_u, br_if(1),
                local_get(0), local_get(1), call(38), local_set(2) ],
-             BC, GC, GN, DB1, [ call(37), f64_store(0),
+             BC, XCN, GC, GN, DB1, [ call(37), f64_store(0),
                i32_const(0), local_set(3), block([loop(Inner)]) ], SLN,
              [ local_get(1), i32_const(1), i32_add, local_set(1), br(0) ] ], Outer),
     append([ [ i32_const(0), local_set(1), block([loop(Outer)]) ], SLC ], Is).
@@ -3423,8 +3696,9 @@ refresh_body(GridOff, Is) :-
 % locals 0 i, 1 end, 2 g, 3 d, 4 n
 direct_init_body(GridOff, Is) :-
     taddr(0, TA), bond_addr(0, 3, BA), grid_load(0, GridOff, GI), grid_load(4, GridOff, GN), dirb(3, DB3),
+    wide_cells_at(0, 4, X04),
     append([ [ local_get(3), global_get(3), i32_ge_u, br_if(1),
-               local_get(0), local_get(3), call(38), local_set(4) ], BA, GI, GN, DB3,
+               local_get(0), local_get(3), call(38), local_set(4) ], BA, X04, GI, GN, DB3,
              [ call(37), f64_store(0), local_get(3), i32_const(1), i32_add, local_set(3), br(0) ] ], LB),
     ( nb_getval(rd_site_layout, sl(_, _, _, _)) -> SiteInit = [local_get(0), call(44)] ; SiteInit = [] ),
     append([ [ local_get(0), global_get(10), i32_ge_u, br_if(1),
@@ -3452,17 +3726,24 @@ direct_run_body(GridOff, Body, StepPlain) :-
 direct_run_body0(GridOff, Body, StepPlain) :-
     grid_load(2, GridOff, GA), grid_load(4, GridOff, GB), taddr(2, TI), bond_addr(2, 3, BA),
     dirb(3, DB3),
-    Fire = [ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
-             local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff),
-             local_get(8), i32_const(1), i32_add, local_set(8),
-             i32_const(0), i64_load(8), local_get(7), i64_ne, local_set(14) ],
+    % (wide cells: a change in a word past the first changes the pair totals
+    % too: run locals 34 and 35)
+    wide_flags(WFlags, WStore, WJ), wide_or(34, WI), wide_reset(34, WR34),
+    append([ WFlags,
+             [ local_get(2), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff),
+               local_get(4), i32_const(3), i32_shl, i32_const(0), i64_load(8), i64_store(GridOff) ], WStore,
+             [ local_get(8), i32_const(1), i32_add, local_set(8),
+               i32_const(0), i64_load(8), local_get(7), i64_ne ], WJ, [ local_set(14) ] ], Fire),
     (   nb_getval(rd_site_layout, sl(_, RowsOff, _, Omax))
-    ->  findall(E, ( between(1, Omax, E1), O is RowsOff + 16 * (E1 - 1), O8 is O + 8,
-                     site_word(O8, GridOff, Word),
-                     site_checked(Word,
-                                  {GridOff}/[L, W]>>append([[local_get(2), i32_const(3), i32_shl], L,
-                                                            [i64_store(GridOff), local_get(8), i32_const(1), i32_add, local_set(8)]], W),
-                                  Store),
+    ->  nb_getval(rd_site_es, ES),
+        findall(E, ( between(1, Omax, E1), O is RowsOff + ES * (E1 - 1), O8 is O + 8,
+                     (   nb_getval(rd_site_long, false)
+                     ->  site_word(O8, GridOff, Word),
+                         site_checked(Word,
+                                      {GridOff}/[L, W]>>append([[local_get(2), i32_const(3), i32_shl], L,
+                                                                [i64_store(GridOff), local_get(8), i32_const(1), i32_add, local_set(8)]], W),
+                                      Store)
+                     ;   site_long_write(O, 2, [local_get(8), i32_const(1), i32_add, local_set(8)], Store) ),
                      append(Store, [br(1)], Then),
                      E = [ local_get(15), local_get(12), f64_load(O), f64_sub, local_tee(15), f64_const(0.0), f64_lt,
                            if(Then) ] ), Walks),
@@ -3488,9 +3769,9 @@ direct_run_body0(GridOff, Body, StepPlain) :-
              GA, [ local_set(6),
                    call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul ],
              TI, [ f64_load(0), f64_mul, local_set(15),
-                   i32_const(0), local_set(14), i32_const(0), local_set(3),
-                   block([loop(Bonds)]) ],
-             GA, [ local_get(6), i64_ne, if([local_get(2), call(40)]),
+                   i32_const(0), local_set(14), i32_const(0), local_set(3) ], WR34,
+                 [ block([loop(Bonds)]) ],
+             GA, [ local_get(6), i64_ne ], WI, [ if([local_get(2), call(40)]),
                    local_get(14), if([local_get(4), call(40)]) ], Partners,
                  [ local_get(1), i32_const(1), i32_add, local_set(1) ] ], StepPlain),
     Exit = [ local_get(1), local_get(0), i32_ge_u, br_if(1) ],
@@ -3609,9 +3890,13 @@ tab_get(assoc(A), I, C) :- ( get_assoc(I, A, C0) -> C = C0 ; C = 0.0 ).
 refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps, D, LIs)) :-
     nb_getval(rd_dir_tagw, TagW), TM is (1 << TagW) - 1, NotTM is \TM,
     findall(r(O,W,kc(R)), member(k(a,O,W,R,_), OC), R1),
+    % (a wide state's class reads word 0 alone, as every per-cell table
+    % does: the bound of a class is then the largest over the other words)
+    ( nb_getval(rd_words, 1) -> WEnd = inf ; WEnd = 64 ),
     findall(r(O,W,K), ( member(G, GIs), nth0(G, Groups, Us), member(u(t(MA,_,_,_),Cs,_,_,_,_), Us),
                         (   member(k(a,O,W,R,_,M), Cs), ( M == id -> K = kc(R) ; K = test )
-                        ;   M1 is MA /\ NotTM, rd_dir:mask_runs(M1, Runs), member(O-W, Runs), K = test ) ), R2),
+                        ;   M1 is MA /\ NotTM, rd_dir:mask_runs(M1, Runs), member(O-W, Runs), K = test ),
+                        ( WEnd == inf -> true ; O + W =< WEnd ) ), R2),
     % the clock clauses' ranges always; rule ranges narrowest first, within budget
     rd_dir:coalesce_ranges(R1, _),
     msort(R2, R2s), predsort([O, r(_,W1,_), r(_,W2,_)]>>(compare(O0, W1-x, W2-y), (O0 == (=) -> O = (<) ; O = O0)), R2s, R2w),
@@ -4006,6 +4291,8 @@ site_class_fns(Fns) :-
         tag_switch(TagW, NA, IBs, IncBody),
         Fns0 = [ site_fn(class)-fn(10, [i32], ClassBody), site_fn(inc)-fn(10, [i32], IncBody) ],
         (   Copies == [] -> Fns = Fns0
+        ;   \+ nb_getval(rd_site_long, false)
+        ->  site_copyl_body(Copies, CLBody), Fns = [ site_fn(copyl)-fn(20, [], CLBody) | Fns0 ]
         ;   signed64(\ (32767 << 48), Clear),
             findall(B, ( member(Ops, Copies),
                          findall(I, ( member(cp(S, D, W), Ops), Mask is (1 << W) - 1,
@@ -4022,7 +4309,7 @@ site_class_fns(Fns) :-
 % the key of a class from the code in local 0 (the components' strides)
 site_key([], [i32_const(0)]) :- !.
 site_key(Comps, KI) :-
-    findall(I, ( member(k(a,O,W,_,St), Comps), Mask is (1 << W) - 1,
+    findall(I, ( member(k(a,O,W,_,St), Comps), word0(O, W), Mask is (1 << W) - 1,
                  ( O =:= 0 -> Sh = [] ; Sh = [i64_const(O), i64_shr_u] ),
                  ( St =:= 1 -> Mu = [] ; Mu = [i32_const(St), i32_mul] ),
                  append([[local_get(0)], Sh, [i64_const(Mask), i64_and, i32_wrap_i64], Mu], I) ), [I0|Is]),
@@ -4037,6 +4324,61 @@ tag_switch(TagW, NA, ABs, Is) :-
         findall(L, ( between(0, S1, I), ( I < NA -> L = I ; L = NA ) ), Labels),
         switch([local_get(0), i64_const(TM), i64_and, i32_wrap_i64, br_table(Labels, NA)], Bodies, Sw),
         append(Sw, [i32_const(0)], Is) ).
+
+% site_long_write(+O, +SiteLocal, +After, -Is): the long entry at O in the
+% row at local 12 written at the site in SiteLocal (a state of more than 32
+% bits): each word of the new state, its open fields copied from the old
+% (site_fn(copyl)), into scratch (word 0 at 0, the others where an
+% outcome's are, rd_wide), then to the grid; through the entry's bond
+% fix-ups first if it has any (site_fix_entry; a fix-up may repair word 0
+% in scratch), and with bit 63 of its program bits (a key processed) the
+% site's latched taps released. After runs once it is written. Local 9 is
+% scratch (the program bits).
+site_long_write(O, S, After, Is) :-
+    nb_getval(rd_site_long, WO), nb_getval(rd_words, K), nb_getval(rd_grid_off, GridOff), K1 is K - 1,
+    O8 is O + 8,
+    ( nb_current(rd_site_classes, sc(_, _, _, Cps, _)), Cps \== [] -> Copies = true ; Copies = false ),
+    findall(I, ( between(0, K1, Wd), LO is O + WO + 8 * Wd,
+                 ( Wd =:= 0 -> SO = 0 ; nb_getval(rd_wide, wide(XC, _, _)), SO is XC + 8 * (Wd - 1) ),
+                 (   Copies == true
+                 ->  Cp = [ local_get(9), i64_const(48), i64_shr_u, i64_const(32767), i64_and, i32_wrap_i64,
+                            i32_const(Wd), local_get(S), call(site_fn(copyl)), i64_or ]
+                 ;   Cp = [] ),
+                 append([[i32_const(0), local_get(12), i64_load(LO)], Cp, [i64_store(SO)]], I) ), Iss),
+    append(Iss, Words),
+    wide_store(S, c, WS),
+    (   nb_current(rd_site_inds, Inds), member(Ind, Inds), Ind \== '$idle'
+    ->  nb_getval(rd_kappa_slot, KS),
+        KA = [i32_const(KS), i32_load(0), local_get(S), i32_const(2), i32_shl, i32_add],
+        append([KA, KA, [i32_load(0), i32_const(0xFFFF), i32_and, i32_store(0)]], Rel),
+        Key = [local_get(9), i64_const(0), i64_lt_s, if(Rel)]
+    ;   Key = [] ),
+    append([ [local_get(S), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff)], WS, Key, After ], Store),
+    (   nb_current(rd_site_progs, Ps), Ps \== []
+    ->  Pg = [local_get(9), i64_const(32), i64_shr_u, i64_const(65535), i64_and],
+        append([ Pg, [ i64_eqz, if(Store, Fix) ] ], Write),
+        append([ [ local_get(S), global_set(37), i32_const(-1), global_set(38), i32_const(0), i64_load(0) ], Pg,
+                 [ f64_const(-1.0), call(site_fn(attempt)), if(Store) ] ], Fix)
+    ;   Write = Store ),
+    append([ [local_get(12), i64_load(O8), local_set(9)], Words, Write ], Is).
+
+% site_copyl(cp, w, site) -> the bits copy program cp puts in word w of a
+% long entry's new state from the old state at site (0 for program 0)
+site_copyl_body(Copies, Body) :-
+    nb_getval(rd_grid_off, GridOff), nb_getval(rd_words, K), K1 is K - 1,
+    findall(B, ( member(Ops, Copies),
+                 findall(If, ( between(0, K1, Wd),
+                               findall(I, ( member(cp(F1, T1, W1), Ops), copy_segment(F1, W1, T1, F, W, T), T // 64 =:= Wd,
+                                            FW is F // 64, FS is F mod 64, TS is T mod 64, Mask is (1 << W) - 1,
+                                            ( FW =:= 0 -> SW = [local_get(2), i32_const(3), i32_shl] ; plane_addr(2, FW, SW) ),
+                                            append([SW, [i64_load(GridOff), i64_const(FS), i64_shr_u, i64_const(Mask), i64_and,
+                                                         i64_const(TS), i64_shl, i64_or]], I) ), Is),
+                               append([[i64_const(0)] | Is], V),
+                               append([[local_get(1), i32_const(Wd), i32_eq, if(Ret)]], If), append(V, [return], Ret) ), Ifs),
+                 append(Ifs, B0), append(B0, [i64_const(0), return], B) ), Bodies),
+    length(Copies, NCp), numlist(1, NCp, Ls),
+    switch([local_get(0), br_table([0|Ls], 0)], [[i64_const(0), return] | Bodies], Sw),
+    append(Sw, [i64_const(0)], Body).
 
 % the outcome word at RowsOff + O8 in the row at local 12, its open fields
 % copied from the state of the site in local 2

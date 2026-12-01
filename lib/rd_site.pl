@@ -17,7 +17,7 @@ copies the rest from the old state, as pair reactions pass fields through.
 A model may tally up to three patterns; a row is then a class and a count
 for each. The patterns are found by running the bodies: one tallied for the
 first time counts 0 until the tabulation is run again with it. Site
-reactions have no effects, and states have at most 32 bits. A rate is
+reactions have no effects. A rate is
 constant, or reads declared basis functions (site_rate/5): it is then
 stored as x(U, E), its bound and its expression, and thinned when chosen.
 The uniformized kernel runs them (rd_codegen: an attempt whose draw falls
@@ -75,9 +75,7 @@ site_tables(Model, CT, Site) :-
 site_tables1(Model, CT, Site) :-
     model_site_clauses(Model, SCs),
     (   SCs == [] -> Site = none, nb_setval(rd_site_progs, [])
-    ;   CT = ct(W, _, _),
-        ( W =< 32 -> true ; rd_error(site_reactions_need_at_most_32_state_bits, W) ),
-        site_key_ranges(CT, SCs, Ranges0),
+    ;   site_key_ranges(CT, SCs, Ranges0),
         site_tables2(Model, CT, SCs, Ranges0, Site) ).
 
 % The tables for the given key ranges; when an outcome cannot copy a field
@@ -128,7 +126,7 @@ site_tables3(Model, CT, SCs, Ranges, Site) :-
 %% clause, as rd_analyze classifies a pair reaction's fields, or a field its
 %% pattern tests); the other fields are left open, and an outcome copies
 %% them from the old state (or drops them). So a class stands for many
-%% states, and wide states (up to 32 bits) keep small tables.
+%% states, and wide states keep small tables.
 
 % Ranges: AI-[r(Offset, Width, kc(Radix) | test)] for each alternative some
 % site clause can match
@@ -232,7 +230,7 @@ site_class_of(Site, ct(_, TagW, _), Code, Class) :-
 % copied (the program bits and bit 63 dropped)
 site_outcome(Site, Word, Old, New) :-
     arg(10, Site, Copies),
-    Cp is (Word >> 48) /\ 32767, New0 is Word /\ 0xFFFFFFFF,
+    ( Word = sw(New0, Mt) -> Cp is (Mt >> 48) /\ 32767 ; Cp is (Word >> 48) /\ 32767, New0 is Word /\ 0xFFFFFFFF ),
     (   Cp =:= 0 -> New = New0
     ;   nth1(Cp, Copies, Ops),
         foldl([cp(F, T, Wd), A0, A1]>>(A1 is A0 \/ (((Old >> F) /\ ((1 << Wd) - 1)) << T)), Ops, New0, New) ).
@@ -305,7 +303,8 @@ max_or(X, G, Default, Max) :-
 % state, identities and zero rates left out; New, patterns tallied that are
 % not among Pats. Word: the new state's code (open fields 0), the bond
 % fix-up program in bits 32..47, the copy program in bits 48..62, and bit
-% 63 when an answer reaching it read a key.
+% 63 when an answer reaching it read a key; for a state of more than 32
+% bits, sw(Code, Meta), the code apart from those bits (long_sites/1).
 site_row(Model, M, CT, SCs, AI, S, Hs, Pats, Ns, Outs, New) :-
     nb_setval('$rd_tally_seen', []),
     Bonds = ( current_predicate(M:bond_dir/4) -> true ; false ),
@@ -338,9 +337,14 @@ site_row(Model, M, CT, SCs, AI, S, Hs, Pats, Ns, Outs, New) :-
     findall(X, ( member(X-RA-RC-_, Raw), X = _-_-Pg-Same, ( Same == false ; Pg =\= 0 ), ( site_ub(RA, UA), UA > 0 ; RC > 0 ) ), Xs0), sort(Xs0, Xs),
     findall(Cf-SA-SC, ( member(X, Xs), findall(RA, member(X-RA-_-_, Raw), RAs), site_rate_sum(RAs, SA),
                         findall(RC, member(X-_-RC-_, Raw), RCs), sum_list(RCs, SC),
-                        X = Code-Cp-Pg-_, Cc is Code \/ (Pg << 32) \/ (Cp << 48),
+                        X = Code-Cp-Pg-_, Mt0 is (Pg << 32) \/ (Cp << 48),
                         % (bit 63: an answer reaching it read a key, and firing processes it)
-                        ( member(X-RA1-RC1-key, Raw), ( site_ub(RA1, U1), U1 > 0 ; RC1 > 0 ) -> Cf is Cc \/ (1 << 63) ; Cf = Cc ) ), Outs).
+                        ( member(X-RA1-RC1-key, Raw), ( site_ub(RA1, U1), U1 > 0 ; RC1 > 0 ) -> Mt is Mt0 \/ (1 << 63) ; Mt = Mt0 ),
+                        ( long_sites(CT) -> Cf = sw(Code, Mt) ; Cf is Code \/ Mt ) ), Outs).
+
+% A state of more than 32 bits: an outcome keeps its code apart from its
+% program bits (rd_codegen stores both: a long entry)
+long_sites(ct(W, _, _)) :- W > 32.
 
 % A site rate: A + C G, G the spike basis, if any. A is a number, or, when
 % it reads other declared basis functions (time_basis/3: a day and night,

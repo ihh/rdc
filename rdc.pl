@@ -33,7 +33,7 @@ and a diagnostic naming the clause and the failed obligation.
 main(Argv) :-
     argv_options(Argv, Pos, Opts),
     ( Pos = [Model, Out] -> true
-    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--no-derived] [--profile] [--no-cache] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs]~n", []),
+    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--no-derived] [--profile] [--no-cache] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs] [--layout=auto|packed|aligned] [--max-width=N]~n", []),
       halt(2) ),
     catch(compile(Model, Out, Opts), rd(Kind, Detail),
           ( format(user_error, "REJECTED: ~w~n  ~W~n", [Kind, Detail, [quoted(true), max_depth(12)]]), halt(1) )).
@@ -41,12 +41,37 @@ main(Argv) :-
 compile(Model, Out, Opts) :-
     ( memberchk(trace(true), Opts) -> setenv('RDC_TRACE', 1) ; true ),
     nb_setval(rd_inferences, 0),
+    % --layout=packed|aligned forces the cell layout (rd_type, "Layout");
+    % auto (the default) chooses (choose_layout/5)
+    ( memberchk(layout(LM), Opts) -> true ; LM = auto ),
+    ( memberchk(LM, [auto, packed, aligned]) -> true ; format(user_error, "unknown layout ~w (auto, packed, aligned)~n", [LM]), halt(2) ),
+    ( LM == auto -> nb_setval(rd_layout, packed) ; nb_setval(rd_layout, LM) ), nb_setval(rd_layout_priority, []),
     findall(O, ( memberchk(world(Wn), Opts), O = world(Wn) ; memberchk(topology(Tn), Opts), O = world(Tn) ), WOpts),
     cache_begin(Out, Opts),
     rd_stage(start), rd_progress(load), load_model(Model, WOpts, M), rd_stage(load),
     nb_setval(rd_last_model, M),           % for queries (rd_repl), even if compiling fails later
     model_world(M, World), World = world(WName, _, _, _),
-    rd_progress(types), infer_cell_type(M, CT), rd_stage(types),
+    rd_progress(types), infer_cell_type(M, CT0), word0_fields(M, CT0, CT1), rd_stage(types),
+    choose_layout(LM, M, Opts, CT1, built(CT, Built)),
+    Built = b(_, Log, Bytes, Meta0, Site, Async, Spike, KDeg, LiveReport, MF0),
+    layout_report(CT),
+    make_directory_path(Out),
+    directory_file_path(Out, 'model.wasm', WF),
+    setup_call_cleanup(open(WF, write, S, [type(binary)]), write(S, Bytes), close(S)),   % (Bytes: a string of byte codes)
+    findall(L, ( member(unfolded(I,Line,G,NB,S0,S1), Log),
+                 format(string(L), "clause ~w (line ~w): unfolded ~w into ~w branch(es), est. table ~D -> ~D",
+                        [I,Line,G,NB,S0,S1]) ), LogS),
+    file_base_name(Model, MB),
+    compile_colors(M, CT, Colors), compile_init(M, CT, Init), rd_stage(colors_init),
+    rd_progress(game), compile_tools(M, CT, Tools), rd_stage(tools), compile_game(M, CT, Game), rd_stage(game), compile_icons(M, CT, Icons), rd_stage(icons), bond_styles(M, CT, KDeg, BondStyles),
+    _ = WName,
+    finish_compile(M, Opts, Out, CT, MB, Meta0, Site, Async, Spike, LiveReport, MF0, LogS, Colors, Init, Tools, Game, Icons, BondStyles).
+
+% The tables, the module and its metadata for the cell type CT (the IR, the
+% analysis log, the module's bytes, its metadata, and what the rest of the
+% compile reads of the kernels' setup)
+build_module(M, CT, Opts, b(IR, Log, Bytes, Meta0, Site, Async, Spike, KDeg, LiveReport, MF0)) :-
+    model_world(M, World),
     rd_progress(reactions), model_ir(M, CT, Opts, IR, Log), rd_stage(analysis),
     findall(O, ( memberchk(profile(true), Opts), O = profile(true)
                ; memberchk(merge(false), Opts), O = merge(false)
@@ -117,17 +142,10 @@ compile(Model, Out, Opts) :-
     % (the IR is not used after the tables unless an option asks for it: it
     % is then garbage while the module and the game metadata are made)
     ( ir_kept(Opts) -> nb_setval(rd_kept_ir, IR) ; true ),
-    rd_progress(tables), ir_wasm(IR, COpts2, Bytes, Meta0), rd_stage(ir_wasm_rest),
-    make_directory_path(Out),
-    directory_file_path(Out, 'model.wasm', WF),
-    setup_call_cleanup(open(WF, write, S, [type(binary)]), write(S, Bytes), close(S)),   % (Bytes: a string of byte codes)
-    findall(L, ( member(unfolded(I,Line,G,NB,S0,S1), Log),
-                 format(string(L), "clause ~w (line ~w): unfolded ~w into ~w branch(es), est. table ~D -> ~D",
-                        [I,Line,G,NB,S0,S1]) ), LogS),
-    file_base_name(Model, MB),
-    compile_colors(M, CT, Colors), compile_init(M, CT, Init), rd_stage(colors_init),
-    rd_progress(game), compile_tools(M, CT, Tools), rd_stage(tools), compile_game(M, CT, Game), rd_stage(game), compile_icons(M, CT, Icons), rd_stage(icons), bond_styles(M, CT, KDeg, BondStyles),
-    _ = WName,
+    rd_progress(tables), ir_wasm(IR, COpts2, Bytes, Meta0), rd_stage(ir_wasm_rest).
+
+finish_compile(M, Opts, Out, CT, MB, Meta0, Site, Async, Spike, LiveReport, MF0, LogS, Colors, Init, Tools, Game, Icons, BondStyles) :-
+    ( model_directional(M) -> Dirl = true ; Dirl = false ),
     % (the mean-field closures read the pair generator; site reactions are not in them yet)
     (   Site == none -> MF = MF0
     ;   Spike \== none
@@ -172,6 +190,93 @@ compile(Model, Out, Opts) :-
     ( memberchk(vectors(V), Opts) -> nb_getval(rd_kept_ir, IR3), write_vectors(M, IR3, CT, V, Out) ; true ),
     ( memberchk(vectors_from(F), Opts) -> nb_getval(rd_kept_ir, IR4), vectors_from(M, IR4, CT, F, Out) ; true ),
     ( nb_current(rd_kept_ir, _) -> nb_delete(rd_kept_ir) ; true ).
+
+% choose_layout(+Mode, +Model, +Opts, +CT, -built(CT1, Built)): the cell
+% layout and the module built under it. A type of at most 64 bits keeps
+% the packed layout (one word either way, and the same instructions: the
+% aligned layout's byte loads help only past word 0, which the kernels
+% hold in a local), and so does a forced one. A wider type is built under
+% each layout and the one the cost model rates cheapest is kept, packed on
+% a tie (layout_cost/3).
+choose_layout(Mode, M, Opts, CT0, built(CT, Built)) :-
+    (   ( Mode \== auto ; ct_words(CT0, 1) )
+    ->  CT = CT0, build_module(M, CT, Opts, Built),
+        nb_getval(rd_typical_attempt, T), layout_cost(CT, T, C),
+        nb_getval(rd_layout, L), nb_setval(rd_layout_choice, choice(Mode, L, [L-C]))
+    ;   findall(L-C-Prio, ( member(L, [packed, aligned]),
+                            nb_setval(rd_layout, L), nb_setval(rd_layout_priority, []),
+                            nb_setval(rd_inferences, 0),
+                            catch(once(( infer_cell_type(M, C0), word0_fields(M, C0, C1), build_module(M, C1, Opts, _),
+                                    nb_getval(rd_typical_attempt, T), layout_cost(C1, T, C) )), rd(_, _), fail),
+                            nb_getval(rd_layout_priority, Prio) ), Cands),
+        ( Cands == [] -> nb_setval(rd_layout, packed), nb_setval(rd_layout_priority, []), infer_cell_type(M, CTP), word0_fields(M, CTP, _) ; true ),
+        % (the cheapest, the packed layout unless another is cheaper by 3%)
+        (   memberchk(packed-CP-PP, Cands), \+ ( member(_-C2-_, Cands), C2 < 0.97 * CP )
+        ->  Best = packed, BP = PP
+        ;   Cands = [_|_] -> findall(C2-L2-P2, member(L2-C2-P2, Cands), Ks), msort(Ks, [_-Best-BP|_])
+        ;   Best = packed, BP = [] ),
+        % (built again under the one kept: the compile's globals are then its)
+        nb_setval(rd_layout, Best), nb_setval(rd_layout_priority, BP), nb_setval(rd_inferences, 0),
+        infer_cell_type(M, CT), build_module(M, CT, Opts, Built),
+        findall(L-C, member(L-C-_, Cands), LCs),
+        nb_setval(rd_layout_choice, choice(auto, Best, LCs)) ).
+
+% The cost model of a layout: the estimated time of a typical attempt, in
+% units of one instruction, from the instructions of its common path
+% (rd_codegen typical_attempt/4, which counts the extra words' loads, stores
+% and checks) and a cost per word past the first (memory: each is another
+% plane of the grid, so another cache line per cell read or written).
+layout_cost(CT, Instrs, Cost) :-
+    ct_words(CT, K), layout_word_cost(B),
+    Cost is Instrs + B * (K - 1).
+layout_word_cost(16).
+
+% For a state of several words, a warning: its width, its words and why
+% this layout; where the compiler chose a layout other than packed, the
+% estimated speedup.
+layout_report(CT) :-
+    ct_words(CT, K), ct_width(CT, W),
+    nb_getval(rd_layout_choice, choice(Mode, L, LCs)),
+    (   Mode \== auto -> memberchk(L-C, LCs), nb_getval(rd_typical_attempt, T),
+        format("  layout ~w (forced): ~w bits in ~w word(s), a typical attempt ~1f instructions, cost ~1f~n", [L, W, K, T, C])
+    ;   true ),
+    (   K =:= 1 -> true
+    ;   (   Mode \== auto -> format(string(Why), "chosen by --layout=~w", [L])
+        ;   L == packed, LCs = [_] -> Why = "the packed layout; no other could be built"
+        ;   L == packed -> findall(S, ( member(L2-C2, LCs), L2 \== packed, memberchk(packed-CP, LCs),
+                                        format(string(S), "~w ~2f", [L2, C2 / CP]) ), Ss),
+                           atomic_list_concat(Ss, ', ', SA),
+                           format(string(Why), "the fewest words; the cost model rates the others no cheaper (relative cost: ~w)", [SA])
+        ;   memberchk(packed-CP, LCs), memberchk(L-CL, LCs), Sp is CP / CL,
+            format(string(Why), "the cost model rates it ~2fx as fast as the packed layout (~1f against ~1f instruction units an attempt)", [Sp, CL, CP]) ),
+        format(user_error, "warning: the state takes ~w bits in ~w words of 64 (layout ~w): ~s~n", [W, K, L, Why]) ).
+
+% A state of several words: the per-cell tables (declared clocks' classes,
+% dir/3's classes) read word 0 alone (rd_codegen, "Wide cells"), so the
+% fields they read are placed there (rd_type, rd_layout_priority), the
+% layout made again until it holds them all; ports are placed there
+% already. A field that cannot be is an error.
+word0_fields(M, CT0, CT) :-
+    (   ct_words(CT0, 1) -> CT = CT0
+    ;   compile_clocks(M, CT0, [], Cl), compile_dirs(M, CT0, Di),
+        findall(AI-O-W, ( Cl = clocks(As, _, _), nth0(AI, As, alt(Cs, _)), member(k(a, O, W, _, _), Cs), O + W > 64 ), P1),
+        findall(AI-O-W, ( Di = dirs(Ts), member(topo(_, spec(As, _)), Ts), nth0(AI, As, alt(Cs, _)), member(k(a, O, W, _, _), Cs), O + W > 64 ), P2),
+        analysis_setup(M, [], _, _),                  % (the globals site tabulation reads)
+        site_tables(M, CT0, Si),
+        findall(AI-O-W, ( Si = site(_, _, incs(IAs, _), _, _, _, _, _, classes(CAs, _), _),
+                          ( member(ca(AI, Cs, _, _), CAs) ; member(ca(AI, Cs, _, _), IAs) ),
+                          member(k(_, O, W, _, _), Cs), O + W > 64 ), P4),
+        append([P1, P2, P4], P3),
+        CT0 = ct(_, TagW, Alts),
+        findall(AI-FI, ( member(AI-O-_, P3), nth0(AI, Alts, alt(_, Fs, _)), nth0(FI, Fs, fld(_, FOff, FT)),
+                         field_type_width(FT, FW), Abs is TagW + FOff, O >= Abs, O < Abs + FW ), New0),
+        sort(New0, New),
+        nb_getval(rd_layout_priority, Old),
+        (   P3 == [] -> CT = CT0
+        ;   subtract(New, Old, Add), Add \== []
+        ->  append(Old, Add, Prio), nb_setval(rd_layout_priority, Prio),
+            infer_cell_type(M, CT1), word0_fields(M, CT1, CT)
+        ;   rd_error(word_0_cannot_hold_the_fields_per_cell_tables_read, P3) ) ).
 
 % options that read the IR after the module is made
 ir_kept(Opts) :- ( memberchk(summary(true), Opts) ; memberchk(check(true), Opts) ; memberchk(vectors(_), Opts) ; memberchk(vectors_from(_), Opts) ), !.

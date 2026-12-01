@@ -556,8 +556,20 @@ relink_outcome(CT, Comps, ProgT, NP, Chosen, Key, o(R,C,D,P), Acc0-(New0-K0), [o
 
 apply_link(Comps, Key, l(I,Dst,DO)-_-_, s(Ca,Da,Ex0), s(Cb,Db,Ex1)) :-
     nth0(I, Comps, k(Src,O,W,R0,St,id)), V is (Key // St) mod R0,
-    ( Dst == c -> Cb is Ca - (V << DO), Db = Da ; Db is Da - (V << DO), Cb = Ca ),
+    ( Dst == c -> rel_sub(Ca, V, DO, Cb), Db = Da ; rel_sub(Da, V, DO, Db), Cb = Ca ),
     append(Ex0, [cp(Src,O,W,Dst,DO)], Ex1).
+
+% Bits - (V << DO). In a state of several words the kernels add a copy to
+% its word alone (mod 2^64), so the stored value's words must be each
+% word's own: where subtracting borrows from the word above (not the top
+% one), the borrow is given back there.
+rel_sub(Bits, V, DO, Out) :-
+    Out0 is Bits - (V << DO),
+    nb_getval(rd_units_ct, ct(W, _, _)),
+    Wd is DO // 64, Top is (W + 63) // 64 - 1,
+    (   W > 64, Wd < Top, (Bits >> (64 * Wd)) /\ 0xFFFFFFFFFFFFFFFF < V << (DO mod 64)
+    ->  Out is Out0 + (1 << (64 * (Wd + 1)))
+    ;   Out = Out0 ).
 
 %% Classes --------------------------------------------------------------------
 

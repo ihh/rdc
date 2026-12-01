@@ -48,7 +48,7 @@ const holdUntil = (game, id, key, cond) => {
   game.keyUp(key, id); game.tick();
   return cond();
 };
-const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir, memoryDir, routeDir, wideDir, lightsDir] = process.argv.slice(2);
+const [gameDir, pusherDir, headedDir, gemsDir, arcadeDir, hexDir, memoryDir, routeDir, wideDir, lightsDir, wordsDir] = process.argv.slice(2);
 // each character's keys (the viewer's buttons): those its kind's rules read,
 // each with its direction (the one it moves the character in, else the one
 // it acts in), whether it moves it, and the rules reading it. gems' explorer
@@ -702,6 +702,24 @@ if (wideDir) {
   assert.match(t1, /^p\(0,3,\d+\)$/, `the player's state counts the coins (${t1})`);
   assert.equal(game.viewOf(me.id), 3, 'its view radius');
   console.log(`wide game: ${meta.states.toLocaleString()} states; three coins collected, ending as ${t1}; view 3, sight tables of ${meta.game.sights.values.length} entries`);
+}
+
+// the same game with a player of 66 bits in two words
+// (models/test/wide_game_words.pl): the spawn state, the per-state tables,
+// the interpreter's count_type/2 and the moves all read both words, and
+// the fields that only move come through every step
+if (wordsDir) {
+  const { sim, game, meta } = await setup(wordsDir, 1);
+  assert.equal(meta.cell_words, 2, 'two words per cell');
+  assert.equal(meta.game.sights.values.length, 256, 'sight/2 keyed on the coin count');
+  const me = joined(game, 'player');
+  assert.equal(decode(meta.cell_type, sim.grid()[me.site]), 'p(0,0,0,40000,12345,65535)', 'the player spawned');
+  holdUntil(game, me.id, R, () => game.over);
+  for (let k = 0; k < 60 && !game.over; k++) game.tick();
+  assert.ok(game.over && game.over.message === 'Three coins', `the player collected three coins (${game.over && game.over.message})`);
+  const t1 = decode(meta.cell_type, sim.grid()[me.site]);
+  assert.match(t1, /^p\(0,3,\d+,40000,12345,65535\)$/, `the player's state counts the coins and keeps its other fields (${t1})`);
+  console.log(`wide game in two words: three coins collected, ending as ${t1}`);
 }
 
 // light/3 and ambient_light/1 (models/test/lights.pl): the light reaching a

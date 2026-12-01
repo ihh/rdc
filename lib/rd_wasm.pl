@@ -173,14 +173,16 @@ simple(i32_wrap_i64,0xA7). simple(i64_extend_i32_u,0xAD).
 simple(f64_convert_i32_u,0xB8). simple(f64_convert_i64_u,0xBA).
 
 %% LEB128
-uleb(E) --> { N is E }, uleb1(N).
+uleb(E) --> { N is E, ( N < 0 -> throw(rd(negative_unsigned_immediate, N)) ; true ) }, uleb1(N).
 uleb1(N) --> { N < 0x80 }, !, [N].
 uleb1(N) --> { B is (N /\ 0x7F) \/ 0x80, N1 is N >> 7 }, [B], uleb1(N1).
 
 % Signed LEB128 of the two's-complement value; unsigned inputs above the
 % signed maximum are reinterpreted (i64.const takes a signed immediate).
 sleb32(E) --> { N0 is E, ( N0 >= 1 << 31 -> N is N0 - (1 << 32) ; N = N0 ) }, sleb(N).
-sleb64(E) --> { N0 is E, ( N0 >= 1 << 63 -> N is N0 - (1 << 64) ; N = N0 ) }, sleb(N).
+sleb64(E) --> { N0 is E,
+                ( ( N0 >= 1 << 64 ; N0 < -(1 << 63) ) -> throw(rd(i64_constant_out_of_range, N0)) ; true ),
+                ( N0 >= 1 << 63 -> N is N0 - (1 << 64) ; N = N0 ) }, sleb(N).
 sleb(N) -->
     { B0 is N /\ 0x7F, N1 is N >> 7 },
     (   { (N1 =:= 0, B0 /\ 0x40 =:= 0) ; (N1 =:= -1, B0 /\ 0x40 =\= 0) }
@@ -205,7 +207,9 @@ normal_bits(X, Bits) :-
     Bits is (Biased << 52) \/ (S - (1 << 52)).
 
 u32_bytes(N, Bs) :- le_bytes(4, N, Bs).
-u64_bytes(N, Bs) :- le_bytes(8, N, Bs).
+u64_bytes(N, Bs) :-
+    ( ( N >= 1 << 64 ; N < -(1 << 63) ) -> throw(rd(u64_out_of_range, N)) ; true ),
+    le_bytes(8, N, Bs).
 le_bytes(0, _, []) :- !.
 le_bytes(K, N, [B|Bs]) :- B is N /\ 0xFF, N1 is N >> 8, K1 is K-1, le_bytes(K1, N1, Bs).
 

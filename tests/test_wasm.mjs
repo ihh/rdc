@@ -40,9 +40,9 @@ for (const t of [0, 0.7, 2.5, 9.1, 3.3]) {
 sim.setTime(0);
 
 let bad = 0, maxTotal = 0;
-const STATE = (1n << 61n) - 1n;                  // b's state bits (above them, r/6 puts the direction)
+const DIRBITS = 7n << 61n;                     // r/6 puts the direction in b's bits 61..63 (of word 0)
 for (const { a, b, ch } of vec.pairs) {
-  const A = BigInt(a), B = BigInt(b), B0 = B & STATE;
+  const A = BigInt(a), B = BigInt(b), B0 = B & ~DIRBITS;
   // sum by (C,D), drop identities: the generator's off-diagonal entries
   const got = new Map(); let total = 0;
   for (const [c, d, r] of sim.outcomes(A, B)) {
@@ -67,7 +67,7 @@ assert.equal(bad, 0, `${bad} mismatching pairs`);
 // checks that mode's law statistically.)
 const multi = vec.pairs.find(p => p.ch.length >= 2) || vec.pairs.find(p => p.ch.length);
 if (multi && !(tm && tm.kind === 'basis')) {
-  const A = BigInt(multi.a), B = BigInt(multi.b), B0 = B & ((1n << 61n) - 1n), K = 200000;
+  const A = BigInt(multi.a), B = BigInt(multi.b), B0 = B & ~DIRBITS, K = 200000;
   const freq = new Map();
   for (let i = 0; i < K; i++) {
     const r = sim.attempt(A, B, (i + 0.5) / K * envelope(0));

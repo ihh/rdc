@@ -67,16 +67,18 @@ function snapshot(name) {
   const g = V.sim.grid(), meta = V.meta, legend = {};
   for (const c of new Set(g)) legend[String(c)] = decode(meta.cell_type, c);
   return { v: 1, name, modules: current.ids, game: current.game || null, size: V.N, saved: Date.now(), types: typesOf(meta),
-           codes: toB64(new Uint8Array(g.buffer.slice(g.byteOffset, g.byteOffset + g.byteLength))), legend };
+           codes: toB64(V.sim.gridBytes()), legend };
 }
 // A saved world's cells as codes of `meta`: the codes themselves under the
 // same state encoding, else each through the term it stands for. null if
 // some state is not in this build (a module was dropped), or the size is
 // not the board's.
 function cellsFor(world, meta) {
-  const bytes = fromB64(world.codes), n = world.size * world.size;
-  if (bytes.length !== n * 8) return null;
-  const codes = new BigUint64Array(bytes.buffer, 0, n);
+  // (a state of several words: a plane of n words for each, meta.cell_words)
+  const bytes = fromB64(world.codes), n = world.size * world.size, K = bytes.length / (8 * n);
+  if (!Number.isInteger(K) || K < 1) return null;
+  const planes = Array.from({ length: K }, (_, w) => new BigUint64Array(bytes.buffer, 8 * n * w, n));
+  const codes = K === 1 ? planes[0] : Array.from({ length: n }, (_, i) => planes.reduceRight((v, p) => (v << 64n) | p[i], 0n));
   if (world.types === typesOf(meta)) return codes;
   if (countType(meta.cell_type) > 1n << 20n) return null;     // (too many states to look terms up)
   const byTerm = new Map();

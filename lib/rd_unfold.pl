@@ -107,7 +107,7 @@ bounded_true(Mod, G) :- catch(call_with_inference_limit(\+ \+ Mod:G, 200000, _),
 % so with r/6 it is analyzed once rather than once per direction; and an
 % edit to one rule re-analyzes that rule.
 clauses_ir(M, CT, Opts, IR, Log) :-
-    analysis_setup(M, [], CT1, W),
+    analysis_setup(M, Opts, CT1, W),
     model_rclauses(M, RCs),
     model_context(M, CT1, Opts, Ctx),
     raw_context(M, Opts, Ctx0),

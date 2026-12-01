@@ -31,6 +31,12 @@ check_ir_sampled(Model, IR, N, report(N, Mismatches)) :-
     include(mismatch(Model, IR, CT), Ps, Mismatches).
 
 %% Uniform random legal cell, drawn by alternative weight then field by field.
+% (a union of constants, such as a field's integers, by index: counting its
+% thousands of alternatives once per draw made a wide state's draw take
+% seconds)
+random_cell(ct(_,_,Alts), T) :-
+    forall(member(alt(_, Fs, _), Alts), Fs == []), !,
+    random_member(alt(T, [], _), Alts).
 random_cell(ct(W,TagW,Alts), T) :-
     ct_count(ct(W,TagW,Alts), N), N1 is N-1, random_between(0, N1, R),
     pick_alt(Alts, R, Alt),
