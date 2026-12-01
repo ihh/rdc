@@ -161,6 +161,11 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_scrn.mjs
 	python3 tests/test_meanfield.py
 	$(SWIPL) -g run_tests -t halt tests/test_rdsim.pl
+	# the clock and direction bounds against the interval analysis of the pair program (lib/rd_ir.pl)
+	for m in cavern_tiny cavern_large games/snake bench/fire test/heading test/clocked_heading test/derived_key test/derived_edges test/ticker; do \
+	  $(SWIPL) rdc.pl -- models/$$m.pl out/ir_check --ir-check --no-cache > /dev/null 2> out/ir_check.log || { cat out/ir_check.log; exit 1; }; \
+	  grep 'ir check' out/ir_check.log; done
+	$(SWIPL) rdc.pl -- models/test/walker.pl out/ir_check --world=moore --ir-check --no-cache > /dev/null 2> out/ir_check.log || { cat out/ir_check.log; exit 1; }
 	$(SWIPL) rdc.pl -- models/test/tools.pl out/test_tools > /dev/null
 	node tests/test_tools.mjs out/test_tools out/rps out/decay
 	node tools/web_bundle.mjs > /dev/null

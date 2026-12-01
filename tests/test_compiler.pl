@@ -193,8 +193,10 @@ test(derived_keys_where_they_apply) :-
 
 :- end_tests(semantics).
 
-% The pair program's IR (lib/rd_ir.pl): its lowering. (Every bundled
-% model's module is byte-identical to the code generator's before the IR.)
+% The pair program's IR (lib/rd_ir.pl): its lowering and its interval
+% analysis. (Every bundled model's module is byte-identical to the code
+% generator's before the IR, and M is computed from it on every compile;
+% `rdc.pl --ir-check` checks the clock bounds key by key, make test.)
 :- begin_tests(pair_ir).
 
 test(lower_unit) :-
@@ -211,6 +213,37 @@ test(lower_walk_draw) :-
                             local_get(2), local_get(4), f64_load(0), f64_sub, local_tee(2), f64_const(0.0), f64_lt,
                             if([i32_const(1), return]),
                             local_get(4), i32_const(24), i32_add, local_set(4), br(0) ])]).
+
+% a field with some bits known: the values its unknown bits allow
+test(abstract_field) :-
+    rd_ir:abs_expr(field(a, 2, 3, i32), in(w(0b01000, 0b01000), w(0, 0)), V),
+    assertion(V == [2, 3, 6, 7]),
+    rd_ir:abs_expr(field(a, 2, 3, i32), in(w(0b11100, 0b10100), w(0, 0)), V1),
+    assertion(V1 == [5]).
+
+% a class map over a field: the classes of the codes; a code past the
+% field's radix is no legal state's
+test(abstract_class_map) :-
+    In = in(w(0, 0), w(0, 0)),
+    rd_ir:abs_expr(tload(cmap(0, 1, [0, 1, 0]), ranged(3, field(a, 0, 2, i32))), In, V),
+    assertion(V == [0, 1]),
+    rd_ir:abs_expr(op(i32_add, [op(i32_mul, [ranged(3, field(a, 0, 2, i32)), c(i32, 4)]), field(b, 0, 2, i32)]), In, K),
+    length(K, NK), assertion(NK == 12).
+
+% the hazard of a program: the largest row total over the keys a unit can
+% read, summed over the units, the largest over the switch's arms
+test(hazard) :-
+    rd_ir:ir_bounds_reset,
+    U1 = pu(u(t(0,0,0,0), [], 4, [0-[o(0.5,0,0,0)], 1-[o(1.0,0,0,0), o(0.25,0,0,0)], 3-[o(2.0,0,0,0)]], [[]], []), 1000, 0, 0, 24, 2),
+    U2 = pu(u(t(0,0,0,0), [], 1, [0-[o(0.125,0,0,0)]], [[]], []), 2000, 0, 0, 24, 1),
+    Key = key(field(a, 0, 2, i32), none),
+    P = [ switch(field(b, 0, 1, i32), [0, 1], 2,
+                 [ [unit(U1, attempt, [Key, row(1000), walk(24, 2, [])]), unit(U2, attempt, [key(c(i32, 0), none), row(2000), walk(24, 1, [])])],
+                   [unit(U2, attempt, [guard(a, 4, 4), key(c(i32, 0), none), row(2000), walk(24, 1, [])])] ]) ],
+    rd_ir:ir_hazard(P, w(0, 0), w(0, 0), plain, H), assertion(H =:= 2.125),
+    rd_ir:ir_hazard(P, w(3, 1), w(0, 0), plain, H1), assertion(H1 =:= 1.375),
+    rd_ir:ir_hazard(P, w(3, 2), w(1, 0), plain, H2), assertion(H2 =:= 0.125),
+    rd_ir:ir_hazard(P, w(4, 0), w(1, 1), plain, H3), assertion(H3 =:= 0.0).
 
 :- end_tests(pair_ir).
 

@@ -113,7 +113,19 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  BMode = BM0, PlanStats = PlanStats0,
         Chans = [ch(_, _, _, Dispatch, _, Bound0)|_],
         findall(G, ( member(ch(_, _, _, _, Gs, _), Chans), member(G, Gs) ), Groups)
-    ;   BMode = none, plan_units(IR, Opts, plan(Dispatch, Groups, Bound0), PlanStats) ), rd_stage(plan_units),
+    ;   BMode = none, plan_units(IR, Opts, plan(Dispatch, Groups, BoundP), PlanStats) ), rd_stage(plan_units),
+    % (the units' tables placed, and the pair program built over them, lib/rd_ir.pl)
+    tables_base(TB), layout_groups(Groups, TB, Placed, End0), rd_stage(layout_groups),
+    rd_ir:ir_bounds_reset,
+    % M by interval analysis over the pair program (the largest row total of
+    % each unit, summed over a group, the largest over the groups), capped
+    % by the analyser's bound; the planner's group bound is the same floats
+    (   BMode == none
+    ->  rd_ir:ir_dispatch(attempt, Dispatch, Placed, c(i32, 0), BoundProg),
+        rd_ir:ir_hazard(BoundProg, w(0, 0), w(0, 0), peak, IRGB),
+        IR = ir(_, _, _, IRBound0, _), Bound0 is float(min(IRBound0, IRGB)),
+        ( Bound0 =:= BoundP -> true ; rd_error(ir_bound_differs_from_plan, Bound0-BoundP) )
+    ;   true ),
     % harmonic and piecewise-linear modes: the attempt rate follows the day
     % (envelope/3, pl_envelope/3); Bound is then its daily mean, used for
     % reporting and for the u scale's units
@@ -151,19 +163,22 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % basis mode: the kernel evaluates the thinned channels' c * phi; the
     % model's rates are reported
     ( BMode \== none -> TExprs = CEs ; TExprs = TExprs0 ),
-    tables_base(TB),
-    layout_groups(Groups, TB, Placed, End0), rd_stage(layout_groups),
     ( memberchk(dirs(DirSpec), Opts) -> true ; DirSpec = none ),
     DirOff is (End0 + 7) // 8 * 8,
     dir_layout(DirSpec, DirOff, DirPlaced, DirEnd, DirBytes0),
     ( memberchk(clocks(ClockSpec), Opts) -> true ; ClockSpec = none ),
     CT = ct(_, CTTagW, CTAlts), length(CTAlts, NAlts),
-    alt_bounds(Dispatch, Groups, Bound, NAlts, AltBounds),
+    alt_bounds(Dispatch, Placed, Bound, NAlts, AltBounds),
     ClockOff is (DirEnd + 7) // 8 * 8,
     nb_setval(rd_dir_tagw, CTTagW),
     ( memberchk(world(world(_, KDeg, _, _)), Opts) -> true ; KDeg = 4 ),
     nb_setval(rd_clock_degree, KDeg),
     refine_clocks(ClockSpec, Dispatch, Groups, CTTagW, NAlts, AltBounds, ClockSpec1), rd_stage(refine_clocks),
+    % --ir-check: the clock and direction bounds against the interval
+    % analysis of the pair program, key by key (lib/rd_ir.pl)
+    (   memberchk(ir_check(true), Opts), BMode == none
+    ->  rd_ir:ir_check_bounds(BoundProg, CTTagW, ClockSpec1, AltBounds, Bound)
+    ;   true ),
     % kernel(auto): both kernels in one module (see "Kernel switching")
     ( memberchk(kernel(auto), Opts), ClockSpec1 \== none -> Switch = true ; Switch = false ),
     clock_layout(ClockSpec1, AltBounds, ClockOff, ClockPlaced, ClockEnd, ClockBytes), rd_stage(clock_layout),
@@ -2501,8 +2516,12 @@ dir_meta(dirs(Ts), D) :-
 
 % Bound on total outgoing hazard per top-level alternative of A: max over the
 % dispatch groups it can reach of the sum of unit row maxima, capped by M.
-alt_bounds(Dispatch, Groups, Bound, NA, Bs) :-
-    maplist(group_bound_cg, Groups, GBs),
+% A top-level alternative's bound: the largest hazard of the groups its
+% attempts as A can reach, by interval analysis over the pair program
+% (lib/rd_ir.pl) in the plain domain (each rate its own interval), capped
+% by M
+alt_bounds(Dispatch, Placed, Bound, NA, Bs) :-
+    maplist([G, S]>>( rd_ir:ir_group(attempt, G, Us), rd_ir:ir_hazard(Us, w(0, 0), w(0, 0), plain, S) ), Placed, GBs),
     NA1 is NA - 1,
     findall(B, ( between(0, NA1, TA),
                  (   Dispatch = ab(TagW, Labels)

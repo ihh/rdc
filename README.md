@@ -1080,7 +1080,7 @@ model.pl --rd_load--> sandboxed tabled module + clause data
          --rd_unfold--> reaction clauses with helpers unfolded where it pays
          --rd_analyze--> residual cases: tests, key fields, copies, tables, bound M
          --rd_units--> dispatch groups of merged, compressed units
-         --rd_ir--> the pair program (a register-machine IR) and its certificate
+         --rd_ir--> the pair program (a register-machine IR), its bounds and certificate
          --rd_codegen + rd_wasm--> model.wasm + model.json (metadata, certificate)
 ```
 
@@ -1427,20 +1427,61 @@ comparisons, conversions, select), table loads (`cmap`, a class map;
 current entry's fields (`ent`), the kernel's time functions (`trig(sin,
 m)`, globals), intrinsics (`call(0)` the uniform generator, `call(23)` a
 time-dependent rate now) and `pmap`, a carried port's 4-bit code that can
-veto the outcome. A unit is its guards, its key, the row skip, the row and
-a walk of draws.
+veto the outcome. `ranged(R, field)` records that a legal state's field
+holds a code below R, for the analyses. A unit is its guards, its key, the
+row skip, the row and a walk of draws.
 
-The lowering is exact. For the 184 models that
-`node tests/test_web_compiler.mjs --all` builds and 32 variant builds from
-the Makefile (worlds, epochs, basis mode, wide and aligned layouts,
-profiling), of which 157 compile and 59 are rejected alike, `model.wasm`
-and `model.json` are byte-identical to those of the code generator before
-the IR, natively and in the browser's compiler.
+The lowering is exact. Every model the browser check builds
+(`node tests/test_web_compiler.mjs --all`) and the Makefile's variants
+(worlds, epochs, basis, wide, aligned, profiling builds), 216 builds of
+which 157 compile and 59 are rejected alike, give `model.wasm` and
+`model.json` byte-identical to those of the code generator before the IR.
+
+*Bounds.* M is computed by interval analysis over the program on every
+compile. A cell is abstracted by the bits of its word 0 that are known,
+an integer expression by its set of values or "any": a field by the codes
+its unknown bits allow (below its radix), a table load by the image of its
+index set, sums and products elementwise; a guard whose known bits
+disagree excludes its unit. A unit's hazard is the largest row total over
+its key's set (a table load's interval is the table's exact maximum), a
+group's the sum over its units, a switch's the largest over the arms it
+can reach. Rates of one row share the time t: in the peak domain a row's
+total is the largest value their sum takes over t (the harmonic peak, the
+largest knot); in the plain domain each rate is its own interval. M is
+the analyser's bound or the peak hazard with nothing known, whichever is
+smaller, and equals the planner's group bound to the last bit (checked on
+every compile). Each top-level alternative's bound is the plain hazard
+with a's tag known. The per-state clock bounds and direction bounds keep
+their fast tabulation; `--ir-check` runs the analysis key by key against
+it (in `make test` on ten models). Over the 97 bundled builds with clocks
+every bound agrees, except keys where a derived key component reads a's
+known fields: the tabulation maximizes over a derived component as over a
+field of b, and the analysis there is tighter (`test/derived_edges`: 12 of
+19 keys, 2.982 against 2.993 for one).
 
 *Certificate.* The worst case and the typical attempt (the layout's cost
 model) are a pass over the program's units: for each, its prefix, the
 walk's step before and after the draw, the costliest path through its
 fire and its longest row, each the instruction count of its lowering.
+
+*Analyses that still read tables.* Mean field and the pair approximation
+read the cases' rows; on the IR they would evaluate the program on each
+pair of their classes' states (the enumerate entry does this). The game
+layer's key analysis asks which rows depend on key indicators; on the IR
+it is a dependence analysis of which rate expressions reach the indicator
+intrinsic. Output legality is checked on tabulated outcomes; on the IR it
+is the range of each output field's expression, by construction for
+copies and stored codes. The clock refinement and direction tables read
+the units' rows directly. The conformance check (`--check`) already
+compares the enumerate entry with the reference.
+
+*Dispatch as rewrites.* The walk over a pair's applicable units is an
+inverse-CDF scan, the same in any back end. The law depends only on which
+interval of [0, M) u falls in, so ordering units by expected rate, leaving
+a group when u exceeds the largest total its units can offer (a guard on a
+table of group totals), and a binary search on cumulative totals in place
+of a walk are rewrites of a switch arm that keep the law. None is
+implemented yet.
 
 **Wide cells and the cell layout** (`lib/rd_type.pl`, "Layout";
 `lib/rd_codegen.pl`, "Wide cells"). A state of W bits takes ceil(W/64)

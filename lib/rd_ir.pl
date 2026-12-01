@@ -3,7 +3,10 @@
                    ir_lower/2,         % +Stmts, -Instrs
                    ir_lower_expr/2,    % +Expr, -Instrs
                    ir_unit_shape/2,    % +Unit, -shape(NP, NB, NA, NF, MaxRow)
-                   ir_units/2          % +Prog, -Units (in program order)
+                   ir_units/2,         % +Prog, -Units (in program order)
+                   ir_hazard/5,        % +Prog, +A, +B, +Domain, -H
+                   ir_bounds_reset/0,
+                   ir_check_bounds/5   % +Prog, +TagW, +ClockSpec, +AltBounds, +M
                  ]).
 
 /** <module> The pair program as an IR: a small register machine.
@@ -76,6 +79,8 @@ Expressions:
                               which the kernel keeps (harmonic mode)
   call(F, Args)               an intrinsic: 0 the uniform generator, 23 a
                               time-dependent rate at the current time
+  ranged(R, E)                E, a field whose code is below R in every
+                              legal state (for the analyses)
   pmap(Src, Off, W, Packed, Mode)
                               a port's carried code: 4 bits of the packed
                               constant at the field's value; 15 means the
@@ -87,6 +92,8 @@ Expressions:
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(rd_wasm, [instr_count/2]).
+:- use_module(library(assoc)).
+:- use_module(library(pairs)).
 
 %% ---------------------------------------------------------------------------
 %% Building the IR from the planned units
@@ -223,8 +230,8 @@ comp_expr(dk(Ts, _, St, M), E) :- !,
     maplist([t(Src, Off, W, Vs, Base), T]>>( T = tload(dtab(Base, Vs), field(Src, Off, W, i32)) ), Ts, [T0|Tss]),
     foldl([T1, A0, A]>>( A = op(i32_add, [A0, T1]) ), Tss, T0, Sum),
     class_expr(M, Sum, C), stride_expr(St, C, E).
-comp_expr(k(Src, Off, W, _, St, M), E) :-
-    class_expr(M, field(Src, Off, W, i32), C), stride_expr(St, C, E).
+comp_expr(k(Src, Off, W, R, St, M), E) :-
+    class_expr(M, ranged(R, field(Src, Off, W, i32)), C), stride_expr(St, C, E).
 
 class_expr(map(Cls, _, Base, Bytes), X, tload(cmap(Base, Bytes, Cls), X)) :- !.
 class_expr(_, X, X).
@@ -375,6 +382,7 @@ ir_lower_expr(pmap(Src, SO, W, Packed, Mode), Is) :- !,
     append([ [local_get(L)], S1, [ i64_const(Mask), i64_and, i64_const(2), i64_shl, local_set(19),
              i64_const(PS), local_get(19), i64_shr_u, i64_const(15), i64_and, local_tee(19),
              i64_const(15), i64_eq, if(Cannot), local_get(19) ] ], Is).
+ir_lower_expr(ranged(_, E), Is) :- !, ir_lower_expr(E, Is).
 ir_lower_expr(do(Ss, E), Is) :- !, lower_stmts(Ss, 0, SIs), ir_lower_expr(E, EIs), append(SIs, EIs, Is).
 ir_lower_expr(E, _) :- throw(rd(unknown_ir_expression, E)).
 
@@ -437,3 +445,212 @@ ir_unit_shape(unit(PU, Mode, Body), shape(NP, NB, NA, NF, MaxRow)) :-
 % the longest straight path through a fire (a switch runs one program)
 fire_worst(Fire, NF) :-
     ir_lower(Fire, Is), rd_codegen:worst_path(Is, NF).
+
+%% ---------------------------------------------------------------------------
+%% Rate bounds: interval analysis over the IR
+%
+% The hazard of a program for abstract inputs is the largest total rate an
+% attempt can offer: the sum, over the units it can run, of the largest
+% total of the rates its walk can draw, and at a switch the largest over
+% the arms the selector can reach. A cell is abstracted by the bits of its
+% word 0 that are known, w(Mask, Value) (w(0, 0): nothing known; other
+% words are never known). An integer expression is abstracted by the set
+% of values it can take, or top: a field by the values its unknown bits
+% allow (top past 12 unknown bits), a table load by the image of its index
+% set (a class map, a derived key's table), sums and products elementwise
+% (top past 65,536 values). A guard whose known bits disagree excludes its
+% unit. A walk's row is chosen by the key, so its hazard is the largest row
+% total over the key's set (every row when the key is top): the interval
+% of a table load is the table's exact maximum over the indices it can
+% read.
+%
+% Rates within a row share the current time t. In the peak domain a row's
+% total is the largest value its summed rate takes over t (the harmonic
+% peak, the largest knot of a piecewise-linear row, else the sum of the
+% bounds); in the plain domain each rate is an interval of its own and a
+% row's total is the sum of their upper ends. The two agree on
+% constant-rate rows.
+
+%!  ir_hazard(+Prog, +A, +B, +Domain, -H) is det.
+ir_hazard(Prog, A, B, Dom, H) :- stmts_hazard(Prog, in(A, B), Dom, 0.0, H).
+
+stmts_hazard([], _, _, H, H).
+stmts_hazard([S|Ss], In, Dom, H0, H) :- stmt_hazard(S, In, Dom, H0, H1), stmts_hazard(Ss, In, Dom, H1, H).
+
+stmt_hazard(switch(Sel, Labels, Default, Arms), In, Dom, H0, H) :- !,
+    abs_expr(Sel, In, V),
+    length(Labels, NL),
+    (   V == top -> findall(I, ( member(I, Labels) ; I = Default ), Is0)
+    ;   findall(I, ( member(J, V), ( J >= 0, J < NL -> nth0(J, Labels, I) ; I = Default ) ), Is0) ),
+    sort(Is0, Is),
+    findall(HA, ( member(I, Is), nth0(I, Arms, Arm), stmts_hazard(Arm, In, Dom, 0.0, HA) ), HAs),
+    ( HAs == [] -> H = H0 ; max_list(HAs, HM), H is H0 + HM ).
+stmt_hazard(unit(PU, _, Body), In, Dom, H0, H) :- !,
+    ( unit_hazard(Body, PU, In, Dom, none, HU) -> H is H0 + HU ; H = H0 ).
+stmt_hazard(_, _, _, H, H).
+
+% fails when a guard excludes the unit
+unit_hazard([], _, _, _, _, 0.0).
+unit_hazard([S|Ss], PU, In, Dom, K0, HU) :-
+    (   S = guard(Src, M, V)
+    ->  guard_may_pass(Src, M, V, In), unit_hazard(Ss, PU, In, Dom, K0, HU)
+    ;   S = key(E, Check)
+    ->  abs_expr(E, In, K1),
+        ( Check = below(N), K1 \== top -> include([X]>>(X < N), K1, K) ; K = K1 ),
+        unit_hazard(Ss, PU, In, Dom, K, HU)
+    ;   ( S = walk(_, _, _) ; S = set(6, op(f64_add, [reg(6), tload(totals(_), reg(3))])) )
+    ->  rows_max(PU, Dom, K0, HU)
+    ;   unit_hazard(Ss, PU, In, Dom, K0, HU) ).
+
+guard_may_pass(Src, M, V, in(A, B)) :-
+    ( Src == a -> w(KM, KV) = A ; w(KM, KV) = B ),
+    Lo is (1 << 64) - 1, M0 is M /\ Lo /\ KM,
+    (KV xor V) /\ M0 =:= 0.
+
+% the largest row total over the keys K (none: no key; top: every row)
+rows_max(PU, Dom, K, H) :-
+    unit_rowsums(PU, Dom, Assoc, Max),
+    (   ( K == top ; K == none ) -> H = Max
+    ;   findall(T, ( member(X, K), get_assoc(X, Assoc, T) ), Ts),
+        ( Ts == [] -> H = 0.0 ; max_list(Ts, H) ) ).
+
+:- dynamic rowsum_memo/4.
+ir_bounds_reset :- retractall(rowsum_memo(_, _, _, _)).
+
+% (each unit's row totals once per domain, keyed by its row index's address)
+unit_rowsums(pu(U, RB, _, _, _, _), Dom, Assoc, Max) :-
+    (   rowsum_memo(RB, Dom, Assoc, Max) -> true
+    ;   U = u(_, _, _, Rows, _, _),
+        findall(K-T, ( member(K-Os, Rows), row_total(Dom, Os, T) ), KTs),
+        list_to_assoc(KTs, Assoc),
+        pairs_values(KTs, Ts), ( Ts == [] -> Max = 0.0 ; max_list(Ts, Max) ),
+        assertz(rowsum_memo(RB, Dom, Assoc, Max)) ).
+
+row_total(peak, Os, T) :- rd_units:row_peak(Os, T).
+row_total(plain, Os, T) :- foldl([o(R,_,_,_), X0, X1]>>( rd_analyze:rate_ub(R, X), X1 is X0 + X ), Os, 0.0, T).
+
+% abstract integer expressions: an ordered set of values, or top
+abs_expr(c(_, V), _, [V]) :- integer(V), !.
+abs_expr(field(Src, Off, W, _), In, V) :- !, abs_field(Src, Off, W, In, V).
+abs_expr(op(i64_and, [in(Src), c(_, M)]), In, V) :- M > 0, M /\ (M + 1) =:= 0, !,   % (a low mask: the tag)
+    W is msb(M) + 1, abs_field(Src, 0, W, In, V).
+abs_expr(op(i32_wrap_i64, [X]), In, V) :- !, abs_expr(X, In, V).
+abs_expr(op(Op, [X, Y]), In, V) :- memberchk(Op, [i32_add, i32_mul, i32_shl, i32_or]), !,
+    abs_expr(X, In, VX), abs_expr(Y, In, VY), abs_binop(Op, VX, VY, V).
+abs_expr(tload(T, X), In, V) :- !, abs_expr(X, In, VX), abs_table(T, X, VX, V).
+% (an input is a legal state, and a legal state's field holds a code below
+% its radix)
+abs_expr(ranged(R, X), In, V) :- !, abs_expr(X, In, VX), ( VX == top -> V = top ; include([Y]>>(Y < R), VX, V) ).
+abs_expr(_, _, top).
+
+abs_field(Src, Off, W, in(A, B), V) :-
+    ( Src == a -> w(KM, KV) = A ; w(KM, KV) = B ),
+    (   Off + W > 64 -> V = top
+    ;   FM is ((1 << W) - 1) << Off, U is FM /\ \KM,
+        (   popcount(U) > 12 -> V = top
+        ;   Base is KV /\ FM /\ KM, bits_of(U, Bits),
+            findall(X, ( subset_bits(Bits, S), X is (Base \/ S) >> Off ), Xs), sort(Xs, V) ) ).
+
+bits_of(0, []) :- !.
+bits_of(U, [B|Bs]) :- B is U /\ (-U), U1 is U xor B, bits_of(U1, Bs).
+subset_bits([], 0).
+subset_bits([B|Bs], S) :- subset_bits(Bs, S0), ( S = S0 ; S is S0 \/ B ).
+
+abs_binop(_, top, _, top) :- !.
+abs_binop(_, _, top, top) :- !.
+abs_binop(Op, VX, VY, V) :-
+    length(VX, NX), length(VY, NY),
+    (   NX * NY > 65536 -> V = top
+    ;   findall(Z, ( member(X, VX), member(Y, VY), binop(Op, X, Y, Z) ), Zs), sort(Zs, V) ).
+binop(i32_add, X, Y, Z) :- Z is X + Y.
+binop(i32_mul, X, Y, Z) :- Z is X * Y.
+binop(i32_shl, X, Y, Z) :- Z is X << Y.
+binop(i32_or, X, Y, Z) :- Z is X \/ Y.
+
+% a table load: the image of the index set (an index past a class map's
+% classes reads 0, as the map's padding does)
+abs_table(cmap(_, _, Cls), X, VX, V) :- !,
+    length(Cls, NC), CT =.. [c|Cls],
+    (   VX == top
+    ->  (   ( X = field(_, _, W, _) ; X = ranged(_, field(_, _, W, _)) )
+        ->  N is 1 << W, ( N > NC -> Pad = [0] ; Pad = [] ), append(Cls, Pad, All), sort(All, V)
+        ;   V = top )
+    ;   findall(C, ( member(I, VX), ( I >= 0, I < NC -> I1 is I + 1, arg(I1, CT, C) ; C = 0 ) ), Cs), sort(Cs, V) ).
+abs_table(dtab(_, Vs), _, VX, V) :- !,
+    (   VX == top -> sort(Vs, V)
+    ;   VT =.. [v|Vs], length(Vs, NV),
+        findall(C, ( member(I, VX), I >= 0, I < NV, I1 is I + 1, arg(I1, VT, C) ), Cs), sort(Cs, V) ).
+abs_table(_, _, _, top).
+
+%!  ir_check_bounds(+Prog, +TagW, +ClockSpec, +AltBounds, +M) is det.
+%   The per-state clock bounds (rd_codegen refine_clocks: each key of an
+%   alternative's chosen components, the A bits they cover known) and, with
+%   r/6, each direction's bound (b's direction bits known as well), against
+%   the hazard of the pair program in the plain domain, the largest of 0.0
+%   and it. An alternative whose components were too many to enumerate
+%   keeps its alternative's bound (and M's cap), checked likewise. The
+%   refinement maximizes over a derived key component as over a field of
+%   b (rd_codegen, refine_alt), where the analysis knows the terms a's
+%   known fields add: with a derived component on a's fields the analysis
+%   may be tighter. Prints a summary; any other difference is an error.
+ir_check_bounds(_, _, none, _, M) :- !,
+    format(user_error, "ir check: M = ~w; no clocks~n", [M]).
+ir_check_bounds(Prog, TagW, clocks(Alts, Classes, _), AltBounds, M) :-
+    TagM is (1 << TagW) - 1,
+    ClT =.. [cls|Classes],
+    ( nb_current(rd_dir_bits, true) -> rd_analyze:dir_shift(Sh), nb_getval(rd_clock_degree, K) ; Sh = none, K = 0 ),
+    ( sub_stmt(Prog, unit(pu(u(_, Cs, _, _, _, _), _, _, _, _, _), _, _)), member(dk(Ts, _, _, _), Cs), memberchk(t(a, _, _, _, _), Ts)
+    -> Derived = true ; Derived = false ),
+    findall(R, ( nth0(AI, Alts, alt(Comps, Ids)), nth0(AI, AltBounds, AB),
+                 check_alt(Prog, TagM, AI, Comps, Ids, ClT, AB, M, Sh, K, Derived, R) ), Rs),
+    aggregate_all(sum(N), member(r(N, _, _, _), Rs), NK),
+    aggregate_all(sum(N), member(r(_, N, _, _), Rs), NBad),
+    aggregate_all(sum(N), member(r(_, _, N, _), Rs), NTight),
+    aggregate_all(count, member(r(_, _, _, fallback), Rs), NFall),
+    format(user_error, "ir check: M = ~w; clock bounds of ~D keys checked (~D alternatives at their alternative's bound): ~D tighter (derived keys on a), ~D differ~n",
+           [M, NK, NFall, NTight, NBad]),
+    ( NBad =:= 0 -> true ; rd_load:rd_error(ir_bounds_differ, NBad) ).
+
+check_alt(Prog, TagM, AI, Comps, Ids, ClT, AB, M, Sh, K, Derived, r(NK, NBad, NTight, Kind)) :-
+    foldl([k(_, O, W, _, _), M0, M1]>>( M1 is M0 \/ (((1 << W) - 1) << O) ), Comps, TagM, KM),
+    % (the alternative's bound for every key, when its comps were not refined)
+    ir_hazard(Prog, w(TagM, AI), w(0, 0), plain, HA0), HA is float(min(max(0.0, HA0), M)),
+    % (a key whose bits give another alternative's tag is no state of
+    % this one: it has a class, never used)
+    findall(Bad, ( nth0(Key, Ids, Id), Id1 is Id + 1, arg(Id1, ClT, cl(_, _, Bnd)),
+                   rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI, A /\ TagM =:= AI,
+                   key_bounds(Prog, w(KM, A), Sh, K, H, HDs),
+                   (   bound_is(Bnd, H, HDs) -> Bad = refined
+                   ;   alt_bound_is(Bnd, Prog, w(TagM, AI), HA, AB, Sh, K) -> Bad = fallback
+                   ;   Derived == true, bound_below(Bnd, H, HDs) -> Bad = tighter
+                   ;   Bad = bad(Key, Bnd, H-HDs) ) ), Ks),
+    length(Ks, NK),
+    include(==(tighter), Ks, Tight), length(Tight, NTight),
+    include([X]>>(X = bad(_, _, _)), Ks, Bads), length(Bads, NBad),
+    ( Bads = [B1|_] -> format(user_error, "ir check: alternative ~w key differs: ~q~n", [AI, B1]),
+      ( getenv('RDC_IR_DEBUG', _) -> B1 = bad(BK, _, _), rd_dir:key_word(Comps, BK, 0, BA0), BA is BA0 \/ AI,
+        format(user_error, "comps ~q a ~16r~n", [Comps, BA]),
+        forall(( sub_stmt(Prog, unit(PU, _, Body)), PU = pu(u(T,UC,_,_,_,O),_,_,_,_,_) ),
+               ( findall(D-HU, ( between(0, 3, D), rd_analyze:dir_shift(Sh1), DM1 is 7 << Sh1, DV1 is D << Sh1,
+                                 ( unit_hazard(Body, PU, in(w(KM, BA), w(DM1, DV1)), plain, none, HU) -> true ; HU = x ) ), HUs),
+                 format(user_error, "  unit ~q ~q ~q: ~q~n", [O, T, UC, HUs]) ))
+      ; true ) ; true ),
+    ( memberchk(fallback, Ks) -> Kind = fallback ; Kind = refined ).
+
+key_bounds(Prog, A, Sh, K, H, HDs) :-
+    ir_hazard(Prog, A, w(0, 0), plain, H0), H is max(0.0, H0),
+    (   Sh == none -> HDs = none
+    ;   K1 is K - 1, DM is 7 << Sh,
+        findall(HD, ( between(0, K1, D), DV is D << Sh, ir_hazard(Prog, A, w(DM, DV), plain, HD0), HD is max(0.0, HD0) ), HDs) ).
+
+bound_is(B-DBs, H, HDs) :- !, B =:= H, HDs \== none, maplist([X, Y]>>(X =:= Y), DBs, HDs).
+bound_is(B, H, none) :- B =:= H.
+
+bound_below(B-DBs, H, HDs) :- !, H =< B, HDs \== none, maplist([X, Y]>>(Y =< X), DBs, HDs).
+bound_below(B, H, none) :- H =< B.
+
+alt_bound_is(B-DBs, Prog, A, _, AB, Sh, K) :- !,
+    B =:= AB, K1 is K - 1, DM is 7 << Sh,
+    findall(HD, ( between(0, K1, D), DV is D << Sh, ir_hazard(Prog, A, w(DM, DV), plain, HD0), HD is float(min(max(0.0, HD0), AB)) ), HDs),
+    maplist([X, Y]>>(X =:= Y), DBs, HDs).
+alt_bound_is(B, _, _, _, AB, _, _) :- B =:= AB.
