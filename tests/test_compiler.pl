@@ -245,6 +245,20 @@ test(hazard) :-
     rd_ir:ir_hazard(P, w(3, 2), w(1, 0), plain, H2), assertion(H2 =:= 0.125),
     rd_ir:ir_hazard(P, w(4, 0), w(1, 1), plain, H3), assertion(H3 =:= 0.0).
 
+% units of code: the largest sum over the inputs of the bounds of the units
+% whose guards can pass together (b's low bits 0 and 1 exclude each other;
+% an unguarded unit goes with either)
+test(code_units_agree) :-
+    nb_setval(rd_clique_budget, 4096),
+    rd_ir:agree_max([t(0,0,7,0)-1.0, t(0,0,7,1)-2.0, t(0,0,0,0)-0.5], H), assertion(H =:= 2.5),
+    rd_ir:agree_max([t(1,1,0,0)-1.0, t(0,0,1,1)-2.0], H2), assertion(H2 =:= 3.0).
+
+% the code lowering's choice: forced by line, by option, or table
+test(lower_mode) :-
+    rd_lower:lower_mode([lower_lines('12,40')], 40, M1), assertion(M1 == code),
+    rd_lower:lower_mode([lower(auto)], 7, M2), assertion(M2 == auto),
+    rd_lower:lower_mode([], 7, M3), assertion(M3 == (table)).
+
 :- end_tests(pair_ir).
 
 :- begin_tests(rejections).

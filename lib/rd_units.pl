@@ -105,6 +105,13 @@ fld_layout(fld(_, Off, joint(W, _)), j(Off, W)).
 % move(Cursor) entries, which copying ignores and the code that fires
 % the outcome turns into counter and cursor-slot updates: one program per
 % distinct list of effects in the case.
+% (a clause lowered to code, lib/rd_lower.pl: a unit of its own, not
+% merged; its programs are its paths' effects, which the code generator
+% reads to set up meters and cursors)
+case_unit(case(Id,_,_,tests(MA,VA,MB,VB),[],code(Spec, St),_,_), u(t(MA,VA,MB,VB), [], 1, code(Spec, St), Progs, [Id])) :- !,
+    Spec = cspec(_, Arms, _, _),
+    findall(Es, ( member(_-arm(Ps, _), Arms), member(p(_, _, _, _, _, Es, _, _), Ps) ), Ess),
+    ( Ess == [] -> Progs = [[]] ; sort(Ess, Progs) ).
 case_unit(case(Id,_,_,tests(MA,VA,MB,VB),KCs,Rows,Copies,_),
           u(t(MA,VA,MB,VB), Comps, Size, Rows1, Progs, [Id])) :-
     kcs_comps(KCs, Comps),
@@ -202,6 +209,7 @@ dispatch_term(ab, TagW, Labels, ab(TagW, Labels)).
 group_bound(Units, S) :-
     foldl([U,A0,A1]>>(unit_max_row(U, M), A1 is A0+M), Units, 0.0, S).
 
+unit_max_row(u(_,_,_,code(cspec(_, _, _, B), _),_,_), B) :- !.
 unit_max_row(u(_,_,_,Rows,_,_), M) :-
     ( aggregate_all(max(T), (member(_-Os, Rows), row_peak(Os, T)), M0) -> M = M0 ; M = 0.0 ).
 
@@ -237,6 +245,7 @@ merge_group(MaxMerge, Units0, Out) :-
     merge_group(MaxMerge, Units, [], Out0),
     append(Out0, Fixed, Out).
 derived_unit(u(_, Comps, _, _, _, _)) :- memberchk(dk(_, _, _, _), Comps).
+derived_unit(u(_, _, _, code(_, _), _, _)).
 
 merge_group(MaxMerge, Units, Failed, Out) :-
     EnumLimit is min(65536, max(4096, MaxMerge * 16)),
@@ -456,6 +465,7 @@ prog_indices([P|Ps], Progs, [I|Is]) :- index_of(Progs, P, 0, I), prog_indices(Ps
 %    Components wider than 16 bits keep raw indexing.
 
 compress(U, U) :- nb_getval(rd_units_classes, false), !.
+compress(U, U) :- arg(4, U, code(_, _)), !.
 compress(U0, U) :-
     link_outcomes(U0, U1),
     classes(U1, none, U).

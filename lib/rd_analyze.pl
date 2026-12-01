@@ -45,6 +45,7 @@ case is re-tabulated. Budgets are enforced before any enumeration.
 :- use_module(library(assoc)).
 :- use_module(rd_texpr).
 :- use_module(rd_derived).
+:- use_module(rd_lower).
 
 %% Rates of outcomes are numbers, or x(Upper, Expr) for time-dependent rates
 %% (Expr over '$t', Upper its certified bound over t >= 0; see rd_texpr).
@@ -145,6 +146,7 @@ kc_digit(kc(S,O,W,R,_), A, B, X) :- src(S, A, B, C), X is (C >> O) /\ ((1 << W) 
 kc_digit(kd(Ts,_,_), A, B, X) :- foldl(kd_term(A, B), Ts, 0, X).
 kd_term(A, B, t(S,O,W,Vs), X0, X1) :- src(S, A, B, C), I is (C >> O) /\ ((1 << W) - 1), nth0(I, Vs, V), X1 is X0 + V.
 case_outcome_count(case(_,_,_,_,_,Rows,_,_), N) :- rows_outcomes(Rows, 0, N).
+rows_outcomes(code(_, _), N, N) :- !.
 rows_outcomes([], N, N).
 rows_outcomes([_-Os|Rs], N0, N) :- length(Os, L), N1 is N0 + L, rows_outcomes(Rs, N1, N).
 
@@ -195,6 +197,30 @@ clause_case(Model, Opts, CT, rc(I, H, Body, Line, Names), Case) :-
     combine_tests(Tests, a, MA, VA), combine_tests(Tests, b, MB, VB),
     head_description(PA, PB, PC, PD, PR, N1, Desc),
     classify(Recs, B1, PR, PC, PD, KeyRecs0, PassRecs0),
+    % the code lowering (lib/rd_lower.pl): forced (--lower=code,
+    % --lower-lines), or chosen (--lower=auto) where the clause's table on
+    % raw keys would pass the case budget (lower_above/2); a clause it
+    % cannot lower is tabulated
+    (   I \= _-overlap,                        % (not the unfolder's overlap checks)
+        lower_mode(Opts, Line, LM), LM \== (table), ct_width(CT, CW), CW =< 64,
+        keys_size(KeyRecs0, LS0), ( LM == code -> true ; lower_above(Opts, Above), LS0 > Above ),
+        lower_case(Model, Opts, CT, KeyRecs0, PassRecs0, t(PA,PB,PC,PD,PR-TVs,B1,N1), I-Line-Desc, code(LSpec, LStats))
+    ->  maplist(rec_name(N1), KeyRecs0, LKeyNames), keys_size(KeyRecs0, LTab),
+        format(user_error, "lowered to code: clause ~w (line ~w), key ~w (a table of ~D entries): ~w~n", [I, Line, LKeyNames, LTab, LStats]),
+        Case = case(_, I, Line, tests(MA, VA, MB, VB), [], code(LSpec, LStats), [], info(Desc, LKeyNames, []))
+    ;   clause_case_table(Model, Opts, CT, I, Line, Desc, MA, VA, MB, VB, PA, PB, PC, PD, PR, TVs, N1, Recs, B1, KeyRecs0, PassRecs0, Case) ).
+
+% (--lower=auto: code where the table on raw keys would have more than
+% 2^20 entries, the case budget, or --lower-above=N. The raw size is all
+% that is known before tabulating: classes and merging often make the
+% stored table far smaller, and a unit of code is not merged, so below the
+% budget the table is kept.)
+lower_above(Opts, Above) :-
+    (   memberchk(lower_above(Above), Opts) -> true
+    ;   nb_current(rd_lower_opts, LOs), memberchk(lower_above(Above), LOs) -> true
+    ;   Above = 1048576 ).
+
+clause_case_table(Model, Opts, CT, I, Line, Desc, MA, VA, MB, VB, PA, PB, PC, PD, PR, TVs, N1, Recs, B1, KeyRecs0, PassRecs0, Case) :-
     derived_choice(Model, Recs, N1, B1, PR, PC, PD, TVs, KeyRecs0, PassRecs0, B2, PR2, KeyRecs1, PassRecs1),
     % (with derived keys, a row is filled for each reachable sum whatever
     % the raw keys, and with bonds cell/1 can make a sum unreachable with
@@ -755,6 +781,10 @@ profile_value(Profile, IA, IB, X) :-
     !, X = X0.
 profile_value(_, _, _, 0).
 
+% (a clause lowered to code: the largest sum of its rates over an arm, for
+% the alternatives its tests give)
+case_top_profile(case(_,_,_,tests(MA,VA,MB,VB),_,code(cspec(_, _, _, B), _),_,_), [p(IA,IB,B)]) :- !,
+    top_alt(a, MA, VA, [], 0, IA), top_alt(b, MB, VB, [], 0, IB).
 case_top_profile(case(_,_,_,tests(MA,VA,MB,VB),KCs,Rows,_,_), Profile) :-
     findall(p(IA,IB,T),
             ( member(Key-Os, Rows),

@@ -23,7 +23,10 @@ Registers are numbered as the locals of the function they lower to. In
 attempt: r0 = a, r1 = b (word 0 of each cell, i64), r2 = u (f64), r3 the
 key, r4 the current entry's address, r5 the row's end, r6 a scratch f64
 (the row total), r7 and up scratch. In enumerate r2 is the output
-address, r6 the count; in pair_total r6 is the sum.
+address, r6 the count; in pair_total r6 is the sum. Units of code (the
+code lowering, lib/rd_lower.pl) use registers from r32: their paths' i32
+values, then f64 values, then two i64 registers per path of an arm for
+its outputs.
 
 Statements (a program is a list of them):
 
@@ -49,7 +52,11 @@ Statements (a program is a list of them):
                                        width, e.g. i64_store; Off wide(c|d,
                                        W): the scratch of word W of a wide
                                        outcome)
-  exit                                 leave the unit
+  exit                                 leave the unit (or the innermost
+                                       scope)
+  scope(Body)                          a scope inside a unit (a path of a
+                                       unit of code): exit leaves it
+  exit_unless(Cond)                    exit the scope unless Cond (an i32)
   ret(Expr)                            return Expr from the function
   value(Expr)                          the function's result, at its end
   effect(Kind, Prog)                   a side effect of firing an outcome on
@@ -70,7 +77,9 @@ Expressions:
   tload(Table, Index)         a table entry: cmap(Base, Bytes, Classes) (a
                               class map), dtab(Base, Values) (a derived
                               key's per-field table), totals(Base) (row
-                              totals, f64)
+                              totals, f64), ltab(Base, i32|f64, P) (a leaf
+                              table of a unit of code, P entries, a power
+                              of two, the index masked to it)
   ent(Type, Off)              a field of the current entry (at r4 + Off)
   mem(Op, Off, Addr)          a load from memory (Op e.g. f64_load)
   glob(G)                     a global of the kernel (the time, the
@@ -126,6 +135,27 @@ dispatch_sel(ab(TagW, Labels),
 
 ir_group(Mode, PUs, Units) :- maplist(ir_unit(Mode), PUs, Units).
 
+% A unit of code (the code lowering, lib/rd_lower.pl): its tests, the key of
+% its split fields, and a switch on it to the arm of their values, which
+% runs each of its paths: if the path's conditions hold (and no earlier path
+% gave its answer), draw its rate and fire its outcome. The unit offers
+% the mass B, its bound: in attempt, u >= B skips it (u less B), and u
+% below B that no path's draw takes ends the attempt with nothing, so each
+% outcome still fires with probability rate / M and M covers B
+ir_unit(Mode, PU, unit(PU, Mode, Body)) :-
+    PU = pu(u(t(MA,VA,MB,VB), [], 1, code(cspec(SC, Arms, Leaves, B), _), _, _), _, _, _, _, _), !,
+    maplist([k(S,O,W,R,St), k(S,O,W,R,St,id)]>>true, SC, Comps),
+    key_expr(Comps, KE),
+    foldl([k(_,_,_,R,_), P0, P1]>>(P1 is P0 * R), SC, 1, KeySpace),
+    length(Arms, NA), K1 is KeySpace - 1,
+    findall(L, ( between(0, K1, K), ( nth0(L0, Arms, K-_) -> L = L0 ; L = NA ) ), Labels),
+    maplist(code_arm(Mode, Leaves), Arms, ArmStmts),
+    BF is float(B),
+    (   Mode == attempt
+    ->  Skip = [if(op(f64_ge, [reg(2), c(f64, BF)]), [set(2, op(f64_sub, [reg(2), c(f64, BF)])), exit])], Null = [ret(c(i32, 0))]
+    ;   Skip = [], Null = [] ),
+    append([[guard(a, MA, VA), guard(b, MB, VB), key(KE, none)], Skip, [switch(reg(3), Labels, NA, ArmStmts)], Null], Body).
+
 % pair_total: the unit's row total for (a, b) added to r6; a unit whose
 % outcomes carry ports through computed copies walks its row and adds the
 % rate of each outcome whose copies are valid for (a, b)
@@ -176,6 +206,58 @@ ir_unit(Mode, PU, unit(PU, Mode, Body)) :-
         WBody = [ set(7, op(i32_add, [reg(2), op(i32_mul, [reg(6), c(i32, ES)])])),
                   store(f64_store, 0, reg(7), LRate) | Fire ] ),
     append([[guard(a, MA, VA), guard(b, MB, VB), Key], Pre, [row(RB), walk(Stride, MaxRow, WBody)]], Body).
+
+code_arm(Mode, Leaves, _-arm(Ps, _), Stmts) :-
+    length(Ps, NP), NP1 is NP - 1, numlist(0, NP1, Js),
+    findall(J1, ( member(p(_, _, _, _, _, _, Ds, _), Ps), member(d(_, J1, _), Ds) ), Checked0), sort(Checked0, Checked),
+    maplist(code_path(Mode, Leaves, Checked), Js, Ps, Stmtss), append(Stmtss, Stmts).
+
+% one path (the J-th of its arm): its flag cleared, then in a scope its
+% steps (a register set, or a guard that leaves the scope when it fails),
+% its flag set and its outputs in two i64 registers of its own, a check of
+% each earlier path that could give the same answer (leave if it did), and
+% the draw (or the listing, or the sum)
+code_path(Mode, Leaves, Checked, J, p(Steps0, CE0, DE0, RE0, _, Es, Ds0, Flag0), [set(Flag, c(i32, 0)), scope(Body)]) :-
+    code_regs(Leaves, Steps0-CE0-DE0-RE0-Ds0-Flag0, Steps-CE1-DE1-RE-Ds-reg(Flag)),
+    % (outputs in registers when a later path checks them)
+    (   ( Ds \== [] ; ord_memberchk(J, Checked) )
+    ->  out_regs(J, RC, RD), CE = reg(RC), DE = reg(RD), Outs = [set(RC, CE1), set(RD, DE1)]
+    ;   CE = CE1, DE = DE1, Outs = [] ),
+    maplist([S0, S]>>( S0 = let(reg(R), E) -> S = set(R, E) ; S0 = guard(C), S = exit_unless(C) ), Steps, StepStmts),
+    findall(if(reg(F1), [if(Same, [exit])]),
+            ( member(d(reg(F1), J1, R1), Ds), out_regs(J1, RC1, RD1),
+              conj([op(i64_eq, [reg(RC1), CE]), op(i64_eq, [reg(RD1), DE]), op(f64_eq, [R1, RE])], Same) ), Checks),
+    (   Mode == attempt
+    ->  Fire = [ store(i64_store, 0, c(i32, 0), CE), store(i64_store, 8, c(i32, 0), DE),
+                 effect(gain, Es), effect(all_gain, Es), effect(unlatch, Es), effect(remove, Es),
+                 effect(swap, Es), effect(reset, Es), ret(c(i32, 1)) ],
+        Then = [draw(RE, Fire)]
+    ;   Mode == enumerate
+    ->  rd_codegen:enum_entry(ES), nb_getval(rd_words, K), DO is 8 + 8 * K,
+        Then = [ set(7, op(i32_add, [reg(2), op(i32_mul, [reg(6), c(i32, ES)])])), store(f64_store, 0, reg(7), RE),
+                 store(i64_store, 8, reg(7), CE), store(i64_store, DO, reg(7), DE),
+                 set(6, op(i32_add, [reg(6), c(i32, 1)])) ]
+    ;   Then = [set(6, op(f64_add, [reg(6), RE]))] ),
+    append([StepStmts, [set(Flag, c(i32, 1))], Outs, Checks, Then], Body).
+
+% the i64 registers of the J-th path's outputs (after the i32 and f64 ones)
+out_regs(J, RC, RD) :- nb_getval(rd_code_regs, regs(NI, NF, _)), RC is 32 + NI + NF + 2 * J, RD is RC + 1.
+
+% a path's registers as locals (i32 from 32, f64 after the i32 ones of the
+% module's largest arm: rd_code_regs) and its leaf tables at their places
+code_regs(Leaves, T0, T) :-
+    nb_getval(rd_code_regs, regs(NI, _, _)),
+    code_regs1(Leaves, NI, T0, T).
+code_regs1(Leaves, NI, T0, T) :-
+    (   T0 = rr(i32, K) -> R is 32 + K, T = reg(R)
+    ;   T0 = rr(f64, K) -> R is 32 + NI + K, T = reg(R)
+    ;   T0 = ltab(Id, Ty) -> memberchk(leaf(Id, Ty, Vs, Base), Leaves), length(Vs, P), T = ltab(Base, Ty, P)
+    ;   compound(T0) -> T0 =.. [F|As], maplist(code_regs1(Leaves, NI), As, Bs), T =.. [F|Bs]
+    ;   T = T0 ).
+
+conj([C], C) :- !.
+conj([C|Cs], op(i32_and, [C, R])) :- conj(Cs, R).
+
 
 timed_unit(U) :- rd_codegen:unit_timed(U).
 
@@ -352,6 +434,8 @@ lower_stmt(store(Op, wide(Dst, Wd), A, E), D, Is) :- !,     % (the scratch words
 lower_stmt(store(Op, Off, A, E), _, Is) :- !,
     ir_lower_expr(A, AIs), ir_lower_expr(E, EIs), St =.. [Op, Off], append([AIs, EIs, [St]], Is).
 lower_stmt(exit, D, [br(D)]) :- !.
+lower_stmt(scope(Ss), _, [block(Is)]) :- !, lower_stmts(Ss, 0, Is).
+lower_stmt(exit_unless(C), D, Is) :- !, ir_lower_expr(C, CIs), append(CIs, [i32_eqz, br_if(D)], Is).
 lower_stmt(ret(E), _, Is) :- !, ir_lower_expr(E, EIs), append(EIs, [return], Is).
 lower_stmt(value(E), _, Is) :- !, ir_lower_expr(E, Is).
 lower_stmt(effect(K, P), _, Is) :- !, effect_instrs(K, P, Is).
@@ -394,6 +478,8 @@ tload_instrs(cmap(Base, 1, _), [i32_load8_u(Base)]).
 tload_instrs(cmap(Base, 2, _), [i32_const(1), i32_shl, i32_load16_u(Base)]).
 tload_instrs(dtab(Base, _), [i32_const(2), i32_shl, i32_load(Base)]).
 tload_instrs(totals(TB), [i32_const(3), i32_shl, f64_load(TB)]).
+tload_instrs(ltab(Base, i32, P), [i32_const(P1), i32_and, i32_const(2), i32_shl, i32_load(Base)]) :- P1 is P - 1.
+tload_instrs(ltab(Base, f64, P), [i32_const(P1), i32_and, i32_const(3), i32_shl, f64_load(Base)]) :- P1 is P - 1.
 
 % The effects of firing an outcome, run after its words are written: the
 % bond partners' checks (and the legality of outputs with computed copies),
@@ -428,6 +514,17 @@ sub_stmt(Ss, S) :- member(S0, Ss), ( S = S0 ; S0 = switch(_, _, _, Arms), member
 %   step before the fire (its exit test and the draw), of the step after
 %   (the advance), of the costliest path through the fire, and the longest
 %   row. The certificate is computed from these (rd_codegen, certificate/5).
+% (a unit of code: its prefix is its tests, key and skip; past the skip it
+% runs the switch and the costliest arm, every path's steps, checks and
+% draw and one fire, counted as its fire, which at most one unit reaches
+% in an attempt)
+ir_unit_shape(unit(PU, _, Body), shape(NP, 0, 0, NF, 1)) :-
+    arg(1, PU, u(_, _, _, code(_, _), _, _)), append(Prefix, [switch(Sel, _, _, Arms)|Post], Body), !,
+    ir_lower(Prefix, PIs), instr_count(PIs, NP),
+    ir_lower_expr(Sel, SIs), instr_count(SIs, NSel), length(Arms, NArms),
+    ir_lower(Post, QIs), instr_count(QIs, NPost),
+    findall(C, ( member(Arm, Arms), arm_cost(Arm, C) ), Cs), max_list([0|Cs], CMax),
+    NF is NSel + 1 + NArms + 1 + CMax + NPost.
 ir_unit_shape(unit(PU, Mode, Body), shape(NP, NB, NA, NF, MaxRow)) :-
     PU = pu(_, _, _, _, _, MaxRow),
     append(Prefix, [walk(_, _, WBody)], Body), !,
@@ -441,6 +538,13 @@ ir_unit_shape(unit(PU, Mode, Body), shape(NP, NB, NA, NF, MaxRow)) :-
         WBody = [L1, L2 | Fire],
         ir_lower([L1, L2], LIs), instr_count(LIs, NL), NB is 4 + NL,
         fire_worst(Fire, NF) ).
+
+% an arm: every path's steps, checks and draw (or listing), and the
+% costliest fire
+arm_cost(Arm, C) :-
+    findall(FC, ( member(scope(B), Arm), member(draw(_, Fire), B), ir_lower(Fire, FI), instr_count(FI, FC) ), FCs),
+    max_list([0|FCs], F), sum_list(FCs, SF),
+    ir_lower(Arm, AI), instr_count(AI, CA), C is CA - SF + F.
 
 % the longest straight path through a fire (a switch runs one program)
 fire_worst(Fire, NF) :-
@@ -474,8 +578,51 @@ fire_worst(Fire, NF) :-
 %!  ir_hazard(+Prog, +A, +B, +Domain, -H) is det.
 ir_hazard(Prog, A, B, Dom, H) :- stmts_hazard(Prog, in(A, B), Dom, 0.0, H).
 
-stmts_hazard([], _, _, H, H).
-stmts_hazard([S|Ss], In, Dom, H0, H) :- stmt_hazard(S, In, Dom, H0, H1), stmts_hazard(Ss, In, Dom, H1, H).
+% (units of code are summed apart: the units an input passes have guards
+% that agree on their common bits, so their mass is at most the largest
+% sum over such sets, found by splitting on the bits two guards disagree
+% on (agree_max/2); units of code are not merged, and r/6 makes one for
+% each direction, whose guards on b's direction bits exclude each other)
+stmts_hazard(Ss, In, Dom, H0, H) :-
+    partition(code_unit_stmt, Ss, Codes, Others),
+    stmts_hazard1(Others, In, Dom, H0, H1),
+    (   Codes == [] -> H = H1
+    ;   findall(T-HU, ( member(unit(PU, _, Body), Codes), unit_hazard(Body, PU, In, Dom, none, HU),
+                        PU = pu(u(T, _, _, _, _, _), _, _, _, _, _) ), THs),
+        (   THs == [] -> H = H1
+        ;   % (the units with one guard together; then the largest sum
+            % over the inputs, by splitting on a bit two guards disagree on)
+            pairs_keys(THs, Ts0), sort(Ts0, Ts),
+            findall(T-HS, ( member(T, Ts), aggregate_all(sum(X), ( member(T1-X, THs), T1 == T ), HS) ), TSs),
+            nb_setval(rd_clique_budget, 4096),
+            agree_max(TSs, HC),
+            H is H1 + HC ) ).
+
+stmts_hazard1([], _, _, H, H).
+stmts_hazard1([S|Ss], In, Dom, H0, H) :- stmt_hazard(S, In, Dom, H0, H1), stmts_hazard1(Ss, In, Dom, H1, H).
+
+code_unit_stmt(unit(pu(u(_, _, _, code(_, _), _, _), _, _, _, _, _), _, _)).
+
+% the largest sum of a set of guarded bounds whose guards can all pass:
+% split on a bit two guards disagree on (the units that do not need it set,
+% and those that do not need it clear); past 4,096 splits, the sum
+agree_max(TSs, H) :-
+    (   member(T1-_, TSs), member(T2-_, TSs), disagree_bit(T1, T2, Side, Bit), nb_getval(rd_clique_budget, N), N > 0
+    ->  N1 is N - 1, nb_setval(rd_clique_budget, N1),
+        include(not_needs(Side, Bit, 1), TSs, L0), include(not_needs(Side, Bit, 0), TSs, L1),
+        agree_max(L0, H0), agree_max(L1, H1), H is max(H0, H1)
+    ;   foldl([_-X, A0, A1]>>(A1 is A0 + X), TSs, 0.0, H) ).
+
+disagree_bit(t(MA1,VA1,MB1,VB1), t(MA2,VA2,MB2,VB2), Side, Bit) :-
+    (   DA is (VA1 xor VA2) /\ MA1 /\ MA2, DA =\= 0 -> Side = a, Bit is lsb(DA)
+    ;   DB is (VB1 xor VB2) /\ MB1 /\ MB2, DB =\= 0 -> Side = b, Bit is lsb(DB) ).
+
+% a unit does not need bit Bit of the side to be V
+not_needs(Side, Bit, V, t(MA,VA,MB,VB)-_) :-
+    ( Side == a -> M = MA, X = VA ; M = MB, X = VB ),
+    \+ ( (M >> Bit) /\ 1 =:= 1, (X >> Bit) /\ 1 =:= V ).
+
+
 
 stmt_hazard(switch(Sel, Labels, Default, Arms), In, Dom, H0, H) :- !,
     abs_expr(Sel, In, V),
@@ -498,7 +645,7 @@ unit_hazard([S|Ss], PU, In, Dom, K0, HU) :-
     ->  abs_expr(E, In, K1),
         ( Check = below(N), K1 \== top -> include([X]>>(X < N), K1, K) ; K = K1 ),
         unit_hazard(Ss, PU, In, Dom, K, HU)
-    ;   ( S = walk(_, _, _) ; S = set(6, op(f64_add, [reg(6), tload(totals(_), reg(3))])) )
+    ;   ( S = walk(_, _, _) ; S = set(6, op(f64_add, [reg(6), tload(totals(_), reg(3))])) ; S = switch(reg(3), _, _, _) )
     ->  rows_max(PU, Dom, K0, HU)
     ;   unit_hazard(Ss, PU, In, Dom, K0, HU) ).
 
@@ -510,7 +657,7 @@ guard_may_pass(Src, M, V, in(A, B)) :-
 % the largest row total over the keys K (none: no key; top: every row)
 rows_max(PU, Dom, K, H) :-
     unit_rowsums(PU, Dom, Assoc, Max),
-    (   ( K == top ; K == none ) -> H = Max
+    (   ( K == top ; K == none ; Assoc == all ) -> H = Max
     ;   findall(T, ( member(X, K), get_assoc(X, Assoc, T) ), Ts),
         ( Ts == [] -> H = 0.0 ; max_list(Ts, H) ) ).
 
@@ -520,6 +667,9 @@ ir_bounds_reset :- retractall(rowsum_memo(_, _, _, _)).
 % (each unit's row totals once per domain, keyed by its row index's address)
 unit_rowsums(pu(U, RB, _, _, _, _), Dom, Assoc, Max) :-
     (   rowsum_memo(RB, Dom, Assoc, Max) -> true
+    ;   U = u(_, _, _, code(cspec(_, _, _, B), _), _, _)
+    ->  % (a unit of code offers its bound B whatever the key: ir_unit/3)
+        Assoc = all, Max is float(B), assertz(rowsum_memo(RB, Dom, Assoc, Max))
     ;   U = u(_, _, _, Rows, _, _),
         findall(K-T, ( member(K-Os, Rows), row_total(Dom, Os, T) ), KTs),
         list_to_assoc(KTs, Assoc),

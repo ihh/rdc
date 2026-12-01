@@ -116,6 +116,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   BMode = none, plan_units(IR, Opts, plan(Dispatch, Groups, BoundP), PlanStats) ), rd_stage(plan_units),
     % (the units' tables placed, and the pair program built over them, lib/rd_ir.pl)
     tables_base(TB), layout_groups(Groups, TB, Placed, End0), rd_stage(layout_groups),
+    % units of code (lib/rd_lower.pl): registers for their largest arm,
+    % locals from 32 in the pair functions
+    (   findall(NI-NF-NP, ( member(G, Placed), member(pu(u(_, _, _, code(cspec(_, Arms, _, _), _), _, _), _, _, _, _, _), G),
+                            member(_-arm(Ps, n(NI, NF)), Arms), length(Ps, NP) ), NNs), NNs \== []
+    ->  findall(X, member(X-_-_, NNs), NIs), findall(X, member(_-X-_, NNs), NFs), findall(X, member(_-_-X, NNs), NPs),
+        max_list(NIs, MaxI), max_list(NFs, MaxF), max_list(NPs, MaxP), MaxL is 2 * MaxP,
+        nb_setval(rd_code_regs, regs(MaxI, MaxF, MaxL))
+    ;   nb_setval(rd_code_regs, none) ),
     rd_ir:ir_bounds_reset,
     % M by interval analysis over the pair program (the largest row total of
     % each unit, summed over a group, the largest over the groups), capped
@@ -124,7 +132,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  rd_ir:ir_dispatch(attempt, Dispatch, Placed, c(i32, 0), BoundProg),
         rd_ir:ir_hazard(BoundProg, w(0, 0), w(0, 0), peak, IRGB),
         IR = ir(_, _, _, IRBound0, _), Bound0 is float(min(IRBound0, IRGB)),
-        ( Bound0 =:= BoundP -> true ; rd_error(ir_bound_differs_from_plan, Bound0-BoundP) )
+        % (units of code: the analysis sees which exclude each other, and
+        % is the tighter)
+        ( Bound0 =:= BoundP -> true ; nb_getval(rd_code_regs, regs(_, _, _)), Bound0 =< BoundP -> true
+        ; rd_error(ir_bound_differs_from_plan, Bound0-BoundP) )
     ;   true ),
     % harmonic and piecewise-linear modes: the attempt rate follows the day
     % (envelope/3, pl_envelope/3); Bound is then its daily mean, used for
@@ -370,7 +381,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         ->  dispatch_code(total, Dispatch, Placed, [local_get(6)], PairTotal),
             nbr_body(NbrBody), leaf_sum_body(CellRate), refresh_body(GridOff, Refresh),
             direct_run_body(GridOff, DirRun, DirStep), direct_init_body(GridOff, DirInit),
-            DirectFns0 = [ fn(17, [f64, i32, i32, i32, f64, i32, i32], PairTotal),
+            code_locals([f64, i32, i32, i32, f64, i32, i32], 2, PTLocals),
+            DirectFns0 = [ fn(17, PTLocals, PairTotal),
                           fn(18, [i32,i32,i32,i32,i32,i32,i32,i32,i32,i32,i32,i32], NbrBody),
                           fn(11, [i32, f64], CellRate), fn(12, [i32, i32, i32], Refresh),
                           fn(3, RunLocals, DirRun), fn(13, [i32, i32, i32, i32, i32], DirInit) ],
@@ -415,9 +427,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % that cannot happen ends the enumeration)
     (   BondFx == true -> EnumLocals = [i32,i32,i32,i32,i32,i32,i32,f64, i32,i32,i32,i32,i32,i32,i32,i32, i64]
     ;   EnumLocals = [i32,i32,i32,i32,i32,i32,i32,f64] ),
+    code_locals(AttemptLocals, 3, AttemptLocals1), code_locals(EnumLocals, 3, EnumLocals1),
     Funcs = [ fn(0, [i64], NextBody),
-              fn(1, AttemptLocals, AttemptBody),
-              fn(2, EnumLocals, EnumBody),
+              fn(1, AttemptLocals1, AttemptBody),
+              fn(2, EnumLocals1, EnumBody),
               fn(3, RunLocals, RunBody),
               % configure(w, h, topology); also lays out the clock event tree
               % after the grid (see tree_layout_instrs)
@@ -617,6 +630,15 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  Meta = Meta1.put(_{ cell_words: NWords, wide: _{ out_c: MXC, out_d: MXD, cells_in: MXIn } })
     ;   Meta = Meta1 ).
 
+% a pair function's locals (the first at index First), padded to index 32
+% and followed by the registers of units of code, when there are any
+code_locals(Ls, First, Ls1) :-
+    (   nb_getval(rd_code_regs, regs(NI, NF, NL))
+    ->  length(Ls, N), Pad is 32 - First - N, length(P, Pad), maplist(=(i32), P),
+        length(Is, NI), maplist(=(i32), Is), length(Fs, NF), maplist(=(f64), Fs), length(Js, NL), maplist(=(i64), Js),
+        append([Ls, P, Is, Fs, Js], Ls1)
+    ;   Ls1 = Ls ).
+
 %% ---------------------------------------------------------------------------
 %% Table layout. Per unit: row index (u32 x Size+1, absolute addresses), row
 %% totals (f64 x Size), outcomes (Stride bytes: f64 rate, i64 C, i64 D, and an
@@ -628,6 +650,14 @@ layout_group(Units, PUs, Off0, Off) :- foldl(layout_unit, Units, PUs, Off0, Off)
 
 % Per unit: class maps (one byte or u16 per raw value, 2^W entries so any
 % masked value is in range), then the row index, totals and outcomes.
+% (a unit of code, lib/rd_lower.pl: its leaf tables, i32 or f64 entries,
+% at least 8 bytes so that its address is its own)
+layout_unit(u(T, [], 1, code(cspec(SC, Arms, Leaves, B), St), Progs, Os),
+            pu(u(T, [], 1, code(cspec(SC, Arms, PLeaves, B), St), Progs, Os), RB, RB, RB, 0, MaxRow), Off0, Off) :- !,
+    RB is (Off0 + 7) // 8 * 8,
+    foldl(place_leaf, Leaves, PLeaves, RB, Off1),
+    Off is max(RB + 8, (Off1 + 7) // 8 * 8),
+    ( aggregate_all(max(N), ( member(_-arm(Ps, _), Arms), length(Ps, N) ), MaxRow0) -> MaxRow = MaxRow0 ; MaxRow = 0 ).
 layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     U = u(T, Comps, Size, Rows, Progs, Origins),
     foldl(place_map, Comps, Comps1, Off0, Off1),
@@ -644,6 +674,14 @@ layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     ( aggregate_all(max(L), (member(_-Os, Rows), length(Os, L)), MaxRow0) -> MaxRow = MaxRow0 ; MaxRow = 0 ),
     Off is OB + Stride*NOut.
 
+% (a leaf table is padded with zeros to a power of two entries, and its
+% index masked to it, so that any code, even an illegal state's, reads
+% inside it)
+place_leaf(leaf(Id, i32, Vs0), leaf(Id, i32, Vs, Base), O0, O) :- pad_pow2(Vs0, 0, Vs), Base is (O0 + 3) // 4 * 4, length(Vs, N), O is Base + 4 * N.
+place_leaf(leaf(Id, f64, Vs0), leaf(Id, f64, Vs, Base), O0, O) :- pad_pow2(Vs0, 0.0, Vs), Base is (O0 + 7) // 8 * 8, length(Vs, N), O is Base + 8 * N.
+pad_pow2(Vs0, Z, Vs) :-
+    length(Vs0, N0), ( N0 =< 1 -> P = 1 ; P is 1 << (msb(N0 - 1) + 1) ),
+    K is P - N0, length(Pad, K), maplist(=(Z), Pad), append(Vs0, Pad, Vs).
 place_map(k(S,O,W,R,St,id), k(S,O,W,R,St,id), Off, Off) :- !.
 place_map(k(S,O,W,R,St,map(Cls,N)), k(S,O,W,R,St,map(Cls,N,Base,Bytes)), Off0, Off) :- !,
     ( N =< 256 -> Bytes = 1 ; Bytes = 2 ),
@@ -753,6 +791,14 @@ placed_bytes([G|Gs], L, T) :- group_bytes(G, L, T1), placed_bytes(Gs, T1, T).
 group_bytes([], T, T).
 group_bytes([PU|PUs], [S|L], T) :- unit_data(PU, Bs), string_codes(S, Bs), group_bytes(PUs, L, T).
 
+unit_data(pu(u(_, [], 1, code(cspec(_, _, Leaves, _), _), _, _), RB, _, _, _, _), Bytes) :- !,
+    foldl([leaf(_, T, Vs, Base), O0-B0, O1-B1]>>(
+              Pad is Base - O0, length(PL, Pad), maplist(=(0), PL),
+              (   T == i32 -> findall(X, ( member(V, Vs), U is V /\ 0xFFFFFFFF, u32_le(U, B4), member(X, B4) ), VB)
+              ;   findall(X, ( member(V, Vs), F is float(V), f64_bytes(F, B8), member(X, B8) ), VB) ),
+              append([B0, PL, VB], B1), length(VB, NB), O1 is Base + NB ), Leaves, RB-[], End-Bytes0),
+    End8 is max(RB + 8, (End + 7) // 8 * 8), Tail is End8 - End, length(TL, Tail), maplist(=(0), TL),
+    append(Bytes0, TL, Bytes).
 unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
     U0 = u(_,Comps,Size,Rows,_,_),
     nb_getval(rd_words, NW), NW1 is NW - 1,
@@ -2380,6 +2426,13 @@ comp_desc(dk(Ts,R,_,M), D) :-
     findall(F, ( member(t(S,O,W,_,_), Ts), format(string(F), "~w@~w:~w", [S,O,W]) ), Fs), atomic_list_concat(Fs, '+', FA),
     format(string(D), "sum(~w) ~w->~w", [FA,R,N]).
 
+case_meta(case(Id,I,Line,_,_,code(cspec(_, Arms, Leaves, _), _),_,info(Desc,KN,_)), D) :- !,
+    length(Arms, NA), aggregate_all(sum(N), ( member(_-arm(Ps, _), Arms), length(Ps, N) ), NP),
+    aggregate_all(sum(N), ( member(leaf(_, _, Vs), Leaves), length(Vs, N) ), NL),
+    format(string(Is), '~w', [I]), format(string(DescS), '~w', [Desc]),
+    maplist([X,Y]>>format(string(Y),'~w',[X]), KN, KNs),
+    D = _{ id: Id, clause: Is, line: Line, head: DescS, key_fields: KNs, lowered: "code",
+           arms: NA, paths: NP, leaf_entries: NL }.
 case_meta(case(Id,I,Line,_,KCs,Rows,Copies,info(Desc,KN,DN)), D) :-
     foldl([KC,P0,P1]>>(rd_analyze:kc_radix(KC,R), P1 is P0*R), KCs, 1, Size),
     aggregate_all(max(L), (member(_-Os, Rows), length(Os, L)), MaxRow),
@@ -2534,6 +2587,10 @@ alt_bounds(Dispatch, Placed, Bound, NA, Bs) :-
                  B is float(min(B0, Bound)) ), Bs).
 
 group_bound_cg(Units, S) :-
+    \+ ( member(U, Units), arg(4, U, code(_, _)) ), !,
+    group_bound_cg0(Units, S).
+group_bound_cg(Units, S) :- foldl([U, A0, A1]>>( rd_units:unit_max_row(U, M), A1 is A0 + M ), Units, 0.0, S).
+group_bound_cg0(Units, S) :-
     foldl([u(_,_,_,Rows,_,_), A0, A1]>>(
               ( aggregate_all(max(T), ( member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), M0)
               -> M = M0 ; M = 0.0 ), A1 is A0 + M), Units, 0.0, S).
@@ -3658,6 +3715,9 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
         % memory)
         garbage_collect,
         OIdT =.. [ids|OIds], ClassT =.. [classes|Classes],
+        % (with units of code, whose bound does not depend on a's fields,
+        % each key's bound is capped by its alternative's)
+        ( nb_getval(rd_code_regs, regs(_, _, _)) -> nth0(AI, AltBounds, Cap), nb_setval(rd_key_cap, Cap) ; nb_setval(rd_key_cap, none) ),
         empty_assoc(VA),
         key_classes(0, S1, Comps, AI, OC, OIdT, ClassT, BT, DTs, VA, 0, [], DR, LIs), reverse(DR, D)
     ;   Comps = OC, nth0(AI, AltBounds, B),
@@ -3679,9 +3739,13 @@ key_classes(Key, S1, _, _, _, _, _, _, _, _, _, DR, DR, []) :- Key > S1, !.
 key_classes(Key, S1, Comps, AI, OC, OIdT, ClassT, BT, DTs, VA0, N0, DR0, DR, [I|Is]) :-
     rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
     old_class_t(OC, OIdT, A, ClassT, Sh, Mn),
-    ft_value(BT, Key, Bnd),
+    ft_value(BT, Key, Bnd0),
     % (r/6: the bound of each direction's bonds)
-    ( DTs == none -> BndD = Bnd ; ft_values(DTs, Key, DB), BndD = Bnd-DB ),
+    ( DTs == none -> DB0 = none ; ft_values(DTs, Key, DB0) ),
+    nb_getval(rd_key_cap, Cap),
+    (   Cap == none -> Bnd = Bnd0, DB = DB0
+    ;   Bnd is min(Bnd0, Cap), ( DB0 == none -> DB = none ; maplist({Cap}/[X, Y]>>(Y is min(X, Cap)), DB0, DB) ) ),
+    ( DB == none -> BndD = Bnd ; BndD = Bnd-DB ),
     V = cl(Sh, Mn, BndD),
     (   get_assoc(V, VA0, I) -> VA1 = VA0, N1 = N0, DR1 = DR0
     ;   I = N0, put_assoc(V, VA0, I, VA1), N1 is N0 + 1, DR1 = [V|DR0] ),
@@ -3968,6 +4032,9 @@ comps_radix_product([k(_,_,_,X,_)|Cs], P0, P) :- P1 is P0 * X, comps_radix_produ
 % A unit's contribution as a function of the chosen bits: its A components
 % fully inside the chosen ranges are looked up, the others maximized over;
 % A tests on bits outside the chosen ranges are assumed to pass.
+% (a unit of code: its bound, whatever a's fields)
+unit_amax_on(Comps, u(t(MA,VA,_,_), [], _, code(cspec(_, _, _, B), _), _, _), um(MA1, VA1, [], arr(t(B)))) :- !,
+    covered_mask(Comps, CM), MA1 is MA /\ CM, VA1 is VA /\ CM.
 unit_amax_on(Comps, u(t(MA,VA,_,_), UComps, _, Rows, _, _), um(MA1, VA1, FACs, Tab)) :-
     covered_mask(Comps, CM),
     MA1 is MA /\ CM, VA1 is VA /\ CM,
