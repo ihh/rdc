@@ -335,3 +335,98 @@ terrain; day and night; wind), worked around in the model:
   field constrained by its tie (`footed/2`: tied runners on earth only),
   the step rules went past the compile budget (`compile_budget_exceeded`);
   with one field holding both they compiled.
+
+Met building hands, classes and pushable crafting (2026-11-30), worked
+around in the model:
+
+- **A joint field is keyed when a rule only copies it.** A field whose
+  values are one compound term with correlated arguments (`k(C, D, N)`
+  from a `kit/1` helper in `cell/1`) is a `joint` field, and
+  `classify_recs/6` in `lib/rd_analyze.pl` makes a joint record a key
+  whenever one of its holes reaches an output, so a rule that carries the
+  kit unchanged is still tabulated over all its values (the runner's
+  turn rule keyed on the kit and the whole fixture, 20,958,336 entries,
+  `case_table_over_budget`). Reproduction: `cell(w(X)) :- between(1, 40,
+  X).`, `cell(me(K, F)) :- kit(K), member(F, [0, 2, 4, 6]).` with
+  `kit(k(C, D))` not a product, and `me(K, F) + w(X) => me(K, D) + w(X)
+  @ 1.0 :- dir(D), F \== D.`: `--summary` shows `key [a@2(joint),F]`. A
+  whole field (a union) is passed through. The model first made the kit a
+  union by class, `Class(Dominant, Off)`, then an atom per legal triple;
+  both kept every rule that reads the status keyed on the whole kit
+  (7.3 MB of tables). The kit is now a product of three fields,
+  `k(Class, Dominant, Off)`, and the pickup rules keep class objects to
+  their class (3.25 MB). The game-layer merge of 2026-11-30 (copies of a
+  joint field passed through) came after this change.
+- **Unfolding a helper on the neighbor needs its branches disjoint in the
+  states.** When the helper's first argument is not a field but a value
+  the body computes from one (the dominant hand, read from the kit with
+  `kit/4`), `works(D, F, X, Y, L)`'s clauses overlap on the neighbor
+  (`fixed(wall)` for the pick-axe, `fixed(P)` for a blade), the call is
+  not unfolded, and the rule keys on the whole neighbor (36,472,044,400
+  entries). The model gives each tool its own helper with disjoint
+  patterns (`picked/3`, `severs/2`, `kindled/2`, ...). The same held for
+  `halts/1` with two clauses on `me/5`, for `mass/2` with a clause
+  `mass(K, 1) :- light(K)`, and for `solid/1` at 16 clauses.
+- **A helper with a clause per class uses up the unfolding depth.** With
+  `kit/4` written as four clauses (one per class) the compiler unfolded it
+  first, and its depth of 4 ran out before the neighbor's helper; one
+  clause using `=..` kept it a call (the product kit has no `kit/4`).
+- **Sparse codes in the kit, the pose and the fixtures.** A union's radix
+  is its largest code plus one: the union kit had 708 values and a radix
+  of 3,495 (the off hand's `held_rope(P, T)` made that field's codes
+  sparse; held rope is now atoms), the fixture field reached a radix of
+  31,188 with `potion(P)`, `key(C)` and pushable class objects
+  `imp(obj(O), D)` (potions and keys are atoms now, class objects lying
+  in the level are not pushable, and its largest code is 4,054), and a
+  pose of four directions and `s(D)` had 8 values and a radix of 29. The
+  case budget counts radices, so the fight between runners (victim's off
+  hand, hit points and pose raw) was over it with the sparse pose and ran
+  the native compiler out of its 1 GB stack in `process_rows/7` (not tail
+  recursive, as noted above) at about 60,000 rows; the pose is now 8
+  integers (D + 10 while shoved).
+- **The fight between runners** with the victim's kit raw (for its rage)
+  and the attacker's kit raw (for the attacker's own rage in the rate)
+  was 39,674,401,200 entries. Written per class of victim, so that its
+  kit is read as two hands, with the attacker's rage and the factions'
+  difference as derived keys (arithmetic on lookups in the rate), it
+  fits. The key-driven version (`pressed(use, ...)`) waited behind
+  `keyed_fight/0` until the game layer's key analysis was fixed on main;
+  it is on now (3,375 cases, 3,758,344 table bytes, against 3,359 and
+  3,249,192 without it).
+- **Constants in a runner's pattern multiply the game layer's states.**
+  `me(k(C, pickaxe, N), ...)` in a rule's pattern counts the dominant hand
+  as a tested field in `character_keys/6`, and with constants for the
+  hands in a dozen rules the runner kind had 196,608 representative
+  states and the game stage took minutes. The rules test the constant in
+  the body instead (`me(k(C, Kc1, N), ...) :- Kc1 == pickaxe, ...`); the
+  stage takes about 6 s.
+- **Keys the game layer reports for the runner.** With more than 4,096
+  classes of the runner kind the analysis falls back to the fields the
+  patterns test, and the runner characters (all four classes) report d,
+  g, t, f, q, u and the arrows. Missing: o entirely (taking into and
+  dropping from the off hand, `off_keys/2` and `pressed(off, R)`), g for
+  the off hand and rope, u for the tools, food, the copper key and
+  brewing (only the four keyed blows are listed), and q for reading a
+  scroll (a magic user's, so expected for a thief). The keyboard works;
+  the viewer's on-screen pad, built from these lists, has no o button.
+  Reproduction: `make out/pipeline/model.json` and read
+  `game.characters[0].keys`; rule ids there are clause numbers less one
+  (`case_info[].clause`).
+- **A seventeenth top-level alternative.** The bag written as a kind of
+  its own, `cell(bag(S1, S2, S3, M))`, was Pipeline's 17th top-level
+  alternative, and the native compiler ran out of its 1 GB stack in
+  `rd_units:link_offsets/6` (a findall over the outputs a unit program
+  writes) after 427 s at 1.7 GB resident; with two slots (1,280 bag
+  states instead of 20,480) it failed the same way, at the same time and
+  memory, so the size of the bag was not the cause. Sixteen alternatives
+  fit a 4-bit tag, seventeen need 5. The bag is a fixture now,
+  `fixed(bag(S1, S2, M))` was tried next. Reproduction: add any 17th
+  `cell/1` alternative to Pipeline (commit 1a504e5) and compile natively.
+- **A nested product in a union gets sparse codes.** As a fixture,
+  `fixture(bag(S1, S2, M)) :- bag_slot(S1), bag_slot(S2), bag_imp(M)`
+  (16 x 16 x 5 = 1,280 values) took the fixture field's largest code from
+  4,053 to 81,856, and the impulse passing between fixtures (line 1078,
+  key `[K, J]`, radices 16 and 81,857) was 1,309,712 entries, over the
+  case budget of 2^20 (`case_table_over_budget`, 12 s into the compile).
+  The bag is not in the build. Reproduction: add that fixture clause to
+  Pipeline at commit 1a504e5.

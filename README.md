@@ -2475,6 +2475,41 @@ loose units conserved while a runner drags a crate, haul against pull
 odds, snapping at corners and not through a pulley, threading, fraying,
 burning, cutting and snakes) and plays the level through to the last gem.
 
+Hands, classes and pushable crafting came next (spec/pipeline-queue.md,
+"Hands, classes, pushable crafting (built, with deviations)"). A runner is
+now `me(k(Class, Dominant, Off), HP, Pose, Level, Faction)`: a class
+(fighter, ranger, thief, magic user), the two hands, 4 hit points, a pose
+(the direction it faces, or D + 10 while it is shoved toward D), a level
+from 1 to 4 and a faction, 0 or 1. Each object goes in one hand, and the
+off hand also holds the runner's one buff or debuff, so catching a status
+loses what that hand held (put down where a potion or a poison particle
+was used up, destroyed otherwise). d and o swap a hand with the cell in
+front, g rotates the cell in front through both, q drinks the potion in
+front (a magic user reads a scroll into a flame), u uses the dominant
+hand (or, with it empty, eats the food in the off hand or locks and
+unlocks a door with the copper key). An object of another class is not
+picked up; a ranger takes a bow as a quiver. Potions, herbs, scrolls,
+coins, jewels and the brass and iron keys are light pushables any runner
+pushes, and a pushable carrying an impulse crafts with what it meets:
+potions mix, treasure credits its guild, a key toggles its door's lock. A
+guild, `guild(Class, Credit)`, levels up a runner of its class that walks
+in with credit enough. Doors are copper, brass or iron, locked or
+unlocked; a runner walking through an unlocked one swaps with it and is
+pushed on, and the door swings back into its frame once that is free.
+Runners are pushed by an impulse held in their pose. Held rope (`held/3`:
+at an end or in the middle, loose or taut) lets a runner stand in a
+rope, slide along it and drop it by stepping away. Runners fight runners
+by the logistic of attack less defense, sums of one-field lookups on the
+kit and the level that the compiler keys on (derived keys), with the
+victim's facing, and rage, 0.8 from its own faction and 0.2 from the
+other; uncontrolled runners attack the other faction now and then, and
+anyone when berserk. As requested the runner had about 3.5 million
+states; four hit points, the impulse in the pose, one hand per object,
+every status in the off hand and fewer objects carried bring Pipeline to
+330,880 states in 22 bits, 3,375 cases and 3,758,344 table bytes; the
+native compiler builds it cold in 167 s (964 MB resident), the browser's
+compiler in about 177 s (1.74 GB resident under Node).
+
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On
 hex worlds the viewer draws hexagonal tiles, and sight and icon facing
