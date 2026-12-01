@@ -33,7 +33,7 @@ and a diagnostic naming the clause and the failed obligation.
 main(Argv) :-
     argv_options(Argv, Pos, Opts),
     ( Pos = [Model, Out] -> true
-    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--no-derived] [--profile] [--no-cache] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs] [--layout=packed|aligned|auto] [--wide] [--max-width=N] [--ir-check]~n", []),
+    ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--no-derived] [--profile] [--no-cache] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs] [--layout=packed|aligned|auto] [--wide] [--max-width=N] [--ir-check] [--dispatch=a]~n", []),
       halt(2) ),
     catch(compile(Model, Out, Opts), rd(Kind, Detail),
           ( format(user_error, "REJECTED: ~w~n  ~W~n", [Kind, Detail, [quoted(true), max_depth(12)]]), halt(1) )).
@@ -81,7 +81,8 @@ build_module(M, CT, Opts, b(IR, Log, Bytes, Meta0, Site, Async, Spike, KDeg, Liv
                ; memberchk(basis(B), Opts), O = basis(B)
                ; memberchk(exact_epochs(true), Opts), O = exact_epochs(true)
                ; memberchk(epoch_batch(EB), Opts), O = epoch_batch(EB)
-               ; memberchk(ir_check(true), Opts), O = ir_check(true) ), COpts0),
+               ; memberchk(ir_check(true), Opts), O = ir_check(true)
+               ; memberchk(dispatch(DM), Opts), O = dispatch(DM) ), COpts0),
     % Kernel (--kernel=auto|uniformized|clocked; --clocked = --kernel=clocked).
     % clock/2,3 always use the clocked kernel. time/1 alone keeps the
     % uniformized kernel (thinning at each attempt's time) unless clocked is

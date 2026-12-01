@@ -239,8 +239,8 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   console.log('a declared clock that reads a basis function is rejected (clock_depends_on_time_basis)');
 }
 
-// 11. per-direction bounds of merged units (models/test/dir_merged.pl): 17
-// kinds dispatch on A's tag alone, and the drain's orthogonal rules merge
+// 11. per-direction bounds of merged units (models/test/dir_merged.pl): with
+// dispatch on A's tag alone (--dispatch=a), the drain's orthogonal rules merge
 // into a unit keyed on the lowest direction bit only. The clocked kernel
 // must run them in all four orthogonal directions: each neighbor of a drain
 // is wet half of the time under every kernel (it was 0.13 when only
@@ -249,7 +249,7 @@ const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.par
   const { spawnSync } = await import('node:child_process'), os = await import('node:os'), path = await import('node:path');
   const { decode } = await import('../runtime/rd_runtime.mjs');
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-dirmerged-'));
-  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/dir_merged.pl', out], { encoding: 'utf8' });
+  const r = spawnSync('swipl', ['rdc.pl', '--', 'models/test/dir_merged.pl', out, '--dispatch=a'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   const meta = JSON.parse(fs.readFileSync(`${out}/model.json`)), bytes = fs.readFileSync(`${out}/model.wasm`);
   fs.rmSync(out, { recursive: true });

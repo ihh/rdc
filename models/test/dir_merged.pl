@@ -1,5 +1,6 @@
-% Per-direction bounds after merging (tests/test_clock.mjs): with 17
-% top-level kinds the dispatch is on A's tag alone, and the drain's two
+% Per-direction bounds after merging (tests/test_clock.mjs): with the
+% dispatch on A's tag alone (--dispatch=a; 17 top-level kinds chose it when
+% dispatch on both tags stopped at 4-bit tags), the drain's two
 % orthogonal rules merge into a unit keyed on only the lowest direction bit
 % (orthogonal or diagonal). The clocked kernel's bound for each direction
 % must read that bit as part of the direction, not as the whole direction:

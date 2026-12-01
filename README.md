@@ -1183,7 +1183,16 @@ an exact 1.45 (it counts identity outcomes).
 **Dispatch and merging** (`lib/rd_units.pl`). `attempt(a, b, u)` starts with
 one `br_table` on the top-level tags of A and B, selecting the group of cases
 compatible with that pair; tag tests the dispatch has established are dropped
-from the cases. Within a group, cases are then merged greedily into *units*,
+from the cases. Dispatch is on both tags while the table of labels has at
+most 4,096 entries (tags of up to 6 bits, 64 top-level alternatives), then on
+A's tag alone up to 1,024 alternatives (`--dispatch=a` forces A's tag alone,
+for tests). On A's tag alone a group holds every unit whose A matches, for
+every B, and merging and laying out such groups grows faster than their
+units: with the limit at 256 labels (4-bit tags), a 17th top-level
+alternative in Pipeline took the compile from 171 s and 964 MB to 317 s and
+1.43 GB and the worst case from 21,371 to 44,282 instructions an attempt,
+and a three-slot bag as the 17th ran the native compiler out of its 1 GB
+stack; with dispatch on both tags the bag compiles in 195 s and 966 MB. Within a group, cases are then merged greedily into *units*,
 the inverse of unfolding: a merged unit's key is the union of the bit ranges
 both cases read (their keys and remaining mask tests), so one lookup replaces
 two sets of tests, keys and row skips. Each stored outcome carries the index

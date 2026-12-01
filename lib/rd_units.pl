@@ -66,7 +66,8 @@ plan_units(ir(CT, _, Cases, IRBound, _), Opts, plan(Dispatch, Groups, Bound), St
     length(Alts, NA),
     opt(Opts, max_merge, 256, MaxMerge),
     opt(Opts, merge, true, DoMerge),
-    dispatch_mode(TagW, NA, Mode),
+    % (--dispatch=a forces dispatch on A's tag alone, for tests)
+    ( memberchk(dispatch(a), Opts), TagW > 0 -> Mode = a ; dispatch_mode(TagW, NA, Mode) ),
     group_keys(Mode, TagW, NA, Keys),            % [ta-tb] (any = -1)
     group_all(Mode, TagW, Units0, Keys, GroupUnits0),
     % identical groups share code
@@ -126,8 +127,15 @@ outs_gain_index([o(R,C,D,G)|Os], GLs, [o(R,C,D,I)|Os1]) :- index_of(GLs, G, 0, I
 % the index of the first element of a list equal to X
 index_of([Y|Ys], X, I0, I) :- ( Y == X -> I = I0 ; I1 is I0 + 1, index_of(Ys, X, I1, I) ).
 
+% Dispatch on both tags while the table of labels has at most 4,096 entries
+% (up to 64 top-level alternatives, 6-bit tags). On A's tag alone a group
+% holds every unit whose A matches, for every B, and merging and laying out
+% such groups grows faster than their units: with the limit at 256 entries
+% a trivial 17th alternative (a 5-bit tag) took Pipeline from 171 s and
+% 964 MB to 317 s and 1.43 GB, and a three-slot bag as the 17th ran the
+% native compiler out of its 1 GB stack.
 dispatch_mode(0, _, none) :- !.
-dispatch_mode(TagW, _, ab) :- 1 << (2*TagW) =< 256, !.
+dispatch_mode(TagW, _, ab) :- 1 << (2*TagW) =< 4096, !.
 dispatch_mode(TagW, _, a) :- 1 << TagW =< 1024, !.
 dispatch_mode(_, _, none).
 
