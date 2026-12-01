@@ -38,10 +38,11 @@ body.painting canvas#grid{cursor:crosshair}
 #hud-over p{margin:6px 0;font-weight:400} #hud-over p:first-child{font-size:24px;font-weight:600}
 #hud-msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;padding:14px 18px;background:#0b1520ee;border:1px solid #fff6;border-radius:6px;text-align:center;pointer-events:auto}
 #hud-msg[hidden]{display:none} #hud-msg p{margin:0 0 10px;font-size:15px;font-weight:600}
-.pad{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom));pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.pad{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom));pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
+.pad button{pointer-events:auto}
 .pad[hidden]{display:none}
 #pad-dir{left:12px}
-#pad-act{right:12px;display:flex;flex-wrap:wrap-reverse;justify-content:flex-end;align-items:flex-end;gap:8px;max-width:220px}
+#pad-act{right:12px;display:flex;flex-wrap:wrap-reverse;justify-content:flex-end;align-items:flex-end;gap:8px;max-width:min(220px,calc(100% - 158px))}
 .compass{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,48px);gap:2px}
 .pad button{background:var(--glass);border:1px solid #fff5;color:#fff;border-radius:8px;padding:0;font:700 16px/1 ui-monospace,Menlo,monospace;touch-action:none}
 .compass button{width:48px;height:48px}

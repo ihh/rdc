@@ -59,10 +59,11 @@ input[type=range]{accent-color:var(--accent);width:110px}
 .ed-errlink{color:#ff8a8a;text-decoration:underline;cursor:pointer;background:none;border:0;padding:0;font:inherit}
 #icon-credit a{color:var(--accent)}
 /* on-screen keys: a compass for the arrows (bottom left), the other keys (bottom right) */
-.pad{position:absolute;bottom:10px;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.pad{position:absolute;bottom:10px;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
+.pad button{pointer-events:auto}
 .pad[hidden]{display:none}
 #pad-dir{left:10px}
-#pad-act{right:10px;display:flex;flex-wrap:wrap-reverse;justify-content:flex-end;align-items:flex-end;gap:8px;max-width:220px}
+#pad-act{right:10px;display:flex;flex-wrap:wrap-reverse;justify-content:flex-end;align-items:flex-end;gap:8px;max-width:min(220px,calc(100% - 154px))}
 .compass{display:grid;grid-template-columns:repeat(3,40px);grid-template-rows:repeat(3,40px);gap:2px}
 .pad button{background:#0b1520aa;border:1px solid #fff5;color:#fff;border-radius:8px;padding:0;font:700 13px/1 ui-monospace,Menlo,monospace;text-shadow:none;touch-action:none}
 .compass button{width:40px;height:40px;font-size:16px}
