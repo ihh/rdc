@@ -412,3 +412,21 @@ around in the model:
   Reproduction: `make out/pipeline/model.json` and read
   `game.characters[0].keys`; rule ids there are clause numbers less one
   (`case_info[].clause`).
+- **A seventeenth top-level alternative.** The bag written as a kind of
+  its own, `cell(bag(S1, S2, S3, M))`, was Pipeline's 17th top-level
+  alternative, and the native compiler ran out of its 1 GB stack in
+  `rd_units:link_offsets/6` (a findall over the outputs a unit program
+  writes) after 427 s at 1.7 GB resident; with two slots (1,280 bag
+  states instead of 20,480) it failed the same way, at the same time and
+  memory, so the size of the bag was not the cause. Sixteen alternatives
+  fit a 4-bit tag, seventeen need 5. The bag is a fixture now,
+  `fixed(bag(S1, S2, M))` was tried next. Reproduction: add any 17th
+  `cell/1` alternative to Pipeline (commit 1a504e5) and compile natively.
+- **A nested product in a union gets sparse codes.** As a fixture,
+  `fixture(bag(S1, S2, M)) :- bag_slot(S1), bag_slot(S2), bag_imp(M)`
+  (16 x 16 x 5 = 1,280 values) took the fixture field's largest code from
+  4,053 to 81,856, and the impulse passing between fixtures (line 1078,
+  key `[K, J]`, radices 16 and 81,857) was 1,309,712 entries, over the
+  case budget of 2^20 (`case_table_over_budget`, 12 s into the compile).
+  The bag is not in the build. Reproduction: add that fixture clause to
+  Pipeline at commit 1a504e5.

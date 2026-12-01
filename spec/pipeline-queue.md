@@ -409,6 +409,37 @@ crafting (built, with deviations)" below.)
   browser's compiler ran out of its 1 GB stack at 155 s (1.77 GB
   resident). Making room would take about 2 bits out of the runner
   elsewhere (levels, factions, the shoved poses or hit points).
+- **A pushable bag** (requested after the build). "You can have a
+  backpack, you just have to push it around with you." A bag is a
+  pushable cell: it takes impulses as a crate does, carries its contents
+  with it and does not go through pipes. It holds up to 6 inventory
+  objects in slot fields, `bag(S1, ..., S6, Imp)`, each an object or
+  none. It is a queue: facing it, rotating an empty hand takes S1 and the
+  rest shift up (S6 := none); rotating a hand that holds an object puts
+  it in the first empty slot, so taking and putting back cycles through
+  the contents. Rotate-all treats the bag the same way. The take rule
+  keys on the hand and S1; the put rule keys on how full the bag is (an
+  empty-or-not test on each slot), and the filled slots are copies.
+  Debuffs and held rope do not go in. A bag in fire burns with its
+  contents; pushing works through the impulse rules (crafting onto other
+  pushables only if it falls out). A bag or two go in the level and in
+  the scripted test. States stay at 64 bits or under.
+  **Not built: it does not fit Pipeline under this compiler.** Six slots
+  of 16 values (15 objects a hand can hold, or none) with an impulse are
+  16^6 x 5, about 84 million states, where the compiler enumerates every
+  legal state and has run out of room at about 500,000. A bag of three
+  slots (20,480 states) or two (1,280) written as a kind of its own was a
+  17th top-level alternative and ran the native compiler out of its 1 GB
+  stack, in both cases at the same point (linking units, 427 s,
+  1.7 GB resident); as a fixture, `fixed(bag(S1, S2, M))`, its codes made
+  the fixture field's radix 81,857 (4,054 without it), and the rule that
+  passes an impulse between fixtures went over the case budget
+  (1,309,712 entries). Either attempt is a model of about 40 lines (take
+  from S1, put at the first empty slot per fill, push, impulse in and
+  out, wind, fire) kept out of the build; see spec/pipeline-next.md,
+  "Compiler notes". Making room would mean freeing a top-level
+  alternative (folding the lone head in a pipe, `ph`, into `pp`, say) or
+  a compiler that gives a nested product dense codes.
 
 ### Hands, classes, pushable crafting (built, with deviations)
 
