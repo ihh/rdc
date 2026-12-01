@@ -340,7 +340,7 @@ As soon as that cell is free the door snaps back into it. Snakes smash
 through unlocked doors (the door is destroyed) and bounce off locked
 ones. Nothing is pushed through a door.
 
-### Combat between characters (queued, not built)
+### Combat between characters (requested during step 5)
 
 Requested during step 5: a damaging attack on an unbuffed victim makes it
 berserk with chance 0.8 and, independently, turns it to face the attacker
@@ -353,7 +353,232 @@ facing in its key would have about 86,000 rows (a bite keyed on the
 runner's terrain, 98,784 rows, already ran the native compiler out of
 stack), and a runner attacking a runner keys on both runners' weapons,
 shield, hit points, buffs and facing (about half a million rows). Runners
-fight only snakes so far.
+fight only snakes so far. (Built since: see "Hands, classes, pushable
+crafting (built, with deviations)" below.)
+
+### Additions during the build (requested 2026-11-30)
+
+- **Factions.** Characters carry a faction bit (2 factions). Uncontrolled
+  characters attack, now and then, only characters of the other faction
+  they face; berserk uncontrolled characters attack either faction. The
+  player can attack anyone. Factions do not change the hit chance, guilds
+  or doors. The "different faction" test is written so that the derived
+  keys or a small raw key handle it.
+- **Rage by faction.** The chance that a damaging hit makes an unbuffed
+  victim berserk depends on factions: 0.8 from an attacker of the
+  victim's own faction, 0.2 (a named parameter) from the other faction.
+  The independent 0.8 chance of turning the victim to face the attacker
+  is the same for either.
+- **Doors push.** A runner passing through an unlocked door also gets an
+  impulse to keep going forward, as if the closing door pushed it on (it
+  swaps with the door and takes the impulse). If the way ahead is blocked
+  the impulse is spent, the runner stays in the doorway, and the door
+  waits to snap back.
+- **Rope, redesigned.** The held object is held rope,
+  `held_rope(Place, Tension)`, Place end or middle. Picking up rope always
+  moves the runner onto the rope's cell; dropping always means stepping
+  away. A runner may stand in the middle of a rope: both neighbors' ports
+  point at it. At an end, a step onto floor lays a unit as before.
+  Dropping (rotating the hand holding rope, or a step off the rope from
+  the middle) leaves a unit with both ports null in the runner's old cell,
+  which the neighbors pointing at it link to. Sliding: a step into a
+  partner unit's cell swaps the runner and the unit. This supersedes the
+  earlier rule that picking up a middle unit unties the runner.
+- **Buff and hands as three independent fields** (requested after the
+  build). The runner's buff, dominant hand and non-dominant hand are a
+  product in cell/1, not one joint field of legal triples. Each field's
+  value set keeps its own restrictions (dominant-only and
+  non-dominant-only objects; berserker and poisoned are values of the
+  non-dominant hand only, absent from the buff field). The reactions keep
+  the cross-field constraints: gaining a debuff clears the buff and
+  replaces the non-dominant object; nothing grants a buff while a debuff
+  is held; picking up rope requires no rope already held. Illegal
+  combinations become unreachable states. Attack and defense stay sums of
+  one-field lookups, now on three fields.
+  **Not built: it does not fit the browser's compiler.** The built kit is
+  already a product, `k(Class, Dominant, Off)`, with every status in the
+  off hand (16 values); the joint-field versions are gone (see the size
+  notes below). A separate buff field (none and 5 buffs) beside an off
+  hand of 11 values (none, 4 objects, 4 held-rope values, berserk,
+  poisoned) is 66 combinations where the built off hand has 16, so the
+  runner goes from 196,608 states to about 811,000. A probe that gave the
+  off hand 66 values (riders and boarding unchanged) measured 945,280
+  states in 25 bits, 3,456 cases and 9,363,576 table bytes; the native
+  compiler built it cold in 301 s (2.25 GB resident), against 330,880
+  states, 3,758,344 bytes and 167 s (964 MB) for the built model, and the
+  browser's compiler ran out of its 1 GB stack at 155 s (1.77 GB
+  resident). Making room would take about 2 bits out of the runner
+  elsewhere (levels, factions, the shoved poses or hit points).
+
+### Hands, classes, pushable crafting (built, with deviations)
+
+Built in one batch on 2026-11-30, with the additions above, after the
+compiler round that copies joint fields and keys key-driven pair rules by
+classes (main 505b5b8). What was chosen, and where it differs from the
+request:
+
+- **The budget.** As requested, a runner would be its class, buff and two
+  hands of about 18 objects each, times 8 hit points, 4 facings, 5
+  impulses, 4 levels and 2 factions: about 3.5 million states on foot,
+  where the browser's compiler builds a few hundred thousand. Five
+  reductions bring Pipeline to 330,880 states:
+  - **4 hit points**, not 8. Damage is halved to match: a flame costs 2
+    (fire resistance 1), plasma, a bite, an arrow and a blow 1; burning
+    and poison bleed at half the old chances, so they kill as often.
+  - **The impulse is in the pose.** The runner's pose is the direction it
+    faces, or D + 10 while it is shoved toward D; a shoved runner lands
+    facing D, so its old facing is lost (kit, hit points, level and
+    faction are untouched). A separate impulse field of 5 values beside
+    the facing made the runner two and a half times as large. The walking
+    rules do not test the pose (reading it made every walking table eight
+    times as large), so an arrow held during a shove steers the runner.
+  - **Each object goes in one hand** (`hand_of/2`): weapons, tools,
+    buckets and the coil in the dominant hand; the shield, the copper key,
+    food, the lock-pick set and held rope in the off hand. g puts an
+    object in front into the hand it belongs in (putting that hand's
+    object down); with bare floor in front it puts down the dominant
+    hand's object, or, with that hand empty, the off hand's. d and o swap
+    one hand with the cell in front.
+  - **Every status lives in the off hand**, not only berserker rage and
+    poison: strength, fire resistance, invisibility, speed and burning
+    too, so a runner holds a shield or a buff, not both. A status that
+    arrives with something used up (a potion drunk from the floor, a
+    particle of poison gas) puts the off hand's object down where that
+    thing was; one that does not (a flame's burning, a blow's rage)
+    destroys it. Held rope is let go.
+  - **Fewer things carried.** Potions are not carried (q drinks the one
+    in front; the request's carried healing and unidentified potions are
+    left out), nor bombs, nor the ranger's poisoned quiver (so there are
+    no darts); only the copper key is carried, the brass and iron keys
+    being pushables (`brass_key`, `iron_key`), as the request allows
+    where no puzzle needs a key in a pipe.
+- **The kit.** A runner is `me(k(Class, Dominant, Off), HP, Pose, Level,
+  Faction)`. `k/3` is a product of three fields, so a rule that reads the
+  off hand alone (the status) keys on its 16 values: one field of legal
+  (class, dominant, off) tuples was keyed whole (672 values) by every rule
+  that read the status, and the tables were 7 MB. Class objects are
+  therefore not tied to their class in the states (a thief could hold a
+  sword); the rules that pick objects up keep them to their class
+  (`usable_as/3`). Rules name the kit's parts in their patterns and test
+  constants in their bodies (`Kc1 == pickaxe`): a constant in a runner's
+  pattern made the game layer's key analysis enumerate a state per
+  combination of them (196,608 states, minutes).
+- **Snakes have no faction**; they bite any runner, as before.
+- **Objects.** Dominant hand: pick-axe, stick, torch, full and empty
+  bucket, coil, sword (fighter), bow (fighter), quiver (ranger), dagger
+  (thief, magic user), wand (magic user). Off hand: shield, copper key,
+  food, lock-pick set (thief), held rope (`held_end_loose`,
+  `held_end_taut`, `held_middle_loose`, `held_middle_taut`: atoms, `held/3`;
+  a term `held_rope(P, T)` made the field's codes sparse). A ranger
+  picking up a bow holds a quiver. An object of another class is an
+  obstacle to the runner, not a pushable (a pushable `obj(O)` inside
+  `imp(K, D)` made the fixture field's codes run to 31,188). Removed: the
+  match, the flask of oil, the fire quiver and fire arrows, scrolls as
+  objects, the keys of four colors, potions as carried objects, the bomb,
+  the `full_objects/0` switch.
+- **Food** lies as `fixed(food(K))`, K apple, bread or feast, and is the
+  one object `food` once picked up (+1 half the time, +2 a quarter,
+  nothing a quarter, eaten with u when the dominant hand is empty); food
+  put down lies as bread. Snakes swallow it.
+- **Potions** lie as light pushables (`strength_potion` and the like:
+  atoms, for the same reason as the held rope). q drinks the potion in
+  front with its own effect: strength (rage half the time), fire
+  resistance (rage a third of the time), invisibility, speed, healing
+  (every hit point, poison cured two times in three), an unidentified
+  potion (strength, fire resistance, invisibility, speed or poison, a
+  fifth each).
+- **Pushables and crafting.** Light pushables (potions, herbs, scrolls,
+  coins, jewels, the brass and iron keys) are pushed by any runner;
+  barrels, crates, blocks and pulleys only by a strong one. A crafting
+  reaction is a pair reaction of a pushable carrying an impulse and what
+  it meets (`crafts/2`, which keeps it out of the passing rules): a potion
+  onto a potion mixes (healing and strength make speed, strength and fire
+  resistance invisibility, anything else an unidentified potion);
+  treasure into a guild adds credit; a pushed key into its door toggles
+  the lock. A magic user's full bucket on a herb brews healing (half the
+  time), strength or fire resistance. A magic user reads a scroll in front
+  with q: it becomes a flame heading the way the runner faces (the
+  request gave scrolls no effect). Treasure gemstones are `jewel` (`gem`
+  is the level's scoring gem).
+- **Classes and levels.** Class bonuses +2 fighter, +1 ranger, 0 thief, -1
+  magic user; level +1 a level above 1. The thief's lock-pick set opens
+  any locked door 7 times in 10; the wand fires a ray (used up one shot in
+  twenty); the dagger is a blade (+1). Four characters join: runner (a
+  thief), fighter, ranger, magic_user.
+- **Treasure and guilds** as proposed: `guild(Class, Credit)`, credit up
+  to 8; coins add 1, jewels 4; level 2 costs 2, level 3 costs 4, level 4
+  costs 6. A runner of the guild's class walking into it with credit
+  enough goes up a level and stays put; the credit waits in the guild.
+- **Doors** as requested: `door(Kind, State)`, State locked, unlocked or
+  `back(D)` (swung aside; its frame lies toward D). Walking into a locked
+  door with the copper key unlocks it and keeps the key; u with the
+  dominant hand empty locks or unlocks the copper door in front. A runner
+  walking into an unlocked door swaps with it and takes an impulse onward;
+  the door swings back once its frame is bare floor; blocked, the runner
+  stands in the doorway and the door waits. A runner holding rope does not
+  pass doors. Snakes smash unlocked and swung doors and stall at locked
+  ones.
+- **Rope** as redesigned, with these choices. The coil goes in the
+  dominant hand, held rope in the off hand, so a coil pays out while rope
+  is held. Picking up takes o or g; whatever the off hand held is put
+  down in the cell the runner leaves. Ports keep their meaning (in toward
+  the tied end, out toward the runner). A dropped unit's null ports are
+  linked by the neighbors that point at it; a unit laid at an end has its
+  out port toward the runner, and turns itself around when the neighbor
+  behind points at it with an in port (four link rules). Sliding keeps
+  the slot of the unit's port that pointed at the runner. A runner
+  holding rope is not shoved and lets go entering a pipe; tension swaps
+  with every unit that points at it; hauling acts on a runner holding an
+  end.
+- **Combat.** P(hit) = 1 / (1 + exp(-(A - D))): A = class + level +
+  weapon (dominant hand) + status, D = class + level + shield or status
+  (off hand), less the victim's facing penalty (1 a quarter turn off, 2
+  with its back turned, 0 while shoved); each is a sum of one-field
+  lookups (`attack/5`, `defense/4`) and the derived keys key the fights on
+  the sums. Terrain counts earth (the runner does not know its ground). A
+  blow costs a hit point (or kills at one) and rages a victim with no
+  status, 0.8 from its own faction and 0.2 from the other
+  (`berserk_chance/2`). **The victim does not turn to face its attacker:**
+  with its pose in the fight's key beside its off hand and hit points the
+  tabulation went past the compiler's budget for one clause. Uncontrolled
+  runners attack the runner they face at 0.3 a second when it is of the
+  other faction and at 1 a second when berserk (either faction); the
+  attacker's rage and the factions' difference enter as arithmetic on
+  lookups (`struck_rates/7`), so the fight keys on them. The fight is
+  written once for each of the victim's hit points (one clause for all
+  of them went past the compile budget). Snakes bite with the defense
+  sum, without the facing penalty or rage. Arrows now hit runners (a hit
+  point, half the time).
+- **The player's blow** with u against a runner is key-driven
+  (`pressed(use, P * Q, R)`, one clause per victim's hit points, as the
+  uncontrolled attacks), switched on (`keyed_fight/0`) once main's game
+  layer copied joint fields through; it added 16 cases and about 0.5 MB
+  of tables. The game layer does not list every runner key (o is
+  missing, and u lists only the blows); see spec/pipeline-next.md,
+  "Compiler notes".
+- **Drawing.** The runner's icons read hit points, pose, level and faction
+  only: the body is colored by level, a pointer shows the facing (a
+  doubled one while shoved), a red dot marks faction 1, and pips the hit
+  points. The class tints the runner's cell (`color/2`) and the status is
+  a glow (`light/4`); a held torch glows. Guilds show their credit as pips.
+- **The level** keeps its route. The strength potions lie by the crate and
+  are drunk in place; the key is the copper key and the door a copper
+  door; the match is a torch; the bow and quiver stay. A straight
+  segment across a rider's way now bounces it (its heading stays along
+  its segment's axis, which keeps the riders' states to 16 per kit), so
+  the pipe from the chamber no longer carries the runner into the start
+  room: it climbs to the segment laid across under the room and comes
+  back. New: a fighter of the other faction in the start room's
+  south-west corner (facing the wall), the thieves' guild with coins and
+  a jewel in the vault, an apple and a feast, and a scroll in the
+  chamber.
+- **Size.** 330,880 states in 22 bits, 3,375 cases (1,933 units), 3,758,344
+  table bytes, worst case 21,329 instructions an attempt. The native
+  compiler builds it cold in 167 s (964 MB resident); the browser's
+  compiler under Node in about 177 s (1.74 GB resident), and
+  `node tests/test_web_compiler.mjs --all` passes. Earlier versions: the
+  kit as one joint field, 309,104 states and 7,279,672 table bytes, took
+  755 s and 7 GB natively and did not fit the browser.
 
 ## Objects, revised
 
