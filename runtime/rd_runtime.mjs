@@ -12,6 +12,7 @@ export class Simulation {
   // the tree kernels) relative to a uniformized attempt
   static KERNELS = ['uniformized', 'clocked', 'sum', 'direct'];
   static HYSTERESIS = 1.5;
+  static TIGHT_DIRECTIONS = false;   // (spec/rate-budget.md; see configure)
   constructor(x, meta) {
     this.x = x; this.meta = meta; this.M = x.bound();
     this.attempts = 0; this.events = 0;
@@ -94,10 +95,15 @@ export class Simulation {
       const SM = this.meta.clocks.site_bound || 0, spp = this.meta.clocks.site_prob_ptr;
       this.meta.clocks.classes.forEach((c, k) => {
         // a class with no outgoing hazard (bound 0) never acts: infinite gaps
-        const pairRate = this.deg * c.alt_bound, rate = pairRate + SM;
-        const gapPair = c.alt_bound > 0 ? 1 / pairRate : Infinity;
+        // (TIGHT_DIRECTIONS, off by default: with r/6 a cell attempts at the
+        // sum of its direction bounds instead of deg times its alternative's
+        // bond bound; the same law, fewer null attempts, another trajectory.
+        // An auto clock mean keeps the default gap.)
+        const loose = this.deg * c.alt_bound, gap0 = loose + SM > 0 ? 1 / (loose + SM) : Infinity;
+        const pairRate = Simulation.TIGHT_DIRECTIONS && c.dir_bounds ? c.dir_bounds.reduce((x, y) => x + y, 0) : loose, rate = pairRate + SM;
+        const gapPair = c.alt_bound > 0 && pairRate > 0 ? 1 / pairRate : Infinity;
         const gap = rate > 0 ? 1 / rate : Infinity;
-        const mean = c.delay ? (c.mean ?? gap) : gap;
+        const mean = c.delay ? (c.mean ?? gap0) : gap;
         if (spp) { f[spp / 8 + 2 * k] = rate > 0 ? SM / rate : 0; f[spp / 8 + 2 * k + 1] = gapPair === Infinity ? 0 : c.alt_bound; }
         // r/6: each direction's bound; the sum over the cell's bonds is its
         // total bound (else deg times the alternative's bond bound)
