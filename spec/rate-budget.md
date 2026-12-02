@@ -1,0 +1,352 @@
+# Rate budget: what a particle costs, and how to bound it
+
+Spraying runners onto Pipeline (`models/games/pipeline.pl`) slows the game
+a lot. This note measures where the time goes, says what each kernel can
+certify about the rate of simulation, estimates how abundant and how
+long-lived the fast particles are, and ranks what to do about it.
+
+Tools written for it (no model or compiler changes):
+
+* `tools/rate_budget.mjs`: real time, attempts, events and (with a
+  `--profile` build) instructions per attempt, by board composition.
+* `tools/fast_census.mjs`: per kind on a board, the clocked kernel's
+  attempt rate, the rate the module's tables actually give, the rate the
+  board's rules make the kind, its mean-field lifetime, and (`--worst`,
+  `--corner`) the least exit hazard over all neighborhoods and the bound
+  with no cursor.
+* `Simulation.TIGHT_DIRECTIONS` in `runtime/rd_runtime.mjs`, off by
+  default: with r/6, a cell attempts at the sum of its direction bounds
+  instead of deg times its alternative's bond bound. The law is the same;
+  `model.wasm`, `model.json` and default trajectories are unchanged.
+
+All numbers are from one machine (Apple silicon laptop, Node 24) on the
+level as `begin/0` draws it (24 x 24 cells, 576 sites), with a runner
+joined as the player and no key held, measured over 2 s of physical time
+after 0.5 s. Timings below about 0.06 real seconds per physical second
+carry noise of about 0.03.
+
+## 1. Where the cost goes
+
+Pipeline declares `clock/3`, so it runs only on the clocked kernel:
+`--kernel=uniformized` builds a byte-identical clocked module, and there
+is no sum or direct kernel in it. The kernel gives each cell an
+exponential attempt clock at its class's rate once its delay is over, and
+thins each attempt against the class's bound. Two runners (the player and
+the level's fighter) are on the board from the start.
+
+Real seconds per physical second, by what was added to the level
+(`node tools/rate_budget.mjs viewer/models/pipeline out/pipeline-prof`):
+
+| added | N = 0 | 1 | 4 | 16 | 64 | attempts/s at 64 | mean instr/attempt |
+|---|---|---|---|---|---|---|---|
+| idle runners | 0.207 | 0.284 | 0.496 | 1.30 | 5.83 | 3.68e7 | 2,300 |
+| fighters of the other faction | | 0.284 | 0.496 | 1.46 | 5.46 | 3.67e7 | 2,280 |
+| lone snake heads | | 0.238 | 0.321 | 0.613 | 1.94 | 1.66e7 | 1,700 |
+| flames | | 0.212 | 0.206 | 0.204 | 0.204 | 1.15e6 | 3,140 |
+| fires (wood) | | 0.204 | 0.207 | 0.204 | 0.207 | 1.15e6 | 3,200 |
+| rope units, no partners | | 0.204 | 0.205 | 0.204 | 0.214 | 1.18e6 | 3,130 |
+| rope units, ports at floor | | 0.206 | 0.205 | 0.213 | 0.240 | 1.36e6 | 2,930 |
+| impulses, thrown objects, steam, plasma, projectiles | | 0.203 to 0.217 at every N | | | | 1.15e6 | 3,150 |
+
+![Real seconds per physical second against particles added](rate-budget-cost.svg)
+
+The attempt rate grows with runners and the cost per attempt does not:
+
+* Each idle runner adds 5.57e5 attempts per physical second and 0.088
+  real seconds. The baseline's 1.15e6 attempts/s are almost all the two
+  runners already there (2 x 5.66e5, plus 576 x 20 site attempts).
+* Instructions per attempt stay at 1,700 to 3,200 on average (p99 3,900,
+  maximum seen 4,019) against a certificate of 21,329: 11 to 15% of the
+  worst case. The time per attempt stays at 120 to 180 ns, about 0.056 ns
+  per counted instruction.
+* Everything but characters is free at these counts. 64 flames add 0.0
+  real seconds; they spend most of their life in their clock's delay.
+
+The runner's attempt rate is its class rate deg x M_alt = 8 x 70,800 =
+5.66e5 a second. Three things inflate it, each by a large factor:
+
+1. **Directions.** M_alt bounds one bond without knowing its direction,
+   so it adds up the clauses of every direction (70,800). The class's
+   direction bounds are 27,000 (facing) and 15,000 for each other
+   orthogonal direction and 0 on the diagonals, 72,000 in all, and the
+   kernel already picks the bond in proportion to them. Attempting at
+   their sum instead of deg x M_alt is exact (the codegen's own comment:
+   "each outcome still fires with probability mean * rate, exactly while
+   mean * sum B <= 1"); it is 7.9 times fewer attempts for a runner, 8 for a
+   flame, 6.8 for a rope unit. With `TIGHT_DIRECTIONS` on, impulses left at
+   t = 0.02 and 0.05 match exp(-30 t) as before (0.551 and 0.225 against
+   0.549 and 0.223, n = 6,144, sd 0.006).
+2. **Keys.** A bound holds every key indicator in [0, 1] at once: every
+   arrow, d, o, g, t, u, q, f and chord, each at the beat rate of 600 (100
+   x pace). A runner with no cursor on it has every key at 0. Its bound
+   with every key off, the largest total over all neighbors in each
+   direction (`--corner`), is 0.30 a second for an idle thief (an
+   uncontrolled attack on its facing bond), 1.05 for a berserk fighter,
+   0.68 for a poisoned thief; against 70,800. A lone snake head: 24
+   against 32,400.
+3. **Idleness.** A clocked cell attempts at its bound from the end of its
+   delay until its state changes. The 100 x pace convention ("once a
+   beat's delay is over, a clocked cell acts at a hundred times its pace")
+   makes a cell that has something to do act about 1/100 of a beat after
+   arming, so a walking runner or a flame is armed about 1% of the time. A
+   cell with nothing it can do (an idle runner, a stalled head) never
+   changes and stays armed for good, burning its full bound.
+
+With directions tightened the level's baseline drops from 0.207 to 0.059
+real seconds per physical second, and 64 added runners from 5.83 to 0.68;
+each idle runner then costs 0.0096 real seconds (7.08e4 attempts). The
+census of the level (`node tools/fast_census.mjs viewer/models/pipeline`)
+puts the kernel at 1.13e6 attempts/s (1.55e5 tight) against 200 a second
+the tables actually fire (the flame stepping): 0.018% of attempts do
+anything.
+
+## 2. What each kernel can certify
+
+The certificate bounds instructions per attempt (tau_max = 21,329 here,
+6,354 of it per-attempt overhead: the clock tree and sampling). Real time per physical second is
+attempts per physical second times cost per attempt, so a rate bound needs
+an attempt-rate bound.
+
+* **Uniformized.** Attempts per physical second are |Lambda| deg M,
+  independent of the board, so real time per physical second is at most
+  |Lambda| deg M tau_max x (time per instruction): certified and
+  composition-free. For Pipeline's level M = 53,772 per bond (set by the
+  runner's and the tied snake head's key-gated outcomes, summed), so
+  |Lambda| deg M = 576 x 8 x 53,772 = 2.5e8 attempts a second: about 40
+  real seconds per physical second at the mean cost, 200 certified. Without
+  characters the per-bond class maxima are doom 2,500 (100 / 0.04 s per
+  phase), rope 1,404 (link_rate 300 and let_go 60 summed over clauses),
+  fire 600, impulses 256, thrown objects 210, flames 200; with M = 2,500
+  the level would still need about 2 real seconds per physical second at
+  the mean cost, 10 certified.
+* **Clocked.** Attempts per physical second are the sum over armed cells
+  of their class rates. The certified bound is sum_i B(x_i) tau_max,
+  which depends on composition: 1.35 real seconds per physical second for
+  the level as drawn (1.13e6 x 21,329 x 0.056 ns), 0.19 with directions
+  tightened; for a board of runners, |Lambda| x 5.66e5 attempts. A
+  composition-free bound is the uniformized one with M = the largest
+  class rate, no better.
+* **Sum, direct.** The sum tree makes the clocked kernel's attempts at
+  1.4 to 1.6 times the cost; the direct kernel makes one attempt per event
+  (every draw fires) at 13 to 40 times a uniformized attempt. The direct
+  kernel's attempt rate is the board's true event rate, which no static
+  bound controls but which is what a game wants to pay for.
+
+**"Clock everything at the slowest particle's pace."** In the uniformized
+form this means choosing M so that the certified cost fits a real-time
+budget: at 0.5 real seconds per physical second on this machine, 576 x 8 x
+M x 14,975 (the attempt's worst case without the clock tree) x 0.056 ns
+<= 0.5 gives M <= 130 per bond (775 at the measured mean cost). The paces
+the game intends are within that: a runner steps 6 times a second, a pipe
+rider 10, a flame 2, a pulse 60. What breaks it are the conventions that
+stand in for "at once": the 100 x beat after every clock delay, link_rate
+300, splice_link 3,000, gas_ignite 40, burst_end 40, fast 30 for
+impulses and flights. A certified uniformized Pipeline needs those
+expressed some other way (section 5). For the clocked kernel the same
+policy is a cap on each class's rate, which would slow exactly the
+particles the conventions are meant to make immediate.
+
+## 3. Fast particles: abundance and lifetime
+
+What a particle costs the clocked kernel is its class rate while armed,
+not its actual rate. So the useful split is by how long a high bound lasts:
+
+* the bound of each kind (sum of direction bounds; deg x M_alt in
+  parentheses, what the kernel uses today),
+* its least exit hazard over every neighborhood, h_min (`--worst`): for
+  each direction, the neighbor among all 330,880 states that puts the
+  least hazard on it, summed; pair rules only, so a site reaction
+  (projectiles' 0.5 a second decay) adds to it,
+* the attempts one creation costs at most, A = B / h_min (a clocked state
+  attempts only after its delay),
+* who can make it.
+
+| kind | bound/s | clock | h_min/s | A per creation | made by |
+|---|---|---|---|---|---|
+| runner, idle `me` | 65,000 (514,000) | 1/6 s, shape 1000 | 0 | unbounded | spawn, tools |
+| runner, shoved | about 65,000 | 1/10 s | 1,000 | 65 | wind, strong pushes |
+| tied snake head `hd` | 13,800 median (106,000) | 1/6 s | 0 | unbounded | joining as the snake |
+| lone head `lh` | 6,620 median, 32,400 max (38,400) | 1/6 s | 0 | unbounded | spawn, tools |
+| pipe rider `pp`, `ph` | 1,000 (8,000) | 1/10 s | 0 (trapped) | 1 per cell ridden | walking into a pipe |
+| doom phase | 2,500 (20,000) | 0.04 s, shape 10 | 2,500 | 1 per phase | death |
+| rope unit with partners | 1,590 (10,800) | none | 0 | unbounded | coils, dropping, laying |
+| fire | 600 (4,800) | 2 s, shape 10 | 600 | 1 | ignition |
+| snake segment `sn` | 600 median (4,800) | tail only | 0 | unbounded | the snake growing |
+| impulse `imp` | 106 to 256 (850 to 2,050) | none | 30 | 3.5 to 8.5 | pushes, wind, shoves |
+| thrown object `fly` | 60 to 210 (720 to 1,680) | none | 30 a step | 7 a step, 3 steps | t |
+| flame `m` | 200 (1,600) | 1/2 s | 0 | unbounded | scrolls, the level |
+| flammable fixtures | 184 (368) | none | 0 | unbounded | the level |
+| burst | 160 (560) | none | 40 | 4 | death throes |
+| gas | 17 to 172 (192 to 416) | none | 13 (steam), 20 (plasma) | 4 to 9 | vents, boiling, breath |
+| projectile `pj` | 24 to 60 (192 to 480) | none | 0.5 (site decay) | 120 | f |
+
+The particles the user had in mind as engine hacks are transient-fast:
+h_min > 0 and acting turns them into slow states, so each creation costs
+a bounded number of attempts (1 to 120, eight times that with today's
+direction factor), wherever it happens. They are made only by other
+particles' outcomes (a push, a throw, an ignition, a death), so their
+production rate is bounded by their producers' rates: impulses by pushes
+and gusts, at most a beat's rate per pushing runner. A runner pushing a
+crate every beat for a second makes 6 impulses, about 50 attempts; the
+same runner standing idle makes 5.66e5.
+
+The mean-field census follows production on a board as it stands. On a
+32 x 32 arena with 20 flames among 60 crates and 60 wooden walls, 6 fume
+vents, puddles, 20 dangling rope units, 4 runners and 2 lone heads, after
+3 s (`--arena=32 --warm=3 --add=...`): fumes are made at 232 a second and
+last 12 ms where they are made (the death clause at 9 a second, ignition
+at 40 per burning neighbor), so the rules keep 2.7 cells of fumes in being,
+about 500 attempts a second; fires are made at 6 a second and last 2 s, 12
+cells, nearly all in their delay. The 3 runners still alive and the head in the same
+arena make 1.9e6 of the board's 2.0e6 attempts a second while the tables
+fire 115 times a second.
+
+Classes, with what decides them:
+
+* **Transient-fast** (h_min > 0, made only by rules): impulses, thrown
+  objects, gas, bursts, fire and doom after their delays, shoved runners,
+  projectiles. Their contribution is the production rate times A, bounded
+  wherever they appear. A does not rest on the mean field: it uses h_min, a
+  worst case over all neighborhoods; only the production rate is
+  board-dependent, and it is bounded by the producers' own bounds.
+* **Steady-fast** (h_min = 0): characters, linked rope, snake segments,
+  flames, flammable fixtures. They cost their bound for as long as they
+  stay put, and their counts are set by the level, by spawns and by the
+  rules' conservation laws (rope units are conserved, a snake's segments
+  are its length), not by a rate. Characters dominate: 65,000 to 70,800
+  each (5.66e5 today) against 1,590 for a rope unit and 200 for a flame.
+* **Placeable-fast**: whatever the tools can place. Pipeline declares no
+  `palette/1` and has no `init/2`, and with more than 24 states the viewer
+  then offers 6 random legal states and lets shift-click pick any state on
+  the board (`runtime/rd_tools.mjs`). 196,608 of the 330,880 states are
+  runners on foot, so most of the default palette is runners, and every
+  steady-fast kind is placeable. At the default spray rate of 100 cells a
+  wall-clock second, one second of spraying runners puts about 100 on the
+  level: 9 real seconds per physical second today, 1 with directions
+  tightened.
+
+The existing mean-field closures (`rdmf.pl`, `tools/meanfield.py`) do not
+reach Pipeline: its rates depend on time (day and night), it has site
+reactions, which the pair approximation does not take, and it has
+330,880 states. The census therefore works from the board as it is: the
+pairs on it for production, and each new particle's actual neighbors for
+its lifetime, with moves (the kind going to the partner's cell) not
+counted as exits and chains through other fast states followed to depth 4.
+
+## 4. Tool and viewer policies that keep the law local
+
+Whatever a tool does, it acts between slices and leaves the reactions
+alone, so none of these touch locality of the law (spec section G):
+
+* **A palette for Pipeline.** `palette/1` limited to fixtures, floor,
+  objects, liquids and gases (no `me`, `hd`, `lh`, `sn`, `pp`, `ph`)
+  removes the user's case outright; characters come from `spawn/3`. The
+  viewer's fallback for large Sigma (6 random states, mostly runners in
+  Pipeline) could also leave out states whose class bound is above a
+  threshold.
+* **Cost-aware tools.** `model.json` already carries every class's bound,
+  so the viewer knows what a placement adds to the attempt rate (B for a
+  steady state; B / h_min per placement for a transient one). It can refuse
+  a particle whose bound exceeds a per-placement limit, or charge a shared
+  budget in attempts per second instead of cells, refunded when the board's
+  measured rate falls. `supply/3` is the existing per-particle version of
+  this, in cells.
+* **A real-time budget in the viewer.** In game mode the viewer runs up to
+  8 ticks a frame and drops the backlog when it falls behind
+  (`viewer/viewer.mjs`, `frame`), so the game slows down and a frame can
+  take 8 ticks: at 5.8 real seconds per physical second, 0.78 s a frame.
+  Time-boxing the ticks (stop after about 12 ms, and split a tick into
+  several `runUntil` slices so that one frame never runs long) keeps the
+  page responsive at any load; trajectories do not depend on slicing. The
+  HUD can show the slowdown factor (physical over wall time) so a player
+  sees why.
+* **Joining disables painting.** `tool_for/2` already names the tools a
+  terminal may use by the state under its cursor; a game with no
+  `tool_for/2` gets every tool, which is why spraying stays live while
+  playing. A UI agent is handling the viewer side.
+
+## 5. Engine options
+
+Estimates are for the level with the player and one fighter, today 0.207
+real seconds per physical second and 1.15e6 attempts.
+
+* **Tight direction rates** (prototyped). Attempts 1.15e6 to 1.83e5,
+  measured 0.207 to 0.059; each idle runner 0.088 to 0.0096. A runtime
+  change of a few lines, law-preserving; it changes trajectories under a
+  given seed for every r/6 model with clocks or event kernels, so pinned
+  tests may need new expectations. The compiler could instead store the
+  rate in `model.json`.
+* **Bounds at the no-cursor corner.** Tabulate each class's rate twice:
+  with every indicator free (a cursor stands there) and with every key
+  indicator 0 and idle 1 (no cursor). The kernel reads the cursor bit of
+  the site's mask, which it already keeps for site corners. Idle
+  characters drop to their idle bound (0.3 to 24 a second), the player
+  keeps its full bound. On the level: 1.15e6 to about 6e5 attempts
+  (8.4e4 with tight directions), and sprayed runners cost nothing until
+  someone plays them. Indicators change only at tick boundaries, so the
+  game layer must reschedule a cell's attempt clock when its mask changes,
+  without restarting its delay (`touch` restarts it). A per-key split
+  (bound = idle part + the sum over active keys of each key's part, the
+  rate being linear in the indicators) would cut the player's bound from
+  70,800 to roughly one key's outcomes.
+* **Exact rates for armed cells** (the direct kernel's idea with delays).
+  Schedule an armed clocked cell at its exact total rate, the sum of its
+  pair totals, recomputed when a neighbor changes; a cell with total 0
+  sleeps until a neighbor or its mask changes. Attempts become events:
+  200 to a few thousand a second on the level instead of 1.15e6, at 13 to
+  40 times a uniformized attempt each, well under a millisecond per
+  physical second. It removes every kind of slack at once (keys,
+  direction, neighbor-conditional rules such as rope linking, flammables'
+  184 a second). It needs `pair_total` in clocked modules, neighbor
+  wake-ups on every event (2 deg pair totals), and a new certificate per
+  event.
+* **Clocks that act at the end of the delay.** Let a delay end in one
+  attempt that chooses among the enabled outcomes in proportion to their
+  rates (the limit of the 100 x beat), falling back to the rates as written
+  if none is enabled. Clocked kinds' bounds drop by 100 (runner beat 600 to
+  6, doom 2,500 to 25, fire 600 to 6), and the uniformized M without
+  characters would be set by rope linking (1,404) and impulses (256). A
+  change to the law (spec section 3) and to every clocked model.
+* **Immediate follow-ups for transient-fast particles** (the user's
+  proposal: resolve an impulse, a link or a let-go as a second event right
+  after the one that made it). On the clocked kernel it buys little:
+  transient-fast kinds cost 1 to 120 attempts per creation and well under
+  1% of today's attempts. It matters for a uniformized kernel, where they
+  set M; there, giving them their own event channel is what the clocked
+  kernel's per-class rates already do.
+* **Per-class site bound.** Every cell attempts site reactions at the
+  global site bound of 20 a second, rock and floor included: 11,520 of the
+  level's attempts a second, about 2 ms per physical second. A bound per
+  class (0 for classes with no site clause) removes it.
+
+## 6. Recommendations, ranked
+
+| rank | what | effort | payoff on Pipeline |
+|---|---|---|---|
+| 1 | Turn on tight direction rates in the clocked kernel (prototype in `rd_runtime.mjs`; then make it the default and update seed-pinned tests) | small: a few lines and test expectations | 3.5x on the bare level, 7.6x per idle runner, 8x per flame |
+| 2 | Give Pipeline a `palette/1` without characters, heads, segments or riders, and a `tool_for/2` that gives a playing terminal no tools; keep high-bound states out of the viewer's fallback palette | trivial (model metadata; `model.wasm` unchanged) | removes the reported case |
+| 3 | Time-box game ticks in the viewer and show the slowdown factor | small | the page stays responsive at any load; no change to the law |
+| 4 | Class rates at the no-cursor corner, rescheduled at tick boundaries | medium: bound evaluation at a corner in the IR, a mask bit in the kernel's rate lookup, a reschedule entry point | idle characters from 70,800 (5.66e5 today) to at most 24 attempts a second; the level costs about what the player costs |
+| 5 | Cost-aware tools: refuse or budget placements by class bound, from `model.json` | small to medium | bounds what any palette can add, for every model |
+| 6 | Exact rates for armed clocked cells, with sleeping cells | large | attempts fall to events, about 1,000 times fewer on the level; ends the dependence on bound tightness |
+| 7 | Clocks that act at the end of their delay | large, changes the law | bounds of clocked kinds / 100; the precondition for any certified uniformized clock |
+| 8 | Per-class site bound | small | about 1% of the bare level's cost once 1 and 4 are in |
+| 9 | Fast-particle census as a compile-time report (`tools/fast_census.mjs` grown into `rdc --rates`): list steady-fast and placeable-fast kinds with their bounds and A for transient kinds | small to medium | tells a model author which states need a palette entry or a different rule; no runtime effect |
+
+With 1 and 4 the reported scenario costs nothing until the sprayed runners
+are played, and the certified bound sum_i B(x_i) tau_max becomes useful as
+a tool budget: a viewer can refuse a placement that would push it past
+real time. A composition-free certificate (the uniformized one) stays out
+of reach for Pipeline until the "at once" conventions go (7), and even
+then it bounds the level at M of a few hundred per bond.
+
+## Reproducing
+
+```sh
+swipl rdc.pl -- models/games/pipeline.pl out/pipeline-prof --profile   # 3 min
+node tools/rate_budget.mjs viewer/models/pipeline out/pipeline-prof --secs=2 [--tight] [--json=F]
+node tools/rate_budget.mjs viewer/models/pipeline --arena=48 --kinds=runner --counts=0,16,64
+node tools/fast_census.mjs viewer/models/pipeline [--add=runner:16]
+node tools/fast_census.mjs viewer/models/pipeline --arena=12 --warm=0 '--worst=fixed(imp(crate,0));m(0)'
+node tools/fast_census.mjs viewer/models/pipeline --arena=12 --warm=0 '--corner=me(k(thief,none,none),4,6,1,0)'
+```
