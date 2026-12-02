@@ -17,6 +17,8 @@ header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-be
 h1{font-size:22px;margin:0;letter-spacing:-.03em}
 header p{margin:0;color:var(--dim);font-size:12px}
 header a{color:var(--accent)}
+/* the model titles are long: the picker shrinks to the screen rather than widening the page */
+header label.ctl{min-width:0;max-width:100%} #model{min-width:0;max-width:100%;text-overflow:ellipsis}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);gap:14px;align-items:start}
 @media (max-width:900px){.layout{grid-template-columns:1fr}}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
@@ -60,7 +62,11 @@ input[type=range]{accent-color:var(--accent);width:110px}
 #icon-credit a{color:var(--accent)}
 /* on-screen keys: a compass for the arrows (bottom left), the other keys (bottom right) */
 .pad{position:absolute;bottom:10px;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
-.pad button{pointer-events:auto}
+/* the pads' buttons take taps, and so do the gaps inside a compass's grid and
+   the action pad's own box, so that a near miss presses nothing rather than
+   reaching the board; the arrow pad's box is its compass, and the action pad
+   is kept clear of it */
+.pad button,.pad .compass,#pad-act{pointer-events:auto}
 .pad[hidden]{display:none}
 #pad-dir{left:10px}
 #pad-act{right:10px;display:flex;flex-wrap:wrap-reverse;justify-content:flex-end;align-items:flex-end;gap:8px;max-width:min(220px,calc(100% - 154px))}
@@ -77,6 +83,14 @@ input[type=range]{accent-color:var(--accent);width:110px}
 #chars canvas{width:36px;height:36px;border-radius:4px;background:#040a12}
 #hud-over p{margin:6px 0;font-weight:400} #hud-over p:first-child{font-size:24px;font-weight:600}
 canvas#grid{display:block;width:100%;aspect-ratio:1;image-rendering:pixelated;cursor:crosshair;touch-action:none}
+body.moving canvas#grid{cursor:grab}
+/* playing a character: the board takes the screen's width (a 16px gutter on
+   phones) and its height less a strip for the character cards below; the
+   other panels follow underneath. viewer.mjs fits the canvas into the board. */
+body.playing .layout{grid-template-columns:minmax(0,1fr)}
+body.playing #play-panel{background:none;border:0;padding:0}
+body.playing .board{height:calc(100vh - 96px);height:calc(100dvh - 96px);min-height:300px;padding:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+body.playing canvas#grid{flex:none}
 .inspect{font-family:var(--mono);font-size:11.5px;color:var(--dim);min-height:1.6em;margin-top:7px;overflow-wrap:anywhere}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stat{font-size:10px;color:var(--faint)}
@@ -113,7 +127,7 @@ canvas#hist{width:100%;height:70px;display:block;background:#08121d;border-radiu
 
 <div class="layout">
 <section>
-  <div class="panel">
+  <div class="panel" id="play-panel">
     <div class="row">
       <button id="run" class="primary">Pause</button>
       <button id="step">+1 sweep</button>

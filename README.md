@@ -2747,6 +2747,14 @@ about). Left and right keys form a keypad, with forward above, backward
 below and reverse between when the character has them
 (`models/test/tank.pl`).
 
+While the viewer's terminal plays, the board takes the screen's width and
+its height less a strip that shows the character cards, and a view is drawn
+at the screen's pixel density, as wide as `view/2` across the shorter side
+and as many cells along the longer as fit. Joining selects the Move map
+tool, so a tap on the board paints nothing and a drag pans the view until
+the next key press; choosing a brush paints again. A tap in the gaps of a
+compass or of the other keys' box presses nothing.
+
 The compiler finds these by running each reaction clause that can read a
 key on the character's states, one state per class of the fields the
 reactions and icons read (or, past 4,096 classes, the fields their
