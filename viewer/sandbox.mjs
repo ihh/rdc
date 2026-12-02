@@ -284,7 +284,8 @@ function hashModules() {
 $('zoom-map').onclick = () => V.zoomTo('map');
 $('zoom-grid').onclick = () => V.zoomTo('grid');
 // The move tool (the default): touching the board does nothing; choosing a
-// brush leaves it, and the move button comes back to it.
+// brush leaves it, and the move button, or joining as a character, comes
+// back to it.
 let moving = true;
 function setMoving(on) {
   moving = on;
@@ -293,6 +294,7 @@ function setMoving(on) {
 }
 V.move = () => moving;
 V.picked = () => setMoving(false);
+V.joined = () => setMoving(true);
 $('move').onclick = () => setMoving(true);
 // The settings page slides over from the right.
 function setConfig(on) {
