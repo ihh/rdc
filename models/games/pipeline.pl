@@ -2507,22 +2507,24 @@ icon(fly(O, _, _), Ic, [color(H), scale(0.6)]) :- item_icon(O, Ic, H).
 icon(pipe(S), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(pp(S, _, _, _, _, _), 'delapouite/plain-square', Opts) :- rider_shape(S, J), pipe_icon(J, Opts).
 rider_shape(h, h). rider_shape(v, v). rider_shape(j, j). rider_shape(jl, j). rider_shape(jb, j).
-icon(pp(_, _, _, _, _, _), 'delapouite/person', [color('#7fe0ff'), scale(0.7)]).
+icon(pp(_, k(Cl, _, _, _), _, _, _, _), Ic, [color('#7fe0ff'), scale(0.7)]) :- class_icon(Cl, Ic).
 icon(pp(_, _, _, _, _, D), Ic, Opts) :- pointer(D, '#7fe0ff', Ic, Opts).
 icon(m(_), 'lorc/fire-bowl', [color('#ff8a3d')]).
 icon(m(D), Ic, Opts) :- pointer(D, '#ffd27f', Ic, Opts).
-% the runner: its body by level, its hit points as pips along the top, a
-% pointer the way it faces, a white one toward its impulse while shoved,
-% and a mark for
-% the faction that is not the player's. Its class tints its cell
-% (color/2) and its buff is its glow (light/4). (The compiler works out a
-% character's keys from one state for each combination of the fields its
-% icons read: hit points, facing, impulse, level and faction make 1,280,
-% where the
-% kit would make that hundreds of times as many, so the kit is not drawn
-% on the runner.)
+% the runner: a figure for its class (a fighter's helm, a ranger's bow, a
+% thief with a sack, a magic user's hat) colored by its level, its hit
+% points as pips along the top, a pointer the way it faces, a white one
+% toward its impulse while shoved, and a mark for the faction that is not
+% the player's. Its class tints its cell (color/2) too, and its buff is its
+% glow (light/4). (The compiler works out a character's keys from one
+% state for each combination of the fields its icons read: class, hit
+% points, facing, impulse, level and faction make 5,120, where the rest of
+% the kit would make that hundreds of times as many, so the objects held
+% are not drawn on the runner.)
 level_hue(1, '#7fe0ff'). level_hue(2, '#a0f0a0'). level_hue(3, '#ffd27f'). level_hue(4, '#ff9adf').
-icon(me(_, _, _, L, _, _), 'delapouite/person', [color(C)]) :- level_hue(L, C).
+class_icon(fighter, 'lorc/visored-helm'). class_icon(ranger, 'delapouite/archer').
+class_icon(thief, 'delapouite/robber'). class_icon(magic, 'lorc/pointy-hat').
+icon(me(k(Cl, _, _, _), _, _, L, _, _), Ic, [color(C)]) :- class_icon(Cl, Ic), level_hue(L, C).
 icon(me(_, _, F, L, _, _), Ic, Opts) :- level_hue(L, C), pointer(F, C, Ic, Opts).
 icon(me(_, _, _, _, _, D), 'lorc/arrowhead', [color('#ffffff'), scale(0.25), at(X, Y), face(D), turn(-135)]) :- orth(D), edge(D, X0, Y0), X is X0 * 0.5, Y is Y0 * 0.5.
 icon(me(_, _, _, _, 1, _), 'delapouite/plain-circle', [color('#ff4040'), scale(0.18), at(0.32, 0.32)]).
@@ -2626,6 +2628,175 @@ light(ph(_, _, _, _, _), 2, '#b8d0ff').
 light(fixed(wall), 1, '#0a240e').
 light(fixed(rock), 1, '#0a240e').
 
+% Light travels in straight lines and is stopped or dimmed by what it
+% passes (transmits/2, the share of light a cell lets through; any state
+% not listed is clear): walls, rock and everything set in them block it;
+% bars, doors, crates, barrels, stone blocks, trees and the guilds dim it;
+% floor, ground, puddles, gases, objects, runners and snakes are clear. A
+% burning fixture passes what the fixture would.
+transmits(fixed(K), F) :- shade(K, F).
+shade(wall, 0). shade(rock, 0). shade(wire(_, _), 0). shade(eye(_, _, _), 0).
+shade(drain, 0). shade(vent(_), 0). shade(dw(_, _), 0). shade(wood, 0).
+shade(lamp, 0). shade(sky(_), 0).
+shade(bars, 0.6). shade(door(_, _), 0.3). shade(guild(_, _), 0.4).
+shade(crate, 0.4). shade(barrel, 0.5). shade(block, 0.2). shade(pulley, 0.7).
+shade(tree, 0.5). shade(bush, 0.8).
+shade(imp(K, _), F) :- heavy(K), shade(K, F).
+shade(fire(K), F) :- shade(K, F).
+
+% --- descriptions ---------------------------------------------------------------
+%
+% A line of text for each kind of cell (describe/2, describe/3), for the
+% viewer's description of the cell a player points at. The first clause
+% that holds gives it; describe/3 also takes the state of the asker's
+% character (the viewer), so a magic user knows a potion that others know
+% only by its color, a thief knows a lock-pick set, and a runner sees
+% another as an ally or a rival. A variable of the pattern written into
+% the text shows its value (named by called/2, else with underscores as
+% spaces), filled in from the cell; what the body works out is computed
+% for each class of the fields it reads. A cell with no clause reads as
+% its functor.
+called(magic, 'magic user'). called(none, '').
+called(strength, strong). called(fireres, 'fire-resistant'). called(invis, invisible). called(speed, fast).
+% things, with their articles
+called(pickaxe, 'a pick-axe'). called(stick, 'a stick'). called(torch, 'a torch').
+called(water, 'a full bucket'). called(bucket, 'an empty bucket'). called(coil, 'a coil of rope').
+called(sword, 'a sword'). called(bow, 'a bow'). called(quiver, 'a quiver of darts').
+called(poison_quiver, 'a quiver of poisoned darts'). called(dagger, 'a dagger'). called(wand, 'a wand').
+called(bomb, 'a bomb'). called(shield, 'a shield'). called(copper_key, 'a copper key').
+called(brass_key, 'a brass key'). called(iron_key, 'an iron key'). called(food, food).
+called(lockpick, 'a lock-pick set'). called(health, 'a potion of healing'). called(unknown, 'an unidentified potion').
+called(held_end_loose, 'a rope end'). called(held_end_taut, 'a taut rope end').
+called(held_middle_loose, 'a rope'). called(held_middle_taut, 'a taut rope').
+called(barrel, 'a barrel'). called(crate, 'a crate'). called(block, 'a stone block'). called(pulley, 'a pulley').
+called(herb, 'a herb'). called(scroll, 'a scroll'). called(coins, coins). called(jewel, 'a jewel').
+called(wood, 'a wooden wall'). called(tree, 'a tree'). called(bush, 'a bush'). called(snake, 'a snake segment').
+called(rope, rope). called(bag, 'a bag').
+called(apple, 'an apple'). called(bread, bread). called(feast, 'a feast').
+called(strength_potion, 'a purple potion'). called(fireres_potion, 'an orange potion').
+called(invis_potion, 'a gray potion'). called(speed_potion, 'a yellow potion').
+called(health_potion, 'a potion of healing'). called(unknown_potion, 'an unidentified potion').
+
+describe(floor, 'bare floor').
+describe(ground(paved), paving).
+describe(ground(grass), 'grass: slows you a little').
+describe(ground(mud), 'mud: slows you; bushes sprout in it').
+describe(puddle(_), 'a puddle: it puts out flames and fills an empty bucket').
+% the walls and what is set in them
+describe(fixed(wall), 'a wall: a pick-axe breaks it (u)').
+describe(fixed(rock), 'rock: nothing breaks it').
+describe(fixed(dw(_, _)), 'a castle wall: arrows glance off it').
+describe(fixed(wood), 'a wooden wall: it burns').
+describe(fixed(lamp), 'a lamp').
+describe(fixed(sky(day)), 'a window to the sky, letting in daylight').
+describe(fixed(sky(night)), 'a window to the night sky').
+describe(fixed(drain), 'a drain: puddles come and go beside it').
+describe(fixed(vent(K)), ['a vent puffing ', G]) :- gas_name(K, G).
+describe(fixed(eye(_, _, _)), 'an eye: it shuts a gate when a runner stands beside it').
+describe(fixed(wire(_, on)), 'a wire carrying a pulse').
+describe(fixed(wire(_, off)), 'a wire from an eye to a gate').
+describe(fixed(bars), 'bars: a shut gate').
+% things in the way
+describe(fixed(gem), 'a gem: walk into it to collect it').
+describe(fixed(spikes), 'spikes: walking into them kills').
+describe(fixed(dead), 'a skull').
+describe(fixed(doom(_)), 'a dying snake segment').
+describe(fixed(burst), 'a bursting snake segment').
+describe(fixed(frag), 'a fragment of snake').
+describe(fixed(crate), 'a crate: too heavy to push unless you are strong (a potion of strength, or berserker rage); it burns').
+describe(fixed(barrel), 'a barrel: heavy; only a strong runner pushes it; it burns').
+describe(fixed(block), 'a stone block: heavy; only a strong runner pushes it').
+describe(fixed(pulley), 'a pulley: heavy; rope runs through it').
+describe(fixed(imp(K, _)), [K, ', sliding']).
+describe(fixed(tree), 'a tree: a blade cuts it into a stick').
+describe(fixed(bush), 'a bush: a blade cuts it into a herb').
+describe(fixed(herb), 'a herb: a magic user brews it into a potion with a full bucket').
+describe(fixed(scroll), 'a scroll: a magic user reads it (q)').
+describe(fixed(coins), 'coins: push them into a guild for credit').
+describe(fixed(jewel), 'a jewel: push it into a guild for credit').
+describe(fixed(fire(K)), [K, ', burning']).
+describe(fixed(food(K)), [K, ': food; take it into your off hand and eat it (u)']).
+describe(fixed(guild(C, Cr)), ['the ', C, ' guild, holding ', Cr, ' credit: a ', C, ' walking in with credit enough goes up a level']).
+% doors
+describe(fixed(door(K, locked)), ['a locked ', K, ' door: its key or a lock-pick set opens it']).
+describe(fixed(door(K, unlocked)), ['an unlocked ', K, ' door: walk through it; u with an empty hand locks it']).
+describe(fixed(door(K, back(_))), ['an open ', K, ' door']).
+% potions: a magic user knows every potion; everyone knows healing, and
+% the rest by color
+describe(fixed(health_potion), 'a potion of healing: drink it with q, facing it').
+describe(fixed(unknown_potion), 'an unidentified potion: drink it with q, facing it').
+describe(fixed(strength_potion), me(k(magic, _, _, _), _, _, _, _, _), 'a potion of strength: drink it with q, facing it').
+describe(fixed(fireres_potion), me(k(magic, _, _, _), _, _, _, _, _), 'a potion of fire resistance: drink it with q, facing it').
+describe(fixed(invis_potion), me(k(magic, _, _, _), _, _, _, _, _), 'a potion of invisibility: drink it with q, facing it').
+describe(fixed(speed_potion), me(k(magic, _, _, _), _, _, _, _, _), 'a potion of speed: drink it with q, facing it').
+describe(fixed(strength_potion), 'a purple potion: drink it with q, facing it').
+describe(fixed(fireres_potion), 'an orange potion: drink it with q, facing it').
+describe(fixed(invis_potion), 'a gray potion: drink it with q, facing it').
+describe(fixed(speed_potion), 'a yellow potion: drink it with q, facing it').
+% objects lying on the floor: what each is for, and whose it is
+describe(fixed(obj(lockpick)), me(k(thief, _, _, _), _, _, _, _, _), 'a lock-pick set: it opens locked doors, most times').
+describe(fixed(obj(lockpick)), 'a set of fine tools, a thief''s').
+describe(fixed(obj(O)), me(k(C, _, _, _), _, _, _, _, _), [O, ': a ', Owner, '''s, no use to a ', C]) :- class_object(O), \+ belongs(O, C), belongs(O, Owner).
+describe(fixed(obj(O)), [O, ': ', Use]) :- object_use(O, Use).
+describe(fly(O, _, _), [O, ', thrown']).
+object_use(pickaxe, 'it breaks a wall or turns a pipe in front (u), and cuts').
+object_use(stick, 'light it at a fire to make a torch').
+object_use(torch, 'it lights what burns (u)').
+object_use(water, 'it puts out a flame or a fire (u)').
+object_use(bucket, 'fill it at a puddle or a drain (u)').
+object_use(coil, 'lay it out as rope').
+object_use(sword, 'a fighter''s blade').
+object_use(bow, 'a fighter fires it (f); a ranger takes it as a quiver').
+object_use(quiver, 'a ranger fires it (f)').
+object_use(poison_quiver, 'a ranger fires it (f)').
+object_use(dagger, 'a thief''s or magic user''s blade').
+object_use(wand, 'a magic user fires it (f)').
+object_use(bomb, 'a torch or a fire sets it off').
+object_use(shield, 'it wards off blows').
+object_use(copper_key, 'it opens copper doors').
+object_use(brass_key, 'it opens brass doors').
+object_use(iron_key, 'it opens iron doors').
+object_use(lockpick, 'a thief opens locked doors with it').
+% pipes: a straight segment is entered along it; crosswise it blocks a
+% runner and bounces a rider back
+describe(pipe(h), 'a pipe running east-west: enter it from the east or west; crosswise it blocks you and bounces riders back; a pick-axe turns it (u)').
+describe(pipe(v), 'a pipe running north-south: enter it from the north or south; crosswise it blocks you and bounces riders back; a pick-axe turns it (u)').
+describe(pipe(j), 'a pipe junction: enter it from any side; a rider turns left if it can, else right, else goes on').
+% runners: an ally or a rival of the asker, with class, level, hit points,
+% what it holds and its buff
+describe(me(k(C, D, N, B), H, _, L, Fa, _), me(_, _, _, _, Fv, _),
+         [Side, ' ', C, ', level ', L, ', ', H, ' hit points', and(', holding ', [D, Held], ', empty-handed'), and(', ', [B, Debuff], '')]) :-
+    side(Fa, Fv, Side), off_hand(N, Held, Debuff).
+describe(me(k(C, D, N, B), H, _, L, Fa, _),
+         ['a ', C, ' of faction ', Fa, ', level ', L, ', ', H, ' hit points', and(', holding ', [D, Held], ', empty-handed'), and(', ', [B, Debuff], '')]) :-
+    off_hand(N, Held, Debuff).
+describe(pp(_, k(C, D, N, _), H, L, _, Dr), ['a ', C, ', level ', L, ', ', H, ' hit points', and(', holding ', [D, N], ''), ', riding the pipe ', W]) :-
+    dir_word(Dr, W).
+side(F, F, 'an allied').
+side(F, G, 'a rival') :- faction(F), faction(G), F \== G.
+% the off hand holds an object, or a debuff (a status, not a thing held)
+off_hand(N, none, N) :- debuff(N).
+off_hand(N, N, none) :- \+ debuff(N).
+dir_word(0, east). dir_word(1, 'south-east'). dir_word(2, south). dir_word(3, 'south-west').
+dir_word(4, west). dir_word(5, 'north-west'). dir_word(6, north). dir_word(7, 'north-east').
+% a flame, gases, projectiles
+describe(m(D), ['a flame heading ', W, ': it burns you, and turns left at walls']) :- dir_word(D, W).
+describe(gas(K, _), G) :- gas_name(K, G).
+gas_name(steam, steam). gas_name(poison(dense), 'dense poison gas'). gas_name(poison(light), 'thin poison gas').
+gas_name(fumes, 'flammable fumes'). gas_name(plasma, 'burning gas'). gas_name(venom, 'snake venom: poison, and it burns').
+gas_name(wind(D), ['wind blowing ', W]) :- dir_word(D, W).
+describe(pj(ray, _, _, _, _), 'an arrow in flight').
+describe(pj(dart, _, _, _, _), 'a poisoned dart in flight').
+describe(pj(bres, _, _, _, _), 'a bolt in flight').
+% the snake, rope and bags
+describe(hd(_, _, _, O, _, _), ['a snake''s head', and(', holding ', [O], '')]).
+describe(lh(_, _, _, O, _), ['a snake, all head', and(', holding ', [O], '')]).
+describe(ph(_, _, _, O, D), ['a snake riding the pipe ', W, and(', holding ', [O], '')]) :- dir_word(D, W).
+describe(sn(_, _, _, W, _, N, _), ['a ', W, ' ', N, ' segment of a snake']).
+describe(rope(sheave, _, _, T), ['a pulley with ', T, ' rope through it']).
+describe(rope(_, _, _, T), [T, ' rope']).
+describe(bag(S1, S2, S3, S4, S5, S6, _), ['a bag', and(' holding ', [S1, S2, S3, S4, S5, S6], ', empty'), ': d, o and g take from it and put into it']).
+
 % --- game layer -----------------------------------------------------------------
 
 % a runner of each class (the player is faction 0), and the snake
@@ -2644,8 +2815,7 @@ view(hd(_, _, _, _, _, _), 9). view(lh(_, _, _, _, _), 9). view(ph(_, _, _, _, _
 % rider or flame, which cost their rate bound for as long as they stay on
 % the board (spec/rate-budget.md: a second of spraying runners slowed the
 % game ninefold); characters come from spawn/3. A terminal playing a
-% character gets no painting tools (tool_for/2 names tools only for floor,
-% where no terminal's cursor stands).
+% runner gets none of the palette's tools, only tap to go (below).
 palette(floor). palette(fixed(wall)). palette(fixed(rock)). palette(fixed(gem)).
 palette(fixed(spikes)). palette(fixed(wood)). palette(fixed(crate)). palette(fixed(barrel)).
 palette(fixed(block)). palette(fixed(pulley)). palette(fixed(lamp)). palette(fixed(drain)).
@@ -2658,7 +2828,14 @@ palette(fixed(obj(copper_key))). palette(fixed(door(copper, locked))).
 palette(pipe(h)). palette(pipe(v)). palette(pipe(j)).
 palette(puddle(earth)). palette(ground(paved)). palette(ground(grass)). palette(ground(mud)).
 palette(gas(steam, earth)). palette(gas(fumes, earth)). palette(gas(poison(light), earth)).
-tool_for(floor, brush).
+% tap to go (models/lib/goto.pl): a runner on foot taps a cell and walks
+% there by its arrows, along a shortest route through empty space and what
+% diffuses aside: floor, ground, puddles and the thin gases (not plasma,
+% poison or venom). Pipes are not on any route, nor is anything pushed: a
+% crate, a bag or a potion in the way is gone round.
+tool_for(me(_, _, _, _, _, _), goto).
+walkable([floor, ground(_), puddle(_), gas(steam, earth), gas(fumes, earth), gas(wind(_), earth)]).
+include('../lib/goto.pl').
 
 meter(gems, stock(0, 0, 999)).
 meter(left, count(fixed(gem))).
@@ -2667,6 +2844,12 @@ show(left, number(2), 'LEFT', top_right).
 
 happen(inf, world(won), 20) :- count_type(fixed(gem), 0), finish('Every gem collected').
 happen(inf, terminal(lost), 20) :- self(T), removed(T), finish('You died').
+% a hint for a runner who starts in the first room, once for each terminal
+% (its memory keeps it through a restart)
+happen(inf, terminal(hint), 0.5) :-
+    self(T), \+ recall(hinted, yes), locate(T, X, Y), X < 8, Y < 9, read(X, Y, me(_, _, _, _, _, _)),
+    store(hinted, yes),
+    say('Collect every gem. To leave this room, push the crate east: it is too heavy unless you are strong, and a potion may help (q drinks the one you face). The pipe below runs east-west, so it lets you in from above only once a pick-axe turns it (u).').
 
 % --- the level ------------------------------------------------------------------
 %
@@ -2686,7 +2869,10 @@ happen(inf, terminal(lost), 20) :- self(T), removed(T), finish('You died').
 % room, lies across the way and sends the rider back down (a straight
 % segment across a rider's way bounces it), until the second pick-axe, by
 % the bow, turns it from the room above. tests/test_pipeline.mjs plays
-% this route through to the last gem.
+% this route through to the last gem. Since a new player took the pipe
+% for the way out, a runner in the first room is told how to leave it
+% (the hint timer above), and the pipe, the crate and the potions say the
+% same when described.
 %
 % The rest is there to play with and lies off that route: a bow (a
 % fighter's), a quiver (a ranger's), a torch, a stone block and an empty

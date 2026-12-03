@@ -17,7 +17,8 @@ game_pred(drive/3). game_pred(reward/2).
 game_pred(policy_value/2). game_pred(learn/2).
 game_pred(meter/2). game_pred(show/4).
 game_pred(tool_for/2). game_pred(view/2). game_pred(sight/2). game_pred(remember/1). game_pred(transparent/1).
-game_pred(light/3). game_pred(light/4). game_pred(ambient_light/1).
+game_pred(light/3). game_pred(light/4). game_pred(ambient_light/1). game_pred(transmits/2).
+game_pred(describe/2). game_pred(describe/3). game_pred(called/2).
 game_pred(icon/2). game_pred(icon/3). game_pred(bond_style/2).
 % (removed, reported with a pointer to what replaces them: rd_game)
 game_pred(key/3). game_pred(input_key/2). game_pred(rotate/2). game_pred(rotate/3). game_pred(turns/1).

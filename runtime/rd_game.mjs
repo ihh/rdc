@@ -16,7 +16,7 @@ import { Keyed } from './rd_keyed.mjs';
 import { latestMask } from './rd_runtime.mjs';
 import { detLog, detExp, detNormal } from './rd_detmath.mjs';
 import { prepareCases, matches } from './rd_tools.mjs';
-import { runScript, queryScript, vmTypeTable, termText, sameEffects, Unsupported } from './rd_vm.mjs';
+import { runScript, queryScript, vmTypeTable, termText, termJSON, termFromJSON, sameEffects, Unsupported } from './rd_vm.mjs';
 // A script's budget, in the interpreter's steps (Prolog's inference limits
 // match, lib/rd_play.pl): begin/0 builds the level (the keys generator takes
 // up to 2.1 million), every other script runs while the game plays. At about
@@ -47,6 +47,14 @@ export class Game {
     // light/3: [radius, color] by state; ambient_light/1 (0.3 with lights, unless given)
     this.lightBy = new Keyed(g.lights);
     this.ambient = g.ambient_light ?? (this.lightBy.size ? 0.3 : 1);
+    // transmits/2: the share of light a state's cell passes (1 where no
+    // clause matches); without it transparent/1 passes all or nothing
+    this.transmitBy = g.transmits ? new Keyed(g.transmits) : null;
+    this.memo = { light: new Map(), trans: new Map(), stencils: new Map() };
+    // describe/2, describe/3 and called/2 (lib/rd_game.pl, describe_json)
+    this.descr = g.describe ? { templates: g.describe.templates, table: new Keyed(g.describe.table),
+                                viewers: g.describe.viewers ? new Keyed(g.describe.viewers) : null } : null;
+    this.called = new Map(g.called || []);
     // tool_for/2: state -> the painting tools a terminal on it may use (null: all)
     this.toolsBy = g.tools_by_state ? new Keyed(g.tools_by_state) : null;
     this.transparent = g.transparent && prepareCases(g.transparent);
@@ -290,7 +298,7 @@ export class Game {
       terminals: () => this.terminals.map(t => t.id),
       recall: key => { const m = this.memOf(self); return m ? m.get(key) : undefined; },
       random: (lo, hi) => this.randomBetween(lo, hi),
-      route: (x0, y0, x1, y1, free) => this.route(x0, y0, x1, y1, free),
+      route: (x0, y0, x1, y1, free, steps) => this.route(x0, y0, x1, y1, free, steps),
       count: set => this.countOf(set),
     };
   }
@@ -318,7 +326,7 @@ export class Game {
     globalThis.rdRecall = key => { const m = this.memOf(this.curSelf); return (m && m.get(key)) ?? ''; };
     globalThis.rdTerminals = () => this.terminals.map(t => t.id);
     globalThis.rdRandom = (l, h) => num(this.randomBetween(Number(l), Number(h)));
-    globalThis.rdRoute = (x0, y0, x1, y1, codes) => this.route(x0, y0, x1, y1, new Set(codes.map(BigInt))) ?? 'none';
+    globalThis.rdRoute = (x0, y0, x1, y1, codes, steps) => this.route(x0, y0, x1, y1, new Set(codes.map(BigInt)), Array.isArray(steps) ? steps : null) ?? 'none';
     globalThis.rdCheckNative = () => !!this.checkFast;
     globalThis.rdSize = () => [this.sim.w, this.sim.h];
     globalThis.rdCount = cs => this.countOf(new Set(cs.map(BigInt)));
@@ -446,9 +454,11 @@ export class Game {
   // a shortest path from (x0, y0) to (x1, y1) over cells whose code is in
   // `free` (the ends exempt), each step to a neighbour one closer to the
   // goal and nearest the straight line from the start, ties by direction
-  // index; [] if the ends coincide, null if no path
-  route(x0, y0, x1, y1, free) {
-    const W = this.sim.w, H = this.sim.h, g = this.sim.grid(), offs = this.meta.world.neighbours;
+  // index; [] if the ends coincide, null if no path. steps (route/7): the
+  // directions it may step in (null: all)
+  route(x0, y0, x1, y1, free, steps = null) {
+    const W = this.sim.w, H = this.sim.h, g = this.sim.grid();
+    const offs = this.meta.world.neighbours.map((o, i) => !steps || steps.includes(i) ? o : null);
     const wrap = (x, y) => [((x % W) + W) % W, ((y % H) + H) % H];
     const [sx, sy] = wrap(x0, y0), [gx, gy] = wrap(x1, y1), s = sy * W + sx, goal = gy * W + gx;
     if (s === goal) return [];
@@ -456,8 +466,9 @@ export class Game {
     let layer = [goal];
     for (let k = 1; layer.length; k++) {
       const next = [];
-      for (const c of layer) for (const [dx, dy] of offs) {
-        const [nx, ny] = wrap(c % W + dx, Math.floor(c / W) + dy), n = ny * W + nx;
+      for (const c of layer) for (const o of offs) {
+        if (!o) continue;
+        const [dx, dy] = o, [nx, ny] = wrap(c % W + dx, Math.floor(c / W) + dy), n = ny * W + nx;
         if (dist[n] < 0 && (n === s || free.has(g[n]))) { dist[n] = k; next.push(n); }
       }
       layer = next;
@@ -466,8 +477,9 @@ export class Game {
     const lx = x1 - x0, ly = y1 - y0, out = [];
     for (let c = s; c !== goal;) {
       const x = c % W, y = Math.floor(c / W); let best = null;
-      offs.forEach(([dx, dy], i) => {
-        const [nx, ny] = wrap(x + dx, y + dy), n = ny * W + nx;
+      offs.forEach((o, i) => {
+        if (!o) return;
+        const [dx, dy] = o, [nx, ny] = wrap(x + dx, y + dy), n = ny * W + nx;
         if (dist[n] !== dist[c] - 1) return;
         const e = Math.abs(lx * (y + dy - y0) - ly * (x + dx - x0));
         if (!best || e < best[0]) best = [e, i, n];
@@ -734,40 +746,154 @@ export class Game {
 
   // The light reaching each of the given sites (a Set or array): a Map from
   // site to [r, g, b] factors, ambient plus each emitter's color, falling
-  // off linearly to 0 a cell past its radius; with transparent/1 an emitter
-  // lights only the cells it can see (as sight does). An emitter with
+  // off linearly to 0 a cell past its radius. Light travels in straight
+  // lines: it reaches a cell along the line from the emitter (the cells
+  // sight's line passes, visible/visibleHex), scaled by the share each
+  // cell between them passes (transmits/2: 0 blocks, 1 is clear; without
+  // it, transparent/1 passes all or nothing, and with neither every cell
+  // is clear). The emitter's cell and the lit cell itself do not count,
+  // so a wall is lit on the side facing the light. An emitter with
   // flicker(A, T) is scaled at time t (seconds) by 1 + A n(t / T), n a
   // smooth noise in [-1, 1] (three sines at unrelated frequencies) with a
   // phase of its own from its site, so neighboring lights do not flicker
-  // together (no time given: steady). Emitters are searched over the whole board when it has at
-  // most 65,536 cells, else among the given sites. null when the model
-  // declares no light.
+  // together (no time given: steady). Emitters are searched over the whole
+  // board when it has at most 65,536 cells, else among the given sites.
+  // null when the model declares no light.
   lightMap(sites, t = null) {
     if (!this.lightBy.size) return null;
-    const g = this.sim.grid(), want = new Set(sites), out = new Map(), a = this.ambient;
+    const g = this.sim.grid(), want = sites instanceof Set ? sites : new Set(sites), out = new Map(), a = this.ambient;
     for (const i of want) out.set(i, [a, a, a]);
-    const rgb = c => { const n = parseInt(String(c).replace('#', ''), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
-    const from = g.length <= 65536 ? g.keys() : want;
-    for (const e of from) {
-      const L = this.lightBy.get(g[e]); if (L === undefined) continue;
-      const [R, col, fl] = L, Ri = Math.ceil(R);
-      let [cr, cg, cb] = rgb(col);
+    const occl = !!(this.transmitBy || this.transparent);
+    // (a code whose alternative, its low bits, has no light is passed over
+    // without a BigInt; WebAssembly memory is little-endian)
+    const lo = g instanceof BigUint64Array ? new Uint32Array(g.buffer, g.byteOffset, 2 * g.length) : null;
+    const tm = Number(this.lightBy.tm), lit = new Uint8Array(tm + 1);
+    for (const ai of this.lightBy.alts.keys()) lit[ai] = 1;
+    const from = g.length <= 65536 ? null : [...want], n = from ? from.length : g.length;
+    for (let j = 0; j < n; j++) {
+      const e = from ? from[j] : j;
+      if (lo && !lit[lo[2 * e] & tm]) continue;
+      const L = this.lightOf(g[e]); if (L === null) continue;
+      const [R, col, fl] = L;
+      let [cr, cg, cb] = this.rgbOf(col);
       if (fl && t !== null) {
         const u = t / fl[1], p = (e * 0.618034) % 1 * 2 * Math.PI;
         const n = (Math.sin(2 * Math.PI * u + p) + 0.5 * Math.sin(2 * Math.PI * 2.31 * u + 3.1 * p) + 0.25 * Math.sin(2 * Math.PI * 4.73 * u + 5.7 * p)) / 1.75;
         const m = Math.max(0, 1 + fl[0] * n); cr *= m; cg *= m; cb *= m;
       }
-      const seen = this.transparent ? (this.hex ? this.visibleHex({ site: e }, Ri) : this.visible({ site: e }, Ri)) : null;
-      for (let dr = -Ri; dr <= Ri; dr++) for (let dq = -Ri; dq <= Ri; dq++) {
-        const [sx, sy] = this.screenVec(dq, dr), d = Math.hypot(sx, sy);
-        if (d > R + 0.5) continue;
-        const t = this.offsetSite(e, dq, dr);
-        if (!want.has(t) || (seen && !seen.has(t))) continue;
-        const k = Math.max(0, 1 - d / (R + 1)), f = out.get(t);
-        f[0] += cr * k; f[1] += cg * k; f[2] += cb * k;
+      for (const { dq, dr, k, path } of this.stencil(R, occl)) {
+        const s = this.offsetSite(e, dq, dr);
+        if (!want.has(s)) continue;
+        let f = k;
+        if (occl) for (let j = 0; j < path.length && f > 0; j += 2) f *= this.transmittance(g[this.offsetSite(e, path[j], path[j + 1])]);
+        if (f <= 0) continue;
+        const o = out.get(s);
+        o[0] += cr * f; o[1] += cg * f; o[2] += cb * f;
       }
     }
     return out;
+  }
+  // (per code: a state's light and the share it passes, looked up once)
+  lightOf(code) {
+    let L = this.memo.light.get(code);
+    if (L === undefined) { L = this.lightBy.get(code) ?? null; this.memo.light.set(code, L); }
+    return L;
+  }
+  transmittance(code) {
+    let f = this.memo.trans.get(code);
+    if (f === undefined) {
+      f = this.transmitBy ? this.transmitBy.get(code) ?? 1 : this.isTransparent(code) ? 1 : 0;
+      this.memo.trans.set(code, f);
+    }
+    return f;
+  }
+  rgbOf(c) { const n = parseInt(String(c).replace('#', ''), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+  // The cells a light of radius R reaches, by offset: [dq, dr], its falloff
+  // k and the offsets of the cells on the line to it, flattened (between
+  // the emitter and the cell, as sight's lines run; occluded on a hex
+  // world, within hex distance ceil(R), as sight)
+  stencil(R, occl) {
+    const key = `${R} ${occl}`;
+    let st = this.memo.stencils.get(key);
+    if (st) return st;
+    st = [];
+    const Ri = Math.ceil(R), e = 1e-6;
+    const round = (x, z) => {
+      const y = -x - z; let rx = Math.round(x), rz = Math.round(z), ry = Math.round(y);
+      const ex = Math.abs(rx - x), ez = Math.abs(rz - z), ey = Math.abs(ry - y);
+      if (ex > ey && ex > ez) rx = -ry - rz; else if (ez > ey) rz = -rx - ry;
+      return [rx, rz];
+    };
+    for (let dr = -Ri; dr <= Ri; dr++) for (let dq = -Ri; dq <= Ri; dq++) {
+      const [sx, sy] = this.screenVec(dq, dr), d = Math.hypot(sx, sy);
+      if (d > R + 0.5) continue;
+      const n = this.hex ? this.hexDist(dq, dr) : Math.max(Math.abs(dq), Math.abs(dr)), path = [];
+      if (this.hex && occl && n > Ri) continue;
+      for (let s = 1; s < n; s++) path.push(...(this.hex ? round((dq + e) * s / n, (dr + e) * s / n) : [Math.round(dq * s / n), Math.round(dr * s / n)]));
+      st.push({ dq, dr, k: Math.max(0, 1 - d / (R + 1)), path });
+    }
+    this.memo.stencils.set(key, st);
+    return st;
+  }
+
+  // A description of the state at a site, as the terminal id sees it (its
+  // character's state is the viewer of describe/3; null: no viewer): the
+  // first describe/2 or describe/3 clause that holds, its holes filled from
+  // the state (called/2, else the value with underscores as spaces), or
+  // else the state's functor with underscores as spaces. { text, term },
+  // term the whole state written as Prolog (null for a site off the board).
+  describe(site, id = null) {
+    const g = this.sim.grid();
+    if (!(site >= 0 && site < g.length)) return null;
+    return this.describeCode(g[site], id);
+  }
+  // A term given as Prolog text (a part of a state, as the viewer's status
+  // screen lists a character's: an object held, a buff, a number), as the
+  // terminal id sees it: described as a state when it is one, else as
+  // called/2 names it, else its functor (or number) with underscores as
+  // spaces. { text, term }, or null for text that is not a term.
+  describeTerm(text, id = null) {
+    const j = parseTermText(String(text));
+    if (!j) return null;
+    const t = termFromJSON(j), term = termText(j);
+    const code = this.vmStates.termCode(t);
+    if (code !== null) return this.describeCode(BigInt(code), id);
+    const c = this.called.get(term);
+    return { text: c !== undefined && c !== '' ? c : spaced(headName(t)), term };
+  }
+  describeCode(code, id = null) {
+    const g = this.sim.grid(), st = this.vmStates.codeTerm(code);
+    if (st === null) return { text: 'an unknown state', term: String(code) };
+    const term = termText(termJSON(st));
+    let k;
+    if (this.descr) {
+      const v = this.descr.table.get(code);
+      if (Array.isArray(v)) {
+        const t = id === null || id === undefined ? null : this.byId.get(id);
+        const c = t && t.site >= 0 && this.descr.viewers ? this.descr.viewers.get(g[t.site]) : undefined;
+        k = v[c === undefined ? 0 : c + 1];
+      } else k = v;
+    }
+    const text = k === null || k === undefined ? spaced(headName(st)) : this.renderText(this.descr.templates[k], st);
+    return { text, term };
+  }
+  renderText(parts, st) {
+    let s = '';
+    for (const p of parts) {
+      if (typeof p === 'string') s += p;
+      else if (p.h) {
+        let x = st;
+        for (const i of p.h) x = derefArg(x, i);
+        const j = termText(termJSON(x));
+        s += this.called.has(j) ? this.called.get(j) : spaced(j);
+      } else if (p.and) {
+        // the items that are not empty, "a, b and c", after lead; else, with none, else
+        const items = p.and.map(q => this.renderText(q, st)).filter(x => x.trim() !== '');
+        if (!items.length) s += p.else ? this.renderText(p.else, st) : '';
+        else s += (p.lead ? this.renderText(p.lead, st) : '') + (items.length < 2 ? items[0] : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1]);
+      }
+    }
+    return s;
   }
 
   // ---------------------------------------------------------------- helpers
@@ -872,6 +998,41 @@ export class Game {
   }
   // A terminal's meters, as a Map (its stocks and the shared counts).
   metersOf(id) { const t = this.byId.get(id); return new Map([...(t ? t.meters : []), ...this.global]); }
+}
+
+// (a decoded state's parts: the argument at a position from 1, its
+// functor's name, and a name with underscores as spaces)
+const derefArg = (t, i) => { t = t.args[i - 1]; while (t && t.ref !== undefined && t.ref !== null) t = t.ref; return t; };
+const headName = t => { while (t && t.ref !== undefined && t.ref !== null) t = t.ref; return typeof t === 'string' ? t : t && t.f ? t.f : termText(termJSON(t)); };
+const spaced = x => String(x).replace(/_/g, ' ');
+
+// Prolog text to a term as JSON ({a}, {n}, {f}, {c, x}; lists as '[|]'),
+// or null: atoms (quoted or not), numbers, compound terms and lists
+function parseTermText(s) {
+  let i = 0;
+  const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
+  const term = () => {
+    ws();
+    if (s[i] === '[') {
+      i++; ws(); const items = [];
+      if (s[i] === ']') { i++; return { a: '[]' }; }
+      for (;;) { items.push(term()); ws(); if (s[i] === ',') { i++; continue; } break; }
+      let tail = { a: '[]' };
+      if (s[i] === '|') { i++; tail = term(); ws(); }
+      if (s[i++] !== ']') throw 0;
+      return items.reduceRight((t, x) => ({ c: '[|]', x: [x, t] }), tail);
+    }
+    const m = /^-?\d+(\.\d+)?([eE][-+]?\d+)?/.exec(s.slice(i));
+    if (m) { i += m[0].length; return m[1] || m[2] ? { f: Number(m[0]) } : { n: Number(m[0]) }; }
+    let name;
+    if (s[i] === "'") { i++; name = ''; while (i < s.length && s[i] !== "'") { if (s[i] === '\\') i++; name += s[i++]; } if (s[i++] !== "'") throw 0; }
+    else { const j = i; while (i < s.length && /[A-Za-z0-9_]/.test(s[i])) i++; name = s.slice(j, i); if (!/^[a-z]/.test(name)) throw 0; }
+    if (s[i] !== '(') return { a: name };
+    i++; const x = [];
+    for (;;) { x.push(term()); ws(); if (s[i] === ',') { i++; continue; } if (s[i++] === ')') break; throw 0; }
+    return { c: name, x };
+  };
+  try { const t = term(); ws(); return i === s.length ? t : null; } catch { return null; }
 }
 
 // A seeded generator (SplitMix32), so that triggers' clocks replay.

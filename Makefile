@@ -255,6 +255,9 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/lights.pl out/test_lights > /dev/null
 	$(SWIPL) rdc.pl -- models/test/wide_game_words.pl out/test_wide_game_words --wide > /dev/null
 	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_hexsight out/test_memory out/test_route out/test_wide_game out/test_lights out/test_wide_game_words
+	# descriptions (describe/2, describe/3, called/2) and light through cells (transmits/2)
+	$(SWIPL) rdc.pl -- models/test/describe.pl out/test_describe > /dev/null
+	node tests/test_describe.mjs out/test_describe
 	# latest-held keys against independent keys, on the same masks (make latest-keys-pipeline adds Pipeline's two builds)
 	for k in latest independent; do $(SWIPL) rdc.pl -- models/test/indicators.pl out/lk_ind_$$k --keys=$$k > /dev/null && \
 	  $(SWIPL) rdc.pl -- models/test/indicators.pl out/lk_clk_$$k --keys=$$k --kernel=clocked > /dev/null && \

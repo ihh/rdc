@@ -88,7 +88,7 @@ vm_builtin(restart/0). vm_builtin(gain/3). vm_builtin(all_gain/2). vm_builtin(sp
 vm_builtin(say/1). vm_builtin(pause/1). vm_builtin(finish/1).
 vm_builtin(self/1). vm_builtin(terminal/1). vm_builtin(locate/3). vm_builtin(removed/1).
 vm_builtin(cursor_at/3). vm_builtin(measure/3). vm_builtin(count_type/2). vm_builtin(recall/2).
-vm_builtin(route/6). vm_builtin(random_between/3). vm_builtin(random_member/2).
+vm_builtin(route/6). vm_builtin(route/7). vm_builtin(random_between/3). vm_builtin(random_member/2).
 
 % goals_ok(+Goal, +M, +Seen0, -Seen): the goal and everything it reaches is
 % something the interpreter runs; Seen: the helper predicates reached
