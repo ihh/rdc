@@ -462,6 +462,27 @@ export class Simulation {
     } else if (!this.clocksReady) this.initClocks();
     return this.x.clock_at(i);
   }
+  // Site i's pending clock event, read without building a tree or drawing a
+  // random number, so that reading it changes no trajectory (the viewer
+  // times its animations by it). null unless the clocked kernel runs with
+  // its event tree built; else {at, delay, armed, gap}: at, the time of the
+  // cell's next event (Infinity: never); delay, whether its state has a
+  // clock declared; armed, whether that clock's delay is over (true
+  // without one); gap, the mean of the exponential wait between its
+  // attempts once armed (1 / its attempt rate; Infinity if it never
+  // attempts). For a waiting cell, `at` is the end of its delay, when it
+  // arms; its first attempt follows an exponential gap of mean `gap`.
+  pendingClock(i) {
+    if (!this.x.clock_at || !this.meta.clocks) return null;
+    if (this.switching ? this.active !== 'clocked' || this.tree !== 'clocked' : !this.clocked || !this.clocksReady) return null;
+    const n = this.w * this.h; if (!(i >= 0 && i < n)) return null;
+    const g = this.grid(), cls = this.withCells(g[i], g[i], a => this.x.clock_class(a)), c = this.meta.clocks.classes[cls];
+    if (!c) return null;
+    const NV = this.meta.clocks.key_values || 1, v = NV > 1 && this.kappaPtr ? keyValue(this.indicators(i)) : 0;
+    const rate = new Float64Array(this.x.memory.buffer)[(this.x.clock_params_ptr() + 32 * (cls * NV + v)) / 8];
+    const armed = !c.delay || !this.armedPtr || new Uint8Array(this.x.memory.buffer, this.armedPtr, n)[i] === 1;
+    return { at: this.x.clock_at(i), delay: !!c.delay, armed, gap: rate > 0 ? 1 / (this.deg * rate) : Infinity };
+  }
   // Set the global clock (for tests of time-dependent rates).
   setTime(t) { this.x.set_now(t); if (this.switching) { this.tBase = t; this.aBase = this.attempts; } }
   attempt(a, b, u) {

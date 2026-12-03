@@ -1944,12 +1944,59 @@ and `model.json` equal up to how SWI-Prolog versions spell floats.
 When cells are drawn as tiles (icons, a view, or sight), the viewer animates
 what it can infer from one frame to the next, and nothing in the simulation
 changes for it: an icon that leaves a cell and appears in exactly one
-neighboring cell slides there over 90 ms, and an icon whose angle
-(`icon/3`'s `face/1` and `turn/1`) changes turns. "The same icon" means the same art and color, so a move
-that also changes the state but keeps the icon still slides. Moves it cannot
-pair up (several hops between frames, crossings, a change of icon) jump as
-before. The "animate" box turns it off, as does the browser's reduced-motion
-setting.
+neighboring cell slides there, and an icon whose angle (`icon/3`'s
+`face/1` and `turn/1`) changes turns. "The same icon" means the same art and
+color in the state's first icon, so a move that also changes the state (or
+its other icons, such as a runner's pointer and hit points) still slides.
+Moves it cannot pair up (several hops between frames, crossings, a change
+of icon) jump as before. The "animate" box turns it off, as does the
+browser's reduced-motion setting.
+
+A slide lasts until the icon can next move, when the simulation knows that.
+A cell whose state has a clock declared waits out the clock's delay after
+it enters the state, and then, armed, attempts after exponential gaps at
+its bound (see Per-cell clocks). In a game, a slide into a cell whose delay
+is running takes the time from now to the end of the delay (the cell's
+leaf in the event tree, read by `Simulation.pendingClock(i)`, which draws no
+random numbers and builds nothing, so it changes no trajectory), plus the
+mean gap of its first attempt and one game tick, and it moves at constant
+speed. The next step then comes as the slide ends: a Pipeline runner
+holding an arrow (a delay of Gamma(1000, 1/6 s), within half a percent of
+167 ms, and first attempts a fraction of a millisecond after) moves
+continuously at 6 cells a second instead of sliding and stopping. If the
+game runs slower than real time the slide stretches with it. An icon that
+steps into a cell a timed slide has just left (a snake's body behind its
+head) slides with it; every other slide takes 90 ms and eases out.
+
+Camera: a view's camera eases (80 ms) toward where the followed
+character's icon is drawn, slide included, so it moves with the slides. When
+the character moves along a straight line that its steps only approximate,
+as a line drawn on a grid does, the camera follows the line itself:
+* the goal line: walking to a goal (tap to go, `models/lib/goto.pl`, whose
+  `route/6` keeps nearest the straight line to the goal; or the sandbox's
+  tap goal), the camera sits on the straight line from where the walk set
+  off to the goal, as many steps from the goal as the icon is (the world's
+  distance: the larger coordinate on the Moore world, their sum on the von
+  Neumann world, hex distance on hex). A detour round an obstacle (the icon
+  more than 1.6 cells off the line) starts a new line from there;
+* the cycle line: when the last steps repeat with a period of 1 to 6 seen
+  twice running (north, north, north-east, ...: a projectile's or an idle
+  snake's Bresenham program, a held key, any rate-programmed line), the
+  camera sits on the line through the mean of the last period's positions,
+  which advances by exactly the mean step per move. It needs no knowledge of
+  the program, only the moves, so it covers anything the camera follows.
+  A line with a long period (a slope of 7:24) is left to the goal line, or
+  else to the icon.
+Once the character stops (150 ms after a slide ends with no next step) the
+camera eases back onto the icon.
+
+`tests/test_viewer_page.mjs` plays Pipeline on the viewer page in headless
+Chrome at phone and desktop widths (the status screen, the 16-cell view,
+timed slides, zoom, pinch, pan and recentering, the description panel);
+`tests/test_viewer_goto.mjs` walks `models/test/route.pl`'s walker by the Go
+to button and cancels a walk with a key; and
+`tests/test_pending_clock.mjs` checks `pendingClock` against the runner's
+steps and that reading it leaves the board unchanged.
 
 ### Editor and REPL
 
@@ -2863,12 +2910,13 @@ worst case to 70,524 instructions an attempt; measured attempts stay near
 1,500. `palette/1` leaves characters, snakes, riders and flames out of
 the painting tools, and `tool_for/2` gives a playing terminal none.
 
-With `view/2` the camera follows the cursor, easing toward it as it moves.
-The camera is not part of the game: nothing in a model reads or moves it. On
+With `view/2` the camera follows the cursor, easing toward it as it moves
+(see "Camera" under Animation). The camera is not part of the game:
+nothing in a model reads or moves it. On
 hex worlds the viewer draws hexagonal tiles, and sight and icon facing
 follow the hex geometry. The viewer's terminal joins as the character chosen
-from the cards below the board (each shows its starting state's icon, or
-its color), or watches. While it plays, the character's keys are buttons on
+on the status screen (each card shows its starting state's icon, or its
+color), or watches. While it plays, the character's keys are buttons on
 the board, held as long as they are pressed, for touch screens. A
 character's keys are those read by the rates of reactions whose source is a
 state of its kind (the functor of its starting state), and the compiler
@@ -2886,13 +2934,61 @@ about). Left and right keys form a keypad, with forward above, backward
 below and reverse between when the character has them
 (`models/test/tank.pl`).
 
+The status screen is a modal page over the board, opened by the status
+button on the board's right edge, by Escape, or by Tab on the board, and
+closed by Resume or the same keys. It opens by itself when a game starts
+(and on "Play again" or Reset), titled "Choose a character". It shows two
+live maps side by side (the cells around the character, drawn as the board
+is, and the whole level a pixel a cell, the character ringed), the
+characters (a card restarts the game as that character, and closes the
+screen), and what the character carries: its state, described as the panel
+below describes a cell, then each of its arguments, a compound argument
+(Pipeline's kit `k(Class, Dominant, Off, Buff)`, a bag) taken apart into
+its own, each with its description and term. A held object is described by
+the game's `describeTerm(Term, Terminal)` when the game layer has one, else
+by its name with underscores as spaces; without names for the fields, a
+number such as hit points or level shows as itself. The game waits while
+the screen is open, as the Pause button makes it wait (no ticks run, and
+the clock skips the time on resuming, so nothing happens to the character
+meanwhile); at the start, the one tick that places the character runs
+first, so that the screen can show it. The play screen itself has no
+cards.
+
 While the viewer's terminal plays, the board takes the screen's width and
-its height less a strip that shows the character cards, and a view is drawn
-at the screen's pixel density, as wide as `view/2` across the shorter side
-and as many cells along the longer as fit. Joining selects the Move map
-tool, so a tap on the board paints nothing and a drag pans the view until
-the next key press; choosing a brush paints again. A tap in the gaps of a
-compass or of the other keys' box presses nothing.
+height, and a view
+is drawn at the screen's pixel density, 16 cells across the shorter side
+(at most the `view/2` window's width; a catalogue entry's `"view": Cells`
+or `?view=Cells` in the address sets another number) and as many cells
+along the longer as fit. Joining selects the Move map tool, so a tap on the
+board paints nothing and a drag pans the view; choosing a brush paints
+again. The + and − buttons on the board's right edge, the wheel, and with
+the Move map tool a two-finger pinch zoom the view, between 5 cells across
+and the board's width (up to 64). A key that drives the character brings
+the view back to it, panned and zoomed as when play began, over 300 ms. A
+tap in the gaps of a compass or of the other keys' box presses nothing.
+
+When the character may use the goto paint tool (`models/lib/goto.pl`;
+`tool_for/2` decides who may), a Go to button (a map pin) shows above the
+zoom buttons. Pressed, it arms the tool: the next tap on the board (a drag
+still pans) sets the target, through the game's events, and the
+terminal's timer walks the character there along `route/6`. The target is
+ringed, with a dashed line from the character to it (the route keeps
+nearest that line; the route itself is the script's and is not drawn).
+A key that drives the character cancels the walk: the page uses the goto
+tool on the character's own cell, whose route is empty, so the script
+lets go of the arrows and clears the target. Since a script's `release/2`
+lets go of keys the player may be holding, the page presses again, through
+the game's key events, any game key it still holds down.
+
+A panel at the top of the board describes the cell the character faces (its
+icon's `face/1`, else the way it last stepped, else its own cell), or, with
+the Move map tool, the cell under the pointer or the last touch, until a key
+drives the character again: a short text, and below it the full state as a
+Prolog term, which a tap on the panel hides or shows. The text comes from
+the game's `describe(Site, Terminal)` when the game layer has one (`{text,
+term}`, the text depending on the state and on who is looking); otherwise
+it is the state's name with underscores as spaces. An unseen cell (`sight/2`)
+is described as unseen.
 
 The compiler finds these by running each reaction clause that can read a
 key on the character's states, one state per class of the fields the
