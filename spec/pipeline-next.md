@@ -477,21 +477,47 @@ spec/pipeline-queue.md, "Restored with the code lowering"):
   `Array.flatMap` over the cell type, which has 573,878,258 states now).
   `tests/test_pipeline.mjs` had listed every code too, and now encodes a
   state from its text instead.
-- **The browser's compiler writes a shorter unfolding report.**
-  `node tests/test_web_compiler.mjs --all` reports Pipeline as "ok output
-  differs": the two modules are byte-identical (8,372,952 bytes), and
-  `model.json` differs only in `unfolding`, the compiler's report of the
-  helpers it unfolded, where the native compile has 3,718 entries and the
-  browser's 3,650. The 68 extra native entries are a second unfolding of
-  20 clauses (lines 674, 682, 683, 763, 765, 767, 781, 783, 827, 839,
-  1096, 1098, 1100, 1101, 1629, 1631, 1879, 1960, 1961, 2284: walking,
-  doors, the hands, the fights, the snake cuts, shoves, rope), each with
-  `est. table 0` (for instance `clause 55 (line 1096): unfolded attack/6
-  into 1 branch(es), est. table 0 -> 0`). Main's Pipeline (816a07e), with
-  no `lower(auto)`, gives the same report in both. A guess: a decision
-  made against the inference budget (the code lowering's trial, 64
-  inferences a raw entry) comes out differently under the two Prolog
-  builds, and one of them analyses those clauses twice; the output that
-  runs is the same. Reproduction: compile this round's Pipeline natively
-  and with `rdc.compile` in the viewer's compiler, and compare the two
-  `unfolding` lists.
+- **The browser's compiler wrote a shorter unfolding report (resolved).**
+  `node tests/test_web_compiler.mjs --all` reported Pipeline as "output
+  differs": the two modules were byte-identical (8,372,952 bytes), and
+  `model.json` differed only in `unfolding`, the compiler's report of the
+  helpers it unfolded, where the native compile had 3,718 entries and the
+  browser's 3,650. The 68 extra native entries came from 20 clauses (lines
+  674, 682, 683, 763, 765, 767, 781, 783, 827, 839, 1096, 1098, 1100,
+  1101, 1629, 1631, 1879, 1960, 1961, 2284) unfolded again in the four
+  diagonal directions, each with `est. table 0`. Each of them has a runner
+  facing the bond's direction, and a runner faces only an orthogonal one,
+  so in a diagonal direction the clause cannot fire, and the compiler
+  leaves such a clause out before unfolding it (rd_unfold,
+  `prune_direction/2`). The test that finds a state pattern illegal was a
+  search through `cell/1` bounded by 200,000 inferences, and
+  `cell(me(K, H, F, ...))` lists every kit and hit-point count before
+  `orth(F)` fails. SWI-Prolog 9.0.4 (native) counts between 1.3 and 3.5
+  times as many inferences as the browser's 10.1 for the same search, and
+  a search stopped at the limit leaves the tables it was filling
+  incomplete, so the next one pays for them again: the native compile ran
+  out of budget and kept the 20 clauses, where the browser's finished and
+  left them out. (Their estimated table is 0 because no legal state
+  matches their patterns, and a single-branch unfolding that does not
+  grow the estimate is taken, so they unfolded to the full depth.) The
+  pruning comes before the analysis, so `lower(auto)` had no part in it.
+
+  The search is now bounded by a count of steps, 100,000 at most
+  (`bounded_true/2`, `bt_solve/4`): it runs through the model's clauses
+  without their tables, one step for each clause it enters and each
+  answer it gives, and keeps each helper call's answers by the call's
+  variant, as a table would, but counted. A search that fails visits
+  every branch whatever the order of clauses and answers, so its count
+  depends on the model and on the checks before it, which both builds
+  make in the same order; one that succeeds keeps the clause either way.
+  Each result is kept for the model by the goal's variant. (Calling the
+  tabled helpers as they are was tried first: a tabled call on a partly
+  bound term fills its table whatever that costs, and the bag of five
+  slots in `tests/test_scale.mjs` took 20 s to compile instead of 5.)
+  The native compile now leaves out the same 197 clauses in each
+  diagonal direction as the browser's, and the pruning takes 0.7 s a
+  diagonal direction where it took 1.5. Every other bundled model leaves out the same clauses as
+  before. `models/test/prune_budget.pl` reproduces the difference in
+  small (a search of 32,400 products, 229,000 inferences native and
+  163,000 in the browser) and is in the quick run of
+  `tests/test_web_compiler.mjs`.
