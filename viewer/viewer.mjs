@@ -261,17 +261,46 @@ function sweepsTarget() {
   return $('pace').value === 'time' ? +(10 ** (v / 20 - 2)).toPrecision(2) : Math.round(10 ** (v / 25));
 }
 let last = performance.now();
+// Game ticks get at most 70% of the display's frame interval (frameGap, the
+// shortest interval lately, which forgets 2% a frame: frames that run long
+// do not raise it), between 6 and 30 ms: 12 ms at 60 Hz. speedSim /
+// speedWall: simulated and real seconds while the game runs, over the
+// current window of about a second; the HUD shows their ratio while it is
+// below 0.95.
+let frameGap = 1000 / 60;
+const tickBudget = () => Math.max(6, Math.min(30, 0.7 * frameGap));
+let speedSim = 0, speedWall = 0, speedFrom = performance.now();
+function renderSpeed(now) {
+  if (now - speedFrom < 1000) return;
+  const el = $('hud-speed'), r = speedWall > 0.5 ? speedSim / speedWall : 1;
+  speedFrom = now; speedSim = 0; speedWall = 0;
+  el.hidden = !(r < 0.95);
+  if (!el.hidden) {
+    el.textContent = `speed ${r < 0.1 ? r.toPrecision(1) : r.toFixed(2)}x`;
+    el.title = `The board takes ${(1 / Math.max(r, 1e-9)).toPrecision(2)} s of real time per second of game time`;
+  }
+}
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const real = (now - last) / 1000, dt = Math.min(0.1, real); last = now;
+  if (real > 0.002) frameGap = Math.min(1000 * real, frameGap * 1.02);
   if (spraying) spray(dt);
   if (game) {                           // game time: TICKS ticks per second of wall-clock time
     if (SANDBOX) tapGo(now);
     if (running && !game.over) {
-      const due = Math.floor((now - gameWall) / 1000 * TICKS);
+      // Ticks due by now, at most 8, within tickBudget() ms of real time: a
+      // tick that runs out of time goes on in the next frame
+      // (Game.tickWithin), so a heavy board slows the game down instead of
+      // freezing the page. Where the frames cut the ticks changes nothing.
+      const due = Math.floor((now - gameWall) / 1000 * TICKS), deadline = performance.now() + tickBudget();
+      const t0 = game.sim.time(), held = game.paused;
       let n = 0;
-      while (game.k < due && n++ < 8 && game.tick());
+      while (game.k < due && n++ < 8 && !game.over && game.tickWithin(deadline) && performance.now() < deadline);
       if (game.k < due) gameWall = now - game.k / TICKS * 1000;   // fell behind: drop the backlog
+      const ds = game.sim.time() - t0;
+      // (a frame much longer than the budget is a hidden tab, not the board)
+      if (!held && !game.paused && Number.isFinite(ds)) { speedWall += Math.min(real, 0.25); speedSim += ds; }
     }
+    renderSpeed(now);
     renderHud();
   } else if (running && sim && $('pace').value === 'time') {
     const rate = sweepsTarget(), a0 = sim.attempts, t0 = performance.now();

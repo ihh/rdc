@@ -2,7 +2,9 @@
 // walker w(D) moves only toward D, its displacement there Poisson with mean
 // 2t, none across; dust (an r/5 clause) still moves every way. The same
 // beside site reactions (models/test/heading_site.pl), whose kernels share
-// the attempt call. tests/test_r6.mjs OUT_HEADING [OUT_HEADING_SITE]
+// the attempt call. The clocked and sum kernels attempt a walker at its one
+// direction's bound (rd_runtime.mjs configure), the clocked kernel's site
+// attempts taking their share beside it. tests/test_r6.mjs OUT_HEADING [OUT_HEADING_SITE]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { instantiate, decode } from '../runtime/rd_runtime.mjs';
@@ -12,7 +14,7 @@ const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`)), wasm = fs.readFil
 const code = t => { for (let c = 0n; c < 64n; c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } };
 const N = 64, T = 3, walkers = 40, steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const sim0 = await instantiate(wasm, meta);
-const kernels = !sim0.switching ? [sim0.active] : sim0.sites ? ['uniformized', 'direct'] : ['uniformized', 'clocked', 'sum', 'direct'];
+const kernels = !sim0.switching ? [sim0.active] : sim0.sites ? ['uniformized', 'clocked', 'direct'] : ['uniformized', 'clocked', 'sum', 'direct'];
 const report = [];
 for (const k of kernels) {
   let along = [], across = 0, dust = new Set();

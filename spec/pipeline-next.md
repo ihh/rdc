@@ -430,3 +430,68 @@ around in the model:
   case budget of 2^20 (`case_table_over_budget`, 12 s into the compile).
   The bag is not in the build. Reproduction: add that fixture clause to
   Pipeline at commit 1a504e5.
+
+Met restoring the user's design with the code lowering (2026-12-02;
+spec/pipeline-queue.md, "Restored with the code lowering"):
+
+- **The native stack.** The stage report shows stacks of about 1.5 GB
+  allocated in the game and code stages, but the build fits SWI-Prolog's
+  default 1 GB stack limit (832 s, 2.29 GB resident, against 821 s and
+  1.66 GB with `--stack-limit=2g`), so the Makefile is unchanged. Only the
+  version with class objects as pushables (below) ran out, of a 2 GB
+  stack. The browser's compiler under Node fits as it is (1.32 to 1.54 GB
+  resident).
+- **A negated pattern test keys a lowered clause on the whole neighbor.**
+  With `harmless(bag(_, _, _, _, _, _, _))` among the kinds the runner's
+  turn rule unfolds, and `X \= bag(_, _, _, _, _, _, _)` added to that
+  rule's body to leave bags to the push rule, the bag case was tabulated
+  with every slot a key (671,088,640 entries) and rejected
+  (`case_table_over_budget`) instead of being lowered to code under
+  `lower(auto)`. Reproduction: add both to the model of this round and
+  compile. The model leaves bags out of `harmless/1` and gives thrown
+  objects and riders their own bag clauses.
+- **A slot test through a helper passes the inference budget.** The bag's
+  put rules first tested the earlier slots with `storable(S1)`, ...,
+  where `storable(O) :- hand_of(O, _), \+ rope_held(O)`: the clause with
+  four tested slots (the fifth put) went past the compile's inference
+  budget (`compile_budget_exceeded`, 50,000,000) after 380 s. Testing
+  `S1 \== none` (every slot value is none or storable) compiles, each put
+  clause one path. Reproduction: the put clause for the fifth slot with
+  `storable/1` tests.
+- **A nested union in the fixtures still costs code.** Class objects as
+  pushables (`pushable(obj(O)) :- class_object(O)`, with `mass/2` and a
+  push clause for them) made `imp(obj(O), D)` a fixture and the fixture
+  field's codes sparse (31,318); the clauses keyed on a fixture then
+  lowered to code with 61 paths each (48 of them, 20,536 paths in all
+  against 2,996), planning units took 260 s instead of 28 s, and
+  `rd_ir:lower_stmts/3` ran out of the 2 GB stack in the code stage.
+  Dense codes for nested unions would let this in. Reproduction: those
+  clauses in this round's model.
+- **Long units of code raise the certificate.** The fights between
+  runners, lowered to code, have 96 paths in one arm; the certified worst
+  case rose from 21,329 to 103,285 instructions an attempt (70,524 with
+  the impulse field) while the measured mean stayed about 1,500 and the
+  largest attempt seen under 2,000.
+- **Tools that list the cell type.** `tools/rate_budget.mjs` runs Node
+  out of memory on this Pipeline before its first measurement (in an
+  `Array.flatMap` over the cell type, which has 573,878,258 states now).
+  `tests/test_pipeline.mjs` had listed every code too, and now encodes a
+  state from its text instead.
+- **The browser's compiler writes a shorter unfolding report.**
+  `node tests/test_web_compiler.mjs --all` reports Pipeline as "ok output
+  differs": the two modules are byte-identical (8,372,952 bytes), and
+  `model.json` differs only in `unfolding`, the compiler's report of the
+  helpers it unfolded, where the native compile has 3,718 entries and the
+  browser's 3,650. The 68 extra native entries are a second unfolding of
+  20 clauses (lines 674, 682, 683, 763, 765, 767, 781, 783, 827, 839,
+  1096, 1098, 1100, 1101, 1629, 1631, 1879, 1960, 1961, 2284: walking,
+  doors, the hands, the fights, the snake cuts, shoves, rope), each with
+  `est. table 0` (for instance `clause 55 (line 1096): unfolded attack/6
+  into 1 branch(es), est. table 0 -> 0`). Main's Pipeline (816a07e), with
+  no `lower(auto)`, gives the same report in both. A guess: a decision
+  made against the inference budget (the code lowering's trial, 64
+  inferences a raw entry) comes out differently under the two Prolog
+  builds, and one of them analyses those clauses twice; the output that
+  runs is the same. Reproduction: compile this round's Pipeline natively
+  and with `rdc.compile` in the viewer's compiler, and compare the two
+  `unfolding` lists.

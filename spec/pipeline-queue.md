@@ -354,7 +354,8 @@ runner's terrain, 98,784 rows, already ran the native compiler out of
 stack), and a runner attacking a runner keys on both runners' weapons,
 shield, hit points, buffs and facing (about half a million rows). Runners
 fight only snakes so far. (Built since: see "Hands, classes, pushable
-crafting (built, with deviations)" below.)
+crafting (built, with deviations)" below; the victim's turn to face its
+attacker since "Restored with the code lowering".)
 
 ### Additions during the build (requested 2026-11-30)
 
@@ -395,7 +396,8 @@ crafting (built, with deviations)" below.)
   is held; picking up rope requires no rope already held. Illegal
   combinations become unreachable states. Attack and defense stay sums of
   one-field lookups, now on three fields.
-  **Not built: it does not fit the browser's compiler.** The built kit is
+  **Built since: see "Restored with the code lowering" below.** At the
+  time it was not built, for this reason: the built kit is
   already a product, `k(Class, Dominant, Off)`, with every status in the
   off hand (16 values); the joint-field versions are gone (see the size
   notes below). A separate buff field (none and 5 buffs) beside an off
@@ -424,7 +426,8 @@ crafting (built, with deviations)" below.)
   contents; pushing works through the impulse rules (crafting onto other
   pushables only if it falls out). A bag or two go in the level and in
   the scripted test. States stay at 64 bits or under.
-  **Not built: it does not fit Pipeline under this compiler.** Six slots
+  **Built since: see "Restored with the code lowering" below.** At the
+  time it was not built, for this reason: six slots
   of 16 values (15 objects a hand can hold, or none) with an impulse are
   16^6 x 5, about 84 million states, where the compiler enumerates every
   legal state and has run out of room at about 500,000. A bag of three
@@ -610,6 +613,113 @@ request:
   `node tests/test_web_compiler.mjs --all` passes. Earlier versions: the
   kit as one joint field, 309,104 states and 7,279,672 table bytes, took
   755 s and 7 GB natively and did not fit the browser.
+
+### Restored with the code lowering (built 2026-12-02)
+
+The compiler round of main 816a07e lowers to code the clauses whose
+tables grow with the fields they read, and no longer lists the legal
+states, so the model asks for it (`compile_option(lower(auto)).`) and
+several deviations above are undone. Built in steps, each measured
+separately (native: wall time and peak resident memory, with
+`swipl --stack-limit=2g`, though the final model also fits the default
+1 GB limit; browser: the viewer's compiler under Node, one
+machine with other compiles alongside):
+
+| Step | States | Table bytes | Native | Browser | Worst case | Mean attempt (worst seen) |
+|---|---:|---:|---:|---:|---:|---:|
+| before (main) | 330,880 | 3,758,344 | 167 s, 964 MB | 177 s, 1.74 GB | 21,329 | 1,687 to 1,957 (2,215) |
+| 1. buff field, 8 hit points, facing | 1,879,168 | 3,747,208 | 725 s, 1.41 GB | 668 s, 1.32 GB | 103,285 | 1,466 to 1,627 (1,825) |
+| 2. and the six-slot bag | 85,765,249 | 3,871,968 | 908 s, 1.59 GB | 687 s, 1.45 GB | 103,344 | not measured |
+| 5. and the carried objects | 570,007,538 | 4,127,960 | 990 s, 1.55 GB | 878 s, 1.43 GB | 103,461 | not measured |
+| 5. and the impulse field (built) | 573,878,258 | 4,158,800 | 821 s, 1.66 GB | 735 s, 1.53 GB | 70,524 | 1,437 to 1,775 (2,607) |
+
+(Means from `tests/perf.mjs`, N = 64, two windows a scenario; the last
+row is measured after the merge of the kernel that attempts clocked cells
+at the sum of their direction bounds. Step 3, the victim turning to face its attacker, and step 4, hit points
+back to 8, were built with step 1; step 6, the palette, adds no states.
+The worst case is the certificate's count of the costliest unit of code,
+the fights between runners, 96 paths in the arm that reads both kits.)
+
+- **A separate buff field.** The kit is `k(Class, Dominant, Off, Buff)`,
+  four fields of a product. The buff is none, strength, fire resistance,
+  invisibility, speed or burning; the off hand holds objects, held rope,
+  and the two debuffs, berserker rage and poison. Catching a debuff clears
+  the buff and displaces the off hand's object: into the cell freed by the
+  particle used up in the same reaction (poison gas, a dart, a potion drunk
+  from the floor), otherwise destroyed. Nothing grants a buff while a debuff
+  is held (a buff potion is drunk for nothing). A flame sets the runner
+  burning in place of its buff and leaves the off hand alone; a puddle puts
+  burning out. A burning and poisoned runner bleeds at the sum of the two
+  chances. Riders carry no buff, and boarding drops it. A buffed runner
+  takes objects into its off hand; a debuffed one does not.
+- **Hit points back to 8, with the original damage**: a flame 3 (fire
+  resistance 1), plasma 2 (fire resistance 1, and no outright kill), a
+  bite, an arrow and a blow 2, a berserker one less for each; burning and
+  poison bleed at 0.16 and 0.08 a beat. The fights between runners are one
+  clause for all hit points (lowered to code), no longer one per value.
+- **The victim turns to face its attacker** with chance 0.8 on a blow that
+  lands, independently of the rage roll (0.8 from its own faction, 0.2
+  from the other); the facing penalties (-1 a quarter turn away, -2 with
+  its back turned) are as before. A berserk victim's rage is unchanged.
+- **The six-slot bag**, as requested and as the compiler's probe wrote it:
+  `bag(S1, ..., S6, M)`, a top-level kind whose `cell/1` clause is six
+  independent one-slot goals and an impulse. Any runner pushes it (it
+  carries its contents, takes and passes impulses by mass, wind pushes it,
+  it does not go into pipes, a moving bag shoves a runner as a crate
+  does); facing it, d takes S1 into an empty dominant hand, o into an empty
+  off hand, g into whichever hand the object belongs in, and the rest move
+  up; a held object goes into the first empty slot. Debuffs and held rope
+  do not go in, and a runner takes out only what its class may hold. Fire
+  burns it with its contents (`fire(bag)`), a bomb's blast (plasma next to
+  it) destroys it at once, a snake stalls at it, projectiles bounce off
+  it, riders bounce off it, thrown objects land before it. Its icon draws
+  the object in S1 small and a pip per object held, a sum of one-slot
+  lookups. The level has an empty bag in the start room and one holding a
+  stick and food in the chamber. Deviation: the take and put rules test
+  the earlier slots as `S \== none`, not `storable/1` (with a helper the
+  put clause with four tested slots passed the compile's inference
+  budget, see spec/pipeline-next.md).
+- **Carried objects restored**: the bomb (dominant hand; thrown, it lies
+  where it lands; a torch used on it, or fire next to it, sets it off as a
+  burst of plasma, which sets off bombs next to it), the ranger's poisoned
+  quiver (dominant hand; f fires darts, a projectile kind beside the ray,
+  which poison a runner they hit as often as an arrow wounds, the dart
+  used up and the off hand's object put down where it was), the potion of
+  healing and the unidentified potion (off hand: o or g picks up a potion
+  in front, healing stays healing and any other is unidentified; u with
+  the dominant hand empty drinks it), and the brass and iron keys (off
+  hand, each opening its own kind of door, walking in or with u, as the
+  copper key does; they are no longer pushables, and the pushed-key
+  crafting rule is gone). q still drinks a potion lying in front.
+- **The impulse field**: a runner is `me(Kit, HP, Facing, Level, Faction,
+  Impulse)`, the impulse none or a direction, in place of the pose that
+  held D + 10 while shoved. A shoved runner keeps its facing and lands
+  still facing as it did; a door it walks through faces it the way it
+  goes and gives it the impulse. The walking rules copy the impulse, so
+  an arrow held while shoved still steers the runner.
+- **The palette** (spec/rate-budget.md, recommendation 2): `palette/1`
+  lists fixtures, floor, ground, liquids, gases, potions and objects, and
+  no runner, snake, rider or flame; `tool_for(floor, brush)` declares
+  tools by state so that a terminal playing a character has none.
+
+Remaining deviations, and why:
+
+- **Class objects of another class are obstacles, not pushables.** As a
+  pushable, `obj(O)` inside `imp(K, D)` gave the fixture field 31,318
+  codes (a nested union in a union); 48 clauses keyed on a fixture were
+  lowered to code with 61 paths each (20,536 paths in all, against 2,996
+  without), planning the units took 260 s instead of 28 s, and the code
+  stage ran out of the native 2 GB stack. Dense codes for a nested union,
+  or the lying class objects written as atoms of their own, would make
+  room.
+- **Snakes have no faction.** Not attempted in this round: it adds a field
+  to every head pattern (hd, lh and ph) and a key to the bite; the snake
+  still bites any runner.
+- **The other inventory items of the design** stay out: the match, the
+  flask of oil, the fire quiver and fire arrows, scrolls as carried
+  objects and the keys of four colors were superseded by the hands design
+  (torches, three door kinds), and the treasure and herbs are pushables by
+  design.
 
 ## Objects, revised
 

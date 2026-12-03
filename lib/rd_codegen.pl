@@ -2931,6 +2931,22 @@ neighbour_code(Is) :-
                    local_get(5), i32_add ],
                  WrapW, WrapW, WrapW, [ i32_add, local_set(4) ] ], Is) ).
 
+% dir_weighted(+ClsBase, -Is): r/6, in the clocked and sum kernels: the
+% bond's direction d (local 3) drawn in proportion to its bound B_d from the
+% class's direction table (address at its record + 24; per direction an f64
+% cumulative weight and an f64 scale, filled by the runtime), with the low
+% 32 bits of the attempt's draw (local 9), and the scale that u is drawn on
+% (local 15). Locals 13 and 16 are scratch.
+dir_weighted(ClsBase, Is) :-
+    ClsTab is ClsBase + 24,
+    Is = [ local_get(6), call(12), i32_const(5), i32_shl, i32_load(ClsTab), local_set(13),
+           local_get(9), i64_const(0xFFFFFFFF), i64_and, f64_convert_i64_u, f64_const(2.3283064365386963e-10), f64_mul, local_set(16),
+           i32_const(0), local_set(3),
+           block([loop([ local_get(3), global_get(3), i32_const(1), i32_sub, i32_ge_u, br_if(1),
+                         local_get(16), local_get(13), local_get(3), i32_const(4), i32_shl, i32_add, f64_load(0), f64_lt, br_if(1),
+                         local_get(3), i32_const(1), i32_add, local_set(3), br(0) ])]),
+           local_get(13), local_get(3), i32_const(4), i32_shl, i32_add, f64_load(8), local_set(15) ].
+
 % run(n) for clocked models: n events.
 % locals: 0 n, 1 e, 2 i, 3 dir, 4 j, 5 -, 6 a, 7 b, 8 ev, 9 r, 10 x, 11 y,
 %         12 dbase, 13 scratch, 14 j changed, 15 lam
@@ -2958,19 +2974,12 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
                i32_const(0), i64_load(8), local_get(7), i64_ne ], WJ, [ local_set(14) ] ], FireIf),
     FireTail = [ if(FireIf) ],
     % r/6: the bond is chosen in proportion to its direction's bound B_d, and
-    % u scaled to B_d / (mean * sum B), from the class's direction table
-    % (address at its record + 24; per direction an f64 cumulative weight and
-    % an f64 scale, filled by the runtime), so each outcome still fires with
-    % probability mean * rate, exactly while mean * sum B <= 1
-    ClsTab is ClsBase + 24,
+    % u scaled to B_d / (mean * sum B) (dir_weighted), so each outcome still
+    % fires with probability mean * rate, exactly while mean * sum B <= 1;
+    % the runtime gives the class the gap mean = 1 / sum B (rd_runtime.mjs,
+    % configure), so u is on [0, B_d)
     (   nb_current(rd_dir_bits, true)
-    ->  DirW = [ local_get(6), call(12), i32_const(5), i32_shl, i32_load(ClsTab), local_set(13),
-                 local_get(9), i64_const(0xFFFFFFFF), i64_and, f64_convert_i64_u, f64_const(2.3283064365386963e-10), f64_mul, local_set(16),
-                 i32_const(0), local_set(3),
-                 block([loop([ local_get(3), global_get(3), i32_const(1), i32_sub, i32_ge_u, br_if(1),
-                               local_get(16), local_get(13), local_get(3), i32_const(4), i32_shl, i32_add, f64_load(0), f64_lt, br_if(1),
-                               local_get(3), i32_const(1), i32_add, local_set(3), br(0) ])]),
-                 local_get(13), local_get(3), i32_const(4), i32_shl, i32_add, f64_load(8), local_set(15) ],
+    ->  dir_weighted(ClsBase, DirW),
         LamLoad = []
     ;   DirW = Dir,
         % (with site reactions the class's rate covers its site too: a pair
@@ -3299,9 +3308,15 @@ sum_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, Ste
     ;   Dir = [ local_get(9), i64_const(0xFFFFFFFF), i64_and, global_get(3), i64_extend_i32_u, i64_mul,
                 i64_const(32), i64_shr_u, i32_wrap_i64, local_set(3) ] ),
     dirb(3, DB3),
-    append([ Dir, Nb, GB, [local_set(7)],
-             [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15),
-               local_get(6), local_get(7) ], DB3, [
+    % r/6: the bond and u's scale from the class's direction table, as in the
+    % clocked kernel (the leaf is the attempt rate per bond, sum B / deg, so
+    % the cell attempts at sum B); otherwise a uniform bond and the leaf
+    % (local 16, the root, is free once the cell is drawn)
+    (   nb_current(rd_dir_bits, true)
+    ->  dir_weighted(ClsBase, DirW), Lam = []
+    ;   DirW = Dir, Lam = [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15) ] ),
+    append([ DirW, Nb, GB, [local_set(7)], Lam,
+             [ local_get(6), local_get(7) ], DB3, [
                local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
                f64_const(1.1102230246251565e-16), f64_mul, local_get(15), f64_mul,
                call(1),

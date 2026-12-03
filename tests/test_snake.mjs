@@ -20,7 +20,10 @@
 //       then contracts up to the skull;
 //   (f) the length drift: a snake looping a rectangle for a minute, with
 //       apples cleared, stays between 2 and 9 cells (it starts at 4); the
-//       range is reported.
+//       range is reported;
+//   (g) ticks time-boxed to tiny real-time budgets, so that each runs in
+//       many pieces (Game.tickWithin, as the viewer runs them), give the
+//       same game as whole ticks.
 // tests/test_snake.mjs OUT_SNAKE
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -77,7 +80,9 @@ function chain(sim, N, label) {
   return { cells, head: heads[0], heading: ptr(ts[heads[0]]), tail: tails[0], meals: +/,(\d)\)/.exec(ts[tails[0]])[1], fed, ts };
 }
 
-async function setup(seed) {
+// boxed: each tick time-boxed (Game.tickWithin) to deadlines already
+// passed, as the viewer cuts ticks across frames; S.parts counts the pieces
+async function setup(seed, boxed = false) {
   const sim = await instantiate(wasm, meta);
   const game = new Game(sim, meta, null, rdc.play);
   const N = game.levelSize(); sim.configure(N, N); sim.seed(seed); game.seed = seed; game.start();
@@ -89,19 +94,21 @@ async function setup(seed) {
   const put = (i, t) => { sim.grid()[i] = code(t); sim.touch(i); };
   let apple = -1;                          // the one apple a test allows
   const clearApples = () => { for (let i = 0; i < N * N; i++) if (i !== apple && term(i) === 'apple') put(i, 'empty'); };
-  let ticks = 0, snake = null;
+  let ticks = 0, snake = null, parts = 0;
   // one tick, then the chain checks; held: the arrow to hold (or none)
   const tick = (held = null) => {
     clearApples();
     for (const k of KEYS) if (k !== held) game.keyUp(k, id);
     if (held) game.keyDown(held, id);
-    game.tick(); ticks++;
+    if (!boxed) game.tick();
+    else while (!game.tickWithin(performance.now())) parts++;
+    ticks++;
     snake = chain(sim, N, `seed ${seed} tick ${ticks}`);
     return snake;
   };
   // the right arrow held until the egg hatches
   const hatch = () => { for (let k = 0; k < 30 && !snake; k++) tick('ArrowRight'); assert.ok(snake, 'hatched'); return snake; };
-  return { sim, game, N, id, me, term, at, put, tick, hatch, setApple: i => { apple = i; }, get snake() { return snake; } };
+  return { sim, game, N, id, me, term, at, put, tick, hatch, setApple: i => { apple = i; }, get snake() { return snake; }, get parts() { return parts; } };
 }
 
 // steering round the rectangle x, y in [3, 16]: the arrow to hold, or null
@@ -179,7 +186,10 @@ async function feedRun(seed, feed) {
     if (feed && !ate && me.meters.get('apples') === 1) {
       ate = true;
       assert.equal(s.fed.length, 1, `seed ${seed}: one bolus after eating`);
-      assert.equal(s.fed[0], s.cells.length - 2, `seed ${seed}: the bolus is in the cell just behind the head`);
+      // (the bolus moves on at 6 a second, so in the rest of the tick in
+      // which the head ate, up to 1/60 s, it has taken a step about 5% of
+      // the time)
+      assert.ok(s.fed[0] === s.cells.length - 2 || s.fed[0] === s.cells.length - 3, `seed ${seed}: the bolus is in the cell just behind the head, or one further`);
     }
     if (ate && s.fed.length) {
       const fromHead = s.cells.length - 1 - s.fed[0];
@@ -281,6 +291,21 @@ async function feedRun(seed, feed) {
     ranges.push(`${lo}-${hi}`);
   }
   console.log(`snake: length over a minute (starting at 4), by seed: ${ranges.join(', ')}`);
+}
+
+// --- (g) time-boxed ticks: the same game ---------------------------------------
+{
+  const run = async boxed => {
+    const S = await setup(7, boxed), { N } = S;
+    S.hatch();
+    for (let k = 0; k < 240; k++) S.tick(loopKey(S.snake, N));
+    return { grid: Array.from(S.sim.grid(), String).join(','), t: S.sim.time(), parts: S.parts, cells: S.snake.cells.length };
+  };
+  const whole = await run(false), boxed = await run(true);
+  assert.ok(boxed.parts > 50, `the boxed ticks ran in pieces (${boxed.parts} extra)`);
+  assert.equal(boxed.t, whole.t, 'the same time');
+  assert.equal(boxed.grid, whole.grid, 'the same board');
+  console.log(`snake: time-boxed ticks (${boxed.parts} pieces beyond one a tick) give the same board as whole ticks`);
 }
 
 const secs = (performance.now() - t0) / 1000;
