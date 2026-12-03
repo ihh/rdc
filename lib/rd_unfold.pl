@@ -43,7 +43,15 @@ model_ir(M, CT, Opts, IR, Log) :-
     ( memberchk(derived(false), Opts) -> nb_setval(rd_derived, false) ; nb_setval(rd_derived, true) ), derived_reset,
     % the code lowering's options (lib/rd_lower.pl), read where a clause is
     % analyzed
-    findall(O, ( member(O, Opts), functor(O, F, 1), memberchk(F, [lower, lower_lines, lower_above, max_lower_arms, max_lower_paths]) ), LOpts),
+    % (and a model's own: compile_option(lower(auto)), say, where the
+    % command line does not give that option, so that a model compiles
+    % the same in the viewer)
+    LFs = [lower, lower_lines, lower_above, max_lower_arms, max_lower_paths],
+    findall(O, ( member(O, Opts), functor(O, F, 1), memberchk(F, LFs) ), LOpts0),
+    model_module(M, MM),
+    findall(O, ( current_predicate(MM:compile_option/1), catch(MM:compile_option(O), _, fail),
+                 compound(O), functor(O, F, 1), memberchk(F, LFs), \+ ( member(O1, LOpts0), functor(O1, F, 1) ) ), MOpts),
+    append(LOpts0, MOpts, LOpts),
     nb_setval(rd_lower_opts, LOpts),
     (   model_dir_rclauses(M, Rs)
     ->  length(Rs, K), K1 is K - 1, numlist(0, K1, Ds),
@@ -182,7 +190,8 @@ raw_context(M, Opts, Ctx0) :-
     findall(c(H, B), ( member(hc(H, B, _), HCs), functor(H, F, A), memberchk(F/A, [bond_dir/4, bond_type/2]) ), Bonds),
     ( model_world(M, World) -> true ; World = none ),
     model_time_bases(M, TBs),
-    findall(O, ( member(O, Opts), ( O = unfold(_) ; O = derived(_) ; O = lower(_) ; O = lower_lines(_) ; O = lower_above(_) ) ), UOpts),
+    findall(O, ( member(O, Opts), ( O = unfold(_) ; O = derived(_) ; O = lower(_) ; O = lower_lines(_) ; O = lower_above(_) ) ), UOpts0),
+    ( nb_current(rd_lower_opts, LO) -> append(UOpts0, LO, UOpts) ; UOpts = UOpts0 ),   % (with a model's compile_option/1)
     variant_sha1(raw_ctx(Bonds, World, TBs, UOpts), Ctx0).
 
 % the model's context: everything an analysis reads besides its clause and
@@ -193,7 +202,8 @@ model_context(M, CT, Opts, Ctx) :-
     ( model_world(M, World) -> true ; World = none ),
     model_time_bases(M, TBs),
     ( memberchk(hc(bond_dir(_, _, _, _), _, _), HCs) -> Bonds = true ; Bonds = false ),
-    findall(O, ( member(O, Opts), ( O = unfold(_) ; O = derived(_) ; O = lower(_) ; O = lower_lines(_) ; O = lower_above(_) ) ), UOpts),
+    findall(O, ( member(O, Opts), ( O = unfold(_) ; O = derived(_) ; O = lower(_) ; O = lower_lines(_) ; O = lower_above(_) ) ), UOpts0),
+    ( nb_current(rd_lower_opts, LO) -> append(UOpts0, LO, UOpts) ; UOpts = UOpts0 ),
     variant_sha1(ctx(CT, Cells, World, TBs, Bonds, UOpts), Ctx).
 
 % A hash of the helper clauses a body reaches (through the predicates it

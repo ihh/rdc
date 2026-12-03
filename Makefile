@@ -230,6 +230,17 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/lower_code.pl out/test_lower_code --lower=code --vectors=all > /dev/null
 	node tests/test_wasm.mjs out/test_lower_code
 	node tests/test_lower.mjs out/test_lower_code out/test_lower_code_table
+	# symbolic unions (a whole neighbor as a key), rates with key indicators, copies into fields of another type
+	$(SWIPL) rdc.pl -- models/test/scale_bag.pl out/test_scale_bag > /dev/null
+	$(SWIPL) rdc.pl -- models/test/scale_bag.pl out/test_scale_bag_code --lower=code --vectors=3000 > /dev/null
+	node tests/test_wasm.mjs out/test_scale_bag_code
+	node tests/test_lower.mjs out/test_scale_bag_code out/test_scale_bag --per-alt=300
+	# compile cost against the state count (10^3 to 10^9 states, the same program)
+	node tests/test_scale.mjs
+	# a six-slot bag (83,886,146 states): code, symbolic unions, key rates, classes of slot values in the icon table
+	$(SWIPL) rdc.pl -- models/test/bag.pl out/test_bag --lower=auto --vectors=3000 > /dev/null
+	node tests/test_wasm.mjs out/test_bag
+	node tests/test_bag.mjs out/test_bag
 	$(SWIPL) rdc.pl -- models/test/cursor_effects.pl out/test_cursor_effects_code --lower=code > /dev/null
 	node tests/test_cursor_effects.mjs out/test_cursor_effects_code
 	node tests/test_rates.mjs out/test_derived_key out/test_derived_key_raw

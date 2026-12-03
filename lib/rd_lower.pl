@@ -1,5 +1,7 @@
 :- module(rd_lower, [ lower_case/8,        % +Model, +Opts, +CT, +KeyRecs, +PassRecs, +Clause, +Where, -Result
-                      lower_mode/3          % +Opts, +Line, -Mode (table | code | auto)
+                      lower_mode/3,         % +Opts, +Line, -Mode (table | code | auto)
+                      sym_truth/4,          % +Model, +KeyRecs, +Body, -Truth (true | false | unknown)
+                      sym_paths/4           % +Model, +KeyRecs, +Outs-Body, -Paths-Leaves
                     ]).
 
 /** <module> The code lowering: a clause body as code of the pair program.
@@ -73,6 +75,7 @@ line_listed(Ls, Line) :-
     ( atom(Ls) -> atomic_list_concat(As, ',', Ls), maplist([A, N]>>atom_number(A, N), As, Ns) ; integer(Ls) -> Ns = [Ls] ; Ns = Ls ),
     memberchk(Line, Ns).
 
+:- discontiguous attr_unify_hook/2.
 :- dynamic leaf/3.        % leaf(Id, Type, Values): the tables made while lowering a case
 
 %!  lower_case(+Model, +Opts, +CT, +KeyRecs, +PassRecs, +Clause, +Where, -Result) is semidet.
@@ -83,13 +86,15 @@ line_listed(Ls, Line) :-
 %       Dedupe)]; Leaves: [leaf(Id, Type, Values)]; Bound: the largest sum
 %       of the rates' upper ends over an arm.
 lower_case(Model, Opts, CT, KeyRecs, PassRecs, Clause, Where, Result) :-
-    catch(lower_case1(Model, Opts, CT, KeyRecs, PassRecs, Clause, Where, Result), lower(E), ( lower_fail(E, Where), fail )).
+    catch(( lower_case1(Model, Opts, CT, KeyRecs, PassRecs, Clause, Where, Result) -> true ; lower_fail(failed, Where), fail ),
+          lower(E), ( lower_fail(E, Where), fail )).
 
 lower_case1(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,_Names), I-Line-Desc, code(Spec, Stats)) :-
     TVs == [],
     \+ ( sub_term(X, Body), compound(X), functor(X, F, _),
          memberchk(F, ['$rd_carry', '$rd_release', '$rd_site_carry', time, input]) ),
     retractall(leaf(_, _, _)), nb_setval(rd_lower_leaf_n, 0), nb_setval(rd_lower_model, Model),
+    ( getenv('RDC_LOWER_DEBUG', _) -> format(user_error, "lowering ~q~n", [I-Line-Desc]) ; true ),
     ( nb_current(rd_lower_opts, LOs) -> append(Opts, LOs, Opts1) ; Opts1 = Opts ),
     model_module(Model, M),
     partition(sym_rec, KeyRecs, SymRecs, SplitRecs),
@@ -98,24 +103,30 @@ lower_case1(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,_Names
     foldl([k(_,_,_,R,_), P0, P1]>>(P1 is P0 * R), SplitComps, 1, KeySpace),
     opt(Opts1, max_lower_arms, 4096, MaxArms), KeySpace =< MaxArms,
     maplist(rd_analyze:pass_value, PassRecs, PVs),
-    catch(findall(Key-p(Gs, PC1, PD1, PR1, Es, PVs),
+    opt(Opts1, max_lower_paths, 4096, MaxP), nb_setval(rd_lower_npaths, 0),
+    ( nb_current(rd_lower_cap, Cap) -> true ; Cap = 8_000_000 ),
+    % (the interpretation is bounded: at most MaxP paths (4,096), and Cap
+    % inferences (rd_analyze), past which the clause is tabulated)
+    catch(call_with_inference_limit(findall(Key-p(Gs, PC1, PD1, PR1, Es, PVs),
                   ( b_setval('$rd_guards', []), b_setval('$rd_nreg', n(0, 0)), b_setval('$rd_depth', 0),
                     split_fields(SplitRecs, SplitComps, 0, Key),
-                    maplist(sym_field, SymRecs),
+                    maplist(sym_key, SymRecs),
                     with_effects(sx(M, Body), Es),
                     ( ground(Es) -> true ; throw(lower(effect_with_a_symbolic_value)) ),
                     b_getval('$rd_guards', Gs0), reverse(Gs0, Gs1), b_getval('$rd_nreg', NR), Gs = Gs1-NR,
-                    plain(PC, PC1), plain(PD, PD1), plain(PR, PR1) ),
-                  Raw),
+                    plain(PC, PC1), plain(PD, PD1), plain(PR, PR1),
+                    nb_getval(rd_lower_npaths, NP0), NP1 is NP0 + 1, nb_setval(rd_lower_npaths, NP1),
+                    ( NP1 > MaxP -> throw(lower(too_many_paths)) ; true ) ),
+                  Raw), Cap, LimR),
           E, ( lower_fail(E, I-Line-Desc), fail )),
-    opt(Opts1, max_lower_paths, 65536, MaxP), length(Raw, NRaw), NRaw =< MaxP,
+    ( LimR == inference_limit_exceeded -> lower_fail(inference_limit, I-Line-Desc), fail ; true ),
     ( getenv('RDC_LOWER_DEBUG', _) -> forall(member(K1-p(G1-_, C1, D1, R1, _, _), Raw), format(user_error, "path ~w: ~q + ~q @ ~q~n   guards ~q~n", [K1, C1, D1, R1, G1])) ; true ),
     maplist(path_outcome(CT, PassRecs, I-Line-Desc), Raw, Outs0),
     exclude(==(none), Outs0, Outs),
     keysort(Outs, Sorted), group_pairs_by_key(Sorted, Arms0),
     maplist(dedupe_arm, Arms0, Arms),
-    maplist(arm_bound, Arms, Bs), max_list([0.0|Bs], Bound),
     findall(leaf(Id, T, Vs), leaf(Id, T, Vs), Leaves),
+    maplist(arm_bound_exact(Leaves), Arms, Bs), max_list([0.0|Bs], Bound),
     length(Arms, NA), aggregate_all(sum(N), ( member(_-arm(Ps, _), Arms), length(Ps, N) ), NP),
     aggregate_all(sum(N), ( member(leaf(_, _, Vs1), Leaves), length(Vs1, N) ), NLeaf),
     Spec = cspec(SplitComps, Arms, Leaves, Bound),
@@ -123,12 +134,50 @@ lower_case1(Model, Opts, CT, KeyRecs, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,_Names
     Stats = lower(paths(NP), arms(NA), key_space(KeySpace), leaf_entries(NLeaf), steps(NSteps)),
     ignore(( PA = PA, PB = PB )).
 
+%!  sym_truth(+Model, +KeyRecs, +Body, -Truth) is det.
+%   Body run once with its key fields symbolic (a one-cell question, such
+%   as which states a tool may overwrite): true if some path holds with no
+%   guard (Body holds for every value of the fields), false if no path
+%   holds (for none), unknown otherwise or if the interpreter declines.
+sym_truth(Model, KeyRecs, Body, Truth) :-
+    model_module(Model, M), nb_setval(rd_lower_model, Model),
+    retractall(leaf(_, _, _)), nb_setval(rd_lower_leaf_n, 0),
+    (   maplist(sym_rec, KeyRecs),
+        catch(findall(Gs, ( b_setval('$rd_guards', []), b_setval('$rd_nreg', n(0, 0)), b_setval('$rd_depth', 0),
+                            maplist(sym_key, KeyRecs), with_effects(sx(M, Body), _),
+                            b_getval('$rd_guards', Gs) ), Paths),
+              _, fail)
+    ->  (   Paths == [] -> Truth = false
+        ;   memberchk([], Paths) -> Truth = true
+        ;   Truth = unknown )
+    ;   Truth = unknown ).
+
+%!  sym_paths(+Model, +KeyRecs, +Outs-Body, -Paths-Leaves) is semidet.
+%   Body run once with its key fields symbolic: each path as its guards
+%   and registers and its outputs Outs (symbolic values as '$sym'(A)), and
+%   the leaf tables made (at most 4,096 paths and a million inferences).
+sym_paths(Model, KeyRecs, Outs-Body, Paths-Leaves) :-
+    model_module(Model, M), nb_setval(rd_lower_model, Model),
+    retractall(leaf(_, _, _)), nb_setval(rd_lower_leaf_n, 0),
+    maplist(sym_rec, KeyRecs),
+    call_with_inference_limit(
+        findnsols(4097, Gs-PO, ( b_setval('$rd_guards', []), b_setval('$rd_nreg', n(0, 0)), b_setval('$rd_depth', 0),
+                                 maplist(sym_key, KeyRecs), with_effects(sx(M, Body), _),
+                                 b_getval('$rd_guards', Gs), plain(Outs, PO) ), Paths0),
+        1_000_000, R), !,
+    R \== inference_limit_exceeded, length(Paths0, NP), NP =< 4096,
+    Paths = Paths0,
+    findall(leaf(Id, T, Vs), leaf(Id, T, Vs), Leaves).
+
 lower_fail(E, Where) :-
     ( getenv('RDC_LOWER_DEBUG', _) -> format(user_error, "lower: ~q: ~q~n", [Where, E]) ; true ).
 
 % a field of integers is a symbolic integer; any other field of at most
-% 65,536 codes is a symbolic enumerated value; a joint field is split
-sym_rec(whole(_, _, _, CT)) :- ( int_union(CT, _) -> true ; ct_maxcode(CT, Max), Max < 65536 ).
+% 65,536 codes is a symbolic enumerated value, and a larger one a symbolic
+% union; a joint field of at most 256 tuples is split, and a larger one is
+% a symbolic enumerated value of its tuples
+sym_rec(whole(_, _, _, _)).
+sym_rec(joint(_, _, _, _, Ts)) :- length(Ts, N), N > 256, N =< 65536.
 
 int_union(ct(_, _, Alts), Vs) :- Alts \== [], maplist([alt(V, [], _), V]>>integer(V), Alts, Vs).
 
@@ -145,8 +194,26 @@ split_fields([R|Rs], [k(_,_,_,_,St)|Ks], K0, K) :-
     K1 is K0 + Code * St,
     split_fields(Rs, Ks, K1, K).
 
+% a key field made symbolic; a variable the pattern names twice (a field
+% of a and one of b, say) is made symbolic once and unified with the
+% second field's value, which adds their equality
+sym_key(R) :-
+    ( R = whole(V, _, _, _) ; R = joint(V, _, _, _, _) ), !,
+    (   ( R = whole(_, _, _, _), nonvar(V) ; term_variables(V, Vs), member(X, Vs), attvar(X) )
+    ->  R =.. [F, _|As], R1 =.. [F, V1|As], copy_term(V, V1), sym_field(R1), V = V1
+    ;   sym_field(R) ).
+
 % an integer field: its value, decoded from its code (contiguous: the code
-% plus the smallest value; else a table of the values)
+% plus the smallest value; else a table of the values); a field of more
+% than 65,536 codes, a symbolic union (u/3); a joint field, an enumerated
+% value of its tuples, each hole a function of its code
+sym_field(joint(Hs, Src, Off, W, Ts)) :- !,
+    length(Ts, R), findall(C-T, nth0(C, Ts, T), Pairs),
+    put_attr(J, rd_lower, e(ranged(R, field(Src, Off, W, i32)), Pairs)),
+    J = Hs.
+sym_field(whole(V, Src, Off, CT)) :-
+    \+ int_union(CT, _), ct_maxcode(CT, Max), Max >= 65536, !,
+    put_attr(V, rd_lower, u(Src, Off, CT)).
 sym_field(whole(V, Src, Off, CT)) :-
     \+ int_union(CT, _), !,
     ct_width(CT, W), ct_maxcode(CT, Max), R is Max + 1,
@@ -255,6 +322,43 @@ e_int(E, Pairs, VE, Set) :-
     (   forall(member(C-X, Pairs), X - C =:= 0) -> VE = E
     ;   code_table(Pairs, 0, Id, Lo), ix_off(E, Lo, Ix), let(i32, tload(ltab(Id, i32), Ix), VE) ).
 
+% u(Src, Off, CT): a value of a union type CT of more than 65,536 codes, the
+% field of input Src at bit Off. Its code is never enumerated: it is
+% compared whole (its code against a constant's, or another union's), and
+% matched against a pattern by testing its tag, after which each field of
+% the alternative is a symbolic value in turn (union_alt/5)
+attr_unify_hook(u(Src, Off, CT), Y) :-
+    (   var(Y), get_attr(Y, rd_lower, u(S2, O2, CT2))
+    ->  (   S2 == Src, O2 == Off -> true
+        ;   CT2 =@= CT -> union_code(Src, Off, CT, E1), union_code(S2, O2, CT2, E2), add_guard(op(i64_eq, [E1, E2]))
+        ;   throw(lower(union_against_another_type)) )
+    ;   var(Y), get_attr(Y, rd_lower, _) -> throw(lower(union_against_a_value))
+    ;   var(Y) -> put_attr(Y, rd_lower, u(Src, Off, CT))
+    ;   ground(Y)
+    ->  once(type_member(CT, Y, C)), union_code(Src, Off, CT, E), add_guard(op(i64_eq, [E, c(i64, C)]))
+    ;   % (a pattern: each alternative it can match, its tag tested)
+        functor(Y, N, A), CT = ct(_, _, Alts),
+        rd_analyze:alt_with_functor(Alts, N, A, 0, I, Alt),
+        union_alt(Src, Off, CT, I-Alt, S),
+        S = Y ).
+
+% the code of a symbolic union, an i64 expression
+union_code(Src, Off, CT, field(Src, Off, W, i64)) :- ct_width(CT, W).
+
+% the I-th alternative of a symbolic union: its tag tested, its skeleton
+% with each field a symbolic value (an integer, an enumerated value, or a
+% union again)
+union_alt(Src, Off, ct(_, TagW, Alts), I-Alt, S) :-
+    length(Alts, NA),
+    ( TagW > 0 -> add_guard(op(i32_eq, [ranged(NA, field(Src, Off, TagW, i32)), c(i32, I)])) ; true ),
+    alt_holes_copy(Alt, S, Fs),
+    maplist(union_field(Src, Off, TagW), Fs).
+union_field(Src, Off, TagW, fld(Hs, FOff, FT)) :-
+    Abs is Off + TagW + FOff,
+    (   FT = sub(CT2), Hs = [H] -> sym_field(whole(H, Src, Abs, CT2))
+    ;   FT = joint(W, Ts), length(Ts, N), N =< 65536 -> sym_field(joint(Hs, Src, Abs, W, Ts))
+    ;   throw(lower(joint_field_too_large)) ).
+
 attribute_goals(_) --> [].
 
 add_guard(C) :- b_getval('$rd_guards', G), b_setval('$rd_guards', [guard(C)|G]).
@@ -273,8 +377,9 @@ simple(ranged(_, field(_, _, _, _))).
 simple(field(_, _, _, _)).
 simple(op(i32_add, [ranged(_, field(_, _, _, _)), c(_, _)])).
 
-is_sym(X) :- attvar(X), get_attr(X, rd_lower, A), ( A = s(_, _) ; A = f(_, _, _) ; A = e(_, _) ), !.
+is_sym(X) :- attvar(X), get_attr(X, rd_lower, A), ( A = s(_, _) ; A = f(_, _, _) ; A = e(_, _) ; A = u(_, _, _) ), !.
 is_enum(X) :- attvar(X), get_attr(X, rd_lower, e(_, _)).
+is_union(X) :- attvar(X), get_attr(X, rd_lower, u(_, _, _)).
 
 % a term with each enumerated value whose values are integers replaced by a
 % symbolic integer (for arithmetic and comparisons); any other enumerated
@@ -336,14 +441,16 @@ ite(M, C, T, E) :-
         Tab = lt(_, _, IOs, _, NC), length(IOs, NIO),
         (   NIO =:= NC -> leaf_outputs(Tab, Outs), sx(M, T)
         ;   NIO =:= 0 -> sx(M, E)
-        ;   ( leaf_flag(Tab, ne), leaf_outputs(Tab, Outs), sx(M, T) ; leaf_flag(Tab, eq), sx(M, E) ) )
+        ;   cond_args(C, SymArgs),
+            ( leaf_flag(Tab, ne), narrow(SymArgs, Tab), leaf_outputs(Tab, Outs), sx(M, T)
+            ; leaf_flag(Tab, eq), narrow_not(SymArgs, Tab), sx(M, E) ) )
     ;   split_syms(C), ite(M, C, T, E) ).
 
 neg(M, G) :-
     (   test(G) -> test_false(G)
     ;   cond_table(M, G, first, Tab, _)
     ->  Tab = lt(_, _, IOs, _, NC), length(IOs, NIO),
-        ( NIO =:= 0 -> true ; NIO < NC -> leaf_flag(Tab, eq) ; fail )
+        ( NIO =:= 0 -> true ; NIO < NC -> leaf_flag(Tab, eq), cond_args(G, SymArgs), narrow_not(SymArgs, Tab) ; fail )
     ;   split_syms(G), \+ sx(M, G) ).
 
 test(G) :- cmp(G, _, _, _), !.
@@ -367,14 +474,22 @@ split_syms(T) :-
     (   Ss == [] -> true
     ;   maplist(split_sym, Ss) ).
 split_sym(V) :-
-    (   get_attr(V, rd_lower, e(_, Pairs)) -> length(Pairs, N), ( N =< 4096 -> true ; throw(lower(split_too_large(N))) ), member(_-X, Pairs), V = X
+    (   get_attr(V, rd_lower, u(Src, Off, CT))
+    ->  CT = ct(_, _, Alts), nth0(I, Alts, Alt), union_alt(Src, Off, CT, I-Alt, S), del_attr(V, rd_lower), V = S
+    ;   get_attr(V, rd_lower, e(_, Pairs)) -> length(Pairs, N), ( N =< 4096 -> true ; throw(lower(split_too_large(N))) ), member(_-X, Pairs), V = X
     ;   get_attr(V, rd_lower, s(_, Set)) -> length(Set, N), ( N =< 4096 -> true ; throw(lower(split_too_large(N))) ), member(X, Set), V = X
     ;   throw(lower(split_float)) ).
 
 % == and \== of symbolic values compare numbers; an atom is never one
 sym_eq(X, Y, Pos) :-
-    (   is_enum(Y), \+ is_enum(X) -> enum_eq(Y, X, Pos)
+    (   is_union(Y), \+ is_union(X) -> union_eq(Y, X, Pos)
+    ;   is_union(X) -> union_eq(X, Y, Pos)
+    ;   is_enum(Y), \+ is_enum(X) -> enum_eq(Y, X, Pos)
     ;   is_enum(X) -> enum_eq(X, Y, Pos)
+    ;   nonvar(X), nonvar(Y), \+ ( compound(X), arith(X) ), \+ ( compound(Y), arith(Y) ),
+        \+ ( functor(X, F, N), functor(Y, F, N) )
+    ->  % (terms of different functors: never equal, nor unifiable)
+        Pos == false
     ;   ( compound(X), \+ arith(X) ; compound(Y), \+ arith(Y) )
     ->  % (terms with symbolic parts: their values split, then compared)
         split_syms(X-Y), b_getval('$rd_eq_kind', K),
@@ -382,6 +497,22 @@ sym_eq(X, Y, Pos) :-
         ;   Pos == true -> X == Y
         ;   X \== Y )
     ;   num_eq(X, Y, Pos) ).
+
+% a symbolic union against a ground term or a union of its type: its code
+% compared; against anything else, split by its tag and compared field by
+% field
+union_eq(X, Y, Pos) :-
+    get_attr(X, rd_lower, u(Src, Off, CT)), union_code(Src, Off, CT, E),
+    ( Pos == true -> Op = i64_eq ; Op = i64_ne ),
+    (   ground(Y)
+    ->  (   once(type_member(CT, Y, C)) -> add_guard(op(Op, [E, c(i64, C)]))
+        ;   Pos == false )
+    ;   is_union(Y), get_attr(Y, rd_lower, u(S2, O2, CT2)), CT2 =@= CT
+    ->  union_code(S2, O2, CT2, E2), ( E2 == E -> Pos == true ; add_guard(op(Op, [E, E2])) )
+    ;   split_sym(X), b_getval('$rd_eq_kind', K),
+        (   K == unify -> sx(none, X \= Y)
+        ;   Pos == true -> sx(none, X == Y)
+        ;   sx(none, X \== Y) ) ).
 
 % an enumerated value against a ground term or another enumerated value
 % (Pos true: ==, false: \== or \=)
@@ -605,8 +736,26 @@ is_sym_or_attr(A) :- var(A), is_sym(A).
 leaf_function(M, G, SymArgs, Outs) :-
     leaf_table(M, G, SymArgs, Outs, det, T),
     T = lt(_, _, IOs, _, NC),
-    length(IOs, NIO), ( NIO < NC -> IOs \== [], leaf_flag(T, ne) ; true ),
+    length(IOs, NIO), ( NIO < NC -> IOs \== [], leaf_flag(T, ne), narrow(SymArgs, T) ; true ),
     leaf_outputs(T, Outs).
+
+% (a table of one symbolic argument: past its flag's guard, the argument
+% has only the values with an answer)
+narrow([V], lt([k(_, Lo, _, _)], _, IOs, _, _)) :- !,
+    (   get_attr(V, rd_lower, e(E, Pairs))
+    ->  include({IOs, Lo}/[C-_]>>( I is C - Lo, memberchk(I-_, IOs) ), Pairs, P1), P1 \== [], put_attr(V, rd_lower, e(E, P1))
+    ;   get_attr(V, rd_lower, s(E, Set))
+    ->  include({IOs, Lo}/[X]>>( I is X - Lo, memberchk(I-_, IOs) ), Set, S1), S1 \== [], put_attr(V, rd_lower, s(E, S1))
+    ;   true ).
+narrow(_, _).
+narrow_not([V], lt([k(_, Lo, _, _)], _, IOs, _, _)) :- !,
+    (   get_attr(V, rd_lower, e(E, Pairs))
+    ->  exclude({IOs, Lo}/[C-_]>>( I is C - Lo, memberchk(I-_, IOs) ), Pairs, P1), P1 \== [], put_attr(V, rd_lower, e(E, P1))
+    ;   get_attr(V, rd_lower, s(E, Set))
+    ->  exclude({IOs, Lo}/[X]>>( I is X - Lo, memberchk(I-_, IOs) ), Set, S1), S1 \== [], put_attr(V, rd_lower, s(E, S1))
+    ;   true ).
+narrow_not(_, _).
+cond_args(C, SymArgs) :- C =.. [_|Args], include(is_sym_or_attr, Args, SymArgs).
 
 % leaf_table(+M, +G, +SymArgs, +Outs, +Mode, -lt(Ks, Ix, IOs, Size, NCombos)):
 % the call's answer for each combination of its symbolic arguments' values
@@ -651,10 +800,22 @@ control((_, _)). control((_ ; _)). control((_ -> _)). control((_ *-> _)). contro
 
 % a symbolic argument's index: k(Expr, Lo, Span, Codes-Values), the index
 % of a value its code less Lo (an integer's code is its value)
-arg_dom(V, k(E, Lo, Span, CVs)) :-
+% (an enumerated value whose codes are sparse, a field of a union whose
+% alternatives have fields of different widths, is indexed by its code's
+% place among its codes, through a table of them, so that a table over
+% several arguments has the product of their value counts, not of their
+% code spans)
+arg_dom(V, K) :-
     (   get_attr(V, rd_lower, s(E, S)) -> findall(X-X, member(X, S), CVs)
     ;   get_attr(V, rd_lower, e(E, CVs)) ),
-    pairs_keys(CVs, Cs), min_list(Cs, Lo), max_list(Cs, Hi), Span is Hi - Lo + 1.
+    pairs_keys(CVs, Cs), min_list(Cs, Lo), max_list(Cs, Hi), Span is Hi - Lo + 1,
+    length(CVs, N),
+    (   get_attr(V, rd_lower, e(_, _)), Span > 2 * N, Span =< 65536
+    ->  findall(C-I, nth0(I, Cs, C), Map), code_table(Map, 0, Id, Lo1), ix_off(E, Lo1, Ix),
+        let(i32, tload(ltab(Id, i32), Ix), DE),
+        findall(I-X, nth0(I, CVs, _-X), DCVs),
+        K = k(DE, 0, N, DCVs)
+    ;   K = k(E, Lo, Span, CVs) ).
 
 combo_index([], [], _, I, I).
 combo_index([k(_, Lo, Sp, CVs)|Ks], [X|Xs], St, I0, I) :-
@@ -680,7 +841,34 @@ leaf_output(IOs, Size, Ix, Out, Pos) :-
 %% Paths to outcomes ----------------------------------------------------------
 
 % path_outcome(+CT, +PassRecs, +Where, +Key-p(Guards, PC, PD, PR, Effects), -Key-o(...))
-path_outcome(CT, PassRecs, Where, Key-p(Gs-NR, PC, PD, PR, Es, PVs), Out) :-
+path_outcome(CT, PassRecs, Where, Key-p(Gs-NR, PC, PD, PR0, Es0, PVs), Out) :-
+    (   indicator_rate(PR0, Where, PR1, Es0, Es1) -> true ; PR1 = PR0, Es1 = Es0 ),
+    path_outcome1(CT, PassRecs, Where, Key-p(Gs-NR, PC, PD, PR1, Es1, PVs), Out).
+
+% a rate with key or idle indicators (key/2, idle/1): an f64 expression of
+% the indicators (ind/1 of the pair program) and the path's symbolic values,
+% the same tree of operations as the term, so the same doubles as the table
+% lowering's thinned expression gives; an outcome whose rate reads a key
+% releases the cell's latched taps, as the table lowering's does
+indicator_rate(PR, _Where, r(E, Lo, Hi), Es0, Es) :-
+    \+ number(PR), \+ PR = '$sym'(_),
+    sub_term(X, PR), ( X == '$idle' ; compound(X), X = '$key'(_) ), !,
+    \+ ( sub_term(Y, PR), ( Y == '$t' ; compound(Y), Y = '$in'(_) ) ),
+    ind_expr(PR, E, Lo, Hi),
+    ( sub_term(K, PR), compound(K), K = '$key'(_) -> sort([unlatch|Es0], Es) ; Es = Es0 ).
+
+ind_expr(X, c(f64, F), F, F) :- number(X), !, F is float(X).
+ind_expr('$sym'(s(E, S)), op(f64_convert_i32_s, [E]), Lo, Hi) :- !, S = [Lo0|_], last(S, Hi0), Lo is float(Lo0), Hi is float(Hi0).
+ind_expr('$sym'(f(E, Lo, Hi)), E, Lo, Hi) :- !.
+ind_expr('$key'(K), ind('$key'(K)), 0.0, 1.0) :- !.
+ind_expr('$idle', ind('$idle'), 0.0, 1.0) :- !.
+ind_expr(A + B, op(f64_add, [EA, EB]), Lo, Hi) :- !, ind_expr(A, EA, L1, H1), ind_expr(B, EB, L2, H2), Lo is L1 + L2, Hi is H1 + H2.
+ind_expr(A - B, op(f64_sub, [EA, EB]), Lo, Hi) :- !, ind_expr(A, EA, L1, H1), ind_expr(B, EB, L2, H2), Lo is L1 - H2, Hi is H1 - L2.
+ind_expr(A * B, op(f64_mul, [EA, EB]), Lo, Hi) :- !, ind_expr(A, EA, L1, H1), ind_expr(B, EB, L2, H2),
+    Ps = [L1*L2, L1*H2, H1*L2, H1*H2], maplist([P, V]>>(V is P), Ps, Vs), min_list(Vs, Lo), max_list(Vs, Hi).
+ind_expr(T, _, _, _) :- throw(lower(unsupported_indicator_rate(T))).
+
+path_outcome1(CT, PassRecs, Where, Key-p(Gs-NR, PC, PD, PR, Es, PVs), Out) :-
     (   rate_expr(PR, RE, RLo, RHi)
     ->  (   RHi =< 0.0 -> Out = none
         ;   RLo < 0.0 -> throw(lower(negative_rate(Where)))
@@ -690,6 +878,7 @@ path_outcome(CT, PassRecs, Where, Key-p(Gs-NR, PC, PD, PR, Es, PVs), Out) :-
             Out = Key-o(Gs-NR, CE, DE, RE, RHi, Es, f(CB, CM, DB, DM)) )
     ;   throw(lower(rate_not_numeric(PR))) ).
 
+rate_expr(r(E, Lo, Hi), E, Lo, Hi) :- !.
 rate_expr(R, c(f64, F), F, F) :- number(R), !, F is float(R).
 rate_expr('$sym'(s(E, S)), op(f64_convert_i32_s, [E]), Lo, Hi) :- !, S = [Lo0|_], last(S, Hi0), Lo is float(Lo0), Hi is float(Hi0).
 rate_expr('$sym'(f(E, Lo, Hi)), E, Lo, Hi).
@@ -699,9 +888,13 @@ computed_mask(Xs, M) :- foldl([Off-W-_, M0, M1]>>( M1 is M0 \/ (((1 << W) - 1) <
 
 % enc(+CT, +Term, +PassRecs, +Off, -Bits, -Exprs): the constant bits of an
 % output and its computed parts, each Off-W-E: a field of W bits at bit Off
-enc(CT, T, PVs-PassRecs, Off, 0, [Off-W-field(Src, SOff, W, i64)]) :- var(T), !,
+enc(CT, T, PVs-PassRecs, Off, 0, [Off-W-E]) :- var(T), !,
     (   nth0(K, PVs, V), V == T, nth0(K, PassRecs, whole(_, Src, SOff, SCT))
-    ->  ( SCT =@= CT -> ct_width(SCT, W) ; throw(lower(copy_of_another_type)) )
+    ->  (   SCT =@= CT -> ct_width(SCT, W), E = field(Src, SOff, W, i64)
+        ;   % (a copy into a field of another type: re-encoded, as a
+            % symbolic value of its own field)
+            sym_field(whole(S, Src, SOff, SCT)), get_attr(S, rd_lower, A),
+            sym_code(CT, A, E), ct_width(CT, W) )
     ;   throw(lower(unbound_output)) ).
 enc(CT, '$sym'(A), _, Off, 0, [Off-W-E]) :- !, sym_code(CT, A, E), ct_width(CT, W).
 enc(ct(_, TagW, Alts), T, PassRecs, Off, Bits, Xs) :-
@@ -716,8 +909,34 @@ enc(_, T, _, _, _, _) :- throw(lower(output_not_encodable(T))).
 enc_field(PassRecs, Off, TagW, fld(Hs, FOff, FT), B0-X0, B-X) :-
     Abs is Off + TagW + FOff,
     (   FT = sub(CT2), Hs = [H] -> enc(CT2, H, PassRecs, Abs, B1, X1), B is B0 \/ B1, append(X0, X1, X)
-    ;   FT = joint(_, Ts), ground(Hs), rd_analyze:joint_index(Ts, Hs, J) -> B is B0 \/ (J << Abs), X = X0
+    ;   FT = joint(_, Ts), ground(Hs), \+ ( sub_term(S, Hs), compound(S), S = '$sym'(_) ),
+        rd_analyze:joint_index(Ts, Hs, J) -> B is B0 \/ (J << Abs), X = X0
+    ;   FT = joint(W, Ts), PassRecs = PVs-PRs, nth0(K, PVs, PV), PV == Hs, nth0(K, PRs, joint(_, Src, SOff, W, Ts1)), Ts1 == Ts
+    ->  % (a joint field copied whole)
+        B = B0, append(X0, [Abs-W-field(Src, SOff, W, i64)], X)
+    ;   FT = joint(W, Ts) -> joint_code(Hs, Ts, E), B = B0, append(X0, [Abs-W-E], X)
     ;   throw(lower(joint_output)) ).
+
+% a joint field's code from holes some of which are symbolic: a table over
+% the combinations of their values (every combination must be one of the
+% field's tuples, else the clause is not lowered)
+joint_code(Hs, Ts, tload(ltab(Id, i32), Ix)) :-
+    findall(V, ( member(H, Hs), nonvar(H), H = '$sym'(_), V = H ), Ss0), list_to_set(Ss0, Ss),
+    ( member(H, Hs), \+ ( nonvar(H), H = '$sym'(_) ), \+ ground(H) -> throw(lower(joint_output)) ; true ),
+    maplist([S, k(E, Lo, Sp, CVs)]>>( ( S = '$sym'(s(E, Set)) -> findall(X-X, member(X, Set), CVs)
+                                      ; S = '$sym'(e(E, CVs)) -> true
+                                      ; throw(lower(joint_output)) ),
+                                      pairs_keys(CVs, Cs), min_list(Cs, Lo), max_list(Cs, Hi), Sp is Hi - Lo + 1 ), Ss, Ks),
+    foldl([k(_, _, Sp, _), P0, P1]>>(P1 is P0 * Sp), Ks, 1, Size), ( Size =< 65536 -> true ; throw(lower(table_too_large(Size))) ),
+    findall(I-J, ( maplist([k(_, _, _, CVs), C-X]>>member(C-X, CVs), Ks, CXs),
+                   foldl([k(_, Lo, Sp, _), C-_, I0-St0, I1-St1]>>( I1 is I0 + (C - Lo) * St0, St1 is St0 * Sp ), Ks, CXs, 0-1, I-_),
+                   pairs_values(CXs, Xs), pairs_keys_values(Sub, Ss, Xs),
+                   maplist([H, V]>>( memberchk(H-V0, Sub) -> V = V0 ; V = H ), Hs, Tup),
+                   ( rd_analyze:joint_index(Ts, Tup, J) -> true ; throw(lower(output_value_outside_its_field(Tup))) ) ), IJs),
+    numlist(1, Size, Ns),
+    maplist({IJs}/[N, J]>>( I is N - 1, ( memberchk(I-J0, IJs) -> J = J0 ; J = 0 ) ), Ns, Vals),
+    new_leaf(i32, Vals, Id),
+    ix_expr(Ks, 1, Ix).
 
 % a symbolic value's code in a field: every value the expression can take
 % must be the field's (the output is legal by construction), else the
@@ -734,6 +953,8 @@ sym_code(CT, e(E, Pairs), Code) :- !,
     maplist({CT}/[C-X, C-C2]>>( once(type_member(CT, X, C2)) -> true ; throw(lower(output_value_outside_its_field(X))) ), Pairs, Map),
     (   forall(member(C-C2, Map), C =:= C2) -> Code = E
     ;   code_table(Map, 0, Id, Lo), ix_off(E, Lo, Ix), Code = tload(ltab(Id, i32), Ix) ).
+sym_code(CT, u(Src, Off, CT2), Code) :- !,
+    ( CT2 =@= CT -> union_code(Src, Off, CT, Code) ; throw(lower(union_into_another_type)) ).
 sym_code(_, f(_, _, _), _) :- throw(lower(float_in_an_output)).
 
 % the output word: its constant bits plus each computed part shifted into
@@ -794,6 +1015,86 @@ conflict(op(Op, Args), op(Op2, Args2)) :- Args == Args2, negate_op(Op, Op2).
 negate_op(i32_lt_s, i32_ge_s). negate_op(i32_ge_s, i32_lt_s). negate_op(i32_gt_s, i32_le_s). negate_op(i32_le_s, i32_gt_s).
 negate_op(i32_eq, i32_ne). negate_op(i32_ne, i32_eq).
 negate_op(f64_lt, f64_ge). negate_op(f64_ge, f64_lt). negate_op(f64_gt, f64_le). negate_op(f64_le, f64_gt).
+
+% An arm's exact bound: where the input fields its paths read (in guards,
+% registers, outputs and rates) have at most 4,096 combinations of codes,
+% the arm is run on each (every step, the set-semantics checks, each rate
+% now, a rate with indicators at its upper end) and the bound is the
+% largest sum of the rates of the paths that fire: for legal inputs it is
+% the largest row total the table lowering would have, and the other
+% combinations only add candidates, so it is an upper bound. Otherwise,
+% or where an expression cannot be evaluated, arm_bound/2.
+arm_bound_exact(Leaves, Key-arm(Ps, NR), B) :-
+    findall(F, ( member(P, Ps), sub_term(F, P), compound(F), F = field(_, _, _, _) ), Fs0), sort(Fs0, Fs1),
+    findall(f(S, O, W), member(field(S, O, W, _), Fs1), FK0), sort(FK0, FKs),
+    foldl([f(_, _, W), N0, N1]>>(N1 is N0 * (1 << W)), FKs, 1, NC),
+    (   NC =< 4096,
+        catch(aggregate_all(max(T), ( maplist([f(S, O, W), f(S, O, X)]>>( M is (1 << W) - 1, between(0, M, X) ), FKs, Asg),
+                                      arm_total(Leaves, Asg, Ps, T) ), B0), ev(_), fail)
+    ->  B is float(max(0.0, B0))
+    ;   arm_bound(Key-arm(Ps, NR), B) ).
+
+% the total rate of the paths of an arm that fire for the inputs Asg
+arm_total(Leaves, Asg, Ps, T) :-
+    foldl(path_fire(Leaves, Asg), Ps, s([], [], 0.0), s(_, _, T)).
+path_fire(Leaves, Asg, p(Steps, CE, DE, RE, RH, _, Ds, Flag), s(R0, Done0, T0), s(R, Done, T)) :-
+    (   run_steps(Steps, Leaves, Asg, R0, R1)
+    ->  ev(CE, Leaves, Asg, R1, C), ev(DE, Leaves, Asg, R1, D),
+        % (a rate with indicators counts at its upper end, and is never
+        % taken for an earlier path's: the rates now could differ)
+        ( sub_term(X, RE), compound(X), X = ind(_) -> Rt = RH, Ind = true ; ev(RE, Leaves, Asg, R1, Rt), Ind = false ),
+        (   Ind == false, member(d(F1, _, _), Ds), memberchk(F1-o(C, D, Rt1, false), Done0), Rt1 =:= Rt -> T = T0
+        ;   T is T0 + Rt ),
+        R = R1, Done = [Flag-o(C, D, Rt, Ind)|Done0]
+    ;   R = R0, Done = Done0, T = T0 ).
+run_steps([], _, _, R, R).
+run_steps([let(Rg, E)|Ss], L, A, R0, R) :- ev(E, L, A, R0, V), run_steps(Ss, L, A, [Rg-V|R0], R).
+run_steps([guard(C)|Ss], L, A, R0, R) :- ev(C, L, A, R0, V), V =\= 0, run_steps(Ss, L, A, R0, R).
+
+% the value of an expression of the pair program for inputs whose fields
+% are Asg (f(Src, Off, Value)); i32 values wrap to 32 bits, as WebAssembly's
+ev(c(_, V), _, _, _, V) :- !.
+ev(rr(T, K), _, _, R, V) :- !, ( memberchk(rr(T, K)-V, R) -> true ; throw(ev(register)) ).
+ev(ranged(_, E), L, A, R, V) :- !, ev(E, L, A, R, V).
+ev(field(S, O, _, _), _, A, _, V) :- !, ( memberchk(f(S, O, V0), A) -> V = V0 ; throw(ev(field)) ).
+ev(tload(ltab(Id, Ty), Ix0), L, A, R, V) :- !,
+    ev(Ix0, L, A, R, Ix), memberchk(leaf(Id, Ty, Vs), L), length(Vs, N), pow2_at_least(N, P),
+    I is Ix /\ (P - 1), ( I < N -> nth0(I, Vs, V) ; Ty == f64 -> V = 0.0 ; V = 0 ).
+ev(op(Op, Args), L, A, R, V) :- !, maplist([X, Y]>>ev(X, L, A, R, Y), Args, Vs), ( ev_op(Op, Vs, V) -> true ; throw(ev(Op)) ).
+ev(E, _, _, _, _) :- throw(ev(E)).
+pow2_at_least(N, P) :- ( N =< 1 -> P = 1 ; P is 1 << (msb(N - 1) + 1) ).
+w32(X, Y) :- Y is ((X + (1 << 31)) mod (1 << 32)) - (1 << 31).
+w64(X, Y) :- Y is ((X + (1 << 63)) mod (1 << 64)) - (1 << 63).
+b(G, V) :- ( G -> V = 1 ; V = 0 ).
+ev_op(i32_add, [X, Y], V) :- w32(X + Y, V).
+ev_op(i32_sub, [X, Y], V) :- w32(X - Y, V).
+ev_op(i32_mul, [X, Y], V) :- w32(X * Y, V).
+ev_op(i32_div_s, [X, Y], V) :- Y =\= 0, V is X // Y.
+ev_op(i32_rem_s, [X, Y], V) :- Y =\= 0, V is X rem Y.
+ev_op(i32_eq, [X, Y], V) :- b(X =:= Y, V).
+ev_op(i32_ne, [X, Y], V) :- b(X =\= Y, V).
+ev_op(i32_lt_s, [X, Y], V) :- b(X < Y, V).
+ev_op(i32_gt_s, [X, Y], V) :- b(X > Y, V).
+ev_op(i32_le_s, [X, Y], V) :- b(X =< Y, V).
+ev_op(i32_ge_s, [X, Y], V) :- b(X >= Y, V).
+ev_op(i64_eq, [X, Y], V) :- b(X =:= Y, V).
+ev_op(i64_ne, [X, Y], V) :- b(X =\= Y, V).
+ev_op(i64_add, [X, Y], V) :- w64(X + Y, V).
+ev_op(i64_shl, [X, Y], V) :- w64(X << Y, V).
+ev_op(i64_extend_i32_u, [X], V) :- V is X /\ 0xFFFFFFFF.
+ev_op(f64_add, [X, Y], V) :- V is float(X) + float(Y).
+ev_op(f64_sub, [X, Y], V) :- V is float(X) - float(Y).
+ev_op(f64_mul, [X, Y], V) :- V is float(X) * float(Y).
+ev_op(f64_div, [X, Y], V) :- Y =\= 0, V is float(X) / float(Y).
+ev_op(f64_abs, [X], V) :- V is abs(float(X)).
+ev_op(f64_convert_i32_s, [X], V) :- V is float(X).
+ev_op(f64_eq, [X, Y], V) :- b(X =:= Y, V).
+ev_op(f64_ne, [X, Y], V) :- b(X =\= Y, V).
+ev_op(f64_lt, [X, Y], V) :- b(X < Y, V).
+ev_op(f64_gt, [X, Y], V) :- b(X > Y, V).
+ev_op(f64_le, [X, Y], V) :- b(X =< Y, V).
+ev_op(f64_ge, [X, Y], V) :- b(X >= Y, V).
+ev_op(select, [X, Y, C], V) :- ( C =\= 0 -> V = X ; V = Y ).
 
 % An arm's bound: the largest sum of its rates' upper ends over the paths
 % that can hold together. A path's facts are its guards X == c and X =\= c

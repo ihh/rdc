@@ -1503,8 +1503,11 @@ tuple of its key fields; the code lowering runs it once, with the key fields
 symbolic. A field of integers is a symbolic integer (an i32 expression, the
 field decoded, and the set of values it can take); any other field of at
 most 65,536 codes is a symbolic enumerated value (its code and the values
-of its codes); joint fields and larger fields are split into the arms of a
-switch on their codes. The body is interpreted goal by goal:
+of its codes); a larger field is a symbolic union (the input and the bits
+it occupies, its codes never listed); a joint field of at most 256 tuples
+is split into the arms of a switch on its codes, and a larger one is an
+enumerated value of its tuples, each hole a table over its code. The body
+is interpreted goal by goal:
 
 - `X is E` gives an integer expression with its value set, or an f64
   expression with its interval; a subexpression with `exp`, `log` and the
@@ -1514,12 +1517,22 @@ switch on their codes. The body is interpreted goal by goal:
   condition and its negation;
 - unifying with a constant adds the equality; with a pattern, a guard on
   the matching codes, and the pattern's variables become tables over the
-  code;
+  code. A symbolic union is compared whole, its 64-bit code against a
+  constant's or another union's; matched against a pattern, it tests its
+  tag, a path for each alternative the pattern's functor can name, and
+  each field of the alternative becomes a symbolic value in turn (an
+  integer, an enumerated value or a union again). So a clause keyed on a
+  whole neighbor (the snake head's stall clause with a six-slot bag reads
+  a neighbor of 2,684,354,544 codes) lowers to a test of the tag and of the
+  few fields its patterns name. `==`, `\==` and `\=` between terms of
+  different functors are decided without splitting either;
 - a model predicate called with symbolic arguments is a leaf function when
   it has at most one answer (as a set) for each combination of their
   values: its outputs are table loads, and a table of flags guards the
   combinations with no answer. An if-then-else's condition and a negated
-  goal become tables of the goal's first answer. Other calls are
+  goal become tables of the goal's first answer. Past a guard on a table of
+  one argument, the argument has only the values the guard lets through
+  (so an output it reaches is checked against those). Other calls are
   interpreted clause by clause, and as a last resort their arguments are
   split, a path per value.
 
@@ -1539,26 +1552,57 @@ checks at run time that no earlier path whose flag is set gave the same
 outputs and rate.
 
 *Bounds.* A path's rate interval comes from its operands' sets and
-intervals (a table load's range is the table's). An arm's bound is the
-largest sum of its paths' upper ends over the assignments of the input
-expressions the paths test against constants, so exclusive paths are not
-summed. M, the alternatives' bounds and the clock and direction bounds see
+intervals (a table load's range is the table's). Where the input fields an
+arm's paths read have at most 4,096 combinations of codes, the arm is run
+on each at compile time (its steps, the set-semantics checks and each
+rate, a rate with indicators at its upper end) and its bound is the
+largest total of the paths that fire: the largest row total of the
+table lowering, the illegal combinations only adding candidates.
+Otherwise an arm's bound is the largest sum of its paths' upper ends over
+the assignments of the input expressions the paths test against
+constants, so exclusive paths are not summed. M, the alternatives' bounds and the clock and direction bounds see
 a unit of code as offering B whatever its key; a per-state bound is capped
 by its alternative's.
 
 *Legality and exactness.* Each output field's value set must lie in its
 type (its code is computed from the value or the source code, through a
-table where the codes differ), else the clause is tabulated. Integer and
-IEEE arithmetic run in the order of Prolog's `is`, and transcendentals are
-tables of Prolog's doubles, so rates are the table lowering's to the bit.
+table where the codes differ), else the clause is tabulated. A copy into
+a field of another type (a runner's hit points 1 to 2 when down, 1 to 3
+when up) is re-encoded through a table of its values; a joint output
+field whose holes are symbolic is a table over their combinations, each
+of which must be one of the field's tuples. Integer and IEEE arithmetic
+run in the order of Prolog's `is`, and transcendentals are tables of
+Prolog's doubles, so rates are the table lowering's to the bit.
 
-*Choice.* `--lower=auto` lowers a clause whose table on raw keys would
-pass the case budget, 2^20 entries (`--lower-above=N`). Before tabulating,
-the raw size is all that is known; classes and merging often make the
-stored table far smaller, and a unit of code is not merged (with a rule of
-65,536 entries, Pipeline with a three-slot bag lowered 44 clauses and its
-tables grew from 3.84 to 4.18 MB). Clauses with bonds, time-dependent or indicator rates
-(keys, `idle/1`) and states over 64 bits are tabulated. With units of code
+*Rates with key and idle indicators.* A rate that reads `key/2` or
+`idle/1` is an f64 expression over the indicators (`ind/1` in the pair
+program: the site's indicator mask, read as the kernel's rate expressions
+read it) and the path's symbolic values, the same tree of operations as
+the term, so the doubles are those the table lowering's thinned
+expression gives at that moment. The path draws that rate directly, no
+thinning needed, and its upper end (each indicator 1) counts toward the
+unit's bound. An outcome whose rate reads a key releases the cell's
+latched taps, as in a table. The expressions, with each value a path
+computes at its bound, join the model's rate expressions, so the kernel
+treats the model as time-varying and the keys get their bits in the mask.
+
+*Choice.* A model can ask for these options itself, `compile_option(lower(auto)).`
+(any of `lower/1`, `lower_lines/1`, `lower_above/1`), which the command
+line overrides; the viewer's compiler then compiles it the same way.
+`--lower=auto` tries the code lowering on a clause whose table
+on raw keys would have more than 4,096 entries (`--lower-above=N`),
+within 64 inferences per raw entry (between 1 and 64 million, a tenth or
+so of what tabulating takes; forced, 64 million), and
+keeps it where its paths are few for its table: at most one path for
+every 256 raw entries, or any number past 65,536 raw entries.
+A clause whose table passes the budget only once the fields it cannot
+copy become keys, or whose tabulation passes the compile's inference
+budget, is lowered after all. Before tabulating, the raw size is all that
+is known; classes and merging often make the stored table far smaller,
+and a unit of code is not merged, so a clause with many paths (Pipeline's
+clauses that read a runner's kit through several lookups have a path for
+every 16 to 20 raw entries) keeps its table. Clauses with bonds,
+time-dependent rates and states over 64 bits are tabulated. With units of code
 `--check` is skipped; `--vectors` and `tests/test_wasm.mjs` compare the
 module with the reference, and `tests/test_lower.mjs` compares two modules
 pair by pair (enumerate, pair totals, and attempt swept over u).
@@ -1592,25 +1636,15 @@ instructions an attempt; the mean on random boards is unchanged (1,680 to
 1,960 instructions) and the largest attempt seen rises from 2,215 to
 6,157.
 
-*What the code lowering does not do yet.* A field of more than 65,536
-codes is split, so a key on a whole neighbor of a large type cannot be
-lowered: with a six-slot bag (16^6 x 5 bag states) the snake head's stall
-clause keys on its neighbor X, whose codes reach 4,194,040 in the probe of
-the turning victim and 2,684,354,544 with the bag, and the compile is
-rejected (`case_table_over_budget`) before anything else; a symbolic value
-over a union would test the tag and make each alternative's fields
-symbolic in turn. Rates with key, idle or time indicators, bonds and
-states over 64 bits stay in tables. A unit of code offers one bound for
-all its keys (a table of bounds over the fields its paths test would make
-M the tables'), is not merged, and is copied for each direction under
-r/6. Its code is large: with 56 Pipeline clauses lowered by an earlier,
-looser auto rule the module writer ran out of its 1 GB stack, and a 5.6 MB
-module ran about 0.8 of the tables' attempts a second in
-`tests/perf.mjs` (4.3 to 5.1 million against 5.5 to 6.4, other jobs
-running). The six-slot bag and the separate buff field also meet
-walls the code lowering does not touch: the compiler enumerates every
-legal state for its per-state tables (84 million states with the bag,
-945,280 in the buff probe).
+*What the code lowering does not do yet.* Time-dependent rates, bonds and
+states over 64 bits stay in tables. A unit of code offers one bound for all
+its keys, is not merged, and is copied for each direction under r/6. With
+exact arm bounds, M with every clause in code equals the tables' on snake
+(1,600, where the assignment rule gave 2,400) and is lower on gems, dungeon
+and pusher, and stays looser on rps (2.72 against 1.37), cavern_tiny and
+cavern_large, whose tables merge units that code keeps apart. Its code is
+large: with a few hundred Pipeline clauses lowered the module writer runs
+out of its 1 GB stack.
 
 **Wide cells and the cell layout** (`lib/rd_type.pl`, "Layout";
 `lib/rd_codegen.pl`, "Wide cells"). A state of W bits takes ceil(W/64)
@@ -2136,7 +2170,18 @@ so a game needs no table of its states. The per-state tables (`view/2`,
 `drive/3`, and the states whose rates read a key) are keyed by class, as
 site reactions are (`lib/rd_keyed.pl`, `runtime/rd_keyed.mjs`): a state's
 alternative and the fields the clauses read. `color/2` was already keyed
-this way, per clause. A character's keys and a policy's key prior are
+this way, per clause. A table of more than 65,536 classes reads each field
+through classes of its values: each clause is run once with its fields
+symbolic (the code lowering's interpreter), every place a field occurs lies
+in a largest subexpression that reads no other field, and values that give
+all of these the same values give the clause the same answers. So the pips
+of a six-slot bag, a sum of one-slot lookups, class each slot by empty or
+not: `models/test/bag.pl` (83,886,146 states) has an icon table of 68
+classes, where reading the slots whole would be 16,777,220 (past the
+budget). A component `[offset, width, radix, stride, map]` reads its digit
+through `map`. A field of a nested union of several alternatives, whose
+bits other states use for other fields, is still read whole. A character's
+classes are made over its own alternatives. A character's keys and a policy's key prior are
 worked out on one state of each class, so the game layer never
 enumerates every state, and neither do the bond tables.
 `models/test/wide_game.pl` has 65,539 states, its player counting coins
@@ -3260,6 +3305,115 @@ on the game's character keys (13.8 s warm). The game stage had made the
 representative states of every class of every alternative for each
 character, 35% of a warm compile; it makes those of the character's own
 alternatives, cached, and the test whether a key raises a rate is tabled.
+
+The fourth round removed the compile work that grew with the legal
+states or with the product of the read fields' ranges. Pusher with a bag
+of K slots that every reaction copies (`models/test/scale_bag.pl`, K = 1
+to 6, `tests/test_scale.mjs` in `make test`) found each step in turn:
+
+* *Type inference* enumerated the player's `obj/1` component (12 x 16^K
+  values) to factor it: 1.6 s at K = 2 and 19 s at K = 4. A component that
+  is one call of a predicate whose clauses are products of independent
+  goals, with distinct functors, now gets its type from the clauses,
+  recursively, when it has more than 4,096 values (0.03 s at K = 6).
+  Smaller components are enumerated as before, so their types and codes
+  are unchanged.
+* *Legality of states with open fields* (`legal_state/2`: keyed tables,
+  the game's classes, the analysis's inputs) called `cell/1`'s tabled
+  helpers, which tabled every matching state (out of table space at
+  K = 6). It is decided on the type now, where the type is exact (every
+  alternative but those whose ports `cell/1` correlates).
+* *The blank state* was the first of a findall over the first `cell/1`
+  clause, which listed every state; past 2^20 states it is found depth
+  first without tables.
+* *Tool patterns* (`overwrites/2`) keyed on a whole neighbor were tables of
+  its codes; past 2^16 entries the body is run once with the fields
+  symbolic (true or false for every value), or split by the alternatives
+  of the union.
+* *Keyed per-state tables* read each field through classes of its values
+  (above, "Games"), and a character's classes are made over its own
+  alternatives (the bag model's character keys took 116 s over every
+  alternative's classes, now nothing).
+* *The game's key analysis* bound each field of the partner that a rule
+  reads to each of its values when the rule sums lookups; for Pipeline's
+  put-into-bag rules, five slots of 16 values, that was a million runs a
+  group and ran the compile out of its stack. Fields are bound now while
+  their combinations stay at most 4,096, the rest left to the body.
+* *The module writer* held the attempt and enumerate functions as
+  instruction lists until the module was written, the compile's largest
+  terms with a few hundred units of code, since a unit of code whose
+  patterns match many pairs of tags is copied into every dispatch group it
+  can run in. A unit of code's statements are now made once per function
+  and shared by every group, its code is lowered and encoded once, and
+  each arm of the dispatch is encoded to bytes as soon as it is lowered, and each function as soon as it is made
+  (the same bytes; the static counts the certificate reads are kept with
+  them; a profiled build, which instruments the instructions, keeps the
+  lists; the encoded parts are joined as strings, since the browser's
+  Prolog ran out of stack walking a megabyte of them as a list). A choice point was left for every leaf-table and class-map load,
+  every indicator and every item the encoder wrote (indexing does not tell
+  those clauses apart), and each kept everything made before it alive;
+  they are cut. The bag probe's code stage took the stack from 776 MB to
+  1,600 MB before.
+* *Per-key clock bounds* class an alternative's states by up to 65,536
+  keys; in a model with units of code, whose bounds do not depend on a's
+  fields anyway, by up to 4,096 (the bag probe's per-key tables took the
+  stack past 1 GB), a looser bound and still valid.
+* *Clauses whose tables grow with the fields they read* (a whole neighbor,
+  every slot of a bag) lower to code under `--lower=auto`: symbolic unions,
+  rates with key and idle indicators, copies into fields of another type
+  and joint outputs (above, "The code lowering").
+
+| K | states | before (native) | now: CPU, peak stack |
+|---:|---:|---:|---:|
+| 1 | 2,193 | 22 s, 173 MB | 6.7 s, 49 MB |
+| 2 | 34,833 | 78 s, 419 MB | 5.8 s, 25 MB |
+| 3 | 557,073 | out of stack | 6.2 s, 12 MB |
+| 4 | 8,912,913 | | 4.9 s, 12 MB |
+| 5 | 142,606,353 | | 4.7 s, 12 MB |
+| 6 | 2,281,701,393 | out of table space | 5.1 s, 12 MB |
+
+("before" is this round's first measurement, with symbolic unions already
+in; the K = 6 module matches the reference on 2,000 sampled pairs.)
+`models/test/bag.pl`, a pushable six-slot bag (83,886,146 states), compiles
+in 3.2 s and 57 MB, with take and put rules in code, its stall rule keyed
+on a symbolic union, and an icon table of 68 classes.
+
+The two Pipeline walls of `spec/pipeline-queue.md`, as probes kept out
+of the build (a copy of `models/games/pipeline.pl` each), now compile with
+`--lower=auto`, natively with a 2 GB stack (`swipl --stack-limit=2g`; the
+default 1 GB runs out in the per-key clock bounds) and in the browser's
+compiler, whose 1 GB stack is enough (its stack follows the live
+data). User CPU and peak resident memory, one machine with other
+compiles alongside; typical and worst attempts from `tests/perf.mjs`
+(N = 64, two windows a scenario):
+
+| Model | States | Native | Browser | Table bytes | Worst case | Mean attempt (worst seen) |
+|---|---:|---:|---:|---:|---:|---:|
+| Pipeline (main, tables) | 330,880 | 171 s, 964 MB | | 3,758,344 | 21,329 | 1,687 to 1,957 (2,215) |
+| six-slot bag | 84,216,961 | 587 s, 1.56 GB | 614 s, 1.43 GB | 4,237,760 | 30,354 | 1,403 to 1,468 (2,323) |
+| separate buff field | 945,280 | 634 s, 1.86 GB | 663 s, 1.59 GB | 8,726,832 | 90,621 | 1,569 to 1,639 (2,735) |
+
+Both browser modules are byte-identical to the native ones, and 16,000
+sampled pairs of the bag's module match the reference. Most of each
+compile is the analysis (460 s for the bag, 510 s for the buff field): the
+fight clauses, keyed on both runners' kits (5.8 x 10^11 raw entries), take
+about 30 s each per direction to lower, mostly their leaf tables, where the
+tables took a similar time with derived keys. The buff field's off hand of
+66 values has codes up to 2,433 (a union of constants and a nested
+product), so keys on it span its codes; leaf tables are now indexed by a
+value's place among its codes rather than by its code. Its worst case is
+high because some units of code are long (the certificate counts every
+path of the costliest arm).
+
+To adopt the bag, a Pipeline author writes it as the probe does: a
+top-level alternative `bag(S1, ..., S6, M)` whose `cell/1` clause is a
+conjunction of independent one-slot goals (a product the compiler never
+lists); take and put rules that test slots with patterns and copy the
+rest; the pip icon as a sum of one-slot lookups (the icon table classes
+each slot by empty or not; a bag nested inside another alternative of
+several would have its slots read whole); and `compile_option(lower(auto)).`
+in the model, so that the viewer compiles it the same way. For the buff
+field nothing in the rules has to change, only the option.
 
 ## Food webs and mean field
 

@@ -83,7 +83,7 @@ compile_clocks(Model, CT, Opts, Spec) :-
         findall(cl(Sh, Mn, AI), ( member(at(AI, _, Vals), ATs), member(Sh-Mn, Vals) ), Cls0),
         list_to_set(Cls0, Classes),
         maplist({Classes}/[at(AI, Comps, Vals), alt(Comps, Ids)]>>
-                    maplist({Classes,AI}/[Sh-Mn, Id]>>nth0(Id, Classes, cl(Sh, Mn, AI)), Vals, Ids),
+                    maplist({Classes,AI}/[Sh-Mn, Id]>>once(nth0(Id, Classes, cl(Sh, Mn, AI))), Vals, Ids),   % (once: no choice point left per key)
                 ATs, AltsOut),
         findall(Sh, (member(cl(Sh,_,_), Classes), Sh =\= 1.0), Shs0), sort(Shs0, Shs),
         % (a shape's table depends on the shape alone: kept in the compile cache)

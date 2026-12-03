@@ -151,17 +151,28 @@ over_case(Model, CT, New, _I, hc(H, Body, _Line), J) :-
 pattern_cases(Model, CT, P, B, Cases) :-
     findall(J, ( copy_term(P-B, P1-B1), pattern_case(Model, CT, P1, B1, J) ), Cases).
 
-pattern_case(Model, CT, P, B1, _{ ma: MAs, va: VAs, keys: Keys, rows: Rows }) :-
+pattern_case(Model, CT, P, B1, J) :-
     match(P, CT, 0, a, Tests, Recs),
     foldl([t(_,Mi,Vi), M0-V0, M1-V1]>>(M1 is M0 \/ Mi, V1 is V0 \/ Vi), Tests, 0-0, MA-VA),
     classify(Recs, B1, 1, none, none, KeyRecs, _),
     maplist(key_comp, KeyRecs, KCs0), strides(KCs0, 1, KCs),
     foldl([kc(_,_,_,R,_),S0,S1]>>(S1 is S0*R), KCs, 1, Size),
-    ( Size =< 1 << 16 -> true ; rd_error(pattern_table_over_budget, P-Size) ),
-    model_module(Model, M),
-    run_bounded(Model,
-        findall(Key, ( enum_keys(KeyRecs, KCs, 0, Key), once(M:B1) ), Rows0),
-        pattern),
-    sort(Rows0, Rows), Rows \== [],
     format(string(MAs), '~w', [MA]), format(string(VAs), '~w', [VA]),
-    maplist([kc(a,O,W,R,St), _{off:O, width:W, radix:R, stride:St}]>>true, KCs, Keys).
+    (   Size =< 1 << 16
+    ->  model_module(Model, M),
+        run_bounded(Model,
+            findall(Key, ( enum_keys(KeyRecs, KCs, 0, Key), once(M:B1) ), Rows0),
+            pattern),
+        sort(Rows0, Rows), Rows \== [],
+        maplist([kc(a,O,W,R,St), _{off:O, width:W, radix:R, stride:St}]>>true, KCs, Keys),
+        J = _{ ma: MAs, va: VAs, keys: Keys, rows: Rows }
+    ;   % (past the budget: decided for every value of the key fields by
+        % running the body once with them symbolic, lib/rd_lower.pl, or
+        % else split by the alternatives of a key field that is a union,
+        % a case for each)
+        rd_lower:sym_truth(Model, KeyRecs, B1, Truth), Truth \== unknown
+    ->  Truth == true, J = _{ ma: MAs, va: VAs, keys: [], rows: [0] }
+    ;   member(whole(V, _, _, ct(_, _, Alts)), KeyRecs), Alts = [_, _|_]
+    ->  member(alt(S, _, _), Alts), copy_term(S, V1), V = V1,
+        pattern_case(Model, CT, P, B1, J)
+    ;   rd_error(pattern_table_over_budget, P-Size) ).
