@@ -8026,14 +8026,14 @@
     {"clause":13, "keys": [], "line":82, "ma":"15", "rows": [ [0, 1909547 ] ], "va":"10"},
     {"clause":14, "keys": [], "line":83, "ma":"15", "rows": [ [0, 1909547 ] ], "va":"11"}
   ],
-  "cursors": {"cur_slot":398808, "pos":398680, "slots":32, "term_gains":398680},
+  "cursors": {"cur_slot":408048, "pos":407920, "slots":32, "term_gains":407920},
   "directional":true,
   "directions":"isotropic (no dir/3)",
   "epoch_batch":64,
   "epochs":"batch",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":392528},
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":401432},
   "format":"rd-wasm-v3",
-  "gains": {"meters": [], "offset":398680},
+  "gains": {"meters": [], "offset":407920},
   "game": {
     "ambient_light":0.6,
     "begin":true,
@@ -11195,7 +11195,7 @@
       "tag_width":4
     }
   },
-  "grid_offset":398824,
+  "grid_offset":408064,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {
@@ -12398,7 +12398,8 @@
       {"code":"ArrowUp", "delay_ms":0, "key":"up", "latch_ms":250, "repeat_ms":0}
     ],
     "keys": ["down", "left", "right", "space", "up" ],
-    "slot":398816
+    "mode":"latest",
+    "slot":408056
   },
   "init": [ {"code":"0", "term":"empty", "weight":1.0} ],
   "initial_pages":7,
@@ -12413,7 +12414,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":651693,
+  "module_bytes":662205,
   "plan": {
     "analyser_bound":40.0,
     "cases":532,
@@ -12432,7 +12433,7 @@
   "state_bits":21,
   "states":38555,
   "sweep":null,
-  "table_bytes":398568,
+  "table_bytes":407808,
   "time_mode": {"kind":"thinning"},
   "time_rates": ["8* $key(right)", "8* $key(down)", "8* $key(left)", "8* $key(up)", "20* $key(space)" ],
   "tools": {

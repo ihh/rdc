@@ -1,7 +1,8 @@
 :- module(rd_lower, [ lower_case/8,        % +Model, +Opts, +CT, +KeyRecs, +PassRecs, +Clause, +Where, -Result
                       lower_mode/3,         % +Opts, +Line, -Mode (table | code | auto)
                       sym_truth/4,          % +Model, +KeyRecs, +Body, -Truth (true | false | unknown)
-                      sym_paths/4           % +Model, +KeyRecs, +Outs-Body, -Paths-Leaves
+                      sym_paths/4,          % +Model, +KeyRecs, +Outs-Body, -Paths-Leaves
+                      code_key_bounds/4     % +Leaves, +Arms, +NV, -Bounds (one per key value)
                     ]).
 
 /** <module> The code lowering: a clause body as code of the pair program.
@@ -858,8 +859,10 @@ indicator_rate(PR, _Where, r(E, Lo, Hi), Es0, Es) :-
     ( sub_term(K, PR), compound(K), K = '$key'(_) -> sort([unlatch|Es0], Es) ; Es = Es0 ).
 
 ind_expr(X, c(f64, F), F, F) :- number(X), !, F is float(X).
-ind_expr('$sym'(s(E, S)), op(f64_convert_i32_s, [E]), Lo, Hi) :- !, S = [Lo0|_], last(S, Hi0), Lo is float(Lo0), Hi is float(Hi0).
-ind_expr('$sym'(f(E, Lo, Hi)), E, Lo, Hi) :- !.
+% (a symbolic value's interval stays with it, fr(Lo, Hi, E), for the bounds
+% per key value: code_key_bounds/4; it lowers to E)
+ind_expr('$sym'(s(E, S)), fr(Lo, Hi, op(f64_convert_i32_s, [E])), Lo, Hi) :- !, S = [Lo0|_], last(S, Hi0), Lo is float(Lo0), Hi is float(Hi0).
+ind_expr('$sym'(f(E, Lo, Hi)), fr(Lo, Hi, E), Lo, Hi) :- !.
 ind_expr('$key'(K), ind('$key'(K)), 0.0, 1.0) :- !.
 ind_expr('$idle', ind('$idle'), 0.0, 1.0) :- !.
 ind_expr(A + B, op(f64_add, [EA, EB]), Lo, Hi) :- !, ind_expr(A, EA, L1, H1), ind_expr(B, EB, L2, H2), Lo is L1 + L2, Hi is H1 + H2.
@@ -1056,6 +1059,8 @@ run_steps([guard(C)|Ss], L, A, R0, R) :- ev(C, L, A, R0, V), V =\= 0, run_steps(
 ev(c(_, V), _, _, _, V) :- !.
 ev(rr(T, K), _, _, R, V) :- !, ( memberchk(rr(T, K)-V, R) -> true ; throw(ev(register)) ).
 ev(ranged(_, E), L, A, R, V) :- !, ev(E, L, A, R, V).
+ev(fr(_, _, E), L, A, R, V) :- !, ev(E, L, A, R, V).
+ev(ind(I), _, A, _, V) :- !, memberchk(inds(Ps), A), memberchk(I-V0, Ps), V is float(V0).
 ev(field(S, O, _, _), _, A, _, V) :- !, ( memberchk(f(S, O, V0), A) -> V = V0 ; throw(ev(field)) ).
 ev(tload(ltab(Id, Ty), Ix0), L, A, R, V) :- !,
     ev(Ix0, L, A, R, Ix), memberchk(leaf(Id, Ty, Vs), L), length(Vs, N), pow2_at_least(N, P),
@@ -1104,7 +1109,7 @@ ev_op(select, [X, Y, C], V) :- ( C =\= 0 -> V = X ; V = Y ).
 % hold. So the bound is the largest sum over the assignments (up to 4,096
 % of them; past that, the sum of every path's upper end).
 arm_bound(_-arm(Ps, _), B) :-
-    maplist([p(Steps, _, _, _, RH, _, _, _), Fs-RH]>>findall(F, ( member(guard(G), Steps), fact(G, F) ), Fs), Ps, FRs),
+    maplist([p(Steps, _, _, RE, RH0, _, _, _), Fs-RH]>>( findall(F, ( member(guard(G), Steps), fact(G, F) ), Fs), rate_hi_at(RE, RH0, RH) ), Ps, FRs),
     findall(X, ( member(Fs-_, FRs), member(f(X, _, _), Fs) ), Xs0), dedup_eq(Xs0, Xs),
     maplist({FRs}/[X, X-Vs]>>( findall(V, ( member(Fs-_, FRs), member(f(X1, _, V), Fs), X1 == X ), Vs0), sort([other|Vs0], Vs) ), Xs, XVs),
     foldl([_-Vs, N0, N1]>>( length(Vs, L), N1 is N0 * L ), XVs, 1, NC),
@@ -1113,6 +1118,61 @@ arm_bound(_-arm(Ps, _), B) :-
                                  foldl({Asg}/[Fs-RH, S0, S1]>>( forall(member(F, Fs), holds_fact(F, Asg)) -> S1 is S0 + RH ; S1 = S0 ), FRs, 0.0, S) ), B0),
         B = B0
     ;   foldl([_-RH, B0, B1]>>(B1 is B0 + RH), FRs, 0.0, B) ).
+
+% A path's upper end: its rate's, or with the key value being bounded
+% (rd_lower_inds: each indicator's value) the interval of its rate there,
+% where every part has one (constants, indicators, fr/3)
+rate_hi_at(RE, RH, H) :-
+    (   nb_current(rd_lower_inds, Ps), Ps \== none, sub_term(X, RE), compound(X), X = ind(_), ivr(RE, Ps, _, H0)
+    ->  H is float(max(0.0, min(H0, RH)))
+    ;   H = RH ).
+ivr(c(_, X), _, X, X) :- !.
+ivr(ind(I), Ps, G, G) :- !, memberchk(I-G, Ps).
+ivr(fr(Lo, Hi, _), _, Lo, Hi) :- !.
+ivr(op(f64_add, [A, B]), Ps, Lo, Hi) :- !, ivr(A, Ps, L1, H1), ivr(B, Ps, L2, H2), Lo is L1 + L2, Hi is H1 + H2.
+ivr(op(f64_sub, [A, B]), Ps, Lo, Hi) :- !, ivr(A, Ps, L1, H1), ivr(B, Ps, L2, H2), Lo is L1 - H2, Hi is H1 - L2.
+ivr(op(f64_mul, [A, B]), Ps, Lo, Hi) :- !, ivr(A, Ps, L1, H1), ivr(B, Ps, L2, H2),
+    Vs = [L1*L2, L1*H2, H1*L2, H1*H2], maplist([P, X]>>(X is P), Vs, Xs), min_list(Xs, Lo), max_list(Xs, Hi).
+
+%!  code_key_bounds(+Leaves, +Arms, +NV, -Bounds) is det.
+%   A unit of code's bound for each value of a cursor's key state
+%   (rd_texpr, key_value_inds/2): as its bound, with each rate that reads
+%   indicators taken at that value's indicators instead of its upper end.
+%   An arm is run once on each combination of its input codes (as
+%   arm_bound_exact/3), each path that fires giving its rate for every key
+%   value; past 4,096 combinations, arm_bound/2 with each path's interval at
+%   the value.
+code_key_bounds(Leaves, Arms, NV, Bs) :-
+    NV1 is NV - 1,
+    findall(Ps, ( between(0, NV1, V), rd_texpr:key_value_inds(V, Ps) ), Inds),
+    maplist(arm_key_bounds(Leaves, Inds), Arms, ABss),
+    findall(B, ( nth0(V, Inds, _), findall(X, ( member(ABs, ABss), nth0(V, ABs, X) ), Xs), max_list([0.0|Xs], B) ), Bs).
+
+arm_key_bounds(Leaves, Inds, Key-arm(Ps, NR), Bs) :-
+    findall(F, ( member(P, Ps), sub_term(F, P), compound(F), F = field(_, _, _, _) ), Fs0), sort(Fs0, Fs1),
+    findall(f(S, O, W), member(field(S, O, W, _), Fs1), FK0), sort(FK0, FKs),
+    foldl([f(_, _, W), N0, N1]>>(N1 is N0 * (1 << W)), FKs, 1, NC),
+    length(Inds, NV), length(Z, NV), maplist(=(0.0), Z),
+    (   NC =< 4096,
+        catch(findall(Ts, ( maplist([f(S, O, W), f(S, O, X)]>>( M is (1 << W) - 1, between(0, M, X) ), FKs, Asg),
+                            foldl(path_fire_kv(Leaves, Asg, Inds), Ps, s([], [], Z), s(_, _, Ts)) ), Tss), ev(_), fail)
+    ->  foldl([Ts, M0, M1]>>maplist([X, Y, W]>>(W is max(X, Y)), Ts, M0, M1), Tss, Z, Bs)
+    ;   findall(B, ( member(PsV, Inds),
+                     setup_call_cleanup(nb_setval(rd_lower_inds, PsV), arm_bound(Key-arm(Ps, NR), B), nb_setval(rd_lower_inds, none)) ), Bs) ).
+
+% path_fire/4 with a total for each key value: a path's steps run once, and
+% a rate with indicators is evaluated with each value's (never taken for an
+% earlier path's)
+path_fire_kv(Leaves, Asg, Inds, p(Steps, CE, DE, RE, _, _, Ds, Flag), s(R0, Done0, T0), s(R, Done, T)) :-
+    (   run_steps(Steps, Leaves, Asg, R0, R1)
+    ->  ev(CE, Leaves, Asg, R1, C), ev(DE, Leaves, Asg, R1, D),
+        (   sub_term(X, RE), compound(X), X = ind(_)
+        ->  maplist({Leaves, Asg, R1, RE}/[PsV, Rv]>>ev(RE, Leaves, [inds(PsV)|Asg], R1, Rv), Inds, Rts), Ind = true, Rt = 0
+        ;   ev(RE, Leaves, Asg, R1, Rt), Ind = false, maplist(=(Rt), T0, Rts) ),
+        (   Ind == false, member(d(F1, _, _), Ds), memberchk(F1-o(C, D, Rt1, false), Done0), Rt1 =:= Rt -> T = T0
+        ;   maplist([X0, Y0, W0]>>(W0 is X0 + Y0), T0, Rts, T) ),
+        R = R1, Done = [Flag-o(C, D, Rt, Ind)|Done0]
+    ;   R = R0, Done = Done0, T = T0 ).
 
 fact(op(i32_eq, [X, c(_, V)]), f(X, eq, V)) :- X \= c(_, _), \+ sub_term(rr(_, _), X), !.
 fact(op(i32_eq, [c(_, V), X]), f(X, eq, V)) :- X \= c(_, _), \+ sub_term(rr(_, _), X), !.

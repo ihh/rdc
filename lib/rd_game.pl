@@ -308,7 +308,8 @@ list_conj([B|Bs], (B, C)) :- list_conj(Bs, C).
 % model's context: they are looked up in the compile cache, lib/rd_cache.pl)
 cached_key_effects(Model, CT, Ctx, KH, M, H-B, Kind, KEs) :-
     reach_hash(Model, B, RH),
-    ( nb_current(rd_derived, false) -> D = raw ; D = derived ),
+    ( nb_current(rd_derived, false) -> D0 = raw ; D0 = derived ),
+    ( nb_current(rd_keys_mode, KMode) -> true ; KMode = latest ), D = D0-KMode,
     cached(game_keys(Ctx, D, RH, H-B, KH), key_effects(Model, CT, M, H-B, Kind, KEs), KEs).
 
 % the keys a clause's rates read and can raise, on each state of the kind it
@@ -520,13 +521,22 @@ clause_run(M, H-B, T, HA, REs) :-
     functor(H1, _, HA), ( HA =:= 3 -> RI = 3, NI = 2 ; RI = 5, NI = 3 ),
     findall(Rt-Es-N1, ( with_effects(M:B1, Es), arg(RI, H1, Rt), arg(NI, H1, N1) ), REs).
 
-% key_raises(+Rate, +Key): pressing Key can raise Rate, for some setting
-% of the rate's other indicators (each 0 or 1). A key read only as
+% key_raises(+Rate, +Key): pressing Key can raise Rate. With latest-held
+% keys (the default) pressing Key makes it the cursor's one key: its rate
+% then (Key 1, every other indicator 0) against the rate with no key or
+% with another key the rate reads latest. With independent keys, for some
+% setting of the rate's other indicators (each 0 or 1). A key read only as
 % (1 - G), "while it is not pressed", does not act in that reaction (snake's
 % forward step slows while a side arrow is held). A rate that does not
 % evaluate this way (time, a basis) counts as raised.
-:- table key_raises/2.
-key_raises(Rt, KN) :-
+key_raises(Rt, KN) :- ( nb_current(rd_keys_mode, Mode) -> true ; Mode = latest ), key_raises(Mode, Rt, KN).
+:- table key_raises/3.
+key_raises(latest, Rt, KN) :- !,
+    findall(I, ( sub_term(X, Rt), compound(X), X = '$key'(I), I \== KN ), Is0), sort(Is0, Is),
+    ind_value(Rt, KN-1, [], R1),
+    once(( ( Ps = [] ; member(I, Is), Ps = [I-1] ), ind_value(Rt, KN-0, Ps, R0),
+           ( number(R1), number(R0) -> R1 > R0 ; true ) )).
+key_raises(independent, Rt, KN) :-
     findall(I, ( sub_term(X, Rt), ( X == '$idle' -> I = '$idle' ; compound(X), X = '$key'(I), I \== KN ) ), Is0),
     sort(Is0, Is), length(Is, NI),
     (   NI > 6 -> true

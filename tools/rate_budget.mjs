@@ -11,7 +11,7 @@
 // rock and nothing else, so the counts can go higher.
 import fs from 'node:fs'; import path from 'node:path';
 import { createRequire } from 'node:module';
-import { instantiate, decode, readProfile, resetProfile, Simulation } from '../runtime/rd_runtime.mjs';
+import { instantiate, decode, encode, keyValue, readProfile, resetProfile, Simulation } from '../runtime/rd_runtime.mjs';
 import { Game } from '../runtime/rd_game.mjs';
 
 const args = process.argv.slice(2);
@@ -27,27 +27,17 @@ const load = d => ({ meta: JSON.parse(fs.readFileSync(`${d}/model.json`)), wasm:
 const plain = load(plainDir), prof = profDir ? load(profDir) : null;
 const ct = plain.meta.cell_type;
 
-// every legal code by its text (as tests/test_pipeline.mjs builds it)
-function codesOf(t) {
-  const out = [];
-  t.alts.forEach((alt, tag) => {
-    let partial = [BigInt(tag)];
-    for (const f of alt.fields) {
-      const shift = BigInt(t.tag_width + f.offset);
-      const vals = f.sub ? codesOf(f.sub).map(([, c]) => c) : f.tuples.map((_, j) => BigInt(j));
-      partial = partial.flatMap(c => vals.map(v => c | (v << shift)));
-    }
-    for (const c of partial) out.push([decode(t, c), c]);
-  });
-  return out;
-}
+// a state's code from its text (encode parses it against the cell type:
+// Pipeline has 573,878,258 states, too many to list)
 const CODES = new Map();
-for (const [t, c] of codesOf(ct)) if (!t.includes('?') && !CODES.has(t)) CODES.set(t, c);
-const code = t => { if (!CODES.has(t)) throw new Error('no state ' + t); return CODES.get(t); };
+const code = t => {
+  if (!CODES.has(t)) { const c = encode(ct, t); if (c === null) throw new Error('no state ' + t); CODES.set(t, c); }
+  return CODES.get(t);
+};
 
 export const KINDS = {
-  runner: 'me(k(thief,none,none),4,6,1,0)',        // the player's own character, idle
-  fighter1: 'me(k(fighter,sword,none),4,4,1,1)',     // the level's fighter of the other faction
+  runner: 'me(k(thief,none,none,none),8,6,1,0,none)',      // the player's own character, idle
+  fighter1: 'me(k(fighter,sword,none,none),8,4,1,1,none)',  // the level's fighter of the other faction
   flame: 'm(0)',
   fire: 'fixed(fire(wood))',
   rope_slack: 'rope(line,null,null,loose)',          // a dropped unit, no partners
@@ -104,12 +94,14 @@ function sprinkle(sim, W, state, n, rnd) {
 }
 
 // the sum of the class bounds of the cells on the board: the clocked
-// kernel's attempt rate if every cell were armed
+// kernel's attempt rate if every cell were armed (with latest-held keys, each
+// at its site's key value)
 function boundLoad(sim) {
-  const g = sim.grid(), cls = sim.meta.clocks.classes, by = new Map();
+  const g = sim.grid(), cls = sim.meta.clocks.classes, by = new Map(), NV = sim.meta.clocks.key_values || 1;
   let total = 0;
   for (let i = 0; i < g.length; i++) {
-    const c = cls[sim.x.clock_class(g[i])], b = c.dir_bounds.reduce((x, y) => x + y, 0);
+    const c0 = cls[sim.x.clock_class(g[i])], c = NV > 1 && c0.key_bounds ? c0.key_bounds[keyValue(sim.indicators(i))] : c0;
+    const b = c.dir_bounds ? c.dir_bounds.reduce((x, y) => x + y, 0) : sim.deg * c.alt_bound;
     total += b;
     const t = decode(ct, g[i]).replace(/\(.*$/, '');
     by.set(t, (by.get(t) || 0) + b);

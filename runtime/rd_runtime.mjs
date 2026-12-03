@@ -64,7 +64,11 @@ export class Simulation {
     this.armedPtr = 0;
     if (this.meta.clocks && this.meta.clocks.armed_slot) { this.armedPtr = Math.ceil(need / 8) * 8; need = this.armedPtr + w * h; }
     // r/6 clocks: a direction table per class (16 bytes per direction)
-    if (this.meta.clocks && this.meta.clocks.classes.some(c => c.dir_bounds)) { this.dirTabPtr = Math.ceil(need / 8) * 8; need = this.dirTabPtr + 16 * this.meta.world.degree * this.meta.clocks.classes.length; }
+    // (latest-held keys, meta.clocks.key_values > 1: a record, and a table,
+    // per class and key value)
+    if (this.meta.clocks && this.meta.clocks.classes.some(c => c.dir_bounds)) { this.dirTabPtr = Math.ceil(need / 8) * 8; need = this.dirTabPtr + 16 * this.meta.world.degree * this.meta.clocks.classes.length * (this.meta.clocks.key_values || 1); }
+    // (scratch, below, starts past all of this)
+    this.memEnd = Math.ceil(need / 8) * 8;
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
     if (this.armedPtr) {
@@ -96,7 +100,17 @@ export class Simulation {
       // come at deg M_alt + M_s, a share M_s / (deg M_alt + M_s) of them site
       // attempts (the class's entry at site_prob_ptr)
       const SM = this.meta.clocks.site_bound || 0, spp = this.meta.clocks.site_prob_ptr;
-      this.meta.clocks.classes.forEach((c, k) => {
+      // Latest-held keys (spec section H): a cursor's key state is one value
+      // L, and each class has a record per value, record k NV + v, with its
+      // bounds for that value (c.key_bounds[v]: the class's alt_bound and
+      // dir_bounds when the indicators are as at v). The kernel reads the
+      // record of a cell's class and its site's key value; a declared
+      // clock's delay and an auto mean are the class's, whatever the value.
+      const NV = this.meta.clocks.key_values || 1, u32 = new Uint32Array(this.x.memory.buffer);
+      this.meta.clocks.classes.forEach((c0, k0) => { for (let v = 0; v < NV; v++) {
+        const kb = NV > 1 && c0.key_bounds ? c0.key_bounds[v] : c0, k = k0 * NV + v;
+        const c = { ...c0, alt_bound: kb.alt_bound, dir_bounds: kb.dir_bounds };
+        if (NV > 1) u32[(base + 32 * k + 16) / 4] = c0.gamma_base || 0;
         // a class with no outgoing hazard (bound 0) never acts: infinite gaps.
         // With r/6 a cell attempts its bonds at the sum of its direction
         // bounds B_d, choosing bond d with probability B_d / sum B and
@@ -106,7 +120,7 @@ export class Simulation {
         // this is never more than deg times it, the rate without directions
         // (TIGHT_DIRECTIONS false forces that one). An auto clock mean keeps
         // the latter's gap: it is part of the law, not an attempt rate.
-        const loose = this.deg * c.alt_bound, gap0 = loose + SM > 0 ? 1 / (loose + SM) : Infinity;
+        const loose = this.deg * c.alt_bound, loose0 = this.deg * c0.alt_bound, gap0 = loose0 + SM > 0 ? 1 / (loose0 + SM) : Infinity;
         const pairRate = Simulation.TIGHT_DIRECTIONS && c.dir_bounds ? c.dir_bounds.reduce((x, y) => x + y, 0) : loose, rate = pairRate + SM;
         const gapPair = c.alt_bound > 0 && pairRate > 0 ? 1 / pairRate : Infinity;
         const gap = rate > 0 ? 1 / rate : Infinity;
@@ -132,7 +146,7 @@ export class Simulation {
           }
           new Uint32Array(this.x.memory.buffer)[(base + 32 * k + 24) / 4] = t;
         }
-      });
+      } });
       this.clocksReady = false;
     }
     // uniformized time with mean steps: tBase + (attempts - aBase) / (cells deg M)
@@ -322,8 +336,35 @@ export class Simulation {
   // A site's indicator mask (see configure), read and written by the game
   // layer between slices; the kernel releases latches and moves a mask with
   // its cursor (move/1) during them.
+  //
+  // Keys are either independent (meta.indicators.mode "independent": bit
+  // k + 1 key k held, bit k + 16 key k latched, any number at once) or, by
+  // default, latest-held ("latest"): the key state of a cursor is one key L,
+  // the most recently pressed of those active, or none. Then bit 0 is a
+  // cursor, bits 1 to 15 hold L alone (bit k + 1), bits 16 to 30 the key
+  // that becomes latest once the latches are released (bit k + 16, the
+  // latest held key; none if none is held) and bit 31 says latches are
+  // pending (latestMask builds such a mask). key(K, G) reads bit k + 1, so
+  // G = [L = K]. The key value of a mask is 0 (no cursor), 1 (a cursor, no
+  // key) or k + 2 (keyValue). Under the clocked kernel each cell attempts at
+  // its class's bound for its site's key value, so a mask whose key value
+  // changes between slices reschedules the cell there (rekey: an armed cell
+  // draws a fresh exponential gap at the new rate; a waiting one keeps its
+  // delay).
   indicators(i) { return new Uint32Array(this.x.memory.buffer, this.kappaPtr, this.w * this.h)[i]; }
-  setIndicators(i, mask) { new Uint32Array(this.x.memory.buffer, this.kappaPtr, this.w * this.h)[i] = mask >>> 0; }
+  setIndicators(i, mask) {
+    const a = new Uint32Array(this.x.memory.buffer, this.kappaPtr, this.w * this.h), old = a[i];
+    a[i] = mask >>> 0;
+    if (this.x.rekey && keyValue(old) !== keyValue(mask >>> 0)) this.rekey(i);
+  }
+  // the cell at site i has a new key value: reschedule its clock from now
+  // (clocked kernel only; nothing to do before the clocks are first drawn,
+  // which reads every mask)
+  rekey(i) {
+    if (!this.clocked || !this.clocksReady) return;
+    if (this.wake()) return;
+    this.x.rekey(i);
+  }
 
   // All outcomes for an ordered pair, as [c, d, rate] with BigInt codes
   // (enumerate writes them past the grid: a rate, C's words, D's words).
@@ -434,9 +475,11 @@ export class Simulation {
     for (let w = K - 1; w >= 1; w--) { c = (c << 64n) | wc[w - 1]; d = (d << 64n) | wc[K - 1 + w - 1]; }
     return [(c << 64n) | m[0], (d << 64n) | m[1]];
   }
+  // (past the grid and everything configure placed after it: the event
+  // trees, indicator masks, cursors, armed bytes and direction tables)
   scratch() {
     const cells = (this.w || 0) * (this.h || 0);
-    const base = this.x.grid_ptr() + 8 * this.words * cells;
+    const base = Math.max(this.x.grid_ptr() + 8 * this.words * cells, this.memEnd || 0);
     const need = base + 8 * (1 + 2 * this.words) * 4096;
     const have = this.x.memory.buffer.byteLength;
     if (need > have) this.x.memory.grow(Math.ceil((need - have) / 65536));
@@ -474,6 +517,22 @@ export function wideGrid(memory, ptr, n, words) {
   return proxy;
 }
 
+// Latest-held keys (Simulation.setIndicators): the mask for a cursor whose
+// latest key is index L (or -1 for none), whose latest held key, once the
+// latches are released, is index H (or -1), with latches pending or not.
+export function latestMask(L, H = L, latched = false) {
+  let m = 1;
+  if (L >= 0) m |= 1 << (L + 1);
+  if (latched) { m |= 1 << 31; if (H >= 0) m |= 1 << (H + 16); }
+  return m >>> 0;
+}
+// the key value of a latest-held mask: 0 no cursor, 1 a cursor and no key,
+// k + 2 key k latest
+export function keyValue(m) {
+  const x = m & 0xFFFE;
+  return x ? 31 - Math.clz32(x & -x) + 1 : m & 1;
+}
+
 // Decode a state code to a Prolog-like term string using meta.cell_type.
 export function decode(ct, code) {
   code = BigInt.asUintN(Math.max(64, ct.width || 0), BigInt(code));
@@ -492,6 +551,61 @@ export function decode(ct, code) {
     }
   }
   return s;
+}
+
+// The code of a state given as text, as decode writes it (null if the text
+// is no state of the type), without listing the type's states: the text and
+// each alternative's skeleton are parsed as terms and matched, each hole
+// taking the subterm at its place, and each field's code found from its
+// holes (a tuple's index, or the code of a nested type).
+export function encode(ct, text) {
+  const t = typeof text === 'string' ? parseTerm(text) : text;
+  if (!t) return null;
+  for (let tag = 0; tag < ct.alts.length; tag++) {
+    const alt = ct.alts[tag];
+    if (!alt._sk) alt._sk = parseTerm(alt.skeleton);
+    const holes = new Map();
+    if (!matchTerm(alt._sk, t, holes)) continue;
+    let code = BigInt(tag), ok = true;
+    for (const f of alt.fields) {
+      const shift = BigInt(ct.tag_width + f.offset);
+      let v;
+      if (f.sub) { const c = encode(f.sub, holes.get(f.holes[0])); if (c === null) { ok = false; break; } v = c; }
+      else {
+        const want = f.holes.map(h => termText(holes.get(h)));
+        const j = f.tuples.findIndex(tp => tp.every((x, k) => x === want[k]));
+        if (j < 0) { ok = false; break; }
+        v = BigInt(j);
+      }
+      code |= v << shift;
+    }
+    if (ok) return code;
+  }
+  return null;
+}
+// a term's text parsed: { f, args } (args empty for an atom or number)
+function parseTerm(s) {
+  let i = 0;
+  const term = () => {
+    let j = i;
+    while (i < s.length && !'(),'.includes(s[i])) i++;
+    const f = s.slice(j, i).trim(), args = [];
+    if (s[i] === '(') {
+      i++;
+      for (;;) { args.push(term()); if (s[i] === ',') { i++; continue; } if (s[i] === ')') { i++; break; } return null; }
+    }
+    return { f, args };
+  };
+  const t = term();
+  return i === s.length ? t : null;
+}
+function termText(t) { return t.args.length ? `${t.f}(${t.args.map(termText).join(',')})` : t.f; }
+// a skeleton (holes §k§) against a term: holes bound to subterms
+function matchTerm(sk, t, holes) {
+  if (!t) return false;
+  if (/^§\d+§$/.test(sk.f) && sk.args.length === 0) { holes.set(sk.f, t); return true; }
+  if (sk.f !== t.f || sk.args.length !== t.args.length) return false;
+  return sk.args.every((a, k) => matchTerm(a, t.args[k], holes));
 }
 
 // Every code of a cell type (BigInt), in order of alternative and fields.

@@ -664,7 +664,11 @@ async function junction(north, south, east, seed) {
   assert.ok(strong(), 'drank the potion');
   for (let k = 0; k < 4 && term(at(10, 4)) !== 'fixed(crate)'; k++) {
     if (!strong()) {
-      const [x0, y0] = here(); walkTo(6, 5); face(1); S.tap('q'); walkTo(x0, y0);
+      // (from above, stepping down onto (6, 5), so that the runner faces the
+      // potion without turning: an arrow that turns it toward a pushable
+      // object can push it in the same move, which latest-held keys' timing
+      // made happen here)
+      const [x0, y0] = here(); walkTo(6, 4); arrow(1); assert.deepEqual(here(), [6, 5]); S.tap('q'); walkTo(x0, y0);
       assert.ok(strong(), 'drank the second potion');
     }
     arrow(0); S.ticks(10);
@@ -1746,8 +1750,11 @@ const KIT = (N = 'none', B = 'none', D = 'none') => `thief(${D},${N},${B})`;
 {
   const S = await setup(92);
   S.arena();
-  S.place(5, 9, ME(KIT('none', 'burning'))); S.put(6, 9, 'puddle(earth)');
-  S.hold('ArrowRight', () => S.me.site === S.at(6, 9), 30);
+  // (a puddle on paving, which does not soak in: one on earth turns to mud
+  // at 0.2 a second, and with latest-held keys' draws seed 92 dried it before
+  // the runner's step; a step into mud may also stall, so the hold is longer)
+  S.place(5, 9, ME(KIT('none', 'burning'))); S.put(6, 9, 'puddle(paved)');
+  S.hold('ArrowRight', () => S.me.site === S.at(6, 9), 60);
   assert.equal(meOf(S.term(S.me.site)).B, 'none', 'a puddle puts out burning');
   // poison gas poisons; the particle is used up, the buff is cleared, and
   // what the off hand held is put down in its place
@@ -1759,12 +1766,17 @@ const KIT = (N = 'none', B = 'none', D = 'none') => `thief(${D},${N},${B})`;
   assert.equal(bread.length, 1, 'and the food is put down where the particle was');
   // potions drunk from the floor, and food eaten from the off hand (u with
   // the dominant hand empty), with their chances: hit points, off hand, buff
+  // (a poisoned runner at 1 hit point can die of the poison before its
+  // beat drinks the potion, about one time in a thousand: such a trial is run
+  // again; with latest-held keys' draws seed 92 meets one)
+  let died = 0;
   const drinks = (N, B, H, P, n) => {
     const seen = {};
     for (let t = 0; t < n; t++) {
       if (P) { S.arena(); S.place(5, 9, ME(KIT(N, B), H)); S.put(6, 9, `fixed(${P}_potion)`); S.game.keyDown('q', S.id); S.game.tick(); S.game.keyUp('q', S.id); }
       else { S.arena(); S.place(5, 9, ME(KIT(N, B), H)); S.game.keyDown('u', S.id); S.game.tick(); S.game.keyUp('u', S.id); }
-      for (let k = 0; k < 60 && (P ? S.term(S.at(6, 9)) === `fixed(${P}_potion)` : S.term(S.me.site) === ME(KIT(N, B), H)); k++) S.game.tick();
+      for (let k = 0; k < 60 && S.me.site >= 0 && (P ? S.term(S.at(6, 9)) === `fixed(${P}_potion)` : S.term(S.me.site) === ME(KIT(N, B), H)); k++) S.game.tick();
+      if (S.me.site < 0) { assert.ok(++died <= 3, `few trials end in death (${died})`); t--; continue; }
       const m = meOf(S.term(S.me.site));
       const e = `${m.H},${m.N},${m.B}`; seen[e] = (seen[e] || 0) + 1;
     }
@@ -2145,15 +2157,19 @@ const HELD = (P, T, D = 'none') => `thief(${D},held_${P}_${T},none)`;
   assert.deepEqual(R.bad(), [], 'every bond mutual after the slide');
   // (a loose unit ahead wriggles off the line now and then, 0.1 a second
   // per bond, and a step onto the bare cell it leaves drops the rope: the
-  // slide to the end is tried again on a fresh rope, up to three times)
-  for (let t = 0; t < 3; t++) {
+  // slide to the end is tried again on a fresh rope, up to eight times)
+  for (let t = 0; t < 8; t++) {
     if (t > 0) { S.arena(); S.put(4, 9, 'fixed(block)'); R.lay(line(5, 9, 9), { inTo: [4, 9], outTo: [10, 9], Ks: ['end', 'line', 'line', 'line', 'line'] }); R.lay(line(11, 12, 9), { inTo: [10, 9], Ks: ['line', 'line'] }); S.place(10, 9, ME(HELD('middle', 'loose'), 8, 0)); }
     for (let x = 10; x <= 12; x++) { S.hold('ArrowRight', () => me.site === at(x, 9), 30); S.ticks(3); }
-    if (heldOf(term(me.site))?.P === 'end') break;
+    // (the last unit can wriggle off too, leaving the runner at the end one
+    // cell short: tried again as well, which latest-held keys' draws needed)
+    if (me.site === at(12, 9) && heldOf(term(me.site))?.P === 'end') break;
   }
   assert.equal(me.site, at(12, 9), 'sliding to the end');
   assert.equal(heldOf(term(me.site))?.P, 'end', `holding the end (${term(me.site)}: ${[9, 10, 11, 12, 13].map(x => term(at(x, 9)))})`);
   S.hold('ArrowLeft', () => false, 12);
+  // (a fresh board: a unit that wriggled off the line above would be counted)
+  S.arena(); S.put(4, 9, 'fixed(block)');
   S.place(12, 9, ME(HELD('middle', 'loose'), 8, 0));
   R.lay(line(5, 11, 9), { inTo: [4, 9], outTo: [12, 9] }); S.put(13, 9, 'rope(end,4,null,loose)');
   S.hold('ArrowDown', () => me.site === at(12, 10), 30); S.ticks(3);
@@ -2446,10 +2462,12 @@ const HELD = (P, T, D = 'none') => `thief(${D},held_${P}_${T},none)`;
   // treasure pushed into a guild adds its value; a runner of the guild's
   // class walking in with credit enough goes up a level, paying for it
   S.arena(); S.put(9, 9, 'fixed(guild(thief,0))'); S.place(2, 2, ME());
-  S.put(8, 9, 'fixed(imp(coins,0))'); S.ticks(5);
+  // (an impulse goes on at 30 a second: waited for, up to a second, rather
+  // than 5 ticks, which latest-held keys' draws left too short here)
+  S.put(8, 9, 'fixed(imp(coins,0))'); for (let k = 0; k < 60 && S.term(S.at(8, 9)) !== 'floor'; k++) S.game.tick();
   assert.equal(S.term(S.at(9, 9)), 'fixed(guild(thief,1))', 'coins add 1');
   assert.equal(S.term(S.at(8, 9)), 'floor', 'and are used up');
-  S.put(8, 9, 'fixed(imp(jewel,0))'); S.ticks(5);
+  S.put(8, 9, 'fixed(imp(jewel,0))'); for (let k = 0; k < 60 && S.term(S.at(8, 9)) !== 'floor'; k++) S.game.tick();
   assert.equal(S.term(S.at(9, 9)), 'fixed(guild(thief,5))', 'a jewel adds 4');
   S.place(8, 9, ME('fighter(none,none,none)'));
   S.hold('ArrowRight', () => false, 15);

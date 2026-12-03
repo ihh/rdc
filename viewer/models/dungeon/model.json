@@ -1,7 +1,7 @@
 {
-  "alt_bounds": [0.0, 0.0, 0.0, 0.0, 24.0025, 5.76, 24.0 ],
+  "alt_bounds": [0.0, 0.0, 0.0, 0.0, 24.0, 5.76, 24.0 ],
   "bond_styles":null,
-  "bound":24.0025,
+  "bound":24.0,
   "case_info": [
     {
       "clause":"1.1",
@@ -1493,14 +1493,14 @@
     "width":10
   },
   "certificate": {
-    "attempt_worst_case":574,
+    "attempt_worst_case":765,
     "epoch_gap_extra":972,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":4,
     "per_attempt_overhead":1178,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":1752,
+    "total_worst_case_per_attempt":1943,
     "unit":"wasm instructions executed (static count)"
   },
   "clock_cost":null,
@@ -1514,14 +1514,14 @@
     {"clause":6, "keys": [], "line":42, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"5"},
     {"clause":7, "keys": [], "line":42, "ma":"7", "rows": [ [0, 1512463 ] ], "va":"6"}
   ],
-  "cursors": {"cur_slot":24208, "pos":24080, "slots":32, "term_gains":23568},
+  "cursors": {"cur_slot":28656, "pos":28528, "slots":32, "term_gains":28016},
   "directional":true,
   "directions":"isotropic (no dir/3)",
   "epoch_batch":64,
   "epochs":"batch",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":17400},
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":21512},
   "format":"rd-wasm-v3",
-  "gains": {"meters": ["gold", "score" ], "offset":23552},
+  "gains": {"meters": ["gold", "score" ], "offset":28000},
   "game": {
     "ambient_light":null,
     "begin":true,
@@ -2089,7 +2089,7 @@
       "tag_width":3
     }
   },
-  "grid_offset":24224,
+  "grid_offset":28672,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {
@@ -2272,7 +2272,8 @@
       {"code":"ArrowUp", "delay_ms":0, "key":"up", "latch_ms":250, "repeat_ms":0}
     ],
     "keys": ["down", "left", "right", "space", "up" ],
-    "slot":24216
+    "mode":"latest",
+    "slot":28664
   },
   "init": [],
   "initial_pages":1,
@@ -2287,7 +2288,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":42856,
+  "module_bytes":49049,
   "plan": {
     "analyser_bound":64.0025,
     "cases":107,
@@ -2306,7 +2307,7 @@
   "state_bits":10,
   "states":84,
   "sweep":null,
-  "table_bytes":23968,
+  "table_bytes":28416,
   "time_mode": {"kind":"thinning"},
   "time_rates": ["6* $key(right)", "6* $key(down)", "6* $key(left)", "6* $key(up)", "10* $key(space)" ],
   "tools":null,

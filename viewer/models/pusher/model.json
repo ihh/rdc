@@ -1323,14 +1323,14 @@
     "width":11
   },
   "certificate": {
-    "attempt_worst_case":2513,
+    "attempt_worst_case":2667,
     "epoch_gap_extra":972,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":1,
     "per_attempt_overhead":1178,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":3691,
+    "total_worst_case_per_attempt":3845,
     "unit":"wasm instructions executed (static count)"
   },
   "clock_cost":null,
@@ -1349,14 +1349,14 @@
     {"clause":11, "keys": [], "line":52, "ma":"29", "rows": [ [0, 13920984 ] ], "va":"29"},
     {"clause":12, "keys": [], "line":53, "ma":"29", "rows": [ [0, 1383204 ] ], "va":"1"}
   ],
-  "cursors": {"cur_slot":76040, "pos":75912, "slots":32, "term_gains":75656},
+  "cursors": {"cur_slot":77896, "pos":77768, "slots":32, "term_gains":77512},
   "directional":true,
   "directions":"isotropic (no dir/3)",
   "epoch_batch":64,
   "epochs":"batch",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":69496},
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":70632},
   "format":"rd-wasm-v3",
-  "gains": {"meters": ["moves" ], "offset":75648},
+  "gains": {"meters": ["moves" ], "offset":77504},
   "game": {
     "ambient_light":null,
     "begin":true,
@@ -1888,7 +1888,7 @@
       "tag_width":1
     }
   },
-  "grid_offset":76056,
+  "grid_offset":77912,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {
@@ -2083,7 +2083,8 @@
       {"code":"w", "delay_ms":0, "key":"w", "latch_ms":250, "repeat_ms":0}
     ],
     "keys": ["a", "d", "down", "left", "right", "s", "up", "w" ],
-    "slot":76048
+    "mode":"latest",
+    "slot":77904
   },
   "init": [],
   "initial_pages":2,
@@ -2098,7 +2099,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":99036,
+  "module_bytes":101698,
   "plan": {
     "analyser_bound":72.025,
     "cases":89,
@@ -2117,7 +2118,7 @@
   "state_bits":11,
   "states":153,
   "sweep":null,
-  "table_bytes":75800,
+  "table_bytes":77656,
   "time_mode": {"kind":"thinning"},
   "time_rates": [
     "8* $key(right)",

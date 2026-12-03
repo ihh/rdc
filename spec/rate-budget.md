@@ -281,7 +281,7 @@ real seconds per physical second and 1.15e6 attempts.
   given seed for every r/6 model with clocks or event kernels, so pinned
   tests may need new expectations. The compiler could instead store the
   rate in `model.json`.
-* **Bounds at the no-cursor corner.** Tabulate each class's rate twice:
+* **Bounds at the no-cursor corner** (done in section 8, as bounds per key value). Tabulate each class's rate twice:
   with every indicator free (a cursor stands there) and with every key
   indicator 0 and idle 1 (no cursor). The kernel reads the cursor bit of
   the site's mask, which it already keeps for site corners. Idle
@@ -331,11 +331,11 @@ real seconds per physical second and 1.15e6 attempts.
 | 1 | Turn on tight direction rates in the clocked kernel (prototype in `rd_runtime.mjs`; then make it the default and update seed-pinned tests) | small: a few lines and test expectations | done (section 7): 6.9x on the bare level, 7.7x with 64 idle runners added |
 | 2 | Give Pipeline a `palette/1` without characters, heads, segments or riders, and a `tool_for/2` that gives a playing terminal no tools; keep high-bound states out of the viewer's fallback palette | trivial (model metadata; `model.wasm` unchanged) | removes the reported case |
 | 3 | Time-box game ticks in the viewer and show the slowdown factor | small | done (section 7): frames stay at the display's rate with 336 runners on the level, against 0.95 s a frame before |
-| 4 | Class rates at the no-cursor corner, rescheduled at tick boundaries | medium: bound evaluation at a corner in the IR, a mask bit in the kernel's rate lookup, a reschedule entry point | idle characters from 70,800 (5.66e5 today) to at most 24 attempts a second; the level costs about what the player costs |
+| 4 | Class rates at the no-cursor corner, rescheduled at tick boundaries | medium: bound evaluation at a corner in the IR, a mask bit in the kernel's rate lookup, a reschedule entry point | done (section 8), as bounds per key value under latest-held keys: an idle runner from 1.36e5 to about 10 attempts a second, and 64 of them cost nothing measurable |
 | 5 | Cost-aware tools: refuse or budget placements by class bound, from `model.json` | small to medium | bounds what any palette can add, for every model |
 | 6 | Exact rates for armed clocked cells, with sleeping cells | large | attempts fall to events, about 1,000 times fewer on the level; ends the dependence on bound tightness |
 | 7 | Clocks that act at the end of their delay | large, changes the law | bounds of clocked kinds / 100; the precondition for any certified uniformized clock |
-| 8 | Per-class site bound | small | about 1% of the bare level's cost once 1 and 4 are in |
+| 8 | Per-class site bound | small | now nearly all of the level's attempts: every cell attempts its site at 20 a second, about 4.5e4 a second on the 48 x 48 level against 2.2e3 for every bond (section 8) |
 | 9 | Fast-particle census as a compile-time report (`tools/fast_census.mjs` grown into `rdc --rates`): list steady-fast and placeable-fast kinds with their bounds and A for transient kinds | small to medium | tells a model author which states need a palette entry or a different rule; no runtime effect |
 
 With 1 and 4 the reported scenario costs nothing until the sprayed runners
@@ -405,12 +405,79 @@ Chrome (30 frames a second) on the level with runners written onto it:
 | 80 | 817 ms, 817 ms | 33 ms, 33 ms | 0.16 | 0.40 |
 | 336 | 950 ms, 967 ms | 33 ms, 50 ms | 0.14 | 0.34 |
 
+## 8. Done: bounds per key value (latest-held keys)
+
+`key(K, G)` now means that K is the latest key the cursor's terminal holds
+(spec section H): a cursor's key state is one value, the latest active
+key (releasing it makes the one before it latest again), and `key(K, G)`
+is G = [that key is K]. So a site has a key value v: 0 with no cursor, 1
+with a cursor and no key, k + 2 with key k latest, 14 values in Pipeline
+(12 keys). Every bound that reads indicators is taken for each value: an
+outcome's mass in a table is its rate's bound at v (a table of each rate
+expression's bound per value), a row keeps a total for each class of
+values its unit tells apart, a unit of code keeps its bound per value,
+M is the largest over the values, and each clock class has a bound and
+direction bounds per value. The clocked kernel gives each class a record
+per value and attempts a cell at its class's bound for its site's value.
+When the value of a mask changes between slices, or when a reaction takes
+a cursor off its target, the cell is rescheduled: an armed cell draws a
+fresh exponential wait at the new rate, which is exact because the rest
+of the old wait is exponential and independent of the past, and a cell in
+its clock's delay keeps the delay. The older meaning, every key an
+indicator of its own, stays behind `compile_option(keys(independent))`.
+
+Pipeline's idle thief, `me(k(thief,none,none,none),8,6,1,0,none)`,
+attempts its bonds at these rates (the sum of its direction bounds):
+
+| key value | no cursor | a cursor, no key | right held | independent keys |
+|---|---|---|---|---|
+| attempts a second | 9.3 | 1.1 | 19,981 | 136,741 |
+
+M stays at 77,806 (set by outcomes that read no key), and a runner holding
+an arrow steps six times a second as before (11.2 steps in 2 s against
+11.1 with independent keys, `tests/test_latest_keys.mjs`).
+
+The level with N idle runners written onto it (`node tools/rate_budget.mjs
+out/pipeline --kinds=runner`, the level as `begin/0` draws it, 48 x 48
+cells, the player joined with no key held, 5 s measured after 0.5 s; one
+machine, measured one build after the other), before (independent keys:
+the build at the merge base, which `--keys=independent` reproduces) and
+after:
+
+| N idle runners | 0 | 1 | 4 | 16 | 64 |
+|---|---|---|---|---|---|
+| real s per physical s, before | 0.137 | 0.193 | 0.161 | 0.367 | 1.367 |
+| real s per physical s, after | 0.0057 | 0.0054 | 0.0063 | 0.0056 | 0.0052 |
+| attempts per physical s, before | 3.22e5 | 4.59e5 | 8.64e5 | 2.50e6 | 9.02e6 |
+| attempts per physical s, after | 4.55e4 | 4.55e4 | 4.55e4 | 4.55e4 | 4.55e4 |
+
+Each idle runner added 1.36e5 attempts a second before and adds about
+10 now (its bound with no cursor, 9.5 a second measured as the bound
+load's growth from 0 to 64 runners); the player, a cursor with no key,
+attempts at 1.1 a second until a key is pressed. Real time per physical
+second falls 24 times on the bare level and 260 times with 64 runners, and
+no longer grows with them. The level's 4.55e4 attempts a second are now
+nearly all site attempts (2,304 cells at the global site bound of 20 a
+second, while the bonds' bounds add up to 2.2e3), which recommendation 8
+would remove.
+
+`model.wasm` grows from 8.37 MB to 8.83 MB (table bytes 4.16 MB to 5.74 MB:
+the row totals of units that read indicators, one per class of key values
+the unit's rows tell apart, three for most; the bound of each rate
+expression for each value), and the worst case per attempt falls from
+70,524 to 62,536 instructions. A compile takes 14 minutes 37 seconds
+against 12 minutes 28 seconds for the independent build (the bounds per
+key value of the units of code, in plan_units, and the clock classes per
+value, refine_clocks 72 s).
+
 ## Reproducing
 
 ```sh
 swipl rdc.pl -- models/games/pipeline.pl out/pipeline-prof --profile   # 3 min
 node tools/rate_budget.mjs viewer/models/pipeline out/pipeline-prof --secs=2 [--loose] [--json=F]
 node tools/rate_budget.mjs viewer/models/pipeline --arena=48 --kinds=runner --counts=0,16,64
+swipl rdc.pl -- models/games/pipeline.pl out/pipeline-indep --keys=independent   # the older meaning of key/2
+node tools/rate_budget.mjs out/pipeline-indep --kinds=runner --secs=5   # (and out/pipeline: section 8)
 node tools/fast_census.mjs viewer/models/pipeline [--add=runner:16]
 node tools/fast_census.mjs viewer/models/pipeline --arena=12 --warm=0 '--worst=fixed(imp(crate,0));m(0)'
 node tools/fast_census.mjs viewer/models/pipeline --arena=12 --warm=0 '--corner=me(k(thief,none,none),4,6,1,0)'
