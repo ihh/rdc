@@ -30,7 +30,10 @@ if (process.argv.includes('--all') && !batchArg) {
   console.log(`web compiler: ${same} models byte-identical to native, ${rejected} rejected alike, edits recompile (${BATCHES} batches)`);
   process.exit(0);
 }
-const quick = ['rps', 'decay', 'cavern_tiny', 'excitable', 'bench/fire', 'test/ticker', 'test/tools', 'test/reject_builtin', 'test/reject_negative_rate'].map(m => `models/${m}.pl`);
+// (test/prune_budget: a legality check that the two Prolog builds count as
+// different numbers of inferences, which once decided whether a clause was
+// unfolded; rd_unfold.pl, bounded_true/2)
+const quick = ['rps', 'decay', 'cavern_tiny', 'excitable', 'bench/fire', 'test/ticker', 'test/tools', 'test/reject_builtin', 'test/reject_negative_rate', 'test/prune_budget'].map(m => `models/${m}.pl`);
 const list = batchArg ? all.filter((_, i) => i % BATCHES === +batchArg.slice(8)) : process.argv.includes('--all') ? all : quick;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rdc-web-'));
 const rdc = await create({ SWIPL, sources, locateFile: f => path.join(dir, 'swipl', f) });

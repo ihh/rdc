@@ -96,19 +96,84 @@ share_cases([C0|Cs0], S0, S, [C|Cs]) :-
 prune_direction(model(Mod, RD0, C, Opts, H), model(Mod, RD, C, Opts, H)) :-
     Md = model(Mod, RD0, C, Opts, H),
     model_hclauses(Md, hclauses(HCs, _)),
-    include(can_fire(Mod, HCs), RD0, RD).
-can_fire(Mod, HCs, rc(_, Head, Body, _, _)) :-
+    hc_index(HCs, Ix),
+    include(can_fire(Mod-Ix, HCs), RD0, RD).
+can_fire(MI, HCs, rc(_, Head, Body, _, _)) :-
     Head =.. [_, A, B, C, D|_],
-    legal_pattern(Mod, A), legal_pattern(Mod, B), legal_pattern(Mod, C), legal_pattern(Mod, D),
+    legal_pattern(MI, A), legal_pattern(MI, B), legal_pattern(MI, C), legal_pattern(MI, D),
     conj_list(Body, Gs),
     \+ ( append(Before, [G|_], Gs), nonvar(G), callable(G), functor(G, F, N),
          functor(T, F, N), memberchk(hc(T, _, _), HCs),
          term_variables(G, Vs), term_variables(t(A, B, Before), Seen),
          \+ ( member(V, Vs), member(W, Seen), V == W ),
-         \+ bounded_true(Mod, G) ).
-legal_pattern(Mod, X) :- ( var(X) -> true ; current_predicate(Mod:'$rd_cell'/1) -> bounded_true(Mod, '$rd_cell'(X)) ; bounded_true(Mod, cell(X)) ).
-% G succeeds, or its search runs out of budget (or fails to run)
-bounded_true(Mod, G) :- catch(call_with_inference_limit(\+ \+ Mod:G, 200000, _), _, true).
+         \+ bounded_true(MI, G) ).
+legal_pattern(MI, X) :- ( var(X) -> true ; bounded_true(MI, '$rd_cell'(X)) ).
+
+% G succeeds, or its search runs out of budget (or fails to run). The
+% budget is a count of steps (bt_solve/4), the same in every Prolog build,
+% where an inference limit is not: SWI-Prolog 9.0.4 counts between 1.3 and
+% 3.5 times as many inferences as the browser's 10.1 for the same legality
+% check, and a call stopped at the limit leaves the tables it was filling
+% incomplete, so that the next check pays for them again. Under a limit of
+% 200,000 inferences the two builds disagreed on whether Pipeline's
+% runners can face a diagonal direction, and the native compile unfolded
+% 20 clauses the browser's had left out. A search that fails visits every
+% branch whatever the order of clauses and answers, so its count, and so
+% whether it fits the budget, depends on the model and on the checks made
+% before it, which both builds make in the same order; one that succeeds
+% keeps the clause either way. (Each result is kept for the model by the
+% goal's variant: Pipeline's clauses ask whether a runner can face a
+% diagonal direction 44 times in each such direction.)
+bounded_true(MI, G) :-
+    MI = Mod-_, variant_sha1(G, K),
+    ( nb_current(rd_bt_memo, Mod-A0) -> true ; retractall(bt_answers(_, _, _)), empty_assoc(A0) ),
+    (   get_assoc(K, A0, R) -> true
+    ;   ( catch(\+ \+ bt_solve(MI, G, c(0), 100_000), _, true) -> R = true ; R = false ),
+        put_assoc(K, A0, R, A1), nb_setval(rd_bt_memo, Mod-A1) ),
+    R == true.
+
+% The model's clauses by name and arity, cell/1's as '$rd_cell'/1
+hc_index(HCs, Ix) :-
+    findall(K-hc(H1, B),
+            ( member(hc(H, B, _), HCs),
+              ( H = cell(X) -> H1 = '$rd_cell'(X) ; H1 = H ),
+              functor(H1, F, A), K = F/A ),
+            Ps0),
+    keysort(Ps0, Ps), group_pairs_by_key(Ps, Gs), list_to_assoc(Gs, Ix).
+
+% A goal of a model body (lib/rd_load.pl, allowed_builtin/1: no cut, no
+% call/N) solved depth first through the model's clauses without their
+% tables, a step counted in C for each clause entered and each answer
+% given, never undone on backtracking; past Max steps it throws. A call to
+% a helper finds all of its answers once and keeps them by the call's
+% variant (bt_answers/3), as a table would; but the search is counted and
+% stops at the budget, where a tabled call on a partly bound term fills
+% its table whatever that costs (a bag of five slots in tests/test_scale.mjs
+% has 142 million states). '$rd_cell'/1 is searched for its first answer
+% only: the states of a pattern can be as many.
+:- dynamic bt_answers/3.
+bt_solve(_, true, _, _) :- !.
+bt_solve(MI, (A, B), C, Max) :- !, bt_solve(MI, A, C, Max), bt_solve(MI, B, C, Max).
+bt_solve(MI, (I -> T ; E), C, Max) :- !, ( bt_solve(MI, I, C, Max) -> bt_solve(MI, T, C, Max) ; bt_solve(MI, E, C, Max) ).
+bt_solve(MI, (A ; B), C, Max) :- !, ( bt_solve(MI, A, C, Max) ; bt_solve(MI, B, C, Max) ).
+bt_solve(MI, (I -> T), C, Max) :- !, ( bt_solve(MI, I, C, Max) -> bt_solve(MI, T, C, Max) ).
+bt_solve(MI, \+ G, C, Max) :- !, \+ bt_solve(MI, G, C, Max).
+bt_solve(MI, once(G), C, Max) :- !, once(bt_solve(MI, G, C, Max)).
+bt_solve(MI, forall(G, A), C, Max) :- !, forall(bt_solve(MI, G, C, Max), bt_solve(MI, A, C, Max)).
+bt_solve(MI, findall(T, G, L), C, Max) :- !, findall(T, bt_solve(MI, G, C, Max), L).
+bt_solve(MI, aggregate_all(S, G, R), C, Max) :- !, aggregate_all(S, bt_solve(MI, G, C, Max), R).
+bt_solve(Mod-Ix, G, C, Max) :-
+    functor(G, F, A),
+    (   F/A == '$rd_cell'/1
+    ->  get_assoc(F/A, Ix, Cls), bt_clause(Mod-Ix, Cls, G, C, Max)
+    ;   get_assoc(F/A, Ix, Cls)
+    ->  variant_sha1(G, K),
+        (   bt_answers(Mod, K, As) -> true
+        ;   findall(G, bt_clause(Mod-Ix, Cls, G, C, Max), As), assertz(bt_answers(Mod, K, As)) ),
+        member(G, As), bt_step(C, Max)
+    ;   Mod:G, bt_step(C, Max) ).
+bt_clause(MI, Cls, G, C, Max) :- member(hc(H, B), Cls), copy_term(H-B, G-B1), bt_step(C, Max), bt_solve(MI, B1, C, Max).
+bt_step(C, Max) :- arg(1, C, N0), N is N0 + 1, ( N > Max -> throw(rd_search_budget) ; nb_setarg(1, C, N) ).
 
 % Each source clause is unfolded and analyzed on its own, its cases and
 % unfolding steps looked up in the compile cache (lib/rd_cache.pl) by a
