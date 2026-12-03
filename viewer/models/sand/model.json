@@ -106,7 +106,7 @@
     "direct_worst_case":9392,
     "hysteresis":1.5,
     "kind":"switching",
-    "sum_tree_worst_case":1899,
+    "sum_tree_worst_case":1927,
     "uniformized_worst_case":265
   },
   "mean_field": {
@@ -118,7 +118,7 @@
     "pair":"approximate",
     "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":15365,
+  "module_bytes":15426,
   "plan": {
     "analyser_bound":3.0,
     "cases":2,

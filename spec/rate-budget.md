@@ -14,10 +14,15 @@ Tools written for it (no model or compiler changes):
   board's rules make the kind, its mean-field lifetime, and (`--worst`,
   `--corner`) the least exit hazard over all neighborhoods and the bound
   with no cursor.
-* `Simulation.TIGHT_DIRECTIONS` in `runtime/rd_runtime.mjs`, off by
-  default: with r/6, a cell attempts at the sum of its direction bounds
-  instead of deg times its alternative's bond bound. The law is the same;
-  `model.wasm`, `model.json` and default trajectories are unchanged.
+* `Simulation.TIGHT_DIRECTIONS` in `runtime/rd_runtime.mjs`, written as an
+  opt-in prototype: with r/6, a cell attempts at the sum of its direction
+  bounds instead of deg times its alternative's bond bound. It is now the
+  default (section 7); setting it false (`rate_budget.mjs --loose`) restores
+  the older rate for comparison.
+
+Recommendations 1 and 3 of section 6 are done; section 7 has what they
+measured. Sections 1 to 6 are the investigation as it was written, with the
+older rate as "today".
 
 All numbers are from one machine (Apple silicon laptop, Node 24) on the
 level as `begin/0` draws it (24 x 24 cells, 576 sites), with a runner
@@ -270,7 +275,7 @@ alone, so none of these touch locality of the law (spec section G):
 Estimates are for the level with the player and one fighter, today 0.207
 real seconds per physical second and 1.15e6 attempts.
 
-* **Tight direction rates** (prototyped). Attempts 1.15e6 to 1.83e5,
+* **Tight direction rates** (done, section 7). Attempts 1.15e6 to 1.83e5,
   measured 0.207 to 0.059; each idle runner 0.088 to 0.0096. A runtime
   change of a few lines, law-preserving; it changes trajectories under a
   given seed for every r/6 model with clocks or event kernels, so pinned
@@ -323,9 +328,9 @@ real seconds per physical second and 1.15e6 attempts.
 
 | rank | what | effort | payoff on Pipeline |
 |---|---|---|---|
-| 1 | Turn on tight direction rates in the clocked kernel (prototype in `rd_runtime.mjs`; then make it the default and update seed-pinned tests) | small: a few lines and test expectations | 3.5x on the bare level, 7.6x per idle runner, 8x per flame |
+| 1 | Turn on tight direction rates in the clocked kernel (prototype in `rd_runtime.mjs`; then make it the default and update seed-pinned tests) | small: a few lines and test expectations | done (section 7): 6.9x on the bare level, 7.7x with 64 idle runners added |
 | 2 | Give Pipeline a `palette/1` without characters, heads, segments or riders, and a `tool_for/2` that gives a playing terminal no tools; keep high-bound states out of the viewer's fallback palette | trivial (model metadata; `model.wasm` unchanged) | removes the reported case |
-| 3 | Time-box game ticks in the viewer and show the slowdown factor | small | the page stays responsive at any load; no change to the law |
+| 3 | Time-box game ticks in the viewer and show the slowdown factor | small | done (section 7): frames stay at the display's rate with 336 runners on the level, against 0.95 s a frame before |
 | 4 | Class rates at the no-cursor corner, rescheduled at tick boundaries | medium: bound evaluation at a corner in the IR, a mask bit in the kernel's rate lookup, a reschedule entry point | idle characters from 70,800 (5.66e5 today) to at most 24 attempts a second; the level costs about what the player costs |
 | 5 | Cost-aware tools: refuse or budget placements by class bound, from `model.json` | small to medium | bounds what any palette can add, for every model |
 | 6 | Exact rates for armed clocked cells, with sleeping cells | large | attempts fall to events, about 1,000 times fewer on the level; ends the dependence on bound tightness |
@@ -340,11 +345,71 @@ real time. A composition-free certificate (the uniformized one) stays out
 of reach for Pipeline until the "at once" conventions go (7), and even
 then it bounds the level at M of a few hundred per bond.
 
+## 7. Done: direction bounds by default, time-boxed ticks
+
+**Direction bounds.** The clocked kernel attempts an r/6 cell at the sum of
+its class's direction bounds, and so does the sum kernel, which made the
+clocked kernel's attempts with a uniform direction and read its rate from
+the same class table (it now takes the direction table too). Bond d is
+chosen with probability B_d / sum B and an outcome of rate r fires with
+probability r / B_d, so it fires at rate r, as before; each B_d is at most
+M_alt, so no class attempts more often than it did. The uniformized kernel
+offers every bond the global M, a maximum over pairs and directions that a
+state's direction does not loosen, and the direct kernel keeps exact pair
+totals; neither changed. `tests/test_directions.mjs` checks every class's
+rate, the law (counts by row and column at t agree between the clocked
+kernel at either rate and, in switching modules, the clocked and sum
+kernels against uniformized, on directional walkers, walkers beside site
+reactions, Moore walkers, hex swimmers, sand and delayed walkers), and
+Pipeline's impulses against exp(-30 t) at either rate (0.543 and 0.225
+with direction bounds, 0.546 and 0.220 with the older rate, against 0.549
+and 0.223, n = 12,288).
+
+Real seconds per physical second on the level, before (`--loose`) and
+after, measured as in section 1 (the first measurement of a process runs
+about 0.03 s slow while V8 warms up; the bare level is the steady value):
+
+| added | N = 0 | 1 | 4 | 16 | 64 | attempts/s at 64 |
+|---|---|---|---|---|---|---|
+| idle runners, before | 0.207 | 0.294 | 0.499 | 1.33 | 5.33 | 3.68e7 |
+| idle runners, after | 0.030 | 0.057 | 0.067 | 0.171 | 0.696 | 4.71e6 |
+| fighters, before | | 0.291 | 0.492 | 1.48 | 5.34 | 3.67e7 |
+| fighters, after | | 0.039 | 0.073 | 0.181 | 0.684 | 4.71e6 |
+| lone snake heads, before | | 0.243 | 0.627 | 0.603 | 2.02 | 1.66e7 |
+| lone snake heads, after | | 0.033 | 0.044 | 0.083 | 0.263 | 2.22e6 |
+| flames, fires, rope, impulses, gas, projectiles, before | | 0.203 to 0.244 at every N | | | | 1.15e6 to 1.36e6 |
+| the same, after | | 0.029 to 0.045 at every N | | | | 1.83e5 to 2.17e5 |
+
+The bare level makes 1.83e5 attempts a second instead of 1.15e6, and an
+idle runner adds 7.07e4 instead of 5.57e5 (0.0104 real seconds instead of
+0.080). Instructions per attempt are unchanged (2,300 at 64 runners, 3,010
+on the bare level against 3,150). A sprayed runner still costs its full
+bound for as long as it stays idle; recommendation 4 is what removes that.
+
+**Time-boxed ticks.** The viewer and the sandbox give game ticks at most 70%
+of the display's frame interval (12 ms at 60 Hz). On a clocked or switching
+module a tick that runs out of time stops its simulation at a time inside
+the slice and goes on in the next frame (`Game.tickWithin`, the tick loop
+as a generator); input waits for the next tick, as it does between ticks,
+and `runUntil` stops exactly where it is asked to, so the game does not
+depend on where frames cut it (`tests/test_snake.mjs` plays 260 ticks, each
+given a deadline already passed, so that they run in some thousands of
+pieces, and gets the board whole ticks give). The HUD shows
+`speed 0.40x` while the game runs below 0.95 of real time. In headless
+Chrome (30 frames a second) on the level with runners written onto it:
+
+| runners added | frame interval before (median, max) | after | game speed before | after |
+|---|---|---|---|---|
+| 0 | 33 ms, 33 ms | 33 ms, 33 ms | 1.00 | 1.00 |
+| 16 | 233 ms, 267 ms | 33 ms, 33 ms | 0.55 | 0.99 |
+| 80 | 817 ms, 817 ms | 33 ms, 33 ms | 0.16 | 0.40 |
+| 336 | 950 ms, 967 ms | 33 ms, 50 ms | 0.14 | 0.34 |
+
 ## Reproducing
 
 ```sh
 swipl rdc.pl -- models/games/pipeline.pl out/pipeline-prof --profile   # 3 min
-node tools/rate_budget.mjs viewer/models/pipeline out/pipeline-prof --secs=2 [--tight] [--json=F]
+node tools/rate_budget.mjs viewer/models/pipeline out/pipeline-prof --secs=2 [--loose] [--json=F]
 node tools/rate_budget.mjs viewer/models/pipeline --arena=48 --kinds=runner --counts=0,16,64
 node tools/fast_census.mjs viewer/models/pipeline [--add=runner:16]
 node tools/fast_census.mjs viewer/models/pipeline --arena=12 --warm=0 '--worst=fixed(imp(crate,0));m(0)'

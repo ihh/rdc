@@ -3,7 +3,7 @@
 // written onto random floor cells, and the board runs for a few seconds of
 // physical time: real time per physical second, attempts per physical
 // second, events, and (with the profiling build) instructions per attempt.
-//   node tools/rate_budget.mjs PLAIN_DIR [PROF_DIR] [--arena=W] [--secs=S] [--kinds=a,b] [--counts=0,1,4] [--tight] [--json=F]
+//   node tools/rate_budget.mjs PLAIN_DIR [PROF_DIR] [--arena=W] [--secs=S] [--kinds=a,b] [--counts=0,1,4] [--loose] [--json=F]
 // PLAIN_DIR is a plain build of models/games/pipeline.pl (viewer/models/pipeline),
 // PROF_DIR the same model built with --profile. Without --arena the level is
 // drawn by its begin/0 (through the browser compiler's Prolog) and a runner
@@ -19,8 +19,9 @@ const opt = (k, d) => { const a = args.find(x => x.startsWith(`--${k}=`)); retur
 const [plainDir, profDir] = args.filter(a => !a.startsWith('--'));
 const ARENA = Number(opt('arena', 0)), SECS = Number(opt('secs', 2)), WARM = Number(opt('warm', 0.5));
 const COUNTS = opt('counts', '0,1,4,16,64').split(',').map(Number);
-// --tight: cells attempt at the sum of their direction bounds (Simulation.TIGHT_DIRECTIONS)
-if (args.includes('--tight')) Simulation.TIGHT_DIRECTIONS = true;
+// --loose: cells attempt at deg x their alternative's bond bound, the rate
+// before direction bounds (Simulation.TIGHT_DIRECTIONS false)
+if (args.includes('--loose')) Simulation.TIGHT_DIRECTIONS = false;
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const load = d => ({ meta: JSON.parse(fs.readFileSync(`${d}/model.json`)), wasm: fs.readFileSync(`${d}/model.wasm`) });
 const plain = load(plainDir), prof = profDir ? load(profDir) : null;

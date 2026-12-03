@@ -12,7 +12,10 @@ export class Simulation {
   // the tree kernels) relative to a uniformized attempt
   static KERNELS = ['uniformized', 'clocked', 'sum', 'direct'];
   static HYSTERESIS = 1.5;
-  static TIGHT_DIRECTIONS = false;   // (spec/rate-budget.md; see configure)
+  // r/6 clocks attempt at the sum of their direction bounds; false forces the
+  // older rate, deg times the alternative's bond bound, for comparison
+  // (spec/rate-budget.md; see configure)
+  static TIGHT_DIRECTIONS = true;
   constructor(x, meta) {
     this.x = x; this.meta = meta; this.M = x.bound();
     this.attempts = 0; this.events = 0;
@@ -94,11 +97,15 @@ export class Simulation {
       // attempts (the class's entry at site_prob_ptr)
       const SM = this.meta.clocks.site_bound || 0, spp = this.meta.clocks.site_prob_ptr;
       this.meta.clocks.classes.forEach((c, k) => {
-        // a class with no outgoing hazard (bound 0) never acts: infinite gaps
-        // (TIGHT_DIRECTIONS, off by default: with r/6 a cell attempts at the
-        // sum of its direction bounds instead of deg times its alternative's
-        // bond bound; the same law, fewer null attempts, another trajectory.
-        // An auto clock mean keeps the default gap.)
+        // a class with no outgoing hazard (bound 0) never acts: infinite gaps.
+        // With r/6 a cell attempts its bonds at the sum of its direction
+        // bounds B_d, choosing bond d with probability B_d / sum B and
+        // thinning against B_d, so an outcome of rate r fires at rate
+        // sum B * (B_d / sum B) * (r / B_d) = r, the law of every other
+        // attempt rate. Each B_d is at most the alternative's bond bound, so
+        // this is never more than deg times it, the rate without directions
+        // (TIGHT_DIRECTIONS false forces that one). An auto clock mean keeps
+        // the latter's gap: it is part of the law, not an attempt rate.
         const loose = this.deg * c.alt_bound, gap0 = loose + SM > 0 ? 1 / (loose + SM) : Infinity;
         const pairRate = Simulation.TIGHT_DIRECTIONS && c.dir_bounds ? c.dir_bounds.reduce((x, y) => x + y, 0) : loose, rate = pairRate + SM;
         const gapPair = c.alt_bound > 0 && pairRate > 0 ? 1 / pairRate : Infinity;

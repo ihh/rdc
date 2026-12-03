@@ -218,6 +218,8 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_circuits.mjs out/circuits
 	$(SWIPL) rdc.pl -- models/test/dir_merged.pl out/test_dir_merged > /dev/null
 	node tests/test_rates.mjs out/test_dir_merged out/test_heading out/test_heading_site out/test_clocked_heading out/walker-moore out/runtumble-moore out/rps out/cavern_large out/snake out/pipeline out/circuits
+	# the clocked and sum kernels at the sum of the direction bounds: the same law as at deg x M_alt and as uniformized
+	node tests/test_directions.mjs out/test_heading out/test_heading_site out/walker-moore out/runtumble-hex out/sand out/test_clocked_heading --pipeline=out/pipeline
 	$(SWIPL) rdc.pl -- models/test/derived_key.pl out/test_derived_key --vectors=4000 > /dev/null
 	$(SWIPL) rdc.pl -- models/test/derived_key.pl out/test_derived_key_raw --no-derived > /dev/null
 	node tests/test_wasm.mjs out/test_derived_key

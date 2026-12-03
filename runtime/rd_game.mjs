@@ -28,11 +28,16 @@ export const TICKS = 60;              // game ticks per second of real time
 const msTicks = ms => ms === 'inf' ? Infinity : ms > 0 ? Math.max(1, Math.round(ms * TICKS / 1000)) : 0;
 
 export { Keyed };
+// run a generator to its end, returning its value
+const drain = g => { for (;;) { const r = g.next(); if (r.done) return r.value; } };
 export class Game {
   constructor(sim, meta, box, play = null) {
     const g = meta.game;
     this.sim = sim; this.meta = meta; this.box = box; this.g = g; this.play = play;
     this.dt = 1 / TICKS;                          // simulated time per tick: a rate of 1 is once a second
+    // time-boxed ticks (tickWithin): the tick under way, the current
+    // deadline, and real seconds per simulated second as last measured
+    this.pendingTick = null; this.deadline = Infinity; this.realPerSim = 1;
     this.hex = (meta.world.shear || 0) === 2;     // hex worlds: axial coordinates, sheared wrap
     // display by the state under a cursor: view radius, sight radius, memory
     this.viewBy = new Keyed(g.views);
@@ -408,15 +413,17 @@ export class Game {
     return out;
   }
   // Run the simulation to time T, stopping at each ring on the way, where
-  // the owner's clauses run (one chosen by rate).
-  advanceTo(T) {
+  // the owner's clauses run (one chosen by rate). (A generator: it yields
+  // when a time-boxed tick runs out of real time, tickWithin.)
+  advanceTo(T) { drain(this.advanceSteps(T)); }
+  *advanceSteps(T) {
     for (;;) {
       if (this.over || this.paused) return;
       const cl = this.clocks();
       let t = Infinity;
       for (const x of cl) if (x.c.next < t) t = x.c.next;
-      if (t > T) { this.runSlice(T); return; }
-      this.runSlice(t);
+      if (t > T) { yield* this.sliceSteps(T); return; }
+      yield* this.sliceSteps(t);
       for (const { o, c, self } of cl) {
         if (c.next !== t || this.over || this.paused) continue;
         const term = self === null ? null : this.byId.get(self);
@@ -489,10 +496,11 @@ export class Game {
   // terminal's cursor is read back (-2: removed, which is death), a latch the
   // kernel released (the cell processed a key: all are released) is gone,
   // the masks are cleared, and what reactions paid each terminal is added.
-  runSlice(T) {
+  runSlice(T) { drain(this.sliceSteps(T)); }
+  *sliceSteps(T) {
     const on = this.terminals.filter(t => t.site >= 0);
     if (this.sim.kappaPtr) for (const t of on) this.sim.setIndicators(t.site, this.maskOf(t));
-    this.sim.runUntil(T);
+    yield* this.runSteps(T);
     let lost = false;
     for (const t of on) {
       const s = this.sim.cursorSite(t.id);
@@ -515,6 +523,39 @@ export class Game {
       for (const t of this.terminals) if (t.site >= 0 && !this.responsive.has(g[t.site]) && !this.mayBe.has(g[t.site])) { t.last = t.site; this.kill(t); }
     }
     for (const t of this.terminals) if (t.site >= 0) t.last = t.site;
+  }
+  // The kernel's run to T. In a time-boxed tick (this.deadline, a
+  // performance.now() time) on a module that stops exactly at a time (event
+  // kernels, switching modules), the run goes in pieces sized from the
+  // measured real time per unit of simulated time, and yields once the
+  // deadline has passed; the pieces end exactly where they say, so the
+  // trajectory is the one runUntil(T) gives. Anything else runs at once.
+  *runSteps(T) {
+    const sim = this.sim;
+    if (!(this.deadline < Infinity) || !sim.x.set_stop || !(sim.clocked || sim.switching)) { sim.runUntil(T); return; }
+    // (each piece is sized to the real time left, at least 1 ms of it, so a
+    // call always gets somewhere)
+    while (sim.time() < T) {
+      const w0 = performance.now(), left = Math.max(1, this.deadline - w0), t = sim.time();
+      const stop = Math.min(T, t + left / 1000 / this.realPerSim);
+      sim.runUntil(stop > t ? stop : T);
+      const w1 = performance.now(), dw = (w1 - w0) / 1000, ds = sim.time() - t;
+      if (ds > 0 && Number.isFinite(ds) && dw > 0) this.realPerSim = 0.5 * this.realPerSim + 0.5 * dw / ds;
+      if (w1 >= this.deadline && sim.time() < T) yield;
+    }
+  }
+  // A time-boxed tick: runs the current tick (begun now, or by an earlier
+  // call) until it ends or deadline (a performance.now() time) passes. True
+  // once the tick is over; false if it goes on at the next call. Keys,
+  // paint and joins that arrive meanwhile wait for the next tick, as they
+  // do between ticks, so where the deadlines fall changes nothing.
+  tickWithin(deadline) {
+    if (!this.pendingTick) this.pendingTick = this.tickSteps();
+    this.deadline = deadline;
+    try { if (!this.pendingTick.next().done) return false; }
+    finally { this.deadline = Infinity; }
+    this.pendingTick = null;
+    return true;
   }
   // a terminal's indicator mask: bit 0 (a cursor is here), its held keys
   // (bit k + 1) and latched taps (bit k + 16, until processed or expired).
@@ -557,8 +598,13 @@ export class Game {
     this.nextId = Math.max(this.nextId, ...rec.events.filter(e => e[1] === 'join').map(e => e[2] + 1));
   }
 
-  // One tick. Returns false once the world is over.
+  // One tick (the rest of a time-boxed one, if one is under way). Returns
+  // false once the world is over.
   tick() {
+    if (this.pendingTick) { drain(this.pendingTick); this.pendingTick = null; return !this.over; }
+    return drain(this.tickSteps());
+  }
+  *tickSteps() {
     if (this.over) return false;
     const k = this.k;
     // 1. input: joins and departures, keys, paint
@@ -612,7 +658,7 @@ export class Game {
     // message stops the world)
     const before = this.sim.time();
     if (this.paused) this.t0 += this.dt;   // the world waits for the acknowledgement
-    else this.advanceTo(this.t0 + (k + 1) * this.dt);
+    else yield* this.advanceSteps(this.t0 + (k + 1) * this.dt);
     const advanced = Number.isFinite(this.sim.time()) ? this.sim.time() - before : 0;
     if (this.box) this.box.advance(advanced);
     // 3. meters

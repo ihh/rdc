@@ -614,10 +614,11 @@ body calls a helper that fails whatever the inputs (`orth(1)`). Each test is
 a bounded search that keeps the clause when it runs out; the output is the
 same, and Pipeline on the Moore world, whose rules all but the projectiles'
 keep to the orthogonal directions, spends about 2 s on each diagonal
-direction instead of 11. Every kernel draws the bond's
-direction uniformly, as it did for isotropic models, and passes it in those
-bits, so the dispatch, the bound M and all four kernels (the direct kernel
-included) work unchanged; copies into outcomes have the state's width, so the
+direction instead of 11. The uniformized and direct kernels draw the
+bond's direction uniformly, as they do for isotropic models, the clocked
+and sum kernels in proportion to the state's bound in each direction
+(Kernels, below), and every kernel passes it in those bits, so the dispatch
+and the bound M work unchanged; copies into outcomes have the state's width, so the
 direction never reaches a written state. A model without `r/6` compiles to
 the same bytes as before. (`dir/3` and `faces/2`, which weighted an
 initiator's choice of direction, are gone; a model that still declares one is
@@ -738,10 +739,21 @@ choose what happens next, and so in what they waste:
   wherever a pair's total rate is below M.
 * **Clocked (shape 1).** Each cell in state s has an exponential clock at
   `deg * M_s`, its own state's bound, in the 4-ary tree of next times; the
-  earliest fires and thins within the cell. It wastes attempts only where a
-  cell's rate depends on its neighbors. A tree update stops at the first
-  unchanged minimum, usually after a level or two.
-* **Sum tree.** The same per-cell rates, sampled the other way: one
+  earliest fires and thins within the cell. With `r/6` the clock runs at
+  the sum of the state's direction bounds B_s(d), each at most M_s: the
+  cell takes bond d with probability B_s(d) over their sum and fires an
+  outcome of rate r with probability r / B_s(d), so the outcome fires at
+  rate (sum B) (B_s(d) / sum B) (r / B_s(d)) = r, as it does at
+  `deg * M_s`. M_s adds up the clauses of every direction, and a state
+  whose rules act in one or a few directions has most of its B_s(d) far
+  below it: a runner in Pipeline attempts at 72,000 a second instead of
+  566,000, a walker in `models/test/heading.pl` at 2 instead of 8
+  (`Simulation.TIGHT_DIRECTIONS = false` restores `deg * M_s` for
+  comparison). It wastes attempts only where a cell's rate depends on its
+  neighbors. A tree update stops at the first unchanged minimum, usually
+  after a level or two.
+* **Sum tree.** The same per-cell rates (with `r/6` the same direction
+  bounds, from the same table), sampled the other way: one
   exponential wait from the total, then a uniform walk down a tree of sums
   to the cell (the minimum of exponential clocks has the law of the total,
   and the cell that attains it is chosen in proportion to its rate). It
@@ -763,8 +775,9 @@ configuration, and the configuration changes during a run: in
 at `init/2` and about 1.8 a few time units later. Before each slice of
 attempts (16 per cell under the uniformized kernel, 2 per cell under the
 others), the runtime estimates each kernel's cost per unit of simulated
-time: its attempt rate (cells deg M; deg times the sum of M_s over the
-cells, from `class_load`; the event rate over the last slice for the direct
+time: its attempt rate (cells deg M; the sum over the cells of their
+states' attempt rates, `deg * M_s` or the sum of the direction bounds, from
+`class_load`; the event rate over the last slice for the direct
 kernel) times its cost per attempt relative to a uniformized attempt, the
 ratio of the module's certificates. It moves to a kernel 1.5 times cheaper
 than the current one. The estimates use no wall-clock timing, so a seed
@@ -2832,6 +2845,20 @@ except to label its button. `runtime/rd_game.mjs` runs the tick loop
 (joins and keys, the simulation to the tick's end with the timers ringing on
 the way, cursors, latches and gains read back after each slice, meters) at
 60 ticks a second and has no DOM code.
+
+The viewer and the sandbox give the ticks at most 70% of the display's
+frame interval, 12 ms at 60 Hz (`Game.tickWithin`). On a module that stops exactly at a time (clocked and
+switching modules), a tick that runs out of time is left part done, its
+simulation stopped at a time inside the slice, and goes on in the next
+frame; keys, paint and joins that arrive meanwhile wait for the next tick,
+as they do between ticks, and the pieces end exactly where they say, so
+the game is the one whole ticks give (`tests/test_snake.mjs` plays a game
+cut into ticks with deadlines already passed and gets the same board). On
+other modules a tick runs whole, and the budget limits how many run in a
+frame. A board that needs more real time than it simulates therefore slows the game
+down and leaves the page responsive. The HUD then shows the game's speed
+relative to real time over the last second (`speed 0.17x`) while it is
+below 0.95.
 
 ### Sandbox
 

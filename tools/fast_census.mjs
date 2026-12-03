@@ -8,8 +8,9 @@
 //   cells     how many there are
 //   armed     how many are past their clock's delay (all, for a state with no clock)
 //   attempts  the clocked kernel's attempts a second from the armed ones: the
-//             class rate deg * M_alt (+ the site bound), and with
-//             TIGHT_DIRECTIONS the sum of the direction bounds instead
+//             class rate deg * M_alt (+ the site bound), the rate before
+//             direction bounds, and the sum of the direction bounds instead,
+//             the kernel's rate (Simulation.TIGHT_DIRECTIONS)
 //   hazard    the rate at which the armed ones' attempts fire, from the module's
 //             tables (enumerate, which reads no cursor: every key off)
 //   made/s    the rate at which the board's reactions write the kind into a
