@@ -96,6 +96,17 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     nb_setval(rd_key_names, KeyNames),
     (   ( KeyNames \== [] ; SIs \== [] ; member(E, CEs0), sub_term(X, E), X == '$idle' ) -> Ind = true ; Ind = false ),
     nb_setval(rd_indicators, Ind),
+    % key/2's meaning (keys(latest), the default, or keys(independent)):
+    % under latest a cursor's key state is one value L, so every bound that
+    % reads indicators is taken per value of L (NV of them; texpr_key_ub/3)
+    ( memberchk(keys(KMode), Opts) -> true ; KMode = latest ), nb_setval(rd_keys_mode, KMode),
+    rd_texpr:texpr_key_reset, nb_setval(rd_kv, none), retractall(kv_unit(_, _, _, _)),
+    key_value_count(NV), nb_setval(rd_nv, NV),
+    % (a rate that can act only with two keys held at once, a chord, never
+    % acts with latest-held keys: said, with the way back)
+    forall(( NV > 1, member(E, CEs0), has_indicator(E), texpr_bounds(E, _, Hi), Hi \== inf, Hi > 0,
+             NV1c is NV - 1, \+ ( between(0, NV1c, V), texpr_key_ub(E, V, U), U > 0 ) ),
+           format(user_error, "warning: the rate ~q acts only with keys held together (a chord), which latest-held keys never have; compile_option(keys(independent)) keeps every key an indicator of its own~n", [E])),
     nb_setval(rd_epochs, Epochs),
     list_to_set(CEs0, CEs),
     % --basis puts basis mode first (for comparisons)
@@ -113,7 +124,10 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  BMode = BM0, PlanStats = PlanStats0,
         Chans = [ch(_, _, _, Dispatch, _, Bound0)|_],
         findall(G, ( member(ch(_, _, _, _, Gs, _), Chans), member(G, Gs) ), Groups)
-    ;   BMode = none, plan_units(IR, Opts, plan(Dispatch, Groups, BoundP), PlanStats) ), rd_stage(plan_units),
+    ;   BMode = none, plan_units(IR, Opts, plan(Dispatch, Groups0, BoundP), PlanStats),
+        % (units of code with key indicators: their bound for each key value,
+        % a leaf table their skip reads)
+        ( NV > 1 -> maplist(maplist(code_key_bounds(NV)), Groups0, Groups) ; Groups = Groups0 ) ), rd_stage(plan_units),
     % (the units' tables placed, and the pair program built over them, lib/rd_ir.pl)
     tables_base(TB), layout_groups(Groups, TB, Placed, End0), rd_stage(layout_groups),
     % units of code (lib/rd_lower.pl): registers for their largest arm,
@@ -130,11 +144,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % by the analyser's bound; the planner's group bound is the same floats
     (   BMode == none
     ->  rd_ir:ir_dispatch(attempt, Dispatch, Placed, c(i32, 0), BoundProg),
-        rd_ir:ir_hazard(BoundProg, w(0, 0), w(0, 0), peak, IRGB),
+        rd_ir:ir_hazard(BoundProg, w(0, 0), w(0, 0), peak, IRGB0),
+        % (latest-held keys: the largest over the key values, each bound with
+        % its own value's rates)
+        ( NV > 1 -> key_max(NV, [G]>>(rd_ir:ir_hazard(BoundProg, w(0, 0), w(0, 0), peak, G)), IRGB) ; IRGB = IRGB0 ),
         IR = ir(_, _, _, IRBound0, _), Bound0 is float(min(IRBound0, IRGB)),
         % (units of code: the analysis sees which exclude each other, and
-        % is the tighter)
-        ( Bound0 =:= BoundP -> true ; nb_getval(rd_code_regs, regs(_, _, _)), Bound0 =< BoundP -> true
+        % is the tighter; so are bounds per key value)
+        ( Bound0 =:= BoundP -> true ; ( nb_getval(rd_code_regs, regs(_, _, _)) ; NV > 1 ), Bound0 =< BoundP -> true
         ; rd_error(ir_bound_differs_from_plan, Bound0-BoundP) )
     ;   true ),
     % harmonic and piecewise-linear modes: the attempt rate follows the day
@@ -183,6 +200,11 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( memberchk(clocks(ClockSpec), Opts) -> true ; ClockSpec = none ),
     CT = ct(_, CTTagW, CTAlts), length(CTAlts, NAlts),
     alt_bounds(Dispatch, Placed, Bound, NAlts, AltBounds),
+    % (latest-held keys: each alternative's bound for each key value)
+    (   NV > 1
+    ->  key_values(NV, [Bs]>>alt_bounds(Dispatch, Placed, Bound, NAlts, Bs), PerV),
+        transpose_lists(PerV, AltBoundsV), nb_setval(rd_alt_bounds_v, AltBoundsV)
+    ;   nb_setval(rd_alt_bounds_v, none) ),
     ClockOff is (DirEnd + 7) // 8 * 8,
     nb_setval(rd_dir_tagw, CTTagW),
     ( memberchk(world(world(_, KDeg, _, _)), Opts) -> true ; KDeg = 4 ),
@@ -195,6 +217,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   true ),
     % kernel(auto): both kernels in one module (see "Kernel switching")
     ( memberchk(kernel(auto), Opts), ClockSpec1 \== none -> Switch = true ; Switch = false ),
+    ( NV > 1, Switch == true -> rd_error(switching_kernel_with_key_values, NV) ; true ),
     clock_layout(ClockSpec1, AltBounds, ClockOff, ClockPlaced, ClockEnd, ClockBytes), rd_stage(clock_layout),
     % log table (for the division-free ln): 128 x (1/c_j, ln c_j), c_j = 1 + j/128
     MathOff is (ClockEnd + 7) // 8 * 8, nb_setval(rd_ln_table, MathOff),
@@ -209,7 +232,16 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   SegBytes = [] ),
     length(SegBytes, NSegBytes),
     ZigOff is (SegOff + NSegBytes + 7) // 8 * 8, nb_setval(rd_zig_off, ZigOff),
-    zig_table_bytes(ZigBytes), length(ZigBytes, NZig), ZigEnd is ZigOff + NZig,
+    zig_table_bytes(ZigBytes), length(ZigBytes, NZig), ZigEnd0 is ZigOff + NZig,
+    % latest-held keys: each time-dependent rate's bound for each key value
+    % (texpr_key_ub/3), NV f64 per expression index (row 0 unused), which the
+    % walk of a unit with key indicators draws instead of the rate's bound
+    (   NV > 1
+    ->  VMOff is (ZigEnd0 + 7) // 8 * 8, nb_setval(rd_vmass_off, VMOff), NV1 is NV - 1,
+        findall(B, ( ( between(0, NV1, _), X = 0.0 ; member(E, TExprs0), between(0, NV1, V), texpr_key_ub(E, V, X) ),
+                     f64_bytes(X, Bs), member(B, Bs) ), VMBytes),
+        length(VMBytes, NVM), ZigEnd is VMOff + NVM, VMData = [data(VMOff, VMBytes)]
+    ;   ZigEnd = ZigEnd0, VMData = [] ),
     % Reaction effects, messages to terminals: gain(M, N) (to the terminal
     % whose cursor is at A), all_gain(M, N) (to every terminal), swap,
     % remove(source), remove(target). The meters they name, in order: meter k.
@@ -237,9 +269,15 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % delay, and the cell is armed when it ends; a byte per cell (0 waiting,
     % 1 armed) the runtime places, its address in an i32 slot
     (   ClockSpec1 = clocks(_, DelCls, _), member(cl(_, DelM, _), DelCls), DelM \== default
-    ->  ASlot is (End1 + 7) // 8 * 8, SwapFlag is ASlot + 4, ResetFlag is ASlot + 8, End1r is ASlot + 16, nb_setval(rd_delay, true),
+    ->  ASlot is (End1 + 7) // 8 * 8, SwapFlag is ASlot + 4, ResetFlag is ASlot + 8, End1r0 is ASlot + 16, nb_setval(rd_delay, true),
         nb_setval(rd_swap_flag, SwapFlag), nb_setval(rd_reset_flag, ResetFlag)
-    ;   ASlot = 0, End1r = End1, nb_setval(rd_delay, false), nb_setval(rd_swap_flag, none), nb_setval(rd_reset_flag, none) ),
+    ;   ASlot = 0, End1r0 = End1, nb_setval(rd_delay, false), nb_setval(rd_swap_flag, none), nb_setval(rd_reset_flag, none) ),
+    % latest-held keys under the clocked kernel: a word that remove(target)
+    % sets, so that the event kernel reschedules the target's cell, whose key
+    % value changed with its mask (event_run_body0)
+    (   NV > 1, ClockSpec1 \== none
+    ->  RKF is (End1r0 + 7) // 8 * 8, End1r is RKF + 8, nb_setval(rd_rekey_flag, RKF)
+    ;   End1r = End1r0, nb_setval(rd_rekey_flag, none) ),
     nb_setval(rd_armed_slot, ASlot),
     % bonds: the back-port table and the port descriptors (lib/rd_bond.pl),
     % read by the partner fix-up of an outcome that carries a bond
@@ -262,6 +300,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         nb_setval(rd_bond_layout, bl(BondK, BTagW, BMaxP, BondA, BondD, BKindOff, BondC, BNK, BKinds, BondL, lg(LRec, LSlots, LMapOff)))
     ;   BondFx = false, End1b = End1r, BondData = [], nb_setval(rd_dirty_off, none) ),
     nb_setval(rd_bond_fx, BondFx),
+    % latest-held keys: the attempt function computes the key value of a's
+    % site once, into the local after its own (rd_ir, keyv)
+    ( BondFx == true -> KVL = 22 ; KVL = 9 ), nb_setval(rd_keyv_local, KVL),
     % wide cells: globals after the others (and after 37, 38 when present):
     % the addresses of A's and B's word 1, the stride from one word to the
     % next there, and the grid's (a plane of cells * 8 bytes per word)
@@ -334,7 +375,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % total bound + M_s), and the scale of u for a pair attempt (the
     % class's pair bound), which the runtime fills (clock_meta: site_prob_ptr)
     (   nb_getval(rd_site_layout, sl(_, _, _, _)), ClockPlaced = cp(_, _, SPCls, _, _)
-    ->  length(SPCls, SPN), SPOff is (EndH + 7) // 8 * 8, End is SPOff + 16 * SPN, nb_setval(rd_site_prob, SPOff)
+    ->  length(SPCls, SPN), SPOff is (EndH + 7) // 8 * 8, End is SPOff + 16 * SPN * NV, nb_setval(rd_site_prob, SPOff)
     ;   End = EndH, nb_setval(rd_site_prob, none) ),
     % wide cells: the outcome's words past the first (C's, then D's), and two
     % cells of input for calls from JavaScript (A's words, then B's)
@@ -361,7 +402,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         % (the dispatch's instructions as bytes now, but for a profiled
         % build, which instruments them)
         ( memberchk(profile(true), Opts) -> AttemptBody00 = AttemptBody000 ; encode_body(AttemptBody000, AttemptBody00) ),
-        site_fix_entry(SiteFix), append(SiteFix, AttemptBody00, AttemptBody0),
+        site_fix_entry(SiteFix0),
+        ( NV > 1 -> keyv_instrs(37, KVI), nb_getval(rd_keyv_local, KVL1), append([KVI, [local_set(KVL1)], SiteFix0], SiteFix) ; SiteFix = SiteFix0 ),
+        append(SiteFix, AttemptBody00, AttemptBody0),
         dispatch_code(enumerate, Dispatch, Placed, [local_get(6)], EnumBody0), encode_body(EnumBody0, EnumBody) ),
     nb_setval(rd_dir_tagw, CTTagW), nb_setval(rd_world_degree, K),
     dir_pick_body(DirPlaced, DirPick0),
@@ -427,8 +470,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % the partner's state, 18 its port's descriptor, 19 its new state (and
     % a computed copy's value), 20 the direction the partner points back,
     % 21 the one it will point)
-    (   BondFx == true -> AttemptLocals = [i32,i32,i32,f64,i32,f64, i32,i32,i32,i32,i32,i32,i32,i32, i64, i32, i64, i32, i32]
-    ;   AttemptLocals = [i32,i32,i32,f64,i32,f64] ),
+    (   BondFx == true -> AttemptLocals0 = [i32,i32,i32,f64,i32,f64, i32,i32,i32,i32,i32,i32,i32,i32, i64, i32, i64, i32, i32]
+    ;   AttemptLocals0 = [i32,i32,i32,f64,i32,f64] ),
+    ( NV > 1 -> append(AttemptLocals0, [i32], AttemptLocals) ; AttemptLocals = AttemptLocals0 ),
     % (enumerate: a computed copy uses local 19 there too, and an outcome
     % that cannot happen ends the enumeration)
     (   BondFx == true -> EnumLocals = [i32,i32,i32,i32,i32,i32,i32,f64, i32,i32,i32,i32,i32,i32,i32,i32, i64]
@@ -558,7 +602,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( ClockBytes == [] -> Data2 = Data1 ; append(Data1, [data(ClockOff, ClockBytes)], Data2) ),
     append(Data2, [data(MathOff, MathBytes)], Data3),
     ( SegBytes == [] -> Data4 = Data3 ; append(Data3, [data(SegOff, SegBytes)], Data4) ),
-    append([Data4, [data(ZigOff, ZigBytes)], SiteData, HoodData, BondData], Data),
+    append([Data4, [data(ZigOff, ZigBytes)], VMData, SiteData, HoodData, BondData], Data),
     % the site class functions after the others, and the calls to them numbered
     with_site_fns(Funcs, Funcs1), rd_stage(code),
     % wide cells: the grid's planes (configure), and set_cells(a, b, stride)
@@ -567,7 +611,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ->  length(Funcs1, NF1), append(Funcs1, [fn(4, [], [local_get(0), global_set(WGA), local_get(1), global_set(WGB), local_get(2), global_set(WGS)])], Funcs2),
         append(Exports, [export(set_cells, func, NF1)], Exports2)
     ;   Funcs2 = Funcs1, Exports2 = Exports ),
-    wasm_module_bytes(module(Types, Funcs2, mem(Pages), Globals, Exports2, Data), Bytes), rd_stage(wasm_bytes),
+    % latest-held keys under the clocked kernel: rekey(i), after the cell at
+    % site i has a new key value (its mask changed between slices), after
+    % every other function
+    (   NV > 1, ClockPlaced = cp(RKBase, _, _, _, _)
+    ->  rekey_instrs(0, GridOff, RKBase, RKBody), length(Funcs2, NF2),
+        append(Funcs2, [fn(12, [], RKBody)], Funcs3), append(Exports2, [export(rekey, func, NF2)], Exports3)
+    ;   Funcs3 = Funcs2, Exports3 = Exports2 ),
+    wasm_module_bytes(module(Types, Funcs3, mem(Pages), Globals, Exports3, Data), Bytes), rd_stage(wasm_bytes),
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
     (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost0),
         clock_cost_parts(ClockFns0, CFixed, CPerLevel),
@@ -614,7 +665,7 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   TMode = _{ kind: "thinning" } ),
     nb_getval(rd_indicators, IndJ0), nb_getval(rd_key_names, KNs), nb_getval(rd_kappa_slot, KSl),
     findall(S, ( member(N, KNs), atom_string(N, S) ), KNsJ),
-    ( IndJ0 == true -> IndicatorsJ = _{ slot: KSl, keys: KNsJ } ; IndicatorsJ = null ),
+    ( IndJ0 == true -> nb_getval(rd_keys_mode, KMJ), IndicatorsJ = _{ slot: KSl, keys: KNsJ, mode: KMJ } ; IndicatorsJ = null ),
     findall(S, ( member(N, GainMeters), atom_string(N, S) ), GainMetersJ),
     ( CursorFx == true -> cursor_slots(NSl), CursorsJ = _{ slots: NSl, pos: PosOff, cur_slot: CurSlot, term_gains: TGainOff } ; CursorsJ = null ),
     ( nb_getval(rd_site_layout, none) -> SiteJ = false ; SiteJ = true ),
@@ -664,14 +715,22 @@ layout_unit(u(T, [], 1, code(cspec(SC, Arms, Leaves, B), St), Progs, Os),
     foldl(place_leaf, Leaves, PLeaves, RB, Off1),
     Off is max(RB + 8, (Off1 + 7) // 8 * 8),
     ( aggregate_all(max(N), ( member(_-arm(Ps, _), Arms), length(Ps, N) ), MaxRow0) -> MaxRow = MaxRow0 ; MaxRow = 0 ).
+% (latest-held keys: a unit whose rates read indicators keeps a row total
+% for each class of key values that its rows tell apart, kv_classes/4, and
+% a byte per key value, its class, after its maps: kv_unit/4, by RB)
+:- dynamic kv_unit/4.
 layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
     U = u(T, Comps, Size, Rows, Progs, Origins),
     foldl(place_map, Comps, Comps1, Off0, Off1),
     U1 = u(T, Comps1, Size, Rows, Progs, Origins),
-    RB is (Off1 + 3) // 4 * 4,
+    (   keyed_unit(U)
+    ->  nb_getval(rd_nv, NV), kv_classes(Rows, NV, NU, VMap),
+        RB is (Off1 + NV + 3) // 4 * 4, assertz(kv_unit(RB, NU, Off1, VMap))
+    ;   RB is (Off1 + 3) // 4 * 4 ),
     TB is (RB + 4*(Size+1) + 7) // 8 * 8,
     ( harmonic_unit(U) -> nb_getval(rd_harmonics, HK), TotW is 8*(2*HK + 1), Stride0 is 32 + 16*HK
     ; pl_unit(U) -> nb_getval(rd_pl, pl(_, Xs)), length(Xs, NK), TotW is 16*NK, Stride0 is 32 + 16*NK
+    ; kv_unit(RB, NU1, _, _) -> TotW is 8 * NU1, Stride0 = 32
     ; TotW = 8, ( Progs = [_], \+ unit_timed(U) -> Stride0 = 24 ; Stride0 = 32 ) ),
     % (wide cells: each outcome's words of C and D past the first, last)
     nb_getval(rd_words, NW), Stride is Stride0 + 16 * (NW - 1),
@@ -723,10 +782,32 @@ code_texpr(code(cspec(_, Arms, _, _), _), E) :-
     sub_term(X, RE), compound(X), X = ind(_), !,
     code_texpr_bounded(RE, RH, E).
 code_texpr_bounded(ind(I), _, I) :- !.
+code_texpr_bounded(fr(_, Hi, _), _, Hi) :- !.
 code_texpr_bounded(c(f64, V), _, V) :- !.
 code_texpr_bounded(op(Op, [A, B]), RH, E) :- memberchk(Op-F, [f64_add-(+), f64_sub-(-), f64_mul-(*)]), !,
     code_texpr_bounded(A, RH, EA), code_texpr_bounded(B, RH, EB), E =.. [F, EA, EB].
 code_texpr_bounded(_, RH, RH).
+
+% The largest of Goal's results (call(Goal, X)) over the key values 0 ..
+% NV - 1, each computed with rd_kv set to its value (rd_analyze rate_mass:
+% each rate with indicators at its bound for that value)
+key_max(NV, Goal, Max) :- key_values(NV, Goal, Xs), max_list(Xs, Max).
+key_values(NV, Goal, Xs) :-
+    NV1 is NV - 1,
+    findall(X, ( between(0, NV1, V),
+                 setup_call_cleanup(nb_setval(rd_kv, V), call(Goal, X), nb_setval(rd_kv, none)) ), Xs).
+
+% a unit of code whose paths' rates read indicators gets its bound for each
+% key value as a leaf table, bv (lib/rd_lower.pl code_key_bounds/4): its
+% skip offers that value's bound (rd_ir, code_unit_body)
+code_key_bounds(NV, U0, U) :-
+    (   U0 = u(T, [], 1, code(cspec(SC, Arms, Leaves, B), St), Progs, Os),
+        \+ memberchk(leaf(bv, _, _), Leaves),
+        member(_-arm(Ps, _), Arms), member(p(_, _, _, RE, _, _, _, _), Ps), sub_term(X, RE), compound(X), X = ind(_)
+    ->  rd_lower:code_key_bounds(Leaves, Arms, NV, Bs),
+        append(Leaves, [leaf(bv, f64, Bs)], Leaves1),
+        U = u(T, [], 1, code(cspec(SC, Arms, Leaves1, B), St), Progs, Os)
+    ;   U = U0 ).
 
 % Harmonic mode: every time-dependent rate is A + B sin(W t) + C cos(W t)
 % with one W, and there are no per-cell clocks. Timed units then store each
@@ -823,12 +904,18 @@ unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
     U0 = u(_,Comps,Size,Rows,_,_),
     nb_getval(rd_words, NW), NW1 is NW - 1,
     maps_bytes(Comps, RB, MapBytes, MapEnd),
-    PadM is RB - MapEnd, length(PadMB, PadM), maplist(=(0), PadMB),
+    (   kv_unit(RB, _, VMB, VMap)
+    ->  % (the key values' classes after the maps, which end where it starts;
+        % with no maps the unit starts there)
+        length(VMap, NVM), PadR is RB - (VMB + NVM), length(PadRB, PadR), maplist(=(0), PadRB),
+        append(VMap, PadRB, PadMB)
+    ;   PadM is RB - MapEnd, length(PadMB, PadM), maplist(=(0), PadMB) ),
     row_index(0, Size, Rows, OB, Stride, Index),
     maplist(u32_bytes, Index, IB0), append(IB0, IB),
     Pad is TB - (RB + 4*(Size+1)), length(PadBytes, Pad), maplist(=(0), PadBytes),
     (   harmonic_unit(U0) -> row_totals_vec(0, Size, Rows, Totals)
     ;   pl_unit(U0) -> row_totals_pl(0, Size, Rows, Totals)
+    ;   kv_unit(RB, _, _, VMap) -> kv_reps(VMap, Reps), row_totals_kv(0, Size, Rows, Reps, Totals)
     ;   row_totals(0, Size, Rows, Totals) ),
     maplist(f64_bytes, Totals, TB0), append(TB0, TotBytes),
     findall(Bs, ( member(_-Os, Rows), member(o(R,Cb,Db,P), Os),
@@ -874,6 +961,57 @@ row_totals(K, Size, _, []) :- K >= Size, !.
 row_totals(K, Size, Rows, [T|Ts]) :-
     ( Rows = [K-Os|Rows1] -> foldl([o(R,_,_,_),A0,A1]>>(rd_analyze:rate_ub(R,U), A1 is A0+U), Os, 0.0, T) ; T = 0.0, Rows1 = Rows ),
     K1 is K+1, row_totals(K1, Size, Rows1, Ts).
+
+% Units with key indicators (latest-held keys): per row, its total for each
+% class of key values (Reps, a key value of each), each outcome at the mass
+% the walk draws for that value (a rate with time or indicators at
+% texpr_key_ub/3, from the expression alone, as the table of rd_vmass_off
+% holds it)
+row_totals_kv(K, Size, _, _, []) :- K >= Size, !.
+row_totals_kv(K, Size, Rows, Reps, Ts) :-
+    (   Rows = [K-Os|Rows1]
+    ->  findall(T, ( member(V, Reps), row_mass(Os, V, T) ), T1)
+    ;   findall(0.0, member(_, Reps), T1), Rows1 = Rows ),
+    K1 is K+1, row_totals_kv(K1, Size, Rows1, Reps, Ts1), append(T1, Ts1, Ts).
+row_mass(Os, V, T) :- foldl([o(R,_,_,_),A0,A1]>>(key_mass(R, V, U), A1 is A0+U), Os, 0.0, T).
+key_mass(x(_, E), V, U) :- !, texpr_key_ub(E, V, U).
+key_mass(R, _, U) :- U is float(R).
+
+% The classes of key values a unit's rows tell apart: values whose row
+% totals agree on every row share a class (most units read one key and
+% idle: three classes, not NV). VMap gives each value's class, numbered in
+% order of first occurrence.
+kv_classes(Rows, NV, NU, VMap) :-
+    NV1 is NV - 1,
+    findall(H, ( between(0, NV1, V), findall(T, ( member(_-Os, Rows), row_mass(Os, V, T) ), Ts), variant_sha1(Ts, H) ), Hs),
+    kv_number(Hs, [], VMap), max_list([-1|VMap], Mx), NU is Mx + 1.
+kv_number([], _, []).
+kv_number([H|Hs], Seen, [C|Cs]) :-
+    (   nth0(C0, Seen, H) -> C = C0, Seen1 = Seen
+    ;   length(Seen, C), append(Seen, [H], Seen1) ),
+    kv_number(Hs, Seen1, Cs).
+% a key value of each class, in class order
+kv_reps(VMap, Reps) :- max_list([-1|VMap], Mx), findall(V, ( between(0, Mx, C), once(nth0(V, VMap, C)) ), Reps).
+
+% a table unit whose outcomes' rates read key or idle indicators, under the
+% latest-held-key semantics (rd_nv > 1)
+keyed_unit(u(_,_,_,Rows,_,_)) :-
+    nb_current(rd_nv, NV), NV > 1, is_list(Rows),
+    member(_-Os, Rows), member(o(x(_, E),_,_,_), Os), has_indicator(E), !.
+
+% the key value of the site in global G, from its indicator mask: 0 no
+% cursor, 1 a cursor and no key, k + 2 key k latest (bit k + 1)
+keyv_instrs(G, Is) :-
+    nb_getval(rd_kappa_slot, S),
+    M = [i32_const(S), i32_load(0), global_get(G), i32_const(2), i32_shl, i32_add, i32_load(0)],
+    append([M, [i32_const(0xFFFE), i32_and, i32_ctz, i32_const(1), i32_add], M, [i32_const(1), i32_and],
+            M, [i32_const(0xFFFE), i32_and, select]], Is).
+% the same for the site in local L
+keyv_local_instrs(L, Is) :-
+    nb_getval(rd_kappa_slot, S),
+    M = [i32_const(S), i32_load(0), local_get(L), i32_const(2), i32_shl, i32_add, i32_load(0)],
+    append([M, [i32_const(0xFFFE), i32_and, i32_ctz, i32_const(1), i32_add], M, [i32_const(1), i32_and],
+            M, [i32_const(0xFFFE), i32_and, select]], Is).
 
 % Harmonic units: the summed vector per row, flattened.
 row_totals_vec(K, Size, _, []) :- K >= Size, !.
@@ -1104,8 +1242,20 @@ bond_prog(P) :- ( member(bondfix(_,_,_,_,_,_), P) ; member(bondsym(_,_,_,_,_,_,_
 % has processed its keys: its latched taps (mask bits 16 and up) are released
 unlatch_instrs(Copies, Is) :-
     (   memberchk(unlatch, Copies)
-    ->  kappa_addr(37, A), append([A, A, [i32_load(0), i32_const(0xFFFF), i32_and, i32_store(0)]], Is)
+    ->  kappa_addr(37, A), unlatch_store(A, Is)
     ;   Is = [] ).
+
+% Releasing the latches of the mask at address A (instructions leaving it).
+% Independent keys: bits 16 and up (each key latched) clear. Latest-held
+% keys: bits 1 to 15 hold the latest key L and bits 16 to 30 the key that is
+% latest once the latches are released (the latest held, or none); with
+% latches pending (bit 31) the latter moves down into the place of L and
+% the upper half clears.
+unlatch_store(A, Is) :-
+    (   nb_current(rd_keys_mode, latest)
+    ->  append([A, A, [i32_load(0), i32_const(1), i32_and], A, [i32_load(0), i32_const(15), i32_shr_u, i32_const(0xFFFE), i32_and, i32_or],
+                A, [i32_load(0)], A, [i32_load(0), i32_const(0), i32_lt_s, select, i32_store(0)]], Is)
+    ;   append([A, A, [i32_load(0), i32_const(0xFFFF), i32_and, i32_store(0)]], Is) ).
 
 % the address of the indicator mask of the site in global G
 kappa_addr(G, [i32_const(S), i32_load(0), global_get(G), i32_const(2), i32_shl, i32_add]) :-
@@ -1291,6 +1441,9 @@ site_corner(SiteLocal, Is) :-
         nb_getval(rd_kappa_slot, S), nb_getval(rd_key_names, Ks),
         findall(B, ( nth0(J, Inds, I),
                      (   I == '$idle' -> B0 = [i32_const(1), local_get(13), i32_const(1), i32_and, i32_sub]
+                     ;   nb_current(rd_keys_mode, latest)
+                     ->  nth0(G, Ks, I), H is G + 1,
+                         B0 = [local_get(13), i32_const(H), i32_shr_u, i32_const(1), i32_and]
                      ;   nth0(G, Ks, I), H is G + 1, L is G + 16,
                          B0 = [local_get(13), i32_const(H), i32_shr_u, local_get(13), i32_const(L), i32_shr_u, i32_or, i32_const(1), i32_and] ),
                      ( J =:= 0 -> B = B0 ; append(B0, [i32_const(J), i32_shl, i32_or], B) ) ), Bs),
@@ -1309,7 +1462,7 @@ site_write(SiteLocal, GridOff, Load, Is) :-
         A = [i32_const(S), i32_load(0), local_get(SiteLocal), i32_const(2), i32_shl, i32_add],
         append([ [local_get(SiteLocal), i32_const(3), i32_shl], Load, [i64_const(0x7FFFFFFFFFFFFFFF), i64_and, i64_store(GridOff)],
                  Load, [i64_const(0), i64_lt_s, if(Rel)] ], Is),
-        append([A, A, [i32_load(0), i32_const(0xFFFF), i32_and, i32_store(0)]], Rel)
+        unlatch_store(A, Rel)
     ;   append([[local_get(SiteLocal), i32_const(3), i32_shl], Load, [i64_store(GridOff)]], Is) ).
 
 % With cursor effects or key and idle indicators, each kernel's call of the
@@ -1362,7 +1515,8 @@ remove_instrs(Copies, Is) :-
     findall(I, ( member(remove(W), Copies), ( W == source -> G = 37 ; G = 38 ),
                  cur_addr(G, CA), nb_getval(rd_pos_off, PO), PO4 is PO - 4,
                  ( nb_current(rd_indicators, true) -> kappa_addr(G, KA), append(KA, [i32_const(0), i32_store(0)], KC) ; KC = [] ),
-                 append([ [local_get(3), i32_const(4), i32_mul, i32_const(-2), i32_store(PO4)], CA, [i32_const(0), i32_store(0)], KC ], Then),
+                 ( W == target, nb_current(rd_rekey_flag, RKF), RKF \== none -> RK = [i32_const(RKF), i32_const(1), i32_store(0)] ; RK = [] ),
+                 append([ [local_get(3), i32_const(4), i32_mul, i32_const(-2), i32_store(PO4)], CA, [i32_const(0), i32_store(0)], KC, RK ], Then),
                  append([CA, [i32_load(0), local_tee(3), if(Then)]], I) ), Iss),
     append(Iss, Is).
 
@@ -2612,10 +2766,23 @@ group_bound_cg(Units, S) :-
 group_bound_cg(Units, S) :- foldl([U, A0, A1]>>( rd_units:unit_max_row(U, M), A1 is A0 + M ), Units, 0.0, S).
 group_bound_cg0(Units, S) :-
     foldl([u(_,_,_,Rows,_,_), A0, A1]>>(
-              ( aggregate_all(max(T), ( member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ), M0)
+              ( aggregate_all(max(T), ( member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_mass(R,U), X1 is X0+U), Os, 0.0, T) ), M0)
               -> M = M0 ; M = 0.0 ), A1 is A0 + M), Units, 0.0, S).
 
 clock_layout(none, _, Off, none, Off, []) :- !.
+% (latest-held keys: a record per class and key value, record c NV + v,
+% after the tables and not in the module's data: the runtime writes every
+% field, the g-table base too, clocks.classes[c].gamma_base)
+clock_layout(clocks(Alts, Classes, Tables), AltBounds, Off0, cp(ClsBase, AltsP, Classes, AltBounds, TabBases), End, Bytes) :-
+    nb_current(rd_nv, NV), NV > 1, !,
+    length(Classes, NC),
+    foldl([Sh-T, Ts0-O0-B0, [Sh-O0|Ts0]-O1-B1]>>(
+              findall(X, (member(V, T), f64_bytes(V, Bs), member(X, Bs)), TB),
+              length(T, L), O1 is O0 + 8*L, append(B0, TB, B1)),
+          Tables, []-Off0-[], TabBases-Off2-GBytes),
+    foldl(alt_tab_layout, Alts, AltsP, Off2-[], Off3-ABs),
+    ClsBase is (Off3 + 7) // 8 * 8, End is ClsBase + 32 * NC * NV,
+    append(GBytes, ABs, Bytes).
 clock_layout(clocks(Alts, Classes, Tables), AltBounds, Off0, cp(Off0, AltsP, Classes, AltBounds, TabBases), End, Bytes) :-
     length(Classes, NC),
     Off1 is Off0 + 32*NC,
@@ -2870,15 +3037,44 @@ resample(L, GridOff, Is) :-
     (   nb_current(rd_delay, true)
     ->  armed_addr(L, AA), append(AA, [i32_const(0), i32_store8(0)], Wait)
     ;   Wait = [] ),
-    append([TA, [global_get(9)], G, [call(12), call(13), f64_add, f64_store(0)], Wait], Is).
+    rec_of(L, RL),
+    append([TA, [global_get(9)], G, [call(12)], RL, [call(13), f64_add, f64_store(0)], Wait], Is).
+% A cell's record among the clock classes: its state's class (call(12)),
+% and with latest-held keys (rd_nv > 1) the class times NV plus the key
+% value of its site, local L (each class has a record per key value)
+rec_of(L, Is) :-
+    (   nb_current(rd_nv, NV), NV > 1
+    ->  keyv_local_instrs(L, KV), append([[i32_const(NV), i32_mul], KV, [i32_add]], Is)
+    ;   Is = [] ).
 armed_addr(L, [i32_const(AS), i32_load(0), local_get(L), i32_add]) :- nb_getval(rd_armed_slot, AS).
 % armed_resample(L): an armed site's next attempt, an exponential gap of
 % mean 1 / (k M_s) (its class's bound per bond, at its record + 0)
 armed_resample(L, GridOff, ClsBase, Is) :-
-    taddr(L, TA), grid_load(L, GridOff, G),
-    append([TA, [global_get(9), call(27)], G,
-            [call(12), i32_const(5), i32_shl, f64_load(ClsBase), global_get(3), f64_convert_i32_u, f64_mul, f64_div,
+    taddr(L, TA), grid_load(L, GridOff, G), rec_of(L, RL),
+    append([TA, [global_get(9), call(27)], G, [call(12)], RL,
+            [i32_const(5), i32_shl, f64_load(ClsBase), global_get(3), f64_convert_i32_u, f64_mul, f64_div,
              f64_add, f64_store(0)]], Is).
+
+% rekey(L): the cell at site L (local L) has a new key value, its mask
+% changed (latest-held keys): an armed cell, or one of a default class,
+% draws its next attempt afresh at its record's rate for the new value, an
+% exponential gap, which is exact since the old gap's remainder is
+% exponential too and independent of everything else; a waiting cell keeps
+% its delay, which no rate enters (its first attempt reads the value when
+% it arms). Then its path in the event tree.
+rekey_instrs(L, GridOff, ClsBase, Is) :-
+    armed_resample(L, GridOff, ClsBase, AR), append(AR, [local_get(L), call(15)], ARU),
+    (   nb_current(rd_delay, true)
+    ->  grid_load(L, GridOff, G), rec_of(L, RL), ClsFlag is ClsBase + 20, armed_addr(L, AA),
+        append([G, [call(12)], RL, [i32_const(5), i32_shl, i32_load(ClsFlag), i32_eqz], AA, [i32_load8_u(0), i32_or, if(ARU)]], Is)
+    ;   Is = ARU ).
+% after an event: the target's cell when remove(target) took its cursor
+% (the flag word rd_rekey_flag)
+rekey_after(GridOff, ClsBase, Is) :-
+    (   nb_current(rd_rekey_flag, RKF), RKF \== none
+    ->  rekey_instrs(4, GridOff, ClsBase, RJ),
+        Is = [i32_const(RKF), i32_load(0), if([i32_const(RKF), i32_const(0), i32_store(0) | RJ])]
+    ;   Is = [] ).
 
 % clock_init(): sample every cell's clock from now, pad to 4^k with +inf,
 % then compute the internal nodes from the last to the root, so each node's
@@ -2938,8 +3134,9 @@ neighbour_code(Is) :-
 % 32 bits of the attempt's draw (local 9), and the scale that u is drawn on
 % (local 15). Locals 13 and 16 are scratch.
 dir_weighted(ClsBase, Is) :-
-    ClsTab is ClsBase + 24,
-    Is = [ local_get(6), call(12), i32_const(5), i32_shl, i32_load(ClsTab), local_set(13),
+    ClsTab is ClsBase + 24, rec_of(2, R2),
+    append([[local_get(6), call(12)], R2, Is0], Is),
+    Is0 = [ i32_const(5), i32_shl, i32_load(ClsTab), local_set(13),
            local_get(9), i64_const(0xFFFFFFFF), i64_and, f64_convert_i64_u, f64_const(2.3283064365386963e-10), f64_mul, local_set(16),
            i32_const(0), local_set(3),
            block([loop([ local_get(3), global_get(3), i32_const(1), i32_sub, i32_ge_u, br_if(1),
@@ -2985,8 +3182,8 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
         % (with site reactions the class's rate covers its site too: a pair
         % attempt's u is scaled by its pair bound, from the site table)
         (   nb_current(rd_site_prob, SPO), SPO \== none, nb_getval(rd_site_layout, sl(_, _, _, _))
-        ->  SPO8 is SPO + 8, LamLoad = [ local_get(6), call(12), i32_const(4), i32_shl, f64_load(SPO8), local_set(15) ]
-        ;   LamLoad = [ local_get(6), call(12), i32_const(5), i32_shl, f64_load(ClsBase), local_set(15) ] ) ),
+        ->  SPO8 is SPO + 8, rec_of(2, R2), append([[local_get(6), call(12)], R2, [i32_const(4), i32_shl, f64_load(SPO8), local_set(15)]], LamLoad)
+        ;   rec_of(2, R2), append([[local_get(6), call(12)], R2, [i32_const(5), i32_shl, f64_load(ClsBase), local_set(15)]], LamLoad) ) ),
     append([ DirW, Nb, GB, [local_set(7)], LamLoad,
              [ local_get(6), local_get(7) ], DB3, [
                local_get(9), i64_const(11), i64_shr_u, f64_convert_i64_u,
@@ -3000,7 +3197,8 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
     ->  nb_getval(rd_site, site(_, _, _, _, _, SMs, _, _, _, _)-_), SMsF is float(SMs),
         site_body(GridOff, Nb, SL, SiteBody),
         U53 = [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul ],
-        append([ U53, [ local_get(6), call(12), i32_const(4), i32_shl, f64_load(SPOff), f64_lt,
+        rec_of(2, R2s),
+        append([ U53, [ local_get(6), call(12)], R2s, [ i32_const(4), i32_shl, f64_load(SPOff), f64_lt,
                         if(SiteThen, Plain) ] ], Main),
         append([ U53, [ f64_const(SMsF), f64_mul, local_set(30) ], SiteBody ], SiteThen)
     ;   Main = Plain ),
@@ -3011,7 +3209,7 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
     % after an exponential gap) until its state changes, which resamples it
     (   nb_current(rd_delay, true)
     ->  ClsFlag is ClsBase + 20,
-        Flag6 = [ local_get(6), call(12), i32_const(5), i32_shl, i32_load(ClsFlag) ],
+        rec_of(2, R2f), append([[ local_get(6), call(12)], R2f, [i32_const(5), i32_shl, i32_load(ClsFlag) ]], Flag6),
         armed_addr(2, AA2), armed_resample(2, GridOff, ClsBase, ARI),
         append([ Flag6, [ if(Wait2, [i32_const(0), local_set(31)]) ] ], Gate),
         append([AA2, [i32_load8_u(0), i32_eqz, local_set(31)]], Wait2),
@@ -3033,9 +3231,11 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
                  RJ, [local_get(4), call(15)] ], SwapCase),
         append([TA2, [local_get(17), f64_store(0)], AA2, [local_get(13), i32_store8(0)]], Keep),
         append([RIc, [local_get(2), call(15)], [local_get(14)], RB2, [i32_or, if(RJT)]], Tail),
-        append([ [i32_const(RFw), i32_const(0), i32_store(0), block(Main)], [i32_const(SFw), i32_load(0), if(SwapCase, Tail)], Partners ], Normal),
+        rekey_after(GridOff, ClsBase, RKA),
+        append([ [i32_const(RFw), i32_const(0), i32_store(0), block(Main)], [i32_const(SFw), i32_load(0), if(SwapCase, Tail)], RKA, Partners ], Normal),
         append(Gate, [local_get(31), if(Arm, Normal)], Act)
-    ;   append([ [block(Main)], RI, [local_get(2), call(15)], [local_get(14), if(RJT)], Partners ], Act) ),
+    ;   rekey_after(GridOff, ClsBase, RKA),
+        append([ [block(Main)], RI, [local_get(2), call(15)], [local_get(14), if(RJT)], RKA, Partners ], Act) ),
     append([ [ call(14), local_tee(2),
                i32_const(3), i32_shl, global_get(6), i32_add, f64_load(0), local_tee(15),
                % the next event is past the stop time (global 35, +inf unless
@@ -3090,7 +3290,22 @@ clock_cost_parts(Fns, Fixed, PerLevel) :-
     PerLevel is CNL + 2*CUL.
 
 clock_meta(none, null) :- !.
-clock_meta(cp(_, _, Classes, _, _), _{ classes: Cs, valid: true, armed_slot: AS, site_prob_ptr: SPP, site_bound: SMs }) :-
+clock_meta(cp(_, _, Classes, _, TabBases), Meta) :-
+    nb_current(rd_nv, NV), NV > 1, !,
+    clock_meta0(Classes, Meta0),
+    % (latest-held keys: each class's bound for each key value, and its
+    % g-table base, which the runtime writes into its records)
+    findall(C, ( nth0(I, Classes, Cl), nth0(I, Meta0.classes, C0), Cl = cl(Sh, _, _),
+                 ( Sh =:= 1.0 -> GB = 0 ; memberchk(Sh-GB, TabBases) ),
+                 (   class_key_bounds(Cl, BDs)
+                 ->  ( BDs == none -> KBs = null
+                     ; findall(_{alt_bound: B, dir_bounds: DBJ}, ( member(BD, BDs), class_bound(BD, B),
+                                                                   ( class_dirb(cl(x, x, BD), DB), DB \== none -> DBJ = DB ; DBJ = null ) ), KBs) )
+                 ),
+                 C = C0.put(_{gamma_base: GB, key_bounds: KBs}) ), Cs),
+    Meta = Meta0.put(_{classes: Cs, key_values: NV}).
+clock_meta(cp(_, _, Classes, _, _), Meta) :- clock_meta0(Classes, Meta).
+clock_meta0(Classes, _{ classes: Cs, valid: true, armed_slot: AS, site_prob_ptr: SPP, site_bound: SMs }) :-
     ( nb_current(rd_site_prob, SP), SP \== none -> SPP = SP, nb_getval(rd_site, site(_, _, _, _, _, SMs0, _, _, _, _)-_), SMs is float(SMs0) ; SPP = null, SMs = 0 ),
     % delay: a state with a clock declared (rd_clock; mean auto, from
     % clock/2, is 1/(deg M_alt) like the default's attempt gap)
@@ -3451,8 +3666,8 @@ sweep_body(GridOff, Body) :-
     (   nb_current(rd_site_inds, SInds), member(SI, SInds), SI \== '$idle'
     ->  nb_getval(rd_kappa_slot, KS),
         KA = [i32_const(KS), i32_load(0), local_get(2), i32_const(2), i32_shl, i32_add],
-        append([KA, KA, [i32_load(0), i32_const(0xFFFF), i32_and, i32_store(0),
-                         local_get(14), i64_const(0x7FFFFFFFFFFFFFFF), i64_and, local_set(14)]], Rel),
+        unlatch_store(KA, RelK),
+        append([RelK, [local_get(14), i64_const(0x7FFFFFFFFFFFFFFF), i64_and, local_set(14)]], Rel),
         Unl = [local_get(14), i64_const(0), i64_lt_s, if(Rel)]
     ;   Unl = [] ),
     append([ [ local_get(2), global_get(10), i32_ge_u, br_if(1),
@@ -3642,6 +3857,10 @@ direct_cost(ClockFns, PairTotal, Nbr, LeafSum, Refresh, Cost) :-
 %% ---------------------------------------------------------------------------
 %% Per-state default clock rates.
 %
+transpose_lists([], []) :- !.
+transpose_lists([[]|_], []) :- !.
+transpose_lists(Ls, [Hs|Ts]) :- maplist([[H|T], H, T]>>true, Ls, Hs, Rs), transpose_lists(Rs, Ts).
+
 % A cell's default clock mean is 1/(k * M_s), where M_s bounds its total
 % outgoing hazard; any valid bound gives the same law for shape 1, but a loose
 % one wastes events. M_s is computed per state, not per top-level alternative:
@@ -3666,7 +3885,9 @@ refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBoun
                     findall(G, ( member(GI, GIs), nth0(GI, Groups, G) ), AGs),
                     nb_getval(rd_dir_tagw, DTW), ( nb_current(rd_dir_bits, DBs) -> true ; DBs = false ),
                     nb_getval(rd_clock_degree, CDg),
-                    cached(refine(AI, OC, OIds, Classes, GIs, AGs, AltBounds, DTW, DBs, CDg),
+                    % (latest-held keys: the bounds per key value too)
+                    nb_getval(rd_nv, NV), nb_getval(rd_alt_bounds_v, ABV),
+                    cached(refine(AI, OC, OIds, Classes, GIs, AGs, AltBounds, DTW, DBs, CDg, NV-ABV),
                            refine_alt(AI, OC, OIds, Classes, GIs, Groups, GroupMaxes, AltBounds, ACls), ACls) ), PerAlt),
     % (each alternative gives its distinct classes, in order of first
     % occurrence, and each key's index among them: the classes of every key
@@ -3741,9 +3962,17 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
     choose_ranges(R2w, R1, Chosen),
     rd_dir:coalesce_ranges(Chosen, Comps0),
     foldl([k(_,_,_,R,_),P0,P1]>>(P1 is P0*R), Comps0, 1, Size),
+    % (latest-held keys: an alternative some unit of which reads key
+    % indicators is bounded for each key value as well, KVs)
+    nb_getval(rd_nv, NV),
+    (   NV > 1, \+ \+ ( member(G0, GIs), nth0(G0, Groups, Us0), member(U0, Us0), key_reading_unit(U0) )
+    ->  NV1 is NV - 1, numlist(0, NV1, KVs)
+    ;   KVs = [] ),
     (   Size =< 65536, Comps0 \== []
     ->  Comps = Comps0, S1 is Size - 1,
         alt_tables(Comps, AI, GIs, Groups, BT, DTs),
+        findall(BTv-DTsv, ( member(V, KVs),
+                            setup_call_cleanup(nb_setval(rd_kv, V), alt_tables(Comps, AI, GIs, Groups, BTv, DTsv), nb_setval(rd_kv, none)) ), KTs),
         % (the tables leave much garbage, and the classes of every key are
         % collected next: without a collection here the global stack grows
         % past 320 MB on Pipeline with hit points, and past the browser's
@@ -3753,39 +3982,69 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
         % (with units of code, whose bound does not depend on a's fields,
         % each key's bound is capped by its alternative's)
         ( nb_getval(rd_code_regs, regs(_, _, _)) -> nth0(AI, AltBounds, Cap), nb_setval(rd_key_cap, Cap) ; nb_setval(rd_key_cap, none) ),
+        (   KVs \== [], nb_getval(rd_code_regs, regs(_, _, _))
+        ->  nb_getval(rd_alt_bounds_v, ABV), nth0(AI, ABV, CapsV)
+        ;   findall(none, member(_, KVs), CapsV) ),
         empty_assoc(VA),
-        key_classes(0, S1, Comps, AI, OC, OIdT, ClassT, BT, DTs, VA, 0, [], DR, LIs), reverse(DR, D)
+        key_classes(0, S1, Comps, AI, OC, OIdT, ClassT, BT-KTs, DTs-CapsV, VA, 0, [], DR, LIs), reverse(DR, D)
     ;   Comps = OC, nth0(AI, AltBounds, B),
-        (   nb_current(rd_dir_bits, true)
-        ->  nb_getval(rd_clock_degree, K), K1 is K - 1,
-            findall(BD, ( between(0, K1, D),
-                          findall(S, ( member(G, GIs), nth0(G, Groups, Us), units_for_dir(D, Us, UsD),
-                                       group_bound_cg(UsD, S) ), Ss),
-                          max_list([0.0|Ss], BD0), BD is float(min(BD0, B)) ), DB),
-            BD1 = B-DB
-        ;   BD1 = B ),
-        findall(cl(Sh, Mn, BD1), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals),
+        alt_class_bound(GIs, Groups, B, BD1),
+        (   KVs == [] -> BDK = BD1
+        ;   nb_getval(rd_alt_bounds_v, ABV), nth0(AI, ABV, BsV),
+            findall(BDv, ( member(V, KVs), nth0(V, BsV, Bv),
+                           setup_call_cleanup(nb_setval(rd_kv, V), alt_class_bound(GIs, Groups, Bv, BDv), nb_setval(rd_kv, none)) ), BDs),
+            BDK = kv(BD1, BDs) ),
+        findall(cl(Sh, Mn, BDK), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals),
         vals_compact(Vals, D, LIs) ).
+
+% an alternative's class bound when its keys are not enumerated: B, or
+% with r/6 B-DirectionBounds (each direction's groups' bound, capped by B)
+alt_class_bound(GIs, Groups, B, BD1) :-
+    (   nb_current(rd_dir_bits, true)
+    ->  nb_getval(rd_clock_degree, K), K1 is K - 1,
+        findall(BD, ( between(0, K1, D),
+                      findall(S, ( member(G, GIs), nth0(G, Groups, Us), units_for_dir(D, Us, UsD),
+                                   group_bound_cg(UsD, S) ), Ss),
+                      max_list([0.0|Ss], BD0), BD is float(min(BD0, B)) ), DB),
+        BD1 = B-DB
+    ;   BD1 = B ).
+
+% a unit whose rates read key or idle indicators (latest-held keys): a
+% table unit with such outcomes, or a unit of code with a bound per key
+% value (its leaf table bv)
+key_reading_unit(U) :- keyed_unit(U), !.
+key_reading_unit(u(_, [], 1, code(cspec(_, _, Leaves, _), _), _, _)) :-
+    ( memberchk(leaf(bv, _, _), Leaves) -> true ; memberchk(leaf(bv, _, _, _), Leaves) ).
 
 % each key's class, cl(Shape, Mean, Bound) (with r/6, Bound-DirectionBounds),
 % numbered in order of first occurrence (DR, newest first) as the keys are
 % visited in order
+% (latest-held keys: KTs holds the tables for each key value, BT-DTs for
+% each, and CapsV each value's cap, and the class's bound is kv(BndD,
+% [BndD for each key value]))
 key_classes(Key, S1, _, _, _, _, _, _, _, _, _, DR, DR, []) :- Key > S1, !.
-key_classes(Key, S1, Comps, AI, OC, OIdT, ClassT, BT, DTs, VA0, N0, DR0, DR, [I|Is]) :-
+key_classes(Key, S1, Comps, AI, OC, OIdT, ClassT, BT-KTs, DTs-CapsV, VA0, N0, DR0, DR, [I|Is]) :-
     rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI,
     old_class_t(OC, OIdT, A, ClassT, Sh, Mn),
-    ft_value(BT, Key, Bnd0),
-    % (r/6: the bound of each direction's bonds)
-    ( DTs == none -> DB0 = none ; ft_values(DTs, Key, DB0) ),
     nb_getval(rd_key_cap, Cap),
-    (   Cap == none -> Bnd = Bnd0, DB = DB0
-    ;   Bnd is min(Bnd0, Cap), ( DB0 == none -> DB = none ; maplist({Cap}/[X, Y]>>(Y is min(X, Cap)), DB0, DB) ) ),
-    ( DB == none -> BndD = Bnd ; BndD = Bnd-DB ),
+    key_bound(BT, DTs, Key, Cap, BndD0),
+    (   KTs == [] -> BndD = BndD0
+    ;   maplist({Key}/[BTv-DTsv, CapV, BDv]>>key_bound(BTv, DTsv, Key, CapV, BDv), KTs, CapsV, BDs),
+        BndD = kv(BndD0, BDs) ),
     V = cl(Sh, Mn, BndD),
     (   get_assoc(V, VA0, I) -> VA1 = VA0, N1 = N0, DR1 = DR0
     ;   I = N0, put_assoc(V, VA0, I, VA1), N1 is N0 + 1, DR1 = [V|DR0] ),
     Key1 is Key + 1,
-    key_classes(Key1, S1, Comps, AI, OC, OIdT, ClassT, BT, DTs, VA1, N1, DR1, DR, Is).
+    key_classes(Key1, S1, Comps, AI, OC, OIdT, ClassT, BT-KTs, DTs-CapsV, VA1, N1, DR1, DR, Is).
+
+% a key's bound from its family tables, capped by Cap (none: no cap), with
+% r/6 Bound-DirectionBounds
+key_bound(BT, DTs, Key, Cap, BndD) :-
+    ft_value(BT, Key, Bnd0),
+    ( DTs == none -> DB0 = none ; ft_values(DTs, Key, DB0) ),
+    (   Cap == none -> Bnd = Bnd0, DB = DB0
+    ;   Bnd is min(Bnd0, Cap), ( DB0 == none -> DB = none ; maplist({Cap}/[X, Y]>>(Y is min(X, Cap)), DB0, DB) ) ),
+    ( DB == none -> BndD = Bnd ; BndD = Bnd-DB ).
 
 % the sum of the units' largest row totals consistent with A (a plain
 % predicate: it runs for every key of every alternative)
@@ -4050,10 +4309,16 @@ unit_passes_dir(D, u(t(_, _, MB, VB), _, _, _, _, _)) :-
 
 % A refined class's bound: a number, or Bound-DirBounds for r/6 (each
 % direction's bound, so that classes whose directions differ stay apart).
+class_bound(kv(BD, _), B) :- !, class_bound(BD, B).
 class_bound(B-_, B) :- !.
 class_bound(B, B).
+class_dirb(cl(S, M, kv(BD, _)), DB) :- !, class_dirb(cl(S, M, BD), DB).
 class_dirb(cl(_, _, _-DB), DB) :- !.
 class_dirb(_, none).
+% a class's bound for each key value (latest-held keys), each as
+% class_bound/2 and class_dirb/2 read it; none when one bound serves all
+class_key_bounds(cl(_, _, kv(_, BDs)), BDs) :- !.
+class_key_bounds(_, none).
 
 % Add rule ranges (narrowest first) while the enumeration stays within budget.
 % (at most 65,536 keys; 4,096 in a model with units of code, whose
@@ -4075,7 +4340,8 @@ comps_radix_product([k(_,_,_,X,_)|Cs], P0, P) :- P1 is P0 * X, comps_radix_produ
 % fully inside the chosen ranges are looked up, the others maximized over;
 % A tests on bits outside the chosen ranges are assumed to pass.
 % (a unit of code: its bound, whatever a's fields)
-unit_amax_on(Comps, u(t(MA,VA,_,_), [], _, code(cspec(_, _, _, B), _), _, _), um(MA1, VA1, [], arr(t(B)))) :- !,
+unit_amax_on(Comps, u(t(MA,VA,_,_), [], _, code(CS, _), _, _), um(MA1, VA1, [], arr(t(B)))) :- !,
+    rd_analyze:code_bound(CS, B),
     covered_mask(Comps, CM), MA1 is MA /\ CM, VA1 is VA /\ CM.
 unit_amax_on(Comps, u(t(MA,VA,_,_), UComps, _, Rows, _, _), um(MA1, VA1, FACs, Tab)) :-
     covered_mask(Comps, CM),
@@ -4103,7 +4369,7 @@ a_index_of_key([k(_,_,_,R,St,Mp)|Cs], [ac(_,_,_,_,M)|Fs], Key, I0, I) :-
     I1 is I0 + X * M, a_index_of_key(Cs, Fs, Key, I1, I).
 
 os_total([], T, T).
-os_total([o(R,_,_,_)|Os], T0, T) :- rd_analyze:rate_ub(R, U), T1 is T0 + U, os_total(Os, T1, T).
+os_total([o(R,_,_,_)|Os], T0, T) :- rd_analyze:rate_mass(R, U), T1 is T0 + U, os_total(Os, T1, T).
 
 fill_tab([], _, L) :- maplist(=(0.0), L).
 fill_tab([Ix-T|Ps], I, [X|L]) :-
@@ -4205,7 +4471,7 @@ site_long_write(O, S, After, Is) :-
     (   nb_current(rd_site_inds, Inds), member(Ind, Inds), Ind \== '$idle'
     ->  nb_getval(rd_kappa_slot, KS),
         KA = [i32_const(KS), i32_load(0), local_get(S), i32_const(2), i32_shl, i32_add],
-        append([KA, KA, [i32_load(0), i32_const(0xFFFF), i32_and, i32_store(0)]], Rel),
+        unlatch_store(KA, Rel),
         Key = [local_get(9), i64_const(0), i64_lt_s, if(Rel)]
     ;   Key = [] ),
     append([ [local_get(S), i32_const(3), i32_shl, i32_const(0), i64_load(0), i64_store(GridOff)], WS, Key, After ], Store),

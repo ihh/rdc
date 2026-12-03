@@ -209,7 +209,7 @@ dispatch_term(ab, TagW, Labels, ab(TagW, Labels)).
 group_bound(Units, S) :-
     foldl([U,A0,A1]>>(unit_max_row(U, M), A1 is A0+M), Units, 0.0, S).
 
-unit_max_row(u(_,_,_,code(cspec(_, _, _, B), _),_,_), B) :- !.
+unit_max_row(u(_,_,_,code(CS, _),_,_), B) :- !, rd_analyze:code_bound(CS, B).
 unit_max_row(u(_,_,_,Rows,_,_), M) :-
     ( aggregate_all(max(T), (member(_-Os, Rows), row_peak(Os, T)), M0) -> M = M0 ; M = 0.0 ).
 
@@ -223,7 +223,7 @@ row_peak(Os, T) :-
     ->  rd_codegen:harmonic_row_peak(Os, T)
     ;   nb_current(rd_pl, pl(_, _))
     ->  rd_codegen:row_knot_vals(Os, Vs), max_list(Vs, T)
-    ;   foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_ub(R,U), X1 is X0+U), Os, 0.0, T) ).
+    ;   foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_mass(R,U), X1 is X0+U), Os, 0.0, T) ).
 
 %% ---------------------------------------------------------------------------
 %% Greedy merging within a group

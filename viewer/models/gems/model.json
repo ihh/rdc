@@ -1,7 +1,7 @@
 {
-  "alt_bounds": [0.0, 0.0, 0.0, 0.025, 0.0, 20.525624999999998, 0.125, 82.055625 ],
+  "alt_bounds": [0.0, 0.0, 0.0, 0.025, 0.0, 20.525624999999998, 0.125, 40.0 ],
   "bond_styles":null,
-  "bound":82.055625,
+  "bound":40.0,
   "case_info": [
     {
       "clause":"1",
@@ -590,14 +590,14 @@
     "width":7
   },
   "certificate": {
-    "attempt_worst_case":681,
+    "attempt_worst_case":791,
     "epoch_gap_extra":972,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":6,
     "per_attempt_overhead":1178,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":1859,
+    "total_worst_case_per_attempt":1969,
     "unit":"wasm instructions executed (static count)"
   },
   "clock_cost":null,
@@ -612,14 +612,14 @@
     {"clause":7, "keys": [], "line":46, "ma":"7", "rows": [ [0, 5904922 ] ], "va":"4"},
     {"clause":8, "keys": [], "line":46, "ma":"7", "rows": [ [0, 1185309 ] ], "va":"7"}
   ],
-  "cursors": {"cur_slot":90208, "pos":90080, "slots":32, "term_gains":89568},
+  "cursors": {"cur_slot":99736, "pos":99608, "slots":32, "term_gains":99096},
   "directional":true,
   "directions":"isotropic (no dir/3)",
   "epoch_batch":64,
   "epochs":"batch",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":83400},
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":91568},
   "format":"rd-wasm-v3",
-  "gains": {"meters": ["catches", "gems" ], "offset":89552},
+  "gains": {"meters": ["catches", "gems" ], "offset":99080},
   "game": {
     "ambient_light":null,
     "begin":true,
@@ -2211,7 +2211,7 @@
       "tag_width":3
     }
   },
-  "grid_offset":90224,
+  "grid_offset":99752,
   "groups": [
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
     {"comps": [ ["b@0:7 94->30" ] ], "origins": [ [1 ] ], "unit_sizes": [30 ], "units":1},
@@ -2354,7 +2354,8 @@
       {"code":"w", "delay_ms":0, "key":"w", "latch_ms":250, "repeat_ms":0}
     ],
     "keys": ["a", "d", "down", "left", "right", "s", "up", "w" ],
-    "slot":90216
+    "mode":"latest",
+    "slot":99744
   },
   "init": [],
   "initial_pages":2,
@@ -2369,7 +2370,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":107767,
+  "module_bytes":118731,
   "plan": {
     "analyser_bound":82.055625,
     "cases":38,
@@ -2388,7 +2389,7 @@
   "state_bits":7,
   "states":29,
   "sweep":null,
-  "table_bytes":89968,
+  "table_bytes":99496,
   "time_mode": {"kind":"thinning"},
   "time_rates": [
     "0.5* $idle",

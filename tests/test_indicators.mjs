@@ -5,12 +5,15 @@
 // processing it releases the latch. tests/test_indicators.mjs OUT_INDICATORS
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { instantiate, decode } from '../runtime/rd_runtime.mjs';
+import { instantiate, decode, latestMask } from '../runtime/rd_runtime.mjs';
 
 const [dir] = process.argv.slice(2);
 const meta = JSON.parse(fs.readFileSync(`${dir}/model.json`)), wasm = fs.readFileSync(`${dir}/model.wasm`);
 const code = t => { for (let c = 0n; c < 8n; c++) { try { if (decode(meta.cell_type, c) === t) return c; } catch {} } };
-const keys = meta.indicators.keys, bit = k => 1 << (keys.indexOf(k) + 1), latch = k => 1 << (keys.indexOf(k) + 16);
+// (latest-held keys, the default: a key held is the latest key L, bit k + 1;
+// a tap is L with latches pending, bit 31, and nothing held beneath it)
+const keys = meta.indicators.keys, latest = meta.indicators.mode === 'latest', bit = k => 1 << (keys.indexOf(k) + 1),
+  latch = k => latest ? latestMask(keys.indexOf(k), -1, true) & ~1 : 1 << (keys.indexOf(k) + 16);
 const N = 64, ME = code('me'), E = code('empty');
 async function board(seed) {
   const sim = await instantiate(wasm, meta);
@@ -126,7 +129,8 @@ console.log(`indicators: idle wanders, a cursor without keys stays, a held key s
   const sdir = process.argv[4];
   if (sdir) {
     const sm = JSON.parse(fs.readFileSync(`${sdir}/model.json`)), sw = fs.readFileSync(`${sdir}/model.wasm`);
-    const kk = sm.indicators.keys, held = k => 1 << (kk.indexOf(k) + 1), tap = k => 1 << (kk.indexOf(k) + 16);
+    const kk = sm.indicators.keys, held = k => 1 << (kk.indexOf(k) + 1),
+      tap = k => sm.indicators.mode === 'latest' ? latestMask(kk.indexOf(k), -1, true) & ~1 : 1 << (kk.indexOf(k) + 16);
     const DARK = (() => { for (let c = 0n; c < 2n; c++) if (decode(sm.cell_type, c) === 'dark') return c; })(), LIT = 1n - DARK;
     const mk = async seed => { const s = await instantiate(sw, sm); s.configure(16, 16); s.seed(seed); const g = s.grid(); g.fill(DARK); for (let i = 0; i < g.length; i++) s.touch(i); return s; };
     // idle, all dark: nothing lights (no lit neighbours)

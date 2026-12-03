@@ -130,8 +130,11 @@ const t0 = performance.now();
   assert.equal(term(me.site), 'egg', 'on an egg');
   for (let k = 0; k < 30; k++) S.tick();
   assert.equal(term(at(...SPAWN)), 'egg', 'the egg waits for an arrow');
+  // (hatching is exponential at 20 a second from the press: within 30 ticks
+  // but for 5e-5 of runs; with latest-held keys the egg, whose bound with
+  // no key is 0, is rescheduled at the press, and seed 1 now waits 8 ticks)
   let s = S.tick('ArrowRight');
-  for (let k = 0; k < 5 && !s; k++) s = S.tick('ArrowRight');
+  for (let k = 0; k < 29 && !s; k++) s = S.tick('ArrowRight');
   assert.ok(s, 'the right arrow hatches the egg');
   assert.equal(s.tail, at(...SPAWN), 'into a tail on the egg\'s cell');
   assert.equal(s.cells[1], at(SPAWN[0] + 1, SPAWN[1]), 'and a head beside it');
@@ -147,7 +150,14 @@ const t0 = performance.now();
   assert.equal(s.head, me.site, 'the cursor is on the head');
   assert.ok(steps.every((i, k) => i === (k ? steps[k - 1] : at(SPAWN[0] + 1, SPAWN[1])) + 1), 'each step one cell to the right');
   assert.ok(steps.length >= 3 && steps.length <= 5, `${steps.length} steps in half a second (8 a second)`);
-  assert.equal(s.cells.length, 4, 'the tail digested its two meals: four cells');
+  // (the head's and the tail's beats agree to 3%, so half a second after
+  // hatching the last beat may have stepped the head and not yet the tail:
+  // five cells for a moment, four once the tail's beat comes; with
+  // latest-held keys seed 1 ends the half second in that moment)
+  assert.ok(s.cells.length === 4 || s.cells.length === 5, 'the tail digested its two meals: four cells, or five for a moment');
+  for (let k = 0; k < 6 && S.snake.cells.length !== 4; k++) S.tick('ArrowLeft');
+  assert.equal(S.snake.cells.length, 4, 'the tail digested its two meals: four cells');
+  s = S.snake;
   // a side arrow turns the head on its next beat
   const x0 = me.site % N;
   for (let k = 0; k < 12 && S.snake.heading !== 1; k++) S.tick('ArrowDown');

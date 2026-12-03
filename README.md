@@ -1593,11 +1593,16 @@ program: the site's indicator mask, read as the kernel's rate expressions
 read it) and the path's symbolic values, the same tree of operations as
 the term, so the doubles are those the table lowering's thinned
 expression gives at that moment. The path draws that rate directly, no
-thinning needed, and its upper end (each indicator 1) counts toward the
-unit's bound. An outcome whose rate reads a key releases the cell's
-latched taps, as in a table. The expressions, with each value a path
-computes at its bound, join the model's rate expressions, so the kernel
-treats the model as time-varying and the keys get their bits in the mask.
+thinning needed. With latest-held keys the unit's bound is taken for
+each key value (the arms run with the indicators set as at that value, or
+the interval of each rate there, each symbolic value carrying its own),
+a leaf table the skip reads at the site's value, so the unit offers the
+mass of the key held; with independent keys its upper end (each indicator
+1) counts. An outcome whose rate reads a key releases the cell's latched
+taps, as in a table. The expressions, with each value a path computes at
+its bound, join the model's rate expressions, so the kernel treats the
+model as time-varying (thinned, never the direct kernel) and the keys get
+their bits in the mask.
 
 *Choice.* A model can ask for these options itself, `compile_option(lower(auto)).`
 (any of `lower/1`, `lower_lines/1`, `lower_above/1`), which the command
@@ -2024,10 +2029,11 @@ happen(inf, world(won), 20) :- count_type(c(plain, box), 0), finish('Every box i
 happen(inf, terminal(caught), 20) :- self(T), removed(T), finish('Caught by a wanderer, with no lives left').
 ```
 
-A player is a state whose rates read keys. `key(K, G)` and `idle(G)` in a
-reaction's proof give G = 1 where a cursor stands and its terminal has key K
-active, or where no cursor stands, so one clause can say what a cell does
-when steered and when not (`models/test/indicators.pl`):
+A player is a state whose rates read keys. A cursor's key state is one
+value L, the latest key its terminal has active (or none). `key(K, G)` in a
+reaction's proof gives G = 1 where a cursor stands and L is K, and
+`idle(G)` gives G = 1 where no cursor stands, so one clause can say what a
+cell does when steered and when not (`models/test/indicators.pl`):
 
 ```prolog
 me + empty => empty + me @ R :- dir(Dir), direction(Dir), swap,
@@ -2041,18 +2047,67 @@ held key is active the whole time it is held, unless it repeats like a
 keyboard: `key_repeat(K, Delay, Repeat)` (in ms, `inf` for never) makes it
 latch on the press, again once held for Delay, then every Repeat, and not
 be active in between; a Repeat of 0 makes it active from Delay on, so
-`key_repeat(K, 0, 0)`, the default, is a plain held key. Each
-site has a mask (cursor, keys held, keys latched) that the game layer writes
-before each slice and the kernel reads at an attempt's source site. Rates
-that read indicators are thinned against their bound with each indicator at
-1, on the uniformized kernel. `tests/test_indicators.mjs` checks the kernel
+`key_repeat(K, 0, 0)`, the default, is a plain held key. Of the keys
+active, L is the one that became active last (pressed, active once held
+for its delay, or latched again by a repeat). Releasing it makes the one
+before it latest again, so the active keys act as a stack: hold right,
+press down over it and the player walks down, release down and it walks
+right again. A tap stays on the stack until it is processed or its latch
+expires, so a tap over a held arrow takes the arrow's place for that long.
+Each site has a mask that the game layer writes before each slice and the
+kernel reads at an attempt's source site: a cursor stands there (bit 0), L
+(bit k + 1 for key k) and, while taps are latched (bit 31), the latest
+held key, which becomes L once the cell processes a key and the latches
+are released (bit k + 16). The key value of a site is 0 with no cursor, 1
+with a cursor and no key, and k + 2 with key k latest.
+
+Every bound that reads indicators is taken for each key value, so it is
+exact for the key a player holds rather than for every key at once. A
+rate's mass in a table is its bound at the site's key value (a table of
+each rate expression's bound for each value), a row's total is per key
+value (one per class of values the unit's rows tell apart, three for most
+units), and a unit of code offers its bound for the value. M is the largest
+over the values. The clocked kernel gives each class a record per key
+value and attempts a cell at its class's bound for its site's value: a
+Pipeline runner holding an arrow attempts at the rate of that arrow's
+outcomes, and one nobody plays at its idle rate: an idle thief attempts
+its bonds 9.3 times a second with no cursor on it, 1.1 with a cursor and
+no key and 19,981 with right held, against 136,741 for every key at once,
+so that 64 idle runners on the level cost nothing measurable (0.0052 real
+seconds per physical second against 1.37; `spec/rate-budget.md`, section
+8). When the key value of a mask changes between
+slices the runtime reschedules the cell (`rekey`): an armed cell, or one
+of a default class, draws a fresh exponential wait at the new rate, which
+is exact because the rest of the old wait is exponential and independent
+of everything else; a cell in its clock's delay keeps the delay, and its
+first attempt reads the value when it arms. A reaction that takes a cursor
+off its target (`remove(target)`) reschedules the target the same way, and
+the source of an event is rescheduled after every event anyway.
+
+`compile_option(keys(independent))` (or `--keys=independent`) keeps the
+older meaning, every key an indicator of its own and any number active at
+once, with every bound taken with each indicator at 1. No bundled model
+needs it: a rate that can act only with two keys held at once (a chord)
+draws a warning, and none of them has one. The bundled rates that read
+more than one key are Pipeline's `dom_keys` and `off_keys` (B G1 + B G2:
+d or g, o or g) and the forward step of both snakes (P (1 − GL)(1 − GR),
+and in Pipeline (1 − GB) for breath as well: ahead unless a side arrow is
+active); each is a sum or a product of "not latest" terms, exact per key
+value, and acts with one key as it did. `tests/test_latest_keys.mjs` compares a
+latest and an independent build of the same model on the same masks: steps
+with a key held, the wait after a key pressed mid-run where no key means a
+bound of 0 (exponential at the key's rate under default clocks, and like
+the reference under declared clocks, the press falling within the delay or
+after it), no step after a release, the wait after a cursor arrives at an
+idle cell, the stack of held keys through the game layer, and Pipeline's
+runner. `tests/test_indicators.mjs` checks the kernel
 (idle wandering, a cursor without keys standing still, a held key stepping
 at 10 a unit with its mask following, a tap giving one step) and the game
 layer (holding, releasing and tapping arrow keys). Site reactions read them
 too (`models/test/indicators_site.pl`): rows are tabulated per corner (each
 indicator the site clauses read at 0 or 1), the kernel finds a site's corner
 from its mask, and a spike coefficient gated by a key acts only where the key
-is active. Build such a rate with `=` (`R = 5 * G`), not `is`, as with
+is latest. Build such a rate with `=` (`R = 5 * G`), not `is`, as with
 `basis/2`.
 
 A clocked player steps as regularly as its clock. In
@@ -2060,10 +2115,11 @@ A clocked player steps as regularly as its clock. In
 (`clock(me, 30, 0.1)`) and a held arrow at rate 50 makes a ring step with
 probability 1 − (1 + 50 × 0.1 / 30)^(−30) = 0.99: 30 steps in 3 s with a
 coefficient of variation of 0.17, the clock's own; idle at 0.5 a bond
-(R = 2), 18% of the rings step; two arrows held split the rings between
-them (`tests/test_clock_sat.mjs`, which also checks a walker moving only
-along its heading, `models/test/clocked_heading.pl`, and that the worst
-event stays within the certificate).
+(R = 2), 18% of the rings step; with two arrows held every ring steps
+the latest one's way, and releasing it gives the rings back to the other
+(`tests/test_clock_sat.mjs`, which also checks a walker moving only along
+its heading, `models/test/clocked_heading.pl`, and that the worst event
+stays within the certificate).
 
 Reactions affect terminals through four side effects, recorded in the proof
 like any other part of an outcome's identity. When the outcome fires on

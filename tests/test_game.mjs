@@ -250,7 +250,10 @@ const R = 'ArrowRight', U = 'ArrowUp';
     return { grid: Array.from(s.sim.grid(), String).join(','), meters: [...s.game.metersOf(0)], rec: s.game.record(), sites: s.game.cursors.map(c => c.site) };
   };
   const a = await play(null), b = await play(a.rec);
-  assert.ok(a.rec.events.length > 20, 'keys were logged');
+  // (with latest-held keys the player walks the latest arrow's way rather
+  // than among every arrow held, eats the coins and ends the game early,
+  // about tick 130, so fewer keys are logged than in 600 ticks)
+  assert.ok(a.rec.events.filter(e => e[1] === 'down').length >= 4 && a.rec.events.some(e => e[1] === 'up'), 'keys were logged');
   assert.ok(a.rec.events.some(e => e[1] === 'join'), 'the join was logged');
   assert.ok(a.rec.events.some(e => e[1] === 'paint'), 'paint was logged');
   assert.equal(b.grid, a.grid, 'replay: the same board');
@@ -533,8 +536,11 @@ const R = 'ArrowRight', U = 'ArrowUp';
   for (let k = 0; k < 900 && at().join() !== '3,10'; k++) { game.tick(); if (term(me.site) !== 'me') crossed = true; }
   assert.deepEqual(at(), [3, 10], 'and round the wall to (3, 10)');
   assert.equal(term(10 * N + 10), 'wall'); assert.ok(!crossed);
-  for (let k = 0; k < 6; k++) game.tick();          // (the next check, at 20 a second)
+  // (the next check, at 20 a second, clears the target; a step taken before
+  // it, the arrow still held, is walked back first)
+  for (let k = 0; k < 120 && game.memText(me.mem, 'target') !== 'none'; k++) game.tick();
   assert.equal(game.memText(me.mem, 'target'), 'none', 'arrived: the target cleared');
+  assert.deepEqual(at(), [3, 10], 'at the target');
   assert.ok(me.down.size === 0, 'and every key released');
   // tool_for/2: the tool only while the cursor is on a walker
   assert.deepEqual(game.toolsOf(me.id), ['goto']);

@@ -13,6 +13,7 @@
 // game's own interpreter (rd_vm.mjs). No DOM: the viewer feeds it key events
 // and draws it.
 import { Keyed } from './rd_keyed.mjs';
+import { latestMask } from './rd_runtime.mjs';
 import { detLog, detExp, detNormal } from './rd_detmath.mjs';
 import { prepareCases, matches } from './rd_tools.mjs';
 import { runScript, queryScript, vmTypeTable, termText, sameEffects, Unsupported } from './rd_vm.mjs';
@@ -58,6 +59,9 @@ export class Game {
                                                delay: msTicks(x.delay_ms ?? 0), repeat: msTicks(x.repeat_ms ?? 0) }))
       : [];
     this.slots = meta.cursors ? meta.cursors.slots : 32;
+    // key/2 under the latest-held-key semantics (meta.indicators.mode
+    // "latest"): a cursor's key state is its latest active key (maskOf)
+    this.latest = !!(meta.indicators && meta.indicators.mode === 'latest');
     this.vmStates = vmTypeTable(g.vm_type);             // (the interpreter reads cells as terms)
     this.meterSpecs = g.meters.map(m => ({ ...m, cases: m.cases && prepareCases(m.cases) }));
     // happen/3 clauses with the same owner share one clock (the first
@@ -169,6 +173,7 @@ export class Game {
   doJoin(id, character, kind) {
     const ch = this.g.characters.find(c => c.name === character);
     const t = { id, character, kind, site: -1, removed: false, over: null, meters: new Map(), down: new Set(), downAt: new Map(), repeats: new Map(), latched: new Map(), seen: new Map(), timers: [],
+                seq: 0, downSeq: new Map(), latchW: new Map(),   // (the order keys became active in: maskOf)
                 mem: new Map() };           // store/2 in its scripts: key -> the value's text
     for (const m of this.meterSpecs) if (m.kind === 'stock') t.meters.set(m.name, m.initial);
     this.terminals.push(t); this.byId.set(id, t);
@@ -347,7 +352,7 @@ export class Game {
       case 'press': case 'release': {   // the terminal's own keys (a tool driving its keyboard)
         const t = this.byId.get(e[1]), ik = this.ind.find(x => x.key === e[2]); if (!t || !ik) break;
         if (e[0] === 'release') t.down.delete(ik.code);
-        else if (!t.down.has(ik.code)) { t.down.add(ik.code); t.downAt.set(ik.code, this.k); t.repeats.set(ik.code, 0); t.latched.set(ik.code, this.k + ik.ticks); }
+        else if (!t.down.has(ik.code)) { t.down.add(ik.code); t.downAt.set(ik.code, this.k); t.repeats.set(ik.code, 0); this.latchKey(t, ik.code, this.k + ik.ticks); }
         break;
       }
       case 'store': { const m = this.memOf(self); if (m) m.set(e[1], JSON.stringify(e[2])); break; }
@@ -496,6 +501,11 @@ export class Game {
   // terminal's cursor is read back (-2: removed, which is death), a latch the
   // kernel released (the cell processed a key: all are released) is gone,
   // the masks are cleared, and what reactions paid each terminal is added.
+  // (Latest-held keys: a mask stays at its cursor's site between slices,
+  // where only a change of its key value matters to the kernel, which
+  // reschedules the cell then: Simulation.setIndicators. The layer clears
+  // the mask of a cursor it moves or removes, and the kernel that of a
+  // cursor a reaction removes; latches the kernel released clear bit 31.)
   runSlice(T) { drain(this.sliceSteps(T)); }
   *sliceSteps(T) {
     const on = this.terminals.filter(t => t.site >= 0);
@@ -508,11 +518,12 @@ export class Game {
       if (s >= 0) t.site = s;
       if (this.sim.kappaPtr) {
         const m = this.sim.indicators(t.site);
+        if (this.latest) { if (t.latched.size && !(m & 0x80000000)) t.latched.clear(); continue; }
         if (t.latched.size && !(m & 0xFFFF0000)) t.latched.clear();
         this.sim.setIndicators(t.site, 0);
       }
     }
-    if (lost && this.sim.kappaPtr) new Uint32Array(this.sim.x.memory.buffer, this.sim.kappaPtr, this.sim.w * this.sim.h).fill(0);
+    if (lost && this.sim.kappaPtr && !this.latest) new Uint32Array(this.sim.x.memory.buffer, this.sim.kappaPtr, this.sim.w * this.sim.h).fill(0);
     for (const t of this.terminals) if (t.id < this.slots) for (const [m, n] of Object.entries(this.sim.takeTerminalGains(t.id))) this.add(t, m, n);
     const all = Object.entries(this.sim.takeGains());
     if (all.length) for (const t of this.terminals) for (const [m, n] of all) this.add(t, m, n);
@@ -562,7 +573,17 @@ export class Game {
   // A key with a repeat (key_repeat/3) is not active while held: it latches
   // on the press, again once held for its delay, then every repeat; a repeat
   // of 0 makes it active from the delay on (0, 0: active while held)
+  //
+  // Latest-held keys (this.latest): the same keys are active, and the
+  // cursor's key state is the one of them that became active last (pressed,
+  // active after its delay, or latched again by a repeat), L; releasing it
+  // makes the one before it latest again, so the active keys act as a stack.
+  // A tap stays on the stack until processed or expired, as its latch does.
+  // The mask holds L (bit k + 1) and, with latches pending (bit 31), the
+  // latest held key, which is latest once the kernel releases the latches
+  // (bit k + 16): latestMask in rd_runtime.mjs.
   maskOf(t) {
+    if (this.latest) return this.maskLatest(t);
     let m = 1;
     for (const x of this.ind) {
       if (t.down.has(x.code)) {
@@ -577,6 +598,32 @@ export class Game {
       if (until !== undefined) { if (until > this.k) m |= x.latch; else t.latched.delete(x.code); }
     }
     return m;
+  }
+  maskLatest(t) {
+    let L = -1, Lw = -Infinity, H = -1, Hw = -Infinity;
+    this.ind.forEach((x, j) => {
+      let w = -Infinity;                    // when the key became active: tick * 1e6 + its order
+      if (t.down.has(x.code)) {
+        const at = t.downAt.get(x.code) ?? this.k, held = this.k - at;
+        if (x.repeat === 0) {
+          if (held >= x.delay) { w = (at + x.delay) * 1e6 + (t.downSeq.get(x.code) ?? 0); if (w > Hw) { Hw = w; H = j; } }
+        } else if (held >= x.delay) {
+          const due = 1 + Math.floor((held - x.delay) / x.repeat);
+          if (due > (t.repeats.get(x.code) ?? 0)) { t.repeats.set(x.code, due); this.latchKey(t, x.code, this.k + x.ticks); }
+        }
+      }
+      const until = t.latched.get(x.code);
+      if (until !== undefined) { if (until > this.k) w = Math.max(w, t.latchW.get(x.code) ?? 0); else t.latched.delete(x.code); }
+      if (w > Lw) { Lw = w; L = j; }
+    });
+    return latestMask(L, H, t.latched.size > 0);
+  }
+  // a key pressed (or latched again by its repeat) at this tick: latched
+  // until tick `until`, and the latest key to become active
+  latchKey(t, code, until) {
+    const s = ++t.seq;
+    t.latched.set(code, until); t.latchW.set(code, this.k * 1e6 + s);
+    if (!t.downSeq.has(code) || t.repeats.get(code) === 0) t.downSeq.set(code, s);
   }
   clearMask(t) { if (this.sim.kappaPtr && t.site >= 0) this.sim.setIndicators(t.site, 0); }
 
@@ -626,7 +673,8 @@ export class Game {
           if (!t.down.has(ev[2])) {
             t.down.add(ev[2]); t.downAt.set(ev[2], k); t.repeats.set(ev[2], 0);
             const ik = this.ind.find(x => x.code === ev[2]);
-            if (ik) t.latched.set(ev[2], k + ik.ticks);    // a tap stays latched until processed or expired
+            if (ik) this.latchKey(t, ev[2], k + ik.ticks);    // a tap stays latched until processed or expired
+            else t.downSeq.set(ev[2], ++t.seq);
           }
           break;
         }

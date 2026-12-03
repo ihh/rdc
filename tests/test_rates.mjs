@@ -12,10 +12,14 @@
 //   * is at most A's class bound for d, or its per-bond bound (the clocked
 //     and sum kernels),
 //   * equals pair_total(A, B) (the direct kernel, isotropic models).
+// With latest-held keys (meta.indicators.mode "latest") a row's total
+// depends on the key value of A's site; for every key value v (every mask
+// set as v sets it), on a share of the pool, the total is at most M and A's
+// class bound for v (key_bounds[v]).
 //   node tests/test_rates.mjs OUT [OUT...] [--pool=N]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import { instantiate, randomState } from '../runtime/rd_runtime.mjs';
+import { instantiate, randomState, latestMask } from '../runtime/rd_runtime.mjs';
 
 const args = process.argv.slice(2);
 const poolArg = args.find(a => a.startsWith('--pool='));
@@ -82,8 +86,32 @@ for (const dir of args.filter(a => !a.startsWith('--'))) {
     }
   }
   assert.ok(live > 0, `${meta.source}: some sampled pair has outcomes`);
+  let keyNote = '';
+  if (meta.indicators && meta.indicators.mode === 'latest' && classes && meta.clocks.key_values > 1) {
+    const NV = meta.clocks.key_values, few = states.slice(0, Math.min(states.length, Math.ceil(POOL / 4)));
+    const masks = new Uint32Array(x.memory.buffer, sim.kappaPtr, N * N);
+    let checked = 0, worst = 0;
+    for (let v = 0; v < NV; v++) {
+      masks.fill(v === 0 ? 0 : v === 1 ? 1 : latestMask(v - 2));    // (every site: the attempt reads a's)
+      for (const a of few) {
+        const c0 = classes[x.clock_class(BigInt.asIntN(64, a))], c = c0.key_bounds ? c0.key_bounds[v] : c0;
+        for (const b0 of few) for (const d of dirs) {
+          const b = d === null ? b0 : b0 | (BigInt(d) << DIR_SHIFT);
+          const [t, n] = total(a, b);
+          if (n === 0) continue;
+          const bound = c.dir_bounds && d !== null ? c.dir_bounds[d] : c.alt_bound;
+          assert.ok(t <= M * (1 + 1e-12), `${meta.source}: key value ${v}: row total ${t} above M = ${M}`);
+          assert.ok(t <= bound * (1 + 1e-12), `${meta.source}: key value ${v}: a ${a} b ${b0} d ${d}: row total ${t} above its class's bound ${bound}`);
+          if (bound > 0) worst = Math.max(worst, t / bound);
+          checked++;
+        }
+      }
+    }
+    masks.fill(0);
+    keyNote = `; for each of ${NV} key values, ${checked} pairs within their class's bound for the value (largest ${worst.toFixed(3)})`;
+  }
   console.log(`rates (${meta.source}): ${states.length} states, ${pairs} pairs${r6 ? ' and directions' : ''}, ${live} with outcomes; ` +
               `row totals within M (largest ${worstM.toFixed(3)} M)` +
               (classes ? `, within the clocked bounds${r6 ? ' per direction' : ''} (largest ${worstClock.toFixed(3)} of its bound)` : '') +
-              (direct ? `, equal to the direct kernel's pair totals (${checkedDirect})` : ''));
+              (direct ? `, equal to the direct kernel's pair totals (${checkedDirect})` : '') + keyNote);
 }

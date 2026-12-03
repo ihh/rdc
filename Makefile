@@ -255,6 +255,13 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/lights.pl out/test_lights > /dev/null
 	$(SWIPL) rdc.pl -- models/test/wide_game_words.pl out/test_wide_game_words --wide > /dev/null
 	node tests/test_game.mjs out/test_game out/pusher out/test_headed out/gems out/test_arcade out/test_hexsight out/test_memory out/test_route out/test_wide_game out/test_lights out/test_wide_game_words
+	# latest-held keys against independent keys, on the same masks (make latest-keys-pipeline adds Pipeline's two builds)
+	for k in latest independent; do $(SWIPL) rdc.pl -- models/test/indicators.pl out/lk_ind_$$k --keys=$$k > /dev/null && \
+	  $(SWIPL) rdc.pl -- models/test/indicators.pl out/lk_clk_$$k --keys=$$k --kernel=clocked > /dev/null && \
+	  $(SWIPL) rdc.pl -- models/test/clocked_keys.pl out/lk_ck_$$k --keys=$$k > /dev/null || exit 1; done
+	$(SWIPL) rdc.pl -- models/games/pusher.pl out/lk_pusher_independent --keys=independent > /dev/null
+	$(SWIPL) rdc.pl -- models/test/hands.pl out/lk_hands_independent --keys=independent > /dev/null
+	node tests/test_latest_keys.mjs $(LK_ARGS)
 	$(SWIPL) rdc.pl -- models/test/inert.pl out/test_inert > /dev/null
 	node tests/test_stop.mjs out/excitable out/ticker out/clocks_mixed out/decay_clock out/test_inert
 	# states wider than 64 bits, and the cell layouts
@@ -274,6 +281,14 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_layout.mjs out/test_hands out/test_hands_aligned --per-alt=30
 	N=64 WINDOWS=2 SWEEPS=10 node tests/perf.mjs $(PROF)
 	cd v0 && $(SWIPL) -q -g run_tests -t halt -s tests/test_compiler.pl && node tests/test_runtime.mjs
+
+LK_ARGS = out/lk_ind_latest out/lk_ind_independent out/lk_clk_latest out/lk_clk_independent out/lk_ck_latest out/lk_ck_independent \
+  out/pusher out/lk_pusher_independent out/test_hands out/lk_hands_independent
+# the same with Pipeline, latest against independent (two builds of 12 minutes or so each)
+latest-keys-pipeline:
+	$(SWIPL) rdc.pl -- models/games/pipeline.pl out/pipeline > /dev/null
+	$(SWIPL) rdc.pl -- models/games/pipeline.pl out/pipeline-indep --keys=independent > /dev/null
+	node tests/test_latest_keys.mjs $(LK_ARGS) out/pipeline out/pipeline-indep
 
 bench: all
 	node tests/bench.mjs decay rps cavern_tiny cavern_large
@@ -363,4 +378,4 @@ kernel-bench:
 	@for m in $(KBMODELS); do swipl rdc.pl -- $$m out/kb/$$(basename $$m .pl) > /dev/null || exit 1; done
 	node tools/kernel_bench.mjs $(foreach m,$(KBMODELS),out/kb/$(basename $(notdir $(m)))) --secs=3 --json=bench/kernels.json
 
-.PHONY: web-check all test bench perf clean viewer fuzz spectrum foodweb scrn scrn-examples meanfield kernel-bench
+.PHONY: web-check all test bench perf clean viewer fuzz spectrum foodweb scrn scrn-examples meanfield kernel-bench latest-keys-pipeline

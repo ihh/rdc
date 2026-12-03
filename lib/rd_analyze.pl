@@ -52,6 +52,19 @@ case is re-tabulated. Budgets are enforced before any enumeration.
 rate_ub(R, R) :- number(R), !.
 rate_ub(x(U, _), U).
 
+% An outcome's mass where bounds are taken for one key value at a time
+% (rd_kv, set by rd_codegen while it bounds each value of a cursor's key
+% state L): a rate with indicators at that value's bound; else its bound.
+% A unit of code's bound likewise (its leaf table bv, one entry per value).
+rate_mass(R, U) :-
+    (   R = x(_, E), nb_current(rd_kv, V), V \== none, has_indicator(E) -> texpr_key_ub(E, V, U)
+    ;   rate_ub(R, U) ).
+code_bound(cspec(_, _, Leaves, B), BV) :-
+    (   nb_current(rd_kv, V), V \== none,
+        ( memberchk(leaf(bv, f64, Vs), Leaves) -> true ; memberchk(leaf(bv, f64, Vs, _), Leaves) )
+    ->  nth0(V, Vs, BV)
+    ;   BV = B ).
+
 rate_at(R, _, R) :- number(R), !.
 rate_at(x(_, E), T, V) :- texpr_eval(E, T, V).
 

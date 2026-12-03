@@ -272,7 +272,9 @@ const UNITS = [['nand', 2], ['and', 6], ['or', 10], ['nor', 14], ['xor', 18], ['
   assert.equal(level(1, 1), 0, 'a held space flips it once');
   tap(' '); seconds(4);
   assert.equal(level(2, 7), 1, 'NAND(1, 0) lights its lamp');
-  tap('ArrowUp');
+  // (held until it steps, at 8 a second: a tap is latched for 250 ms, and
+  // its step misses that one time in seven, as latest-held keys' draws did)
+  game.keyDown('ArrowUp', id); for (let k = 0; k < 60 && P.at(2, 0) !== 'eng(6)'; k++) tick(); game.keyUp('ArrowUp', id); tick();
   assert.deepEqual([P.at(2, 0), P.at(2, 1)], ['eng(6)', 'empty'], 'an arrow toward an empty cell steps the engineer');
   console.log('(h) switches flip by the painting tool and by the engineer, once a press');
 }

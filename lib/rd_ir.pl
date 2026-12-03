@@ -165,7 +165,12 @@ code_unit_body(Mode, PU, Body) :-
     findall(L, ( between(0, K1, K), ( nth0(L0, Arms, K-_) -> L = L0 ; L = NA ) ), Labels),
     maplist(code_arm(Mode, Leaves), Arms, ArmStmts),
     BF is float(B),
-    (   Mode == attempt
+    (   Mode == attempt, memberchk(leaf(bv, f64, BVs, BVBase), Leaves)
+    ->  % (latest-held keys: the unit's bound for the key value of a's site)
+        length(BVs, BVP),
+        Skip = [if(op(f64_ge, [reg(2), tee(6, tload(ltab(BVBase, f64, BVP), keyv))]), [set(2, op(f64_sub, [reg(2), reg(6)])), exit])],
+        Null = [ret(c(i32, 0))]
+    ;   Mode == attempt
     ->  Skip = [if(op(f64_ge, [reg(2), c(f64, BF)]), [set(2, op(f64_sub, [reg(2), c(f64, BF)])), exit])], Null = [ret(c(i32, 0))]
     ;   Skip = [], Null = [] ),
     append([[guard(a, MA, VA), guard(b, MB, VB), key(KE, none)], Skip, [switch(reg(3), Labels, NA, ArmStmts)], Null], Body).
@@ -205,8 +210,10 @@ ir_unit(Mode, PU, unit(PU, Mode, Body)) :-
     (   Mode == attempt
     ->  maplist(fire_attempt(XB), Progs, Fires),
         prog_select(Fires, Fire0),
-        (   timed_unit(U), \+ rd_codegen:vector_unit(U)
-        ->  thinned(Fire0, Fire)
+        (   Mode == attempt, rd_codegen:keyed_unit(U)
+        ->  thinned(Fire0, reg(6), Fire)
+        ;   timed_unit(U), \+ rd_codegen:vector_unit(U)
+        ->  thinned(Fire0, ent(f64, 0), Fire)
         ;   Fire = Fire0 ),
         WBody = [draw(Rate, Fire)]
     ;   maplist(fire_enumerate(XB), Progs, Fires),
@@ -278,7 +285,7 @@ timed_unit(U) :- rd_codegen:unit_timed(U).
 % the row total (attempt's skip) and an entry's rate, now: a constant, the
 % value and slope of the current segment (piecewise-linear mode), or a
 % harmonic sum (harmonic mode)
-rate_exprs(Mode, pu(U, _, TB, _, Stride, _), Total, Rate) :-
+rate_exprs(Mode, pu(U, RB, TB, _, Stride, _), Total, Rate) :-
     ( Mode == attempt -> Tmp = 7 ; Tmp = 8 ),
     (   rd_codegen:pl_unit(U)
     ->  TotW is Stride - 32, TB8 is TB + 8,
@@ -297,6 +304,16 @@ rate_exprs(Mode, pu(U, _, TB, _, Stride, _), Total, Rate) :-
                             A = op(f64_add, [op(f64_add, [A0, op(f64_mul, [ent(f64, OB), SM])]),
                                              op(f64_mul, [ent(f64, OC), CM])]) ),
               Ms, ent(f64, 0), Rate)
+    ;   Mode == attempt, rd_codegen:keyed_unit(U)
+    ->  % (latest-held keys: the row's total for the key value of a's site,
+        % and each outcome's mass for it, r6: its expression's bound at
+        % that value, rd_vmass_off, or its rate when constant)
+        rd_codegen:kv_unit(RB, NU, VMB, _), nb_getval(rd_nv, NV),
+        Total = tload(vtotals(TB, NU, VMB), reg(3)),
+        EI = ent(i32, 28),
+        Rate = tee(6, op(select, [ ent(f64, 0),
+                                   tload(vmass, op(i32_add, [op(i32_mul, [EI, c(i32, NV)]), keyv])),
+                                   op(i32_eqz, [EI]) ]))
     ;   Total = tload(totals(TB), reg(3)),
         Rate = ent(f64, 0) ).
 
@@ -354,11 +371,13 @@ fire_attempt(XB, Copies, Body) :-
 % a time-dependent outcome: the stored rate is its bound U; the chosen
 % outcome fires with probability r(now) / U, else nothing happens
 % (r7 its expression index, 0 for a constant rate)
-thinned(Fire, [ if(tee(7, ent(i32, 28)),
+% (a unit with key indicators: against the mass the walk drew, its bound
+% for the key value, in r6)
+thinned(Fire, Bound, [ if(tee(7, ent(i32, 28)),
                    [ if(op(f64_le, [ call(23, [reg(7), glob(9)]),
                                      op(f64_mul, [ op(f64_mul, [ op(f64_convert_i64_u, [op(i64_shr_u, [call(0, []), c(i64, 11)])]),
                                                                  c(f64, 1.1102230246251565e-16) ]),
-                                                   ent(f64, 0) ]) ]),
+                                                   Bound ]) ]),
                         [ret(c(i32, 0))]) ]) | Fire ]).
 
 fire_enumerate(XB, Copies, Body) :-
@@ -497,6 +516,8 @@ ir_lower_expr(pmap(Src, SO, W, Packed, Mode), Is) :- !,
              i64_const(PS), local_get(19), i64_shr_u, i64_const(15), i64_and, local_tee(19),
              i64_const(15), i64_eq, if(Cannot), local_get(19) ] ], Is).
 ir_lower_expr(ranged(_, E), Is) :- !, ir_lower_expr(E, Is).
+ir_lower_expr(fr(_, _, E), Is) :- !, ir_lower_expr(E, Is).
+ir_lower_expr(keyv, [local_get(L)]) :- !, nb_getval(rd_keyv_local, L).
 ir_lower_expr(ind(I), Is) :- !, once(rd_texpr:texpr_wasm(I, 0, Is)).
 ir_lower_expr(do(Ss, E), Is) :- !, lower_stmts(Ss, 0, SIs), ir_lower_expr(E, EIs), append(SIs, EIs, Is).
 ir_lower_expr(E, _) :- throw(rd(unknown_ir_expression, E)).
@@ -512,6 +533,10 @@ tload_instrs(cmap(Base, 1, _), [i32_load8_u(Base)]) :- !.
 tload_instrs(cmap(Base, 2, _), [i32_const(1), i32_shl, i32_load16_u(Base)]) :- !.
 tload_instrs(dtab(Base, _), [i32_const(2), i32_shl, i32_load(Base)]) :- !.
 tload_instrs(totals(TB), [i32_const(3), i32_shl, f64_load(TB)]) :- !.
+tload_instrs(vmass, [i32_const(3), i32_shl, f64_load(VMB)]) :- !, nb_getval(rd_vmass_off, VMB).
+% (a row's total for the class of the key value of a's site: its byte at VMB)
+tload_instrs(vtotals(TB, NU, VMB), [i32_const(NU), i32_mul, local_get(L), i32_load8_u(VMB), i32_add, i32_const(3), i32_shl, f64_load(TB)]) :- !,
+    nb_getval(rd_keyv_local, L).
 tload_instrs(ltab(Base, i32, P), [i32_const(P1), i32_and, i32_const(2), i32_shl, i32_load(Base)]) :- !, P1 is P - 1.
 tload_instrs(ltab(Base, f64, P), [i32_const(P1), i32_and, i32_const(3), i32_shl, f64_load(Base)]) :- P1 is P - 1.
 
@@ -695,6 +720,8 @@ rows_max(PU, Dom, K, H) :-
     ;   findall(T, ( member(X, K), get_assoc(X, Assoc, T) ), Ts),
         ( Ts == [] -> H = 0.0 ; max_list(Ts, H) ) ).
 
+% (memoized per domain and key value: rd_kv, the value of a cursor's key
+% state whose bounds are taken, or none)
 :- dynamic rowsum_memo/4.
 ir_bounds_reset :- retractall(rowsum_memo(_, _, _, _)), memo_reset.
 
@@ -709,19 +736,21 @@ memo_reset :-
     nb_setval(rd_memo_keys, []).
 
 % (each unit's row totals once per domain, keyed by its row index's address)
-unit_rowsums(pu(U, RB, _, _, _, _), Dom, Assoc, Max) :-
+unit_rowsums(pu(U, RB, _, _, _, _), Dom0, Assoc, Max) :-
+    ( nb_current(rd_kv, KV), KV \== none -> Dom = Dom0-KV ; Dom = Dom0 ),
     (   rowsum_memo(RB, Dom, Assoc, Max) -> true
-    ;   U = u(_, _, _, code(cspec(_, _, _, B), _), _, _)
-    ->  % (a unit of code offers its bound B whatever the key: ir_unit/3)
-        Assoc = all, Max is float(B), assertz(rowsum_memo(RB, Dom, Assoc, Max))
+    ;   U = u(_, _, _, code(CS, _), _, _)
+    ->  % (a unit of code offers its bound B whatever the key: ir_unit/3;
+        % with latest-held keys, its bound for the key value)
+        rd_analyze:code_bound(CS, B), Assoc = all, Max is float(B), assertz(rowsum_memo(RB, Dom, Assoc, Max))
     ;   U = u(_, _, _, Rows, _, _),
-        findall(K-T, ( member(K-Os, Rows), row_total(Dom, Os, T) ), KTs),
+        findall(K-T, ( member(K-Os, Rows), row_total(Dom0, Os, T) ), KTs),
         list_to_assoc(KTs, Assoc),
         pairs_values(KTs, Ts), ( Ts == [] -> Max = 0.0 ; max_list(Ts, Max) ),
         assertz(rowsum_memo(RB, Dom, Assoc, Max)) ).
 
 row_total(peak, Os, T) :- rd_units:row_peak(Os, T).
-row_total(plain, Os, T) :- foldl([o(R,_,_,_), X0, X1]>>( rd_analyze:rate_ub(R, X), X1 is X0 + X ), Os, 0.0, T).
+row_total(plain, Os, T) :- foldl([o(R,_,_,_), X0, X1]>>( rd_analyze:rate_mass(R, X), X1 is X0 + X ), Os, 0.0, T).
 
 % abstract integer expressions: an ordered set of values, or top
 abs_expr(c(_, V), _, [V]) :- integer(V), !.
@@ -811,13 +840,24 @@ check_alt(Prog, TagM, AI, Comps, Ids, ClT, AB, M, Sh, K, Derived, r(NK, NBad, NT
     ir_hazard(Prog, w(TagM, AI), w(0, 0), plain, HA0), HA is float(min(max(0.0, HA0), M)),
     % (a key whose bits give another alternative's tag is no state of
     % this one: it has a class, never used)
-    findall(Bad, ( nth0(Key, Ids, Id), Id1 is Id + 1, arg(Id1, ClT, cl(_, _, Bnd)),
+    % (latest-held keys: a class bound kv(Bnd, Bnds) is checked as Bnd, and
+    % each key value's bound with the analysis at that value, rd_kv, and
+    % the alternative's bound at that value)
+    findall(Bad, ( nth0(Key, Ids, Id), Id1 is Id + 1, arg(Id1, ClT, cl(_, _, Bnd0)),
                    rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI, A /\ TagM =:= AI,
-                   key_bounds(Prog, w(KM, A), Sh, K, H, HDs),
-                   (   bound_is(Bnd, H, HDs) -> Bad = refined
-                   ;   alt_bound_is(Bnd, Prog, w(TagM, AI), HA, AB, Sh, K) -> Bad = fallback
-                   ;   Derived == true, bound_below(Bnd, H, HDs) -> Bad = tighter
-                   ;   Bad = bad(Key, Bnd, H-HDs) ) ), Ks),
+                   (   Bnd0 = kv(Bnd, Bnds)
+                   ->  nb_getval(rd_alt_bounds_v, ABV), nth0(AI, ABV, ABs),
+                       findall(B1, ( check_key(Prog, KM, A, TagM, AI, Key, Bnd, HA, AB, M, Sh, K, Derived, B1)
+                                   ; nth0(V, Bnds, BndV), nth0(V, ABs, ABv),
+                                     setup_call_cleanup(nb_setval(rd_kv, V),
+                                         ( ir_hazard(Prog, w(TagM, AI), w(0, 0), plain, HAv0), HAv is float(min(max(0.0, HAv0), M)),
+                                           check_key(Prog, KM, A, TagM, AI, Key, BndV, HAv, ABv, M, Sh, K, Derived, B1) ),
+                                         nb_setval(rd_kv, none)) ), B1s),
+                       (   member(Bad, B1s), Bad = bad(_, _, _) -> true
+                       ;   memberchk(tighter, B1s) -> Bad = tighter
+                       ;   memberchk(fallback, B1s) -> Bad = fallback
+                       ;   Bad = refined )
+                   ;   check_key(Prog, KM, A, TagM, AI, Key, Bnd0, HA, AB, M, Sh, K, Derived, Bad) ) ), Ks),
     length(Ks, NK),
     include(==(tighter), Ks, Tight), length(Tight, NTight),
     include([X]>>(X = bad(_, _, _)), Ks, Bads), length(Bads, NBad),
@@ -830,6 +870,13 @@ check_alt(Prog, TagM, AI, Comps, Ids, ClT, AB, M, Sh, K, Derived, r(NK, NBad, NT
                  format(user_error, "  unit ~q ~q ~q: ~q~n", [O, T, UC, HUs]) ))
       ; true ) ; true ),
     ( memberchk(fallback, Ks) -> Kind = fallback ; Kind = refined ).
+
+check_key(Prog, KM, A, TagM, AI, Key, Bnd, HA, AB, _M, Sh, K, Derived, Bad) :-
+    key_bounds(Prog, w(KM, A), Sh, K, H, HDs),
+    (   bound_is(Bnd, H, HDs) -> Bad = refined
+    ;   alt_bound_is(Bnd, Prog, w(TagM, AI), HA, AB, Sh, K) -> Bad = fallback
+    ;   Derived == true, bound_below(Bnd, H, HDs) -> Bad = tighter
+    ;   Bad = bad(Key, Bnd, H-HDs) ).
 
 key_bounds(Prog, A, Sh, K, H, HDs) :-
     ir_hazard(Prog, A, w(0, 0), plain, H0), H is max(0.0, H0),

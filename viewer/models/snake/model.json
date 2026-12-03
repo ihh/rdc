@@ -434,24 +434,26 @@
     "width":7
   },
   "certificate": {
-    "attempt_worst_case":576,
+    "attempt_worst_case":701,
     "epoch_gap_extra":972,
     "heap_allocation_per_attempt":0,
     "max_outcomes_per_row":1,
-    "per_attempt_overhead":3513,
+    "per_attempt_overhead":3932,
     "runtime_recursion":0,
     "scratch_bytes":16,
-    "total_worst_case_per_attempt":4089,
+    "total_worst_case_per_attempt":4633,
     "unit":"wasm instructions executed (static count)"
   },
   "clock_cost": {"fixed":759, "per_tree_level":163, "tree_levels_assumed":8},
   "clocks": {
-    "armed_slot":81616,
+    "armed_slot":94432,
     "classes": [
       {
 	"alt_bound":0.00015,
 	"delay":false,
 	"dir_bounds": [0.00015, 0.00015, 0.00015, 0.00015 ],
+	"gamma_base":0,
+	"key_bounds":null,
 	"mean":null,
 	"shape":1.0
       },
@@ -459,6 +461,8 @@
 	"alt_bound":0.0,
 	"delay":false,
 	"dir_bounds": [0.0, 0.0, 0.0, 0.0 ],
+	"gamma_base":0,
+	"key_bounds":null,
 	"mean":null,
 	"shape":1.0
       },
@@ -466,6 +470,8 @@
 	"alt_bound":0.0125,
 	"delay":false,
 	"dir_bounds": [0.0125, 0.0125, 0.0125, 0.0125 ],
+	"gamma_base":0,
+	"key_bounds":null,
 	"mean":null,
 	"shape":1.0
       },
@@ -473,6 +479,15 @@
 	"alt_bound":20.0,
 	"delay":false,
 	"dir_bounds": [20.0, 20.0, 20.0, 20.0 ],
+	"gamma_base":0,
+	"key_bounds": [
+	  {"alt_bound":0.0, "dir_bounds": [0.0, 0.0, 0.0, 0.0 ]},
+	  {"alt_bound":0.0, "dir_bounds": [0.0, 0.0, 0.0, 0.0 ]},
+	  {"alt_bound":20.0, "dir_bounds": [0.0, 20.0, 0.0, 0.0 ]},
+	  {"alt_bound":20.0, "dir_bounds": [0.0, 0.0, 20.0, 0.0 ]},
+	  {"alt_bound":20.0, "dir_bounds": [20.0, 0.0, 0.0, 0.0 ]},
+	  {"alt_bound":20.0, "dir_bounds": [0.0, 0.0, 0.0, 20.0 ]}
+	],
 	"mean":null,
 	"shape":1.0
       },
@@ -480,6 +495,15 @@
 	"alt_bound":2400.0,
 	"delay":true,
 	"dir_bounds": [800.0, 800.0, 0.0, 800.0 ],
+	"gamma_base":34848,
+	"key_bounds": [
+	  {"alt_bound":800.0, "dir_bounds": [800.0, 0.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [800.0, 0.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 800.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [800.0, 0.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [800.0, 0.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 0.0, 800.0 ]}
+	],
 	"mean":0.125,
 	"shape":1000.0
       },
@@ -487,6 +511,15 @@
 	"alt_bound":1600.0,
 	"delay":true,
 	"dir_bounds": [800.0, 800.0, 800.0, 0.0 ],
+	"gamma_base":34848,
+	"key_bounds": [
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 800.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 800.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 800.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 800.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [800.0, 0.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 800.0, 0.0, 0.0 ]}
+	],
 	"mean":0.125,
 	"shape":1000.0
       },
@@ -494,6 +527,15 @@
 	"alt_bound":2400.0,
 	"delay":true,
 	"dir_bounds": [0.0, 800.0, 800.0, 800.0 ],
+	"gamma_base":34848,
+	"key_bounds": [
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 800.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 800.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 800.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 800.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 800.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 0.0, 800.0 ]}
+	],
 	"mean":0.125,
 	"shape":1000.0
       },
@@ -501,6 +543,15 @@
 	"alt_bound":1600.0,
 	"delay":true,
 	"dir_bounds": [800.0, 0.0, 800.0, 800.0 ],
+	"gamma_base":34848,
+	"key_bounds": [
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 0.0, 800.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 0.0, 800.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 0.0, 800.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 800.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [800.0, 0.0, 0.0, 0.0 ]},
+	  {"alt_bound":800.0, "dir_bounds": [0.0, 0.0, 0.0, 800.0 ]}
+	],
 	"mean":0.125,
 	"shape":1000.0
       },
@@ -508,6 +559,8 @@
 	"alt_bound":6.0,
 	"delay":false,
 	"dir_bounds": [6.0, 0.0, 0.0, 0.0 ],
+	"gamma_base":0,
+	"key_bounds":null,
 	"mean":null,
 	"shape":1.0
       },
@@ -515,6 +568,8 @@
 	"alt_bound":6.0,
 	"delay":false,
 	"dir_bounds": [0.0, 6.0, 0.0, 0.0 ],
+	"gamma_base":0,
+	"key_bounds":null,
 	"mean":null,
 	"shape":1.0
       },
@@ -522,6 +577,8 @@
 	"alt_bound":6.0,
 	"delay":false,
 	"dir_bounds": [0.0, 0.0, 6.0, 0.0 ],
+	"gamma_base":0,
+	"key_bounds":null,
 	"mean":null,
 	"shape":1.0
       },
@@ -529,6 +586,8 @@
 	"alt_bound":6.0,
 	"delay":false,
 	"dir_bounds": [0.0, 0.0, 0.0, 6.0 ],
+	"gamma_base":0,
+	"key_bounds":null,
 	"mean":null,
 	"shape":1.0
       },
@@ -536,6 +595,8 @@
 	"alt_bound":800.0,
 	"delay":true,
 	"dir_bounds": [800.0, 0.0, 0.0, 0.0 ],
+	"gamma_base":34848,
+	"key_bounds":null,
 	"mean":0.125,
 	"shape":1000.0
       },
@@ -543,6 +604,8 @@
 	"alt_bound":800.0,
 	"delay":true,
 	"dir_bounds": [0.0, 800.0, 0.0, 0.0 ],
+	"gamma_base":34848,
+	"key_bounds":null,
 	"mean":0.125,
 	"shape":1000.0
       },
@@ -550,6 +613,8 @@
 	"alt_bound":800.0,
 	"delay":true,
 	"dir_bounds": [0.0, 0.0, 800.0, 0.0 ],
+	"gamma_base":34848,
+	"key_bounds":null,
 	"mean":0.125,
 	"shape":1000.0
       },
@@ -557,6 +622,8 @@
 	"alt_bound":800.0,
 	"delay":true,
 	"dir_bounds": [0.0, 0.0, 0.0, 800.0 ],
+	"gamma_base":34848,
+	"key_bounds":null,
 	"mean":0.125,
 	"shape":1000.0
       },
@@ -564,10 +631,13 @@
 	"alt_bound":0.0,
 	"delay":true,
 	"dir_bounds": [0.0, 0.0, 0.0, 0.0 ],
+	"gamma_base":34848,
+	"key_bounds":null,
 	"mean":0.125,
 	"shape":1000.0
       }
     ],
+    "key_values":6,
     "site_bound":0,
     "site_prob_ptr":null,
     "valid":true
@@ -581,14 +651,14 @@
     {"clause":6, "keys": [], "line":126, "ma":"7", "rows": [ [0, 3112250 ] ], "va":"5"},
     {"clause":7, "keys": [], "line":127, "ma":"0", "rows": [ [0, 1119759 ] ], "va":"0"}
   ],
-  "cursors": {"cur_slot":81600, "pos":81472, "slots":32, "term_gains":81216},
+  "cursors": {"cur_slot":94416, "pos":94288, "slots":32, "term_gains":94032},
   "directional":true,
   "directions":"isotropic (no dir/3)",
   "epoch_batch":64,
   "epochs":"batch",
-  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":75056},
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":87344},
   "format":"rd-wasm-v3",
-  "gains": {"meters": ["apples" ], "offset":81208},
+  "gains": {"meters": ["apples" ], "offset":94024},
   "game": {
     "ambient_light":null,
     "begin":true,
@@ -805,7 +875,7 @@
       "tag_width":3
     }
   },
-  "grid_offset":81632,
+  "grid_offset":94456,
   "groups": [
     {"comps": [ ["b@0:7 96->30" ] ], "origins": [ [0 ] ], "unit_sizes": [30 ], "units":1},
     {"comps": [], "origins": [], "unit_sizes": [], "units":0},
@@ -896,7 +966,8 @@
       {"code":"ArrowUp", "delay_ms":0, "key":"up", "latch_ms":250, "repeat_ms":0}
     ],
     "keys": ["down", "left", "right", "up" ],
-    "slot":81608
+    "mode":"latest",
+    "slot":94424
   },
   "init": [],
   "initial_pages":2,
@@ -912,7 +983,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction); both approximate (declared clocks, shapes [1000.0], delay cells)"
   },
-  "module_bytes":97704,
+  "module_bytes":109523,
   "plan": {
     "analyser_bound":1600.0,
     "cases":26,
@@ -931,7 +1002,7 @@
   "state_bits":7,
   "states":29,
   "sweep":null,
-  "table_bytes":81376,
+  "table_bytes":94200,
   "time_mode": {"kind":"thinning"},
   "time_rates": [
     "20* $key(right)",

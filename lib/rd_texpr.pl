@@ -11,7 +11,12 @@
                       has_basis/1,        % +Rate: contains a declared basis symbol '$basis'(Name)
                       basis_linear/1,     % +Rate: basis symbols occur only linearly
                       expand_basis/3,     % +Rate, +Defs, -Expr
-                      knot_union/3        % +Period, +KnotLists, -Xs
+                      knot_union/3,       % +Period, +KnotLists, -Xs
+                      has_indicator/1,    % +Expr: reads key/2 or idle/1
+                      key_value_count/1,  % -NV: the values of the key state L (1 when keys are independent)
+                      key_value_inds/2,   % +V, -Pairs: each indicator's value at key value V
+                      texpr_at_key/3,     % +Expr, +V, -Expr (indicators set as at key value V)
+                      texpr_key_ub/3      % +Expr, +V, -Upper (over t, at key value V)
                     ]).
 
 /** <module> Time-dependent rate expressions.
@@ -362,6 +367,43 @@ le0(X) :- X \== inf, ( X == ninf -> true ; X =< 0 ).
 min_l(L, M) :- ( memberchk(ninf, L) -> M = ninf ; exclude(==(inf), L, L1), ( L1 == [] -> M = inf ; min_list(L1, M) ) ).
 max_l(L, M) :- ( memberchk(inf, L) -> M = inf ; exclude(==(ninf), L, L1), ( L1 == [] -> M = ninf ; max_list(L1, M) ) ).
 
+%% Key values. Under the latest-held-key semantics (the default; spec
+%% section H) the key state of a cell is one value L: no cursor (0), a
+%% cursor with no key (1), or key k of rd_key_names latest (k + 2). Each
+%% indicator is a function of L: idle is [L = 0], key(K) is [L = K]. A rate
+%% that reads indicators is then one rate per value of L, and its bound is
+%% taken per value (texpr_key_ub/3). With keys(independent) every key is an
+%% indicator of its own and there is one key value (NV = 1).
+has_indicator(E) :- sub_term(X, E), ( X == '$idle' ; compound(X), X = '$key'(_) ), !.
+
+key_value_count(NV) :-
+    (   nb_current(rd_keys_mode, latest), nb_current(rd_indicators, true), nb_current(rd_key_names, Ks)
+    ->  length(Ks, NK), NV is NK + 2
+    ;   NV = 1 ).
+
+key_value_inds(V, ['$idle'-I|KPs]) :-
+    nb_getval(rd_key_names, Ks),
+    ( V =:= 0 -> I = 1 ; I = 0 ),
+    findall('$key'(K)-G, ( nth0(J, Ks, K), ( V =:= J + 2 -> G = 1 ; G = 0 ) ), KPs).
+
+texpr_at_key(E, V, E1) :- key_value_inds(V, Ps), at_key(E, Ps, E1).
+at_key('$idle', Ps, G) :- !, memberchk('$idle'-G, Ps).
+at_key('$key'(K), Ps, G) :- !, ( memberchk('$key'(K)-G, Ps) -> true ; G = 0 ).
+at_key(X, _, X) :- \+ compound(X), !.
+at_key(E, Ps, E1) :- E =.. [F|As], maplist([A, B]>>at_key(A, Ps, B), As, Bs), E1 =.. [F|Bs].
+
+% (memoized: the per-value bounds of a compile's rate expressions are asked
+% for by every bound below; texpr_key_reset/0 at the start of a compile)
+:- dynamic key_ub_memo/3.
+texpr_key_ub(E, V, U) :-
+    variant_sha1(E, H),
+    (   key_ub_memo(H, V, U0) -> U = U0
+    ;   texpr_at_key(E, V, E1), texpr_bounds(E1, _, Hi),
+        ( Hi == inf -> U0 = inf ; U0 is float(max(0, Hi)) ),
+        assertz(key_ub_memo(H, V, U0)), U = U0 ).
+:- public texpr_key_reset/0.
+texpr_key_reset :- retractall(key_ub_memo(_, _, _)).
+
 %% Evaluation at time T (reference semantics and the Prolog IR interpreter).
 texpr_eval(E0, T, V) :- texpr_desugar(E0, E), subst(E, T, E1), inputs_now(E1, E2), V0 is E2, V is float(V0).
 
@@ -382,6 +424,12 @@ texpr_wasm('$t', TL, [local_get(TL)]) :- !.
 % key and idle indicators: the source site's mask (global 37) in the
 % indicator array, whose address is at the slot rd_codegen allocates: bit 0 a
 % cursor is there, bit k + 1 key k held, bit k + 16 key k tapped and latched
+% (latest-held-key semantics: bits 1 to 15 hold the latest key L alone, so
+% key K is its bit k + 1; bits 16 to 30 hold the key that becomes latest
+% once the latches are released, bit 31 says latches are pending)
+texpr_wasm('$key'(K), _, Is) :- nb_current(rd_keys_mode, latest), !,
+    nb_getval(rd_key_names, Ks), nth0(I, Ks, K), H is I + 1, kappa_mask(M),
+    append([M, [i32_const(H), i32_shr_u, i32_const(1), i32_and, f64_convert_i32_u]], Is).
 texpr_wasm('$key'(K), _, Is) :- !,
     nb_getval(rd_key_names, Ks), nth0(I, Ks, K), H is I + 1, L is I + 16, kappa_mask(M),
     append([M, [i32_const(H), i32_shr_u], M, [i32_const(L), i32_shr_u, i32_or, i32_const(1), i32_and, f64_convert_i32_u]], Is).
