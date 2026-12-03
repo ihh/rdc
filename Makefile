@@ -269,6 +269,17 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_wasm.mjs out/test_wide_state
 	$(SWIPL) rdc.pl -- models/test/wide_clocked.pl out/test_wide_clocked --wide > /dev/null
 	node tests/test_wide.mjs out/test_wide_state out/test_wide_clocked
+	# site reactions under the clocked kernel at a site bound per clock class and key value
+	$(SWIPL) rdc.pl -- models/test/site_classes.pl out/test_site_classes --check --vectors=all > /dev/null
+	$(SWIPL) rdc.pl -- models/test/site_classes.pl out/test_site_classes_indep --keys=independent > /dev/null
+	$(SWIPL) rdc.pl -- models/test/clocked_site.pl out/test_clocked_site > /dev/null
+	$(SWIPL) rdc.pl -- models/test/site_daily_clocked.pl out/test_site_daily_clocked > /dev/null
+	node tests/test_wasm.mjs out/test_site_classes
+	node tests/test_site_bounds.mjs out/test_site_classes out/test_site_classes_indep out/test_clocked_site:1.1 out/test_site_daily_clocked \
+	  out/test_heading_site:4 out/test_wide_clocked:4 --avoid=seg
+	node tests/test_site_bounds.mjs out/pipeline --bounds-only \
+	  '--states=puddle(earth);puddle(grass);ground(mud);fixed(sky(day));fixed(sky(night));fixed(rock);floor;pj(ray,go,0,0,earth);me(k(thief,none,none,none),8,6,1,0,none)'
+	node tests/test_rates.mjs out/test_site_classes out/test_site_classes_indep out/test_wide_clocked
 	$(SWIPL) rdc.pl -- models/test/wide_state.pl out/test_wide_state_aligned --wide --layout=aligned > /dev/null
 	node tests/test_layout.mjs out/test_wide_state out/test_wide_state_aligned --per-alt=25
 	for m in cavern_tiny cavern_large; do $(SWIPL) rdc.pl -- models/$$m.pl out/$${m}_aligned --layout=aligned > /dev/null || exit 1; done

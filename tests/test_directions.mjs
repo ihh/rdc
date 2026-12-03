@@ -46,9 +46,12 @@ for (const arg of args.filter(a => !a.startsWith('--'))) {
     const sumB = c.dir_bounds ? c.dir_bounds.reduce((a, b) => a + b, 0) : deg * c.alt_bound;
     const old = deg * c.alt_bound;
     const rt = classRate(tightSim, k), rl = classRate(looseSim, k);
-    if (c.alt_bound > 0 || SM > 0) {
-      assert.ok(Math.abs(rt - (sumB + SM)) <= 1e-9 * (sumB + SM), `${name} class ${k}: attempts at sum B + M_s (${rt} vs ${sumB + SM})`);
-      assert.ok(Math.abs(rl - (old + SM)) <= 1e-9 * (old + SM), `${name} class ${k}: the flag off gives deg x M_alt + M_s`);
+    // (M_s: the class's own site bound, tests/test_site_bounds.mjs)
+    const SMk = c.site_bounds ? c.site_bounds[0] : SM;
+    assert.ok(SMk <= SM, `${name} class ${k}: its site bound ${SMk} within the module's ${SM}`);
+    if (c.alt_bound > 0 || SMk > 0) {
+      assert.ok(Math.abs(rt - (sumB + SMk)) <= 1e-9 * (sumB + SMk), `${name} class ${k}: attempts at sum B + M_s (${rt} vs ${sumB + SMk})`);
+      assert.ok(Math.abs(rl - (old + SMk)) <= 1e-9 * (old + SMk), `${name} class ${k}: the flag off gives deg x M_alt + M_s`);
       assert.ok(sumB <= old * (1 + 1e-12), `${name} class ${k}: sum B <= deg x M_alt`);
     }
     if (c.dir_bounds) for (const b of c.dir_bounds) assert.ok(b <= c.alt_bound * (1 + 1e-12), `${name} class ${k}: B_d <= M_alt`);

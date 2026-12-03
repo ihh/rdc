@@ -2099,7 +2099,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction)"
   },
-  "module_bytes":101698,
+  "module_bytes":101717,
   "plan": {
     "analyser_bound":72.025,
     "cases":89,

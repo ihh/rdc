@@ -15,7 +15,10 @@
 // With latest-held keys (meta.indicators.mode "latest") a row's total
 // depends on the key value of A's site; for every key value v (every mask
 // set as v sets it), on a share of the pool, the total is at most M and A's
-// class bound for v (key_bounds[v]).
+// class bound for v (key_bounds[v]). With site reactions under the clocked
+// kernel (clocks.site_rows), each row of a state's site class, at every
+// neighbor count (and every corner its key value sets), totals at most the
+// state's clock class's site bound (site_bounds[v]).
 //   node tests/test_rates.mjs OUT [OUT...] [--pool=N]
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -110,8 +113,34 @@ for (const dir of args.filter(a => !a.startsWith('--'))) {
     masks.fill(0);
     keyNote = `; for each of ${NV} key values, ${checked} pairs within their class's bound for the value (largest ${worst.toFixed(3)})`;
   }
+  // site reactions under the clocked kernel (clocks.site_rows): each row of a
+  // state's site class, at each neighbor count (and each corner its key
+  // value sets), totals at most the class's site bound for the value
+  let siteNote = '';
+  const sr = meta.clocks && meta.clocks.site_rows;
+  if (sr) {
+    const NV = meta.clocks.key_values || 1, keys = meta.indicators ? meta.indicators.keys : [];
+    const f = new Float64Array(x.memory.buffer);
+    let rowsChecked = 0, worstS = 0;
+    for (const a of states) {
+      const sc = x.site_class(BigInt.asIntN(64, BigInt.asUintN(64, a))), c = classes[x.clock_class(BigInt.asIntN(64, BigInt.asUintN(64, a)))];
+      for (let v = 0; v < NV; v++) {
+        const bound = c.site_bounds[v];
+        assert.ok(bound <= meta.clocks.site_bound * (1 + 1e-12), `${meta.source}: a site bound above the module's`);
+        for (let n = 0; n < sr.counts; n++) for (let cn = 0; cn < sr.corners; cn++) {
+          if (NV > 1 && !sr.indicators.every((ind, j) => ((cn >> j) & 1) === (ind === '$idle' ? +(v === 0) : +(v === keys.indexOf(ind) + 2)))) continue;
+          const at = sr.offset + ((sc * sr.counts + n) * sr.corners + cn) * sr.omax * sr.entry;
+          let t = 0; for (let e = 0; e < sr.omax; e++) t += f[(at + e * sr.entry) / 8];
+          assert.ok(t <= bound * (1 + 1e-12), `${meta.source}: a ${a}, key value ${v}: site total ${t} above its class's site bound ${bound}`);
+          if (bound > 0) worstS = Math.max(worstS, t / bound);
+          rowsChecked++;
+        }
+      }
+    }
+    siteNote = `; ${rowsChecked} site rows within their class's site bound (largest ${worstS.toFixed(3)}; the module's ${meta.clocks.site_bound})`;
+  }
   console.log(`rates (${meta.source}): ${states.length} states, ${pairs} pairs${r6 ? ' and directions' : ''}, ${live} with outcomes; ` +
               `row totals within M (largest ${worstM.toFixed(3)} M)` +
               (classes ? `, within the clocked bounds${r6 ? ' per direction' : ''} (largest ${worstClock.toFixed(3)} of its bound)` : '') +
-              (direct ? `, equal to the direct kernel's pair totals (${checkedDirect})` : '') + keyNote);
+              (direct ? `, equal to the direct kernel's pair totals (${checkedDirect})` : '') + keyNote + siteNote);
 }

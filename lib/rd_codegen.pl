@@ -41,6 +41,8 @@ bounding the total outgoing hazard of every (A,B).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(aggregate)).
+:- use_module(library(pairs)).
+:- use_module(library(assoc)).
 
 tables_base(256).
 dirs_base(64).
@@ -370,12 +372,14 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
         nb_setval(rd_hood_layout, hl(HIdx, HRowOff, HNS, HK1, HNRows)),
         EndH = HEnd, HoodData = [data(HIdx, HIdxBytes), data(HRowOff, HRowBytes), data(HBlocks, HBlockBytes)]
     ;   nb_setval(rd_hood_layout, none), EndH = End0s, HoodData = [] ),
-    % site reactions under the clocked kernel: per clock class two f64s, the
-    % chance that a cell's attempt is a site attempt, M_s / (its bonds'
-    % total bound + M_s), and the scale of u for a pair attempt (the
-    % class's pair bound), which the runtime fills (clock_meta: site_prob_ptr)
+    % site reactions under the clocked kernel: per clock class (and key
+    % value) four f64s, which the runtime fills (clock_meta: site_prob_ptr):
+    % the chance that a cell's attempt is a site attempt, M_s / (its bonds'
+    % total bound + M_s), M_s the class's site bound (clock_meta:
+    % site_bounds); the scale of u for a pair attempt (the class's pair
+    % bound); M_s, the scale of u for a site attempt; and one unused
     (   nb_getval(rd_site_layout, sl(_, _, _, _)), ClockPlaced = cp(_, _, SPCls, _, _)
-    ->  length(SPCls, SPN), SPOff is (EndH + 7) // 8 * 8, End is SPOff + 16 * SPN * NV, nb_setval(rd_site_prob, SPOff)
+    ->  length(SPCls, SPN), SPOff is (EndH + 7) // 8 * 8, End is SPOff + 32 * SPN * NV, nb_setval(rd_site_prob, SPOff)
     ;   End = EndH, nb_setval(rd_site_prob, none) ),
     % wide cells: the outcome's words past the first (C's, then D's), and two
     % cells of input for calls from JavaScript (A's words, then B's)
@@ -616,8 +620,21 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % every other function
     (   NV > 1, ClockPlaced = cp(RKBase, _, _, _, _)
     ->  rekey_instrs(0, GridOff, RKBase, RKBody), length(Funcs2, NF2),
-        append(Funcs2, [fn(12, [], RKBody)], Funcs3), append(Exports2, [export(rekey, func, NF2)], Exports3)
-    ;   Funcs3 = Funcs2, Exports3 = Exports2 ),
+        append(Funcs2, [fn(12, [], RKBody)], Funcs3a), append(Exports2, [export(rekey, func, NF2)], Exports3a)
+    ;   Funcs3a = Funcs2, Exports3a = Exports2 ),
+    % latest-held keys: set_site(i), the site whose mask the rates read
+    % (global 37) in a call of enumerate from JavaScript (the game layer
+    % asks whether a tap can act: Simulation.bondOutcomes)
+    (   NV > 1
+    ->  length(Funcs3a, NF3), append(Funcs3a, [fn(12, [], [local_get(0), global_set(37)])], Funcs3),
+        append(Exports3a, [export(set_site, func, NF3)], Exports3b)
+    ;   Funcs3 = Funcs3a, Exports3b = Exports3a ),
+    % site reactions under the clocked kernel: site_class(code), the site
+    % class of a state, whose rows (clock_meta: site_rows) tests read
+    (   nb_current(rd_site_prob, SPx), SPx \== none
+    ->  site_class_fns(SFs), nth0(SCI, SFs, site_fn(class)-_), length(Funcs, NF0), SCIdx is NF0 + SCI,
+        append(Exports3b, [export(site_class, func, SCIdx)], Exports3)
+    ;   Exports3 = Exports3b ),
     wasm_module_bytes(module(Types, Funcs3, mem(Pages), Globals, Exports3, Data), Bytes), rd_stage(wasm_bytes),
     ( DirMode == none -> DirCost = 0 ; dir_pick_cost(DirPlaced, DirCost) ),
     (   Clocked == true -> clock_cost(ClockPlaced, ClockFns0, ClockCost0),
@@ -665,7 +682,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   TMode = _{ kind: "thinning" } ),
     nb_getval(rd_indicators, IndJ0), nb_getval(rd_key_names, KNs), nb_getval(rd_kappa_slot, KSl),
     findall(S, ( member(N, KNs), atom_string(N, S) ), KNsJ),
-    ( IndJ0 == true -> nb_getval(rd_keys_mode, KMJ), IndicatorsJ = _{ slot: KSl, keys: KNsJ, mode: KMJ } ; IndicatorsJ = null ),
+    ( IndJ0 == true -> nb_getval(rd_keys_mode, KMJ), IndicatorsJ0 = _{ slot: KSl, keys: KNsJ, mode: KMJ } ; IndicatorsJ0 = null ),
+    % (latest-held keys: site_keys when a site reaction's rate reads a key,
+    % whose taps the game layer cannot see enumerated: Game.tapUsable)
+    (   IndJ0 == true, NV > 1, nb_current(rd_site_inds, SIndsJ), member(SI, SIndsJ), SI \== '$idle'
+    ->  IndicatorsJ = IndicatorsJ0.put(site_keys, true)
+    ;   IndicatorsJ = IndicatorsJ0 ),
     findall(S, ( member(N, GainMeters), atom_string(N, S) ), GainMetersJ),
     ( CursorFx == true -> cursor_slots(NSl), CursorsJ = _{ slots: NSl, pos: PosOff, cur_slot: CurSlot, term_gains: TGainOff } ; CursorsJ = null ),
     ( nb_getval(rd_site_layout, none) -> SiteJ = false ; SiteJ = true ),
@@ -3182,7 +3204,7 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
         % (with site reactions the class's rate covers its site too: a pair
         % attempt's u is scaled by its pair bound, from the site table)
         (   nb_current(rd_site_prob, SPO), SPO \== none, nb_getval(rd_site_layout, sl(_, _, _, _))
-        ->  SPO8 is SPO + 8, rec_of(2, R2), append([[local_get(6), call(12)], R2, [i32_const(4), i32_shl, f64_load(SPO8), local_set(15)]], LamLoad)
+        ->  SPO8 is SPO + 8, rec_of(2, R2), append([[local_get(6), call(12)], R2, [i32_const(5), i32_shl, f64_load(SPO8), local_set(15)]], LamLoad)
         ;   rec_of(2, R2), append([[local_get(6), call(12)], R2, [i32_const(5), i32_shl, f64_load(ClsBase), local_set(15)]], LamLoad) ) ),
     append([ DirW, Nb, GB, [local_set(7)], LamLoad,
              [ local_get(6), local_get(7) ], DB3, [
@@ -3191,16 +3213,17 @@ event_run_body0(GridOff, Profile, ProfOff, DirMode, cp(ClsBase,_,_,_,_), Body, S
                call(1) ], FireTail ], Plain),
     nb_setval(rd_sat_parts, none),
     % site reactions: with the chance its class gives (rd_site_prob), the
-    % cell's attempt is a site attempt, u' uniform on [0, M_s) (site_body,
-    % as in the uniformized kernel); otherwise the pair attempt above
+    % cell's attempt is a site attempt, u' uniform on [0, M_s) with M_s its
+    % class's site bound at its record + 16 (site_body, as in the
+    % uniformized kernel, which takes the module's largest); otherwise the
+    % pair attempt above
     (   nb_current(rd_site_prob, SPOff), SPOff \== none, nb_getval(rd_site_layout, SL), SL = sl(_, _, _, _)
-    ->  nb_getval(rd_site, site(_, _, _, _, _, SMs, _, _, _, _)-_), SMsF is float(SMs),
-        site_body(GridOff, Nb, SL, SiteBody),
+    ->  site_body(GridOff, Nb, SL, SiteBody),
         U53 = [ call(0), i64_const(11), i64_shr_u, f64_convert_i64_u, f64_const(1.1102230246251565e-16), f64_mul ],
-        rec_of(2, R2s),
-        append([ U53, [ local_get(6), call(12)], R2s, [ i32_const(4), i32_shl, f64_load(SPOff), f64_lt,
+        rec_of(2, R2s), SPO16 is SPOff + 16,
+        append([ U53, [ local_get(6), call(12)], R2s, [ i32_const(5), i32_shl, f64_load(SPOff), f64_lt,
                         if(SiteThen, Plain) ] ], Main),
-        append([ U53, [ f64_const(SMsF), f64_mul, local_set(30) ], SiteBody ], SiteThen)
+        append([ U53, [ local_get(6), call(12)], R2s, [ i32_const(5), i32_shl, f64_load(SPO16), f64_mul, local_set(30) ], SiteBody ], SiteThen)
     ;   Main = Plain ),
     resample(31, GridOff, RP), append(RP, [local_get(31), call(15)], RPT), dirty_loop(RPT, Partners),
     % a declared clock (its class's flag at record + 20): a waiting site's
@@ -3305,15 +3328,30 @@ clock_meta(cp(_, _, Classes, _, TabBases), Meta) :-
                  C = C0.put(_{gamma_base: GB, key_bounds: KBs}) ), Cs),
     Meta = Meta0.put(_{classes: Cs, key_values: NV}).
 clock_meta(cp(_, _, Classes, _, _), Meta) :- clock_meta0(Classes, Meta).
-clock_meta0(Classes, _{ classes: Cs, valid: true, armed_slot: AS, site_prob_ptr: SPP, site_bound: SMs }) :-
+clock_meta0(Classes, Meta) :- clock_meta1(Classes, Meta0), clock_site_rows(Meta0, Meta).
+clock_meta1(Classes, _{ classes: Cs, valid: true, armed_slot: AS, site_prob_ptr: SPP, site_bound: SMs }) :-
     ( nb_current(rd_site_prob, SP), SP \== none -> SPP = SP, nb_getval(rd_site, site(_, _, _, _, _, SMs0, _, _, _, _)-_), SMs is float(SMs0) ; SPP = null, SMs = 0 ),
     % delay: a state with a clock declared (rd_clock; mean auto, from
     % clock/2, is 1/(deg M_alt) like the default's attempt gap)
-    findall(_{shape: S, mean: MJ, alt_bound: B, dir_bounds: DBJ, delay: Del},
+    % (with site reactions, site_bounds: the class's site bound for each key
+    % value, the rate of its site attempts, at most site_bound)
+    findall(C,
             ( member(Cl, Classes), Cl = cl(S, M, B0), class_bound(B0, B), ( number(M) -> MJ = M ; MJ = null ),
               ( M == default -> Del = false ; Del = true ),
-              ( class_dirb(Cl, DB), DB \== none -> DBJ = DB ; DBJ = null ) ), Cs),
+              ( class_dirb(Cl, DB), DB \== none -> DBJ = DB ; DBJ = null ),
+              C0 = _{shape: S, mean: MJ, alt_bound: B, dir_bounds: DBJ, delay: Del},
+              ( class_site_bounds(Cl, SV), SV \== none -> C = C0.put(site_bounds, SV) ; C = C0 ) ), Cs),
     nb_getval(rd_armed_slot, AS).
+% (with per-class site bounds, where the site rows are, for tests: row
+% (class counts + n) corners + corner at offset + its index times omax
+% entries of entry bytes, each an f64 rate's bound first; site_class(code)
+% gives the class)
+clock_site_rows(Meta0, Meta) :-
+    (   nb_current(rd_site_prob, SP), SP \== none, nb_getval(rd_site_layout, sl(_, RowsOff, K1, Omax))
+    ->  nb_getval(rd_site_es, ES), nb_getval(rd_site_inds, Inds), length(Inds, NI), NC is 1 << NI,
+        findall(S, ( member(I, Inds), ( I == '$idle' -> S = "$idle" ; atom_string(I, S) ) ), IndsJ),
+        Meta = Meta0.put(site_rows, _{ offset: RowsOff, counts: K1, corners: NC, omax: Omax, entry: ES, indicators: IndsJ })
+    ;   Meta = Meta0 ).
 
 %% ---------------------------------------------------------------------------
 %% Time-dependent rates: eval_rate(e, t) (function 23) evaluates expression e
@@ -3877,6 +3915,9 @@ refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBoun
               clocks(Alts1, Classes1, Tables)) :-
     GroupMaxes = [],
     NA1 is NA - 1,
+    % (site reactions under the clocked kernel: each site class's bound per
+    % key value, by alternative, for the classes' site bounds)
+    nb_getval(rd_nv, NV0), site_alts(NV0, SiteAlts), nb_setval(rd_site_alts, SiteAlts),
     findall(ACls, ( between(0, NA1, AI),
                     nth0(AI, Alts, alt(OC, OIds)),
                     alt_group_indices(Dispatch, TagW, NA, AI, GIs),
@@ -3887,7 +3928,9 @@ refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBoun
                     nb_getval(rd_clock_degree, CDg),
                     % (latest-held keys: the bounds per key value too)
                     nb_getval(rd_nv, NV), nb_getval(rd_alt_bounds_v, ABV),
-                    cached(refine(AI, OC, OIds, Classes, GIs, AGs, AltBounds, DTW, DBs, CDg, NV-ABV),
+                    % (and the alternative's site classes, if any)
+                    site_alt_info(AI, SInfo), ( SInfo == none -> KVKey = NV-ABV ; KVKey = NV-ABV-SInfo ),
+                    cached(refine(AI, OC, OIds, Classes, GIs, AGs, AltBounds, DTW, DBs, CDg, KVKey),
                            refine_alt(AI, OC, OIds, Classes, GIs, Groups, GroupMaxes, AltBounds, ACls), ACls) ), PerAlt),
     % (each alternative gives its distinct classes, in order of first
     % occurrence, and each key's index among them: the classes of every key
@@ -3957,8 +4000,15 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
                         ;   M1 is MA /\ NotTM, rd_dir:mask_runs(M1, Runs), member(O-W, Runs), K = test ),
                         ( WEnd == inf -> true ; O + W =< WEnd ) ), R2),
     % the clock clauses' ranges always; rule ranges narrowest first, within budget
+    % (site reactions: the ranges of the alternative's site classes before
+    % them, so that a class's site bound tells its states apart, as fixed
+    % rock from a fixed sky that a site reaction turns to day)
     rd_dir:coalesce_ranges(R1, _),
-    msort(R2, R2s), predsort([O, r(_,W1,_), r(_,W2,_)]>>(compare(O0, W1-x, W2-y), (O0 == (=) -> O = (<) ; O = O0)), R2s, R2w),
+    msort(R2, R2s), predsort([O, r(_,W1,_), r(_,W2,_)]>>(compare(O0, W1-x, W2-y), (O0 == (=) -> O = (<) ; O = O0)), R2s, R2w0),
+    site_alt_info(AI, SInfo),
+    (   SInfo = sa(_, SRs0, _)
+    ->  include({WEnd}/[r(O3,W3,_)]>>( WEnd == inf -> true ; O3 + W3 =< WEnd ), SRs0, SRs), append(SRs, R2w0, R2w)
+    ;   R2w = R2w0 ),
     choose_ranges(R2w, R1, Chosen),
     rd_dir:coalesce_ranges(Chosen, Comps0),
     foldl([k(_,_,_,R,_),P0,P1]>>(P1 is P0*R), Comps0, 1, Size),
@@ -3986,6 +4036,7 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
         ->  nb_getval(rd_alt_bounds_v, ABV), nth0(AI, ABV, CapsV)
         ;   findall(none, member(_, KVs), CapsV) ),
         empty_assoc(VA),
+        site_projection(SInfo, Comps, SiteP), nb_setval(rd_site_proj, SiteP),
         key_classes(0, S1, Comps, AI, OC, OIdT, ClassT, BT-KTs, DTs-CapsV, VA, 0, [], DR, LIs), reverse(DR, D)
     ;   Comps = OC, nth0(AI, AltBounds, B),
         alt_class_bound(GIs, Groups, B, BD1),
@@ -3994,7 +4045,9 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
             findall(BDv, ( member(V, KVs), nth0(V, BsV, Bv),
                            setup_call_cleanup(nb_setval(rd_kv, V), alt_class_bound(GIs, Groups, Bv, BDv), nb_setval(rd_kv, none)) ), BDs),
             BDK = kv(BD1, BDs) ),
-        findall(cl(Sh, Mn, BDK), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals),
+        % (site reactions: the largest site bound of the alternative's)
+        (   SInfo = sa(_, _, SEs) -> site_vec_max(SEs, SV), BDK1 = sb(BDK, SV) ; BDK1 = BDK ),
+        findall(cl(Sh, Mn, BDK1), ( member(Id, OIds), nth0(Id, Classes, cl(Sh, Mn, _)) ), Vals),
         vals_compact(Vals, D, LIs) ).
 
 % an alternative's class bound when its keys are not enumerated: B, or
@@ -4031,7 +4084,9 @@ key_classes(Key, S1, Comps, AI, OC, OIdT, ClassT, BT-KTs, DTs-CapsV, VA0, N0, DR
     (   KTs == [] -> BndD = BndD0
     ;   maplist({Key}/[BTv-DTsv, CapV, BDv]>>key_bound(BTv, DTsv, Key, CapV, BDv), KTs, CapsV, BDs),
         BndD = kv(BndD0, BDs) ),
-    V = cl(Sh, Mn, BndD),
+    nb_getval(rd_site_proj, SiteP),
+    (   SiteP == none -> V = cl(Sh, Mn, BndD)
+    ;   site_vec_at(SiteP, A, SV), V = cl(Sh, Mn, sb(BndD, SV)) ),
     (   get_assoc(V, VA0, I) -> VA1 = VA0, N1 = N0, DR1 = DR0
     ;   I = N0, put_assoc(V, VA0, I, VA1), N1 is N0 + 1, DR1 = [V|DR0] ),
     Key1 is Key + 1,
@@ -4309,16 +4364,104 @@ unit_passes_dir(D, u(t(_, _, MB, VB), _, _, _, _, _)) :-
 
 % A refined class's bound: a number, or Bound-DirBounds for r/6 (each
 % direction's bound, so that classes whose directions differ stay apart).
+% (With site reactions under the clocked kernel, sb(Bound, SiteBounds):
+% the class's bond bound as above, and its site bound for each key value.)
+class_bound(sb(BD, _), B) :- !, class_bound(BD, B).
 class_bound(kv(BD, _), B) :- !, class_bound(BD, B).
 class_bound(B-_, B) :- !.
 class_bound(B, B).
+class_dirb(cl(S, M, sb(BD, _)), DB) :- !, class_dirb(cl(S, M, BD), DB).
 class_dirb(cl(S, M, kv(BD, _)), DB) :- !, class_dirb(cl(S, M, BD), DB).
 class_dirb(cl(_, _, _-DB), DB) :- !.
 class_dirb(_, none).
 % a class's bound for each key value (latest-held keys), each as
 % class_bound/2 and class_dirb/2 read it; none when one bound serves all
+class_key_bounds(cl(S, M, sb(BD, _)), BDs) :- !, class_key_bounds(cl(S, M, BD), BDs).
 class_key_bounds(cl(_, _, kv(_, BDs)), BDs) :- !.
 class_key_bounds(_, none).
+% a class's site bound for each key value (none without site reactions)
+class_site_bounds(cl(_, _, sb(_, SV)), SV) :- !.
+class_site_bounds(_, none).
+% the bond bound of a class, its site bounds aside (rd_ir, ir_check_bounds)
+class_bond_bound(sb(BD, _), BD) :- !.
+class_bond_bound(BD, BD).
+
+%% Per-class site bounds (spec/rate-budget.md, recommendation 8).
+%
+% Under the clocked kernel a cell attempts its site reactions at a rate M_s
+% of its own, beside its bonds' bound, and a site attempt fires outcome c
+% with probability s(x, n; c) / M_s. Any M_s at least the cell's total site
+% rate, sum_c s(x, n; c) for every neighbor count n, keeps that exact; the
+% module's largest row total (one M_s for every cell) is one such bound,
+% and a class's largest row total is another. A clock class gets the
+% largest total over the site classes its states can be in, for each key
+% value (with latest-held keys the rows are tabulated per corner of the
+% indicators, and value v sets them: idle at v = 0, key k at v = k + 2),
+% so a class whose states have no site reaction attempts none.
+%
+% site_alts(+NV, -SiteAlts): none without asynchronous site rates, else
+% AI-sa(KnownMask, Ranges, Entries) for each alternative with site
+% classes: the bits the site classes read, their ranges (r(O, W, kc(R)),
+% offered to the clock classes' refinement) and, for each site class with
+% rows, its word SA (the read bits, and the tag) and its bounds by key value.
+site_alts(NV, SiteAlts) :-
+    (   nb_current(rd_site, Site-_), Site = site(_, _, _, Rows, _, _, _, Inds, classes(ClassAlts, _), _), Rows \== []
+    ->  nb_getval(rd_dir_tagw, TagW), TM is (1 << TagW) - 1,
+        ( nb_current(rd_key_names, KNs) -> true ; KNs = [] ),
+        findall(C-(Cn-T), ( member(row(C, Ns, Os), Rows),
+                            ( Inds == [] -> Cn = 0 ; last(Ns, Cn) ),
+                            foldl([_-X, A0, A1]>>( number(X) -> A1 is A0 + X ; X = x(U, _), A1 is A0 + U ), Os, 0.0, T0),
+                            T is float(T0) ), CTs0),
+        msort(CTs0, CTs1), group_pairs_by_key(CTs1, ByC),
+        NV1 is NV - 1,
+        findall(AI-sa(SK, SRs, Es),
+                ( member(ca(AI, Comps, Base, Size), ClassAlts),
+                  foldl([k(_,O,W,_,_), K0, K1]>>(K1 is K0 \/ (((1 << W) - 1) << O)), Comps, TM, SK),
+                  findall(r(O,W,kc(R)), member(k(_,O,W,R,_), Comps), SRs),
+                  findall(SA-Vec, ( member(C-CnTs, ByC), C >= Base, C < Base + Size, Key is C - Base,
+                                    rd_dir:key_word(Comps, Key, 0, SA0), SA is SA0 \/ AI,
+                                    findall(B, ( between(0, NV1, V),
+                                                 max_or_zero(T1, ( member(Cn1-T1, CnTs), site_corner_at(NV, V, Inds, KNs, Cn1) ), B) ), Vec) ),
+                          Es) ),
+                SiteAlts)
+    ;   SiteAlts = none ).
+
+% whether corner Cn (bit j: indicator j of Inds) is the one key value V
+% sets (any corner when one value covers every state of the keys)
+site_corner_at(1, _, _, _, _) :- !.
+site_corner_at(_, V, Inds, KNs, Cn) :-
+    forall(nth0(J, Inds, I),
+           ( ( I == '$idle' -> On = (V =:= 0) ; nth0(G, KNs, I), On = (V =:= G + 2) ),
+             B is (Cn >> J) /\ 1, ( call(On) -> B =:= 1 ; B =:= 0 ) )).
+
+max_or_zero(X, G, Max) :- ( aggregate_all(max(X), G, M0) -> Max = M0 ; Max = 0.0 ).
+
+% an alternative's site classes (none: no site reaction in the model; an
+% alternative with none, sa(0, [], []))
+site_alt_info(AI, Info) :-
+    nb_current(rd_site_alts, SAs), SAs \== none, !,
+    ( memberchk(AI-Info0, SAs) -> Info = Info0 ; Info = sa(0, [], []) ).
+site_alt_info(_, none).
+
+% the clock classes' chosen components against the site classes': a key
+% word A and a site class SA can share a state when they agree on the bits
+% both read (and the tag), so a key's site bound is the largest over the
+% site classes agreeing with it there (sp(Shared, Assoc, Zero): the largest
+% bounds by the shared bits)
+site_projection(none, _, none) :- !.
+site_projection(sa(SK, _, Es), Comps, sp(Sh, A, Zero)) :-
+    nb_getval(rd_dir_tagw, TagW), TM is (1 << TagW) - 1,
+    covered_mask(Comps, CK), Sh is SK /\ (CK \/ TM),
+    nb_getval(rd_nv, NV), length(Zero, NV), maplist(=(0.0), Zero),
+    findall(P-Vec, ( member(SA-Vec, Es), P is SA /\ Sh ), Ps0), msort(Ps0, Ps1), group_pairs_by_key(Ps1, Ps),
+    findall(P-Max, ( member(P-Vecs, Ps), site_vec_max(Vecs, Max) ), PMs),
+    list_to_assoc(PMs, A).
+site_vec_at(sp(Sh, A, Zero), W, Vec) :-
+    P is W /\ Sh, ( get_assoc(P, A, Vec0) -> Vec = Vec0 ; Vec = Zero ).
+% the largest bound of each key value over entries (SA-Vec) or vectors
+site_vec_max(Es, Max) :-
+    nb_getval(rd_nv, NV), length(Zero, NV), maplist(=(0.0), Zero),
+    foldl([E, M0, M1]>>( ( E = _-V -> true ; V = E ), maplist([X, Y, Z]>>(Z is max(X, Y)), M0, V, M1) ), Es, Zero, Max).
 
 % Add rule ranges (narrowest first) while the enumeration stays within budget.
 % (at most 65,536 keys; 4,096 in a model with units of code, whose

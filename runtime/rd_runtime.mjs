@@ -16,6 +16,11 @@ export class Simulation {
   // older rate, deg times the alternative's bond bound, for comparison
   // (spec/rate-budget.md; see configure)
   static TIGHT_DIRECTIONS = true;
+  // site reactions under the clocked kernel: a class attempts its site at its
+  // own site bound for its key value (clocks.classes[k].site_bounds); false
+  // forces the module's largest, clocks.site_bound, on every class, the older
+  // rate (tests/test_site_bounds.mjs, tools/rate_budget.mjs --global-site)
+  static CLASS_SITE_BOUNDS = true;
   constructor(x, meta) {
     this.x = x; this.meta = meta; this.M = x.bound();
     this.attempts = 0; this.events = 0;
@@ -96,9 +101,12 @@ export class Simulation {
       // flagged: entering its state starts a gamma delay of the declared mean
       // (auto: 1/(deg*M_alt)), and it attempts only once armed
       const base = this.x.clock_params_ptr(), f = new Float64Array(this.x.memory.buffer);
-      // site reactions: a cell also attempts its site at M_s, so its attempts
-      // come at deg M_alt + M_s, a share M_s / (deg M_alt + M_s) of them site
-      // attempts (the class's entry at site_prob_ptr)
+      // site reactions: a cell also attempts its site at M_s, its class's
+      // site bound for its key value (c.site_bounds; the module's largest,
+      // site_bound, in a module without them), so its attempts come at
+      // deg M_alt + M_s, a share M_s / (deg M_alt + M_s) of them site
+      // attempts, each firing outcome c with probability s_c / M_s (the
+      // class's entry at site_prob_ptr: that share, the pair scale, M_s)
       const SM = this.meta.clocks.site_bound || 0, spp = this.meta.clocks.site_prob_ptr;
       // Latest-held keys (spec section H): a cursor's key state is one value
       // L, and each class has a record per value, record k NV + v, with its
@@ -120,12 +128,15 @@ export class Simulation {
         // this is never more than deg times it, the rate without directions
         // (TIGHT_DIRECTIONS false forces that one). An auto clock mean keeps
         // the latter's gap: it is part of the law, not an attempt rate.
+        // (an auto clock mean keeps the module's site bound: the delay's law
+        // reads no attempt rate)
+        const SMc = Simulation.CLASS_SITE_BOUNDS && c0.site_bounds ? c0.site_bounds[NV > 1 ? v : 0] : SM;
         const loose = this.deg * c.alt_bound, loose0 = this.deg * c0.alt_bound, gap0 = loose0 + SM > 0 ? 1 / (loose0 + SM) : Infinity;
-        const pairRate = Simulation.TIGHT_DIRECTIONS && c.dir_bounds ? c.dir_bounds.reduce((x, y) => x + y, 0) : loose, rate = pairRate + SM;
+        const pairRate = Simulation.TIGHT_DIRECTIONS && c.dir_bounds ? c.dir_bounds.reduce((x, y) => x + y, 0) : loose, rate = pairRate + SMc;
         const gapPair = c.alt_bound > 0 && pairRate > 0 ? 1 / pairRate : Infinity;
         const gap = rate > 0 ? 1 / rate : Infinity;
         const mean = c.delay ? (c.mean ?? gap0) : gap;
-        if (spp) { f[spp / 8 + 2 * k] = rate > 0 ? SM / rate : 0; f[spp / 8 + 2 * k + 1] = gapPair === Infinity ? 0 : c.alt_bound; }
+        if (spp) { f[spp / 8 + 4 * k] = rate > 0 ? SMc / rate : 0; f[spp / 8 + 4 * k + 1] = gapPair === Infinity ? 0 : c.alt_bound; f[spp / 8 + 4 * k + 2] = SMc; }
         // r/6: each direction's bound; the sum over the cell's bonds is its
         // total bound (else deg times the alternative's bond bound)
         const dirB = c.dir_bounds, total = dirB ? dirB.reduce((x, y) => x + y, 0) : this.deg * c.alt_bound;
@@ -378,6 +389,21 @@ export class Simulation {
     for (let i = 0; i < n; i++) res.push([word(i, 1), word(i, 1 + K), f[E * i]]);
     return res;
   }
+  // The outcomes of states a and b on a bond in direction d, their rates
+  // read with the key and idle indicators that `mask` gives a's site (so at
+  // its key value): [c, d, rate] as outcomes() gives them. Latest-held-key
+  // modules only: set_site points the rates' indicators at site 0, whose
+  // mask stands in for the while and is restored. The game layer asks
+  // whether a tap can act (Game.tapUsable), tools/fast_census.mjs what a
+  // cell's attempts fire at its key value.
+  pairOutcomes(a, b, d, mask) {
+    const k = new Uint32Array(this.x.memory.buffer, this.kappaPtr, this.w * this.h), old = k[0];
+    k[0] = mask >>> 0; this.x.set_site(0);
+    try { return this.outcomes(a, BigInt(b) | (this.meta.directional ? BigInt(d) << 61n : 0n)); }   // (b's direction bits, r/6)
+    finally { new Uint32Array(this.x.memory.buffer, this.kappaPtr, this.w * this.h)[0] = old; }
+  }
+  // the same for the bond from site i to site j as the board stands
+  bondOutcomes(i, j, d, mask) { const g = this.grid(); return this.pairOutcomes(g[i], g[j], d, mask); }
   // The direct kernel's total rate of a pair (pair_total).
   pairTotal(a, b) { return this.withCells(a, b, (a0, b0) => this.x.pair_total(a0, b0)); }
   // Calls the module with A and B: word 0 of each as an argument (signed),

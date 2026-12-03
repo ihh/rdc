@@ -265,12 +265,32 @@ direct kernel. A declared clock's shape and mean may not read a basis
 function (`clock_depends_on_time_basis`): a gamma delay scaled by the time
 of day is exact only for clocks much faster than the day, so time enters
 through the rates of the reactions an armed cell runs. The clocked kernel does: a cell attempts at its bonds'
-total bound plus M_s, a share M_s / (that total + M_s) of the attempts
-being site attempts (walked as in the uniformized kernel), and a site
+total bound plus M_s, its clock class's site bound for its site's key
+value, a share M_s / (that total + M_s) of the attempts being site attempts
+(walked as in the uniformized kernel, with u' on [0, M_s)), and a site
 reaction from a state with a declared clock waits for the delay like any
 other rate (`models/test/clocked_site.pl`; `models/test/clocked_release.pl`
 releases bonds from a clocked chain; `tests/test_clock.mjs`, and
-`tests/test_tally.mjs` checks the clocked kernel against Gillespie).
+`tests/test_tally.mjs` checks the clocked kernel against Gillespie). A
+class's site bound is the largest row total over the site classes its
+states can be in (each neighbor count, and with latest-held keys the
+corner of the indicators that the key value sets), so a class whose states
+have no site reaction attempts none: Pipeline's rock, floor and runners
+attempt no site at all, where every cell used to attempt at the module's
+largest total, 20 a second. The site classes' fields are offered to the
+clock classes' refinement before the rules' (within its budget of keys),
+so that a field a site reaction reads tells classes apart. Any bound at
+least a cell's total site rate gives each outcome its rate (a site attempt
+at rate M_s fires outcome c with probability s_c / M_s), so the law does
+not change; an auto clock mean (`clock/2`) keeps the module's largest, as
+it is part of the law. `tests/test_site_bounds.mjs` checks every site row
+against its clock class's bound for each key value, the runtime's rates,
+and counts at a time with per-class bounds against the module's one bound
+(`Simulation.CLASS_SITE_BOUNDS = false`) and, in switching modules,
+against the uniformized and direct kernels (`models/test/site_classes.pl`,
+with rock, moss, lamps lit by a key and a walker; clocked_site,
+site_daily_clocked, heading_site and the wide wide_clocked);
+`tests/test_rates.mjs` checks the site rows as well.
 Synchronous updates use the time-basis notation. A spike basis,
 `time_basis(Name, T, spike(Period))`, is a train of unit spikes at the
 multiples of Period, and a site reaction's rate may be linear in it:
@@ -2052,8 +2072,20 @@ active, L is the one that became active last (pressed, active once held
 for its delay, or latched again by a repeat). Releasing it makes the one
 before it latest again, so the active keys act as a stack: hold right,
 press down over it and the player walks down, release down and it walks
-right again. A tap stays on the stack until it is processed or its latch
-expires, so a tap over a held arrow takes the arrow's place for that long.
+right again. A tap stays on the stack while it can act: until it is
+processed or its latch expires, or until the game layer finds, at a slice's
+start, that no outcome of the cell's bonds fires faster with the tapped key
+latest than with no key, when the latch is dropped as if it had expired.
+So a tap over a held arrow takes the arrow's place only while the tapped
+key's rule can fire there: tapping g with nothing to take, while holding
+right, leaves the runner walking right (`Game.tapUsable`, which enumerates
+the cell's bonds at the two key values through the module's `set_site`;
+`tests/test_latest_keys.mjs` (g) compares the steps after such a tap with
+runs without its latch, and `tests/test_pipeline.mjs` (a) checks that a
+Pipeline runner keeps its beat). The masks change only between slices, so
+the law within a slice is untouched. A model whose site reactions read
+keys keeps the older rule for its taps, since site rates are not
+enumerated.
 Each site has a mask that the game layer writes before each slice and the
 kernel reads at an attempt's source site: a cursor stands there (bit 0), L
 (bit k + 1 for key k) and, while taps are latched (bit 31), the latest
