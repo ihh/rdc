@@ -26,8 +26,9 @@ export function appearance(meta) {
     }
     return hashColor(code);
   };
-  // the state's icons, in drawing order: {index, src, color, scale, dx, dy, angle}
-  // (angle in radians, clockwise, or undefined: unturned)
+  // the state's icons, in drawing order: {index, src, color, scale, dx, dy,
+  // angle, face} (angle in radians, clockwise, or undefined: unturned; face,
+  // the direction face/1 gives, or null)
   const cache = new Map();
   const drawsOf = code => {
     let r = cache.get(code); if (r) return r;
@@ -36,7 +37,7 @@ export function appearance(meta) {
     r = ds.map(d => {
       const a = (d.face === null ? 0 : faceAngle(d.face)) + d.turn * Math.PI / 180;
       return { index: d.image, src: ic.images[d.image], color: d.color || (lum > 0.5 ? '#000000' : '#ffffff'),
-               scale: d.scale, dx: d.dx, dy: d.dy, angle: d.face === null && d.turn === 0 ? undefined : a };
+               scale: d.scale, dx: d.dx, dy: d.dy, angle: d.face === null && d.turn === 0 ? undefined : a, face: d.face ?? null };
     });
     cache.set(code, r);
     return r;

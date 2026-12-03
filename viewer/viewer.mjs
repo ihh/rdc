@@ -8,7 +8,8 @@ import { appearance } from '../runtime/rd_appearance.mjs';
 import { highlight, errorLine } from './prolog_highlight.mjs';
 
 const $ = id => document.getElementById(id);
-const canvas = $('grid'), ctx = canvas.getContext('2d');
+const canvas = $('grid');
+let ctx = canvas.getContext('2d');        // (the status screen's local map draws through it too)
 let cat = [], entry = null, sim = null, fast = null, prof = null, meta = null;
 let N = 128, S = 1, running = true, image = null, pix = null;
 let colorCache = new Map(), box = null, lastSimTime = 0;
@@ -28,6 +29,17 @@ let tiles = false, T = 32, V = 0, vx = 0, vy = 0, hexTiles = false;
 // where the last tile drawing put things: the camera base site and fraction,
 // for mapping the pointer back to a cell
 let tileView = null;
+// The play view (a view/2 window while playing a character): about
+// playCells cells across the board's shorter side (the catalogue entry's
+// "view", or ?view= in the address, else 16; never more than the view's
+// own width), at zoomCells cells across now. The zoom buttons, a pinch and
+// the wheel change zoomCells; a key that drives the character brings the
+// view back to the character and to playCells (stepZoom).
+const PLAY_CELLS = 16, RECENTER_MS = 300;
+let playCells = PLAY_CELLS, zoomCells = PLAY_CELLS, zoomGoal = PLAY_CELLS, recenter = null;
+// The status screen opens by itself when a game starts (choosing), to pick
+// the character; "Play again" and Reset open it again.
+let choosing = true;
 let windowStart = performance.now(), windowAttempts = 0, windowEvents = 0, lastRate = 0;
 
 // ---------------------------------------------------------------- colours
@@ -80,7 +92,7 @@ async function loadBuild(name, suffix) {
   return instantiate(bytes, m);
 }
 async function selectModel(i) {
-  entry = cat[i]; usePlay = false;
+  entry = cat[i]; usePlay = false; choosing = true;
   fast = await loadBuild(entry.name, '');
   prof = entry.profile ? await loadBuild(entry.name, '-prof') : null;
   useBuild();
@@ -150,6 +162,9 @@ function reset() {
   tiles = viewR > 0 || sighted || (!!(meta.icons || meta.bond_styles) && N <= 64);
   hexTiles = S === 2;
   V = viewR > 0 ? 2 * viewR + 1 : N;
+  const want = +(new URLSearchParams(location.search).get('view') || (entry && entry.view) || PLAY_CELLS);
+  playCells = Math.max(3, Math.min(V, want > 0 ? want : PLAY_CELLS));
+  zoomCells = zoomGoal = playCells; recenter = null;
   canvas.style.aspectRatio = S === 2 ? `${N} / ${(N * Math.sqrt(3) / 2).toFixed(2)}` : '1';
   if (tiles) {
     T = Math.max(8, Math.min(48, Math.floor(1024 / V)));
@@ -193,7 +208,6 @@ function reset() {
   }
   else if (pendingWorld) { sim.grid().set(pendingWorld); pendingWorld = null; }   // (a saved world without a game)
   $('replay-row').hidden = !game;
-  $('chars').hidden = !game;
   buildPads(); markCharacter();
   // playing a character: the move tool, so that taps on the board paint
   // nothing, and (in the viewer) the board fills the screen
@@ -212,6 +226,7 @@ function reset() {
   $('icon-credit').hidden = !authors.length;
   if (authors.length) $('icon-credit').innerHTML = `Icons by ${esc(authors.join(' and '))}, <a href="https://game-icons.net">game-icons.net</a>, under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.`;
   renderHud(); resetAnimation();
+  if (!SANDBOX && game && choosing && meta.game.characters.length) openStatus();
   if (sim === prof) resetProfile(prof);
   box.refillAll(); lastSimTime = 0; renderSupply();
   windowStart = performance.now(); windowAttempts = 0; windowEvents = 0;
@@ -235,7 +250,7 @@ function fitBoard() {
   if (tiles && (V !== N || (game && game.viewBy.size))) {
     const dpr = window.devicePixelRatio || 1, W = Math.round(bw * dpr), H = Math.round(bh * dpr);
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-    T = Math.min(W, H) / V;
+    T = Math.min(W, H) / zoomCells;
     canvas.style.aspectRatio = 'auto'; canvas.style.width = bw + 'px'; canvas.style.height = bh + 'px';
   } else {
     const a = boardBase.aspect, w = Math.min(bw, bh * a);
@@ -274,7 +289,7 @@ function renderSpeed(now) {
   if (now - speedFrom < 1000) return;
   const el = $('hud-speed'), r = speedWall > 0.5 ? speedSim / speedWall : 1;
   speedFrom = now; speedSim = 0; speedWall = 0;
-  el.hidden = !(r < 0.95);
+  el.hidden = !(r < 0.95); gamePace = r;
   if (!el.hidden) {
     el.textContent = `speed ${r < 0.1 ? r.toPrecision(1) : r.toFixed(2)}x`;
     el.title = `The board takes ${(1 / Math.max(r, 1e-9)).toPrecision(2)} s of real time per second of game time`;
@@ -285,7 +300,7 @@ function frame(now) {
   if (real > 0.002) frameGap = Math.min(1000 * real, frameGap * 1.02);
   if (spraying) spray(dt);
   if (game) {                           // game time: TICKS ticks per second of wall-clock time
-    if (SANDBOX) tapGo(now);
+    if (SANDBOX) tapGo(now); else reassertKeys();
     if (running && !game.over) {
       // Ticks due by now, at most 8, within tickBudget() ms of real time: a
       // tick that runs out of time goes on in the next frame
@@ -362,8 +377,13 @@ function draw() {
     }
     if (counts) { const e = counts.get(c); if (e) e.n++; else counts.set(c, { n: 1, code: g[i] }); }
   }
-  if (SANDBOX) drawCamera(performance.now());
-  else { fitBoard(); if (tiles) drawTiles(); else ctx.putImageData(image, 0, 0); }
+  const now = performance.now();
+  frameSight = tiles && game && me !== null ? game.sightOf(me) : null;
+  if (tiles) detectFrame(now);
+  if (SANDBOX) drawCamera(now);
+  else { stepZoom(now); fitBoard(); if (tiles) drawTiles(); else { ctx.putImageData(image, 0, 0); drawGotoPixels(); } }
+  renderDescription(now);
+  if (statusOpen) renderStatus(now);
   if (counts) renderLegend(counts, g.length);
 }
 
@@ -395,22 +415,12 @@ function iconFor(code) {
   if (!meta.icons) return null;
   if (iconOf.has(code)) return iconOf.get(code);
   const ds = look.drawsOf(code);
-  const res = ds.length ? { key: ds.map(d => d.src + '|' + d.color + '|' + d.scale + '|' + d.dx + '|' + d.dy).join(';'),
+  // (the key is the first icon's: a runner whose pointer or pips change as
+  // it steps still slides)
+  const res = ds.length ? { key: ds[0].src + '|' + ds[0].color + '|' + ds[0].scale + '|' + ds[0].dx + '|' + ds[0].dy,
                             angle: ds[0].angle, draws: ds.map(d => ({ ...d, entry: iconImage(d.src, d.color) })) } : null;
   iconOf.set(code, res);
   return res;
-}
-// The view's camera follows the cursor with the view, easing toward it (a
-// jump of more than four cells, such as a respawn, is a cut); no view: the
-// whole board.
-let cam = null;                           // {base, fq, fr, t}: the eased camera
-function follow(target, now) {
-  if (!cam || cam.game !== game) return (cam = { game, base: target, fq: 0, fr: 0, t: now });
-  let [dq, dr] = game.relDelta(cam.base, target); dq -= cam.fq; dr -= cam.fr;
-  const dt = Math.min(now - cam.t, 100); cam.t = now;
-  if (Math.hypot(dq, dr) > 4 || Math.hypot(dq, dr) < 0.01) return Object.assign(cam, { base: target, fq: 0, fr: 0 });
-  const k = 1 - Math.exp(-dt / 70), q = cam.fq + dq * k, r = cam.fr + dr * k, iq = Math.floor(q), ir = Math.floor(r);
-  return Object.assign(cam, { base: game.offsetSite(cam.base, iq, ir), fq: q - iq, fr: r - ir });
 }
 const SQ3 = Math.sqrt(3);
 const screenVec = (dq, dr) => hexTiles ? [dq + dr / 2, dr * SQ3 / 2] : [dq, dr];
@@ -427,31 +437,64 @@ function cellPath(px, py) {               // one cell, centred at (px, py)
   ctx.closePath();
 }
 // ---------------------------------------------------------------- animation
-// Inferred from successive frames, never from the simulation: an icon that
-// leaves a cell and appears in exactly one neighbouring cell slides there, and
-// an icon whose angle (icon/3: face, turn) changes turns. "The same icon" means the same
-// art and colour, so a move that changes the state but keeps the icon (a wolf
-// that turns as it steps) still slides. Anything else jumps.
+// Inferred from successive frames: an icon that leaves a cell and appears
+// in exactly one neighbouring cell slides there, and an icon whose angle
+// (icon/3: face, turn) changes turns. "The same icon" means the same art and
+// colour, so a move that changes the state but keeps the icon (a wolf that
+// turns as it steps) still slides. Anything else jumps.
+//
+// A slide lasts until the icon can next move, when the simulation knows
+// that: a state with a clock declared (clock/2,3) holds its cell for the
+// clock's delay after the cell enters it, so a slide into a cell whose delay
+// is running lasts until the delay ends (Simulation.pendingClock: the exact
+// time of the cell's next clock event), plus the mean exponential wait of
+// its first attempt once armed and a game tick, and it runs at constant
+// speed. A character that steps on every beat of its clock then moves
+// continuously. An icon that steps into the cell a timed slide has just
+// left (a snake's body behind its head) slides with it. Every other slide
+// takes ANIM_MS and eases out. Reading the clocks draws no random numbers,
+// so the animation changes nothing in the simulation.
 const ANIM_MS = 90;
 const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 let prevCodes = null;                   // site -> the code drawn there last frame
-const anims = new Map();                // destination site -> {fx, fy, a0, t0}
+// destination site -> {oq, or, a0, a1, t0, t1, linear, slide, from}: an
+// icon drawn at lattice offset (oq, or) from its destination at t0,
+// arriving at t1
+const anims = new Map();
 function resetAnimation() { prevCodes = null; anims.clear(); }
-// for browser tests: the live animations and the game
-window.rdcDebug = { anims, get game() { return game; }, get sim() { return sim; } };
+// for browser tests: the live animations, the game, the camera's track and the zoom
+window.rdcDebug = { anims, get game() { return game; }, get sim() { return sim; }, get me() { return me; }, get track() { return track; },
+                    get cam() { return cam; }, get camTarget() { return camTarget; }, get zoom() { return { cells: zoomCells, goal: zoomGoal, play: playCells, pan: viewPan }; },
+                    get T() { return T; }, get choosing() { return choosing; }, get statusOpen() { return statusOpen; }, get running() { return running; },
+                    goalLines: true };          // (false: tests of the cycle line on a goal's path)
 const angleOf = code => { const ic = iconFor(code); return ic ? ic.angle : undefined; };
-function animState(a, now) {            // where an animation's icon is now: [x, y, angle, done]
-  const p = Math.min(1, (now - a.t0) / ANIM_MS), e = p * (2 - p);   // ease out
-  return [a.fx + (a.tx - a.fx) * e, a.fy + (a.ty - a.fy) * e,
-          a.a0 === undefined || a.a1 === undefined ? a.a1 : a.a0 + (a.a1 - a.a0) * e, p >= 1];
+// where an animation's icon is now: [oq, or (its lattice offset from the
+// destination), angle, done, e (its progress, 0 to 1)]
+function animState(a, now) {
+  const p = a.t1 > a.t0 ? Math.min(1, Math.max(0, (now - a.t0) / (a.t1 - a.t0))) : 1, e = a.linear ? p : p * (2 - p);   // (else ease out)
+  return [a.oq * (1 - e), a.or * (1 - e), a.a0 === undefined || a.a1 === undefined ? a.a1 : a.a0 + (a.a1 - a.a0) * e, p >= 1, e];
 }
 // shortest turn from angle a to angle b
 const turnTo = (a, b) => a === undefined ? b : a + ((((b - a) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI);
-function detectMoves(placed, now) {
+// Simulated seconds per real second while a game runs (measured, at most 1):
+// a slow board stretches the timed slides with it.
+let gamePace = 1;
+// How long a slide into site j should take, in ms, from the cell's clock
+// (null: no clock says).
+function clockMs(j) {
+  if (!game || !sim || !sim.pendingClock) return null;
+  const p = sim.pendingClock(j), t = sim.time();
+  if (!p || !p.delay || p.armed || !Number.isFinite(p.at) || !Number.isFinite(t)) return null;
+  const secs = (p.at - t + (Number.isFinite(p.gap) ? p.gap : 0)) / Math.max(0.05, Math.min(1, gamePace));
+  return secs > 0 && secs < 3 ? 1000 * secs + 1000 / TICKS : null;
+}
+// The moves and turns between the last frame and this one, among the sites
+// drawn (and seen) last frame: cur maps each to its code now.
+function detectMoves(cur, now) {
   const animate = $('animate').checked && !reducedMotion;
   if (!animate || !prevCodes) { anims.clear(); return; }
-  const nbrs = meta.world.neighbours;
-  for (const [i, [px, py, code]] of placed) {
+  const nbrs = meta.world.neighbours, moves = [];
+  for (const [i, code] of cur) {
     const old = prevCodes.get(i);
     if (old === undefined || old === code) continue;
     const icOld = iconFor(old);
@@ -460,25 +503,153 @@ function detectMoves(placed, now) {
     if (icNew && icNew.key === icOld.key) {               // same icon in place: a turn, if its angle changed
       const a0 = angleOf(old), a1 = angleOf(code);
       if (a0 !== undefined && a1 !== undefined && a0 !== a1 && !anims.has(i))
-        anims.set(i, { fx: px, fy: py, tx: px, ty: py, a0, a1: turnTo(a0, a1), t0: now });
+        anims.set(i, { oq: 0, or: 0, a0, a1: turnTo(a0, a1), t0: now, t1: now + ANIM_MS, linear: false, slide: false });
       continue;
     }
     // the icon left i: did it arrive in exactly one neighbour?
-    let dest = null, n = 0;
+    let dest = null, step = null, n = 0;
     for (const [dq, dr] of nbrs) {
-      const j = offsetSiteV(i, dq, dr), pj = placed.get(j);
-      if (!pj) continue;
+      const j = offsetSiteV(i, dq, dr), cj = cur.get(j);
+      if (cj === undefined) continue;
       const oj = prevCodes.get(j);
-      if (iconFor(pj[2])?.key === icOld.key && (oj === undefined || iconFor(oj)?.key !== icOld.key)) { dest = [j, pj]; n++; }
+      if (iconFor(cj)?.key === icOld.key && (oj === undefined || iconFor(oj)?.key !== icOld.key)) { dest = j; step = [dq, dr]; n++; }
     }
-    if (n !== 1 || Math.hypot(dest[1][0] - px, dest[1][1] - py) > 1.5 * T) continue;
+    if (n !== 1) continue;
     // start from where the icon is drawn now, if it was still sliding into i
-    let fx = px, fy = py, a0 = angleOf(old);
+    let oq = -step[0], or = -step[1], a0 = angleOf(old);
     const prev = anims.get(i);
-    if (prev) { const [x, y, a] = animState(prev, now); fx = x; fy = y; a0 = a; anims.delete(i); }
-    const a1 = angleOf(dest[1][2]);
-    anims.set(dest[0], { fx, fy, tx: dest[1][0], ty: dest[1][1], a0, a1: a0 === undefined ? a1 : turnTo(a0, a1), t0: now });
+    if (prev) { const [pq, pr, a] = animState(prev, now); oq += pq; or += pr; a0 = a; anims.delete(i); }
+    const a1 = angleOf(cur.get(dest));
+    const a = { oq, or, a0, a1: a0 === undefined ? a1 : turnTo(a0, a1), t0: now, t1: now + ANIM_MS, linear: false, slide: true, from: i };
+    anims.set(dest, a); moves.push([dest, a]);
   }
+  // timing: by the destination's clock, or with the timed slide whose cell it entered
+  const timed = new Map();
+  for (const [j, a] of moves) { const ms = clockMs(j); if (ms !== null) { a.t1 = now + ms; a.linear = true; timed.set(a.from, a); } }
+  for (let more = true; more;) {
+    more = false;
+    for (const [j, a] of moves) if (!a.linear && timed.has(j)) { a.t1 = timed.get(j).t1; a.linear = true; timed.set(a.from, a); more = true; }
+  }
+}
+// This frame's moves and turns, found among the sites drawn last frame,
+// before the camera moves (so that it follows the slides found now).
+function detectFrame(now) {
+  const cur = new Map();
+  if (prevCodes) { const g = sim.grid(); for (const i of prevCodes.keys()) { const [c, dim, dark] = lookAt(i, g); if (!dim && !dark) cur.set(i, c); } }
+  detectMoves(cur, now);
+}
+// The lattice offset at which the icon of site i is drawn now (sliding in),
+// and the slide's progress (1: none).
+function slideOffset(i, now) {
+  const a = anims.get(i);
+  if (!a || !a.slide) return [0, 0, 1];
+  const [oq, or, , , e] = animState(a, now);
+  return [oq, or, e];
+}
+
+// ---------------------------------------------------------------- the camera
+// A view's camera follows the character this page plays (watching: the
+// first cursor), easing toward a target (CAM_MS; a jump of more than six
+// cells, such as a respawn, is a cut). The target is where the character's
+// icon is drawn, sliding included, unless it moves along a straight line
+// that its steps only approximate, as a line drawn on a grid does: then the
+// target follows the line itself at the character's mean speed, and the
+// icon steps a cell at a time around it. Two lines are known:
+//   the goal line: the character walks to a goal (tap to go: a target X-Y
+//     in its terminal's memory, models/lib/goto.pl, whose route/6 keeps
+//     nearest the straight line from start to goal; or the sandbox's tap
+//     goal), and the camera sits on the straight line from where it set off
+//     to the goal, as far from the goal as the icon is (in steps, the
+//     world's distance); a detour round an obstacle starts the line afresh;
+//   the cycle line: its last steps repeat with a period of P = 1 to 6 (north,
+//     north, north-east, ...: rate-programmed lines, an idle snake's turns,
+//     keys), seen twice running, and the camera sits on the line through
+//     the mean of the last P positions, moving by the mean step per move.
+// Without either, or once the character stops (PAUSE_MS after a slide
+// ends with no next step), the target is the icon.
+const CAM_MS = 80, PAUSE_MS = 150, CYCLE_MAX = 6;
+let cam = null;                           // {base, fq, fr, t}: the eased camera
+let camTarget = null;                     // {site, oq, or, line}: what it eased toward last (tests)
+function follow(target, oq, or, now) {
+  if (!cam || cam.game !== game) cam = { game, base: target, fq: 0, fr: 0, t: now, cut: true };
+  let [dq, dr] = game.relDelta(cam.base, target); dq += oq - cam.fq; dr += or - cam.fr;
+  const dt = Math.min(now - cam.t, 100); cam.t = now;
+  const k = cam.cut || Math.hypot(dq, dr) > 6 ? 1 : 1 - Math.exp(-dt / CAM_MS); cam.cut = false;
+  const q = cam.fq + dq * k, r = cam.fr + dr * k, iq = Math.floor(q), ir = Math.floor(r);
+  return Object.assign(cam, { base: game.offsetSite(cam.base, iq, ir), fq: q - iq, fr: r - ir });
+}
+// the followed cursor's recent steps: {game, site, steps: [{q, r, t0, t1}]}
+let track = null, goalTrack = null;
+function trackStep(site, now) {
+  if (!track || track.game !== game) track = { game, site, steps: [] };
+  if (site === track.site) return;
+  const [dq, dr] = game.relDelta(track.site, site); track.site = site;
+  const a = anims.get(site), t0 = a && a.slide ? a.t0 : now, t1 = a && a.slide ? a.t1 : now;
+  const last = track.steps[track.steps.length - 1];
+  const unit = meta.world.neighbours.some(([x, y]) => x === dq && y === dr);
+  if (!unit || (last && t0 - last.t1 > PAUSE_MS)) track.steps = [];
+  if (unit) { track.steps.push({ q: dq, r: dr, t0, t1 }); if (track.steps.length > 2 * CYCLE_MAX) track.steps.shift(); }
+}
+// the cycle line's point, as an offset from the followed site, or null
+function cycleLine(now) {
+  const s = track ? track.steps : [], n = s.length;
+  if (!n || now - s[n - 1].t1 > PAUSE_MS) return null;
+  let P = 0;
+  for (let p = 1; p <= CYCLE_MAX && 2 * p <= n && !P; p++) {
+    let ok = true;
+    for (let m = 0; m < p && ok; m++) ok = s[n - 1 - m].q === s[n - 1 - m - p].q && s[n - 1 - m].r === s[n - 1 - m - p].r;
+    if (ok) P = p;
+  }
+  if (!P) return null;
+  // positions back from the followed site (p_n = 0, p_(k-1) = p_k - step k):
+  // the mean of p_(n-P) .. p_(n-1), and the mean step v; the line's point
+  // as the latest slide (progress e) runs is that mean + v ((P - 1)/2 + e),
+  // which advances by exactly v a move while the cycle holds
+  let q = 0, r = 0, mq = 0, mr = 0, vq = 0, vr = 0;
+  for (let m = 0; m < P; m++) { const st = s[n - 1 - m]; vq += st.q / P; vr += st.r / P; q -= st.q; r -= st.r; mq += q / P; mr += r / P; }
+  const k = (P - 1) / 2 + slideOffset(track.site, now)[2];
+  return [mq + vq * k, mr + vr * k];
+}
+// The goal this page's character is walking to, and the distance its steps
+// cover: tap to go (models/lib/goto.pl: target X-Y in the terminal's
+// memory, a route over the world's neighbours) or the sandbox's tap goal
+// (compass keys only: steps along the axes).
+const dist = {
+  moore: (q, r) => Math.max(Math.abs(q), Math.abs(r)),
+  axes: (q, r) => Math.abs(q) + Math.abs(r),
+  hex: (q, r) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2,
+};
+// the site of terminal t's tap-to-go target (target X-Y in its memory), or null
+function gotoTarget(t) {
+  const m = t && t.mem && t.mem.size ? game.memText(t.mem, 'target') : undefined, x = m && /^(-?\d+)-(-?\d+)$/.exec(m.replace(/\s+/g, ''));
+  return x ? game.siteAt(+x[1], +x[2]) : null;
+}
+function goalOf(t) {
+  if (SANDBOX) return goal ? { site: goal.site, metric: dist.axes } : null;
+  const g = gotoTarget(t);
+  return g !== null ? { site: g, metric: hexTiles ? dist.hex : meta.world.degree === 4 ? dist.axes : dist.moore } : null;
+}
+// the goal line's point, as an offset from the followed site at, whose icon
+// is at offset sp; or null
+function goalLine(t, at, sp) {
+  const g = t && t.site >= 0 ? goalOf(t) : null;
+  if (!g) { goalTrack = null; return null; }
+  const [uq, ur] = game.relDelta(g.site, at), pq = uq + sp[0], pr = ur + sp[1];   // (from the goal)
+  if (!goalTrack || goalTrack.game !== game || goalTrack.goal !== g.site) goalTrack = { game, goal: g.site, wq: uq, wr: ur };
+  const D0 = g.metric(goalTrack.wq, goalTrack.wr);
+  if (!(D0 >= 1)) return null;
+  const f = Math.min(D0, g.metric(pq, pr)) / D0, lq = goalTrack.wq * f, lr = goalTrack.wr * f;
+  if (Math.hypot(pq - lq, pr - lr) > 1.6) { goalTrack.wq = uq; goalTrack.wr = ur; return null; }   // (a detour: a new line from here)
+  return [lq - uq, lr - ur];
+}
+// What the camera eases toward now: {site, oq, or, line} (null: nothing to follow).
+function cameraTarget(now) {
+  const t = game && me !== null ? game.terminal(me) : null;
+  const at = t ? (t.site >= 0 ? t.site : t.last) : game && game.cursors.length ? game.cursors[0].site : undefined;
+  if (at === undefined || at < 0) return null;
+  trackStep(at, now);
+  const sp = slideOffset(at, now), gl = window.rdcDebug.goalLines === false ? null : goalLine(t, at, sp), cl = gl ? null : cycleLine(now), p = gl || cl || sp;
+  return (camTarget = { site: at, oq: p[0], or: p[1], line: gl ? 'goal' : cl ? 'cycle' : null });
 }
 
 // bond_style/2 (meta.bond_styles): each port of a styled pair draws half a
@@ -522,8 +693,16 @@ function drawBonds(code, x, y) {
 // around lattice point (cq, cr) at T pixels a cell, clipped to rect; main is
 // the board itself (it animates and maps the pointer), else a miniview.
 let tileAlpha = 1;
+// what this page's terminal sees (sight/2), once a frame (draw)
+let frameSight = null;
+// a site as drawn: [code, dim, dark] (sight/2: unseen cells are dark; with
+// remember/1, cells seen before are drawn as last seen, dimmed)
+function lookAt(i, g = sim.grid(), sight = frameSight) {
+  if (sight && !sight.visible.has(i)) return sight.seen && sight.seen.has(i) ? [sight.seen.get(i), true, false] : [g[i], false, true];
+  return [g[i], false, false];
+}
 function drawTiles(view = null) {
-  const g = sim.grid(), sight = game && me !== null ? game.sightOf(me) : null, now = performance.now();
+  const g = sim.grid(), sight = frameSight, now = performance.now();
   const main = !view || view.main;
   if (view) { ctx.save(); ctx.beginPath(); ctx.rect(view.rect.x, view.rect.y, view.rect.w, view.rect.h); ctx.clip(); }
   const cursorSites = new Set(game && game.cursors ? game.cursors.map(c => c.site) : []);
@@ -538,17 +717,9 @@ function drawTiles(view = null) {
       ctx.drawImage(d.entry.img, -zz / 2, -zz / 2, zz, zz); ctx.restore();
     }
   };
-  // 1. where each site is drawn and what it shows (sight/2: unseen cells are
-  // dark; with remember/1, cells seen before are drawn as last seen, dimmed)
+  // 1. where each site is drawn and what it shows (lookAt)
   const placed = new Map();
-  const place = (i, px, py) => {
-    if (placed.has(i)) return;
-    let code = g[i], dim = false, dark = false;
-    if (sight && !sight.visible.has(i)) {
-      if (sight.seen && sight.seen.has(i)) { code = sight.seen.get(i); dim = true; } else dark = true;
-    }
-    placed.set(i, [px, py, code, dim, dark]);
-  };
+  const place = (i, px, py) => { if (!placed.has(i)) placed.set(i, [px, py, ...lookAt(i, g, sight)]); };
   if (view) {
     const { x, y, w, h } = view.rect, cxp = x + w / 2, cyp = y + h / 2;
     const iq = Math.floor(view.cq), ir = Math.floor(view.cr), fq = view.cq - iq, fr = view.cr - ir;
@@ -566,11 +737,11 @@ function drawTiles(view = null) {
     }
     for (const [i, [px, py]] of best) place(i, px, py);
   } else if (V !== N || (game && game.viewBy.size)) {
-    // a view: cells around the camera, at their screen offsets from it (this
-    // terminal's cursor, or where it was last; watching, the first cursor)
-    const t = game && me !== null ? game.terminal(me) : null;
-    const at = t ? (t.site >= 0 ? t.site : t.last) : game && game.cursors.length ? game.cursors[0].site : undefined;
-    let { base, fq, fr } = at !== undefined ? follow(at, now) : { base: 0, fq: 0, fr: 0 };
+    // a view: cells around the camera, at their screen offsets from it (it
+    // follows this terminal's character, or where it was last; watching,
+    // the first cursor)
+    const tg = cameraTarget(now);
+    let { base, fq, fr } = tg ? follow(tg.site, tg.oq, tg.or, now) : { base: 0, fq: 0, fr: 0 };
     if (viewPan.q || viewPan.r) {         // (the move tool's pan)
       const q = fq + viewPan.q, r = fr + viewPan.r, iq = Math.floor(q), ir = Math.floor(r);
       base = offsetSiteV(base, iq, ir); fq = q - iq; fr = r - ir;
@@ -597,11 +768,10 @@ function drawTiles(view = null) {
       place(i, (sx + 0.5) * T, (sy + (hexTiles ? 1 / SQ3 : 0.5)) * T);
     }
   }
-  // 2. moves and turns since the last frame
+  // 2. what the next frame's moves are found among (detectFrame)
   if (main) {
     const visibleCodes = new Map();
     for (const [i, p] of placed) if (!p[4] && !p[3]) visibleCodes.set(i, p[2]);
-    detectMoves(new Map([...placed].filter(([i, p]) => !p[4] && !p[3])), now);
     prevCodes = visibleCodes;
   }
   // 3. cells, with the icons of cells an animation is arriving in left out;
@@ -623,18 +793,29 @@ function drawTiles(view = null) {
       if (f[0] > 1 || f[1] > 1 || f[2] > 1) { ctx.globalCompositeOperation = 'lighter'; cellPath(px, py); ctx.fillStyle = `rgb(${up(f[0])},${up(f[1])},${up(f[2])})`; ctx.fill(); }
       ctx.globalCompositeOperation = 'source-over';
     }
-    ctx.globalAlpha = tileAlpha;
-    if (cursorSites.has(i)) { cellPath(px, py); ctx.lineWidth = Math.max(2, T / 16); ctx.strokeStyle = '#fff'; ctx.stroke(); }
   }
   ctx.globalAlpha = tileAlpha;
-  // 4. the sliding and turning icons, on top
+  // 4. the sliding and turning icons, on top, and the cursors' outlines
+  // (sliding with their icons)
   if (main) for (const [j, a] of anims) {
     const p = placed.get(j), ic = p && iconFor(p[2]);
     if (!p || !ic) { anims.delete(j); continue; }
-    a.tx = p[0]; a.ty = p[1];             // the destination may have scrolled
-    const [x, y, ang, done] = animState(a, now);
-    drawIcon(ic, x, y, ang);
+    const [oq, or, ang, done] = animState(a, now), [sx, sy] = screenVec(oq, or);
+    drawIcon(ic, p[0] + sx * T, p[1] + sy * T, ang);
     if (done) anims.delete(j);
+  }
+  // the tap-to-go target, ringed, and a dashed line to it from the character
+  const gt = main && !SANDBOX && game && me !== null ? game.terminal(me) : null, gs = gt && gt.site >= 0 ? gotoTarget(gt) : null;
+  if (gs !== null && placed.has(gs) && placed.has(gt.site)) {
+    const p = placed.get(gs), c = placed.get(gt.site), [oq, or] = slideOffset(gt.site, now), [sx, sy] = screenVec(oq, or);
+    ctx.save(); ctx.strokeStyle = '#74e0c8'; ctx.lineWidth = Math.max(2, T / 14);
+    ctx.setLineDash([T / 6, T / 6]); ctx.beginPath(); ctx.moveTo(c[0] + sx * T, c[1] + sy * T); ctx.lineTo(p[0], p[1]); ctx.globalAlpha = 0.6 * tileAlpha; ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = tileAlpha; ctx.beginPath(); ctx.arc(p[0], p[1], T * 0.36, 0, 2 * Math.PI); ctx.stroke(); ctx.restore();
+  }
+  for (const i of cursorSites) {
+    const p = placed.get(i); if (!p || p[4]) continue;
+    const [oq, or] = main ? slideOffset(i, now) : [0, 0], [sx, sy] = screenVec(oq, or);
+    cellPath(p[0] + sx * T, p[1] + sy * T); ctx.lineWidth = Math.max(2, T / 16); ctx.strokeStyle = '#fff'; ctx.stroke();
   }
   ctx.globalAlpha = 1;
   if (view) ctx.restore();
@@ -788,18 +969,47 @@ function spray(dt) {
   }
 }
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+// The viewer's move tool also zooms a view (two fingers pinch; the wheel
+// zooms whenever the view is zoomable), and its pointer (a hover, or a
+// touch) picks the cell the description shows.
+const pointers = new Map();
+let pinchV = null;
 canvas.addEventListener('pointerdown', ev => {
   if (SANDBOX && zoomPointerDown(ev)) return;                 // (a pinch, or the move tool's pan and tap)
-  const s = site(ev); if (!s) return;
+  const s = site(ev);
+  if (goMode && !SANDBOX) {                                    // (Go to: a tap sets the target, on pointerup)
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); canvas.setPointerCapture(ev.pointerId);
+    goTap = pointers.size === 1 && s ? { x: ev.clientX, y: ev.clientY, i: s[1] * N + s[0] } : null;
+  }
+  if (moveTool() || goMode) {
+    if (!pointers.has(ev.pointerId)) { pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); canvas.setPointerCapture(ev.pointerId); }
+    if (pointers.size === 2 && zoomable()) {
+      const [a, b] = [...pointers.values()];
+      pinchV = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: zoomCells }; panDrag = null; recenter = null;
+      return;
+    }
+    if (s && ev.shiftKey) { if (box.pick(sim.grid()[s[1] * N + s[0]])) renderSwatches(); return; }
+    panDrag = { x: ev.clientX, y: ev.clientY, q: viewPan.q, r: viewPan.r }; recenter = null;
+    if (s) describeAt = s[1] * N + s[0];
+    return;
+  }
+  if (!s) return;
   if (ev.shiftKey) {
     if (box.pick(sim.grid()[s[1] * N + s[0]])) renderSwatches();
     return;
   }
-  if (moveTool()) { panDrag = { x: ev.clientX, y: ev.clientY, q: viewPan.q, r: viewPan.r }; canvas.setPointerCapture(ev.pointerId); return; }
   painting = true; spraying = $('tool').value === 'spray'; canvas.setPointerCapture(ev.pointerId); paint(ev);
 });
 canvas.addEventListener('pointermove', ev => {
   if (SANDBOX && zoomPointerMove(ev)) return;
+  if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (pinchV) {
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()], [lo, hi] = zoomLimits();
+      zoomCells = zoomGoal = Math.min(hi, Math.max(lo, pinchV.z * pinchV.d / (Math.hypot(a.x - b.x, a.y - b.y) || 1)));
+    }
+    return;
+  }
   if (panDrag && tileView) {
     const k = canvas.width / canvas.getBoundingClientRect().width / T, dy = (ev.clientY - panDrag.y) * k, dx = (ev.clientX - panDrag.x) * k;
     const dr = hexTiles ? dy / (SQ3 / 2) : dy, dq = hexTiles ? dx - dr / 2 : dx;
@@ -807,32 +1017,281 @@ canvas.addEventListener('pointermove', ev => {
   }
   const s = site(ev);
   if (s) { const code = sim.grid()[s[1] * N + s[0]]; $('inspect').textContent = `(${s[0]}, ${s[1]})  ${decode(meta.cell_type, code)}`; }
+  if (s && moveTool() && (panDrag || ev.pointerType === 'mouse')) describeAt = s[1] * N + s[0];
   if (painting) paint(ev);
 });
-const stop = ev => { painting = false; spraying = false; sprayAt = null; panDrag = null; if (SANDBOX && ev) zoomPointerUp(ev); };
+let goTap = null;
+const stop = ev => {
+  if (goTap && ev && ev.type === 'pointerup') {
+    if (Math.hypot(ev.clientX - goTap.x, ev.clientY - goTap.y) < 8 && gotoAllowed()) { game.paintWith(goTap.i, 'goto', me); goMode = false; }
+  }
+  goTap = null;
+  painting = false; spraying = false; sprayAt = null; panDrag = null;
+  if (ev) { pointers.delete(ev.pointerId); if (pointers.size < 2) pinchV = null; }
+  if (SANDBOX && ev) zoomPointerUp(ev);
+};
 $('tool').addEventListener('change', markMoving);
 canvas.addEventListener('pointerup', stop);
 canvas.addEventListener('pointercancel', stop);
+canvas.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse' && !panDrag) describeAt = null; });
+if (!SANDBOX) canvas.addEventListener('wheel', ev => {
+  if (!zoomable()) return;
+  ev.preventDefault(); zoomBy(Math.exp(ev.deltaY * 0.002));
+}, { passive: false });
 
-$('run').onclick = () => {
-  running = !running;
+// ---------------------------------------------------------------- zoom
+// The play view's zoom (playCells, zoomCells): zoomable while playing a
+// character in a view. The buttons and the wheel set a goal zoomCells eases
+// to; a pinch sets it directly. A key that drives the character
+// (playKey) recentres the view and zooms back to playCells over
+// RECENTER_MS, and cancels a walk to a tapped cell.
+const zoomable = () => !SANDBOX && tiles && document.body.classList.contains('playing') && (V !== N || !!(game && game.viewBy.size));
+const zoomLimits = () => [5, Math.max(playCells, Math.min(N, 64))];
+let zoomT = 0;
+function zoomBy(f) { const [lo, hi] = zoomLimits(); recenter = null; zoomGoal = Math.min(hi, Math.max(lo, zoomGoal * f)); }
+function stepZoom(now) {
+  const dt = Math.min(100, now - (zoomT || now)); zoomT = now;
+  if (recenter) {
+    const p = Math.min(1, (now - recenter.t0) / RECENTER_MS), e = p * p * (3 - 2 * p);
+    viewPan = { q: recenter.q * (1 - e), r: recenter.r * (1 - e) };
+    zoomCells = zoomGoal = recenter.z * (playCells / recenter.z) ** e;
+    if (p >= 1) recenter = null;
+  } else if (zoomCells !== zoomGoal) {
+    zoomCells *= (zoomGoal / zoomCells) ** (1 - Math.exp(-dt / 70));
+    if (Math.abs(Math.log(zoomGoal / zoomCells)) < 1e-3) zoomCells = zoomGoal;
+  }
+}
+function playKey() {
+  describeAt = null; goMode = false;
+  // a walk to a tapped cell in progress stops: the goto tool used on the
+  // character's own cell, whose route is empty, ends it (through the game's
+  // events, so that replays keep it)
+  const t = game && me !== null ? game.terminal(me) : null;
+  if (!SANDBOX && t && t.site >= 0 && gotoTarget(t) !== null && gotoAllowed()) game.paintWith(t.site, 'goto', me);
+  if (viewPan.q || viewPan.r || zoomCells !== playCells || zoomGoal !== playCells)
+    recenter = { t0: performance.now(), q: viewPan.q, r: viewPan.r, z: zoomCells };
+}
+// the tap-to-go target on a board drawn a pixel a cell (unsheared worlds)
+function drawGotoPixels() {
+  const t = !SANDBOX && game && me !== null ? game.terminal(me) : null, gs = t && t.site >= 0 && S === 1 ? gotoTarget(t) : null;
+  if (gs === null) return;
+  const k = Math.max(0.15, N / 160);
+  ctx.save(); ctx.strokeStyle = '#74e0c8'; ctx.lineWidth = k;
+  ctx.setLineDash([2 * k, 2 * k]); ctx.globalAlpha = 0.7; ctx.beginPath(); ctx.moveTo(t.site % N + 0.5, Math.floor(t.site / N) + 0.5); ctx.lineTo(gs % N + 0.5, Math.floor(gs / N) + 0.5); ctx.stroke();
+  ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.strokeRect(gs % N - 0.5, Math.floor(gs / N) - 0.5, 2, 2); ctx.restore();
+}
+function restartGame() { choosing = true; reset(); }
+// Go to: when this page's character may use the goto paint tool
+// (models/lib/goto.pl, with tool_for/2 deciding who may), the Go to button
+// arms it, and the next tap on the board sends the character to that cell
+// (a drag still pans). The target is ringed and a dashed line joins the
+// character to it (the route keeps nearest that line).
+let goMode = false;
+const gotoAllowed = () => !SANDBOX && !!game && me !== null && (game.g.paint_tools || []).includes('goto') && game.toolAllowed(me, 'goto')
+                          && !!game.terminal(me) && game.terminal(me).site >= 0;
+if (!SANDBOX) {
+  $('zoom-in').onclick = () => zoomBy(1 / 1.5);
+  $('zoom-out').onclick = () => zoomBy(1.5);
+  $('status-open').onclick = () => openStatus();
+  $('st-close').onclick = closeStatus;
+  $('goto').onclick = () => { goMode = !goMode && gotoAllowed(); };
+}
+
+// ---------------------------------------------------------------- description
+// The description of a cell (the game's describe(site, terminal) when it has
+// one: {text, term}, the text depending on the state and on who looks;
+// else the state's name, underscores as spaces, and its full term), shown
+// while playing for the cell the character faces (its icon's face/1, else
+// its last step, else its own cell), or, with the move tool, the cell under
+// the pointer or the last touch, until a key drives the character again. A
+// tap on the panel shows or hides the term.
+let describeAt = null, descKey = '', descAt = 0;
+function describeSite(i) {
+  if (game && typeof game.describe === 'function') {
+    try { const d = game.describe(i, me); if (d && (d.text || d.term)) return d; } catch (e) { /* the state's name below */ }
+  }
+  const [code, , dark] = lookAt(i);
+  if (dark) return { text: 'unseen', term: '' };
+  const term = decode(meta.cell_type, code), name = /^[a-z][A-Za-z0-9_]*/.exec(term);
+  return { text: (name ? name[0] : term).replace(/_/g, ' '), term };
+}
+function facingSite(t) {
+  const f = look.drawsOf(sim.grid()[t.site]).find(d => d.face !== null && d.face !== undefined);
+  let dir = f ? f.face : null;
+  const st = track && track.game === game && track.site === t.site && track.steps[track.steps.length - 1];
+  if (dir === null && st) { const k = meta.world.neighbours.findIndex(([x, y]) => x === st.q && y === st.r); if (k >= 0) dir = k; }
+  return dir === null ? t.site : game.neighbour(t.site, dir);
+}
+function renderDescription(now) {
+  const el = $('hud-desc'); if (!el) return;
+  const t = game && me !== null ? game.terminal(me) : null, show = !!t && t.site >= 0 && document.body.classList.contains('playing');
+  if (el.hidden === show) el.hidden = !show;
+  if (!show) { descKey = ''; return; }
+  if (describeAt !== null && !(describeAt >= 0 && describeAt < N * N)) describeAt = null;
+  const i = describeAt ?? facingSite(t), key = `${i}:${lookAt(i)[0]}`;
+  if (key === descKey && now - descAt < 500) return;
+  descKey = key; descAt = now;
+  const d = describeSite(i);
+  el.querySelector('.text').textContent = d.text || '';
+  el.querySelector('.term').textContent = d.term || '';
+}
+if ($('hud-desc')) $('hud-desc').onclick = () => $('hud-desc').classList.toggle('brief');
+
+// ---------------------------------------------------------------- status screen
+// A modal screen the player opens (the status button on the board, Escape,
+// or Tab on the board) and closes to resume: two live maps (the cells
+// around the character, and the whole level with the character marked),
+// what the character carries (its state taken apart), and the characters
+// to restart as. It opens by itself when a game starts. The game waits
+// while it is open (as the Pause button does: no ticks run, and the clock
+// skips the time on resuming), unless it was paused already.
+let statusOpen = false, statusWasRunning = false, statusAt = 0;
+function openStatus() {
+  if (SANDBOX || !game) return;
+  if (!statusOpen) {
+    statusOpen = true; statusWasRunning = running;
+    // (a terminal joins at the next tick: at the start, that tick runs now,
+    // so that the screen shows the character)
+    if (game.k === 0 && !game.over) game.tick();
+    if (running) setRunning(false);
+  }
+  goMode = false;
+  $('status').hidden = false; statusAt = 0;
+  $('st-title').textContent = choosing ? 'Choose a character' : 'Status';
+  $('st-chars-title').textContent = choosing ? 'Play as' : 'Restart as';
+  $('st-close').textContent = choosing ? 'Play' : 'Resume';
+  renderStatus(performance.now());
+  $('st-close').focus();
+}
+function closeStatus() {
+  if (!statusOpen) return;
+  statusOpen = false; choosing = false; $('status').hidden = true;
+  if (statusWasRunning && !running) setRunning(true);
+  if ($('status').contains(document.activeElement)) document.activeElement.blur();
+}
+window.addEventListener('keydown', ev => {
+  if (SANDBOX || !game || !document.body.classList.contains('playing') && !statusOpen) return;
+  const onBoard = ev.target === document.body || ev.target === canvas || $('status').contains(ev.target);
+  if (ev.key === 'Escape' || (ev.key === 'Tab' && onBoard && !ev.shiftKey)) {
+    if (typing(ev.target)) return;
+    ev.preventDefault();
+    if (statusOpen) closeStatus(); else openStatus();
+  }
+});
+// A term as text, parsed: {name, args} (atoms, numbers and strings are
+// {name, args: []}), lists as {name: '[]', args}; null if it does not parse.
+function parseText(s) {
+  let i = 0;
+  const ws = () => { while (s[i] === ' ') i++; };
+  const term = () => {
+    ws();
+    if (s[i] === '[') {
+      i++; const args = []; ws();
+      if (s[i] === ']') { i++; return { name: '[]', args }; }
+      for (;;) { args.push(term()); ws(); if (s[i] === ',') { i++; continue; } if (s[i] === ']') { i++; break; } throw 0; }
+      return { name: '[]', args };
+    }
+    let name = '';
+    if (s[i] === "'" || s[i] === '"') { const q = s[i++]; const j = i; while (i < s.length && s[i] !== q) i++; name = s.slice(j - 1, ++i); }
+    else { const j = i; while (i < s.length && !'(),[] '.includes(s[i])) i++; name = s.slice(j, i); }
+    if (!name) throw 0;
+    const args = [];
+    if (s[i] === '(') { i++; for (;;) { args.push(term()); ws(); if (s[i] === ',') { i++; continue; } if (s[i] === ')') { i++; break; } throw 0; } }
+    return { name, args };
+  };
+  try { const t = term(); ws(); return i === s.length ? t : null; } catch { return null; }
+}
+const termText = t => t.name === '[]' ? `[${t.args.map(termText).join(',')}]` : t.args.length ? `${t.name}(${t.args.map(termText).join(',')})` : t.name;
+// A held object's description: the game's describeTerm(term, terminal) when
+// it has one, else the object's name (or number), underscores as spaces.
+function describeTerm(text, t) {
+  if (game && typeof game.describeTerm === 'function') {
+    try { const d = game.describeTerm(text, me); if (d && (d.text || d.term)) return d; } catch (e) { /* the name below */ }
+  }
+  return { text: (t ? (t.name === '[]' ? 'list' : t.name.replace(/^'|'$/g, '')) : text).replace(/_/g, ' '), term: text };
+}
+// What the character carries: the state itself (described as a cell is),
+// then each of its arguments, and the arguments of a compound one (a kit,
+// a bag) in its place.
+function inventory() {
+  const t = game.terminal(me);
+  if (!t || t.site < 0) return [];
+  const whole = describeSite(t.site), items = [{ ...whole, whole: true }];
+  const top = parseText(decode(meta.cell_type, sim.grid()[t.site]));
+  if (!top) return items;
+  for (const a of top.args) for (const b of a.args.length && a.name !== '[]' ? a.args : a.name === '[]' ? a.args : [a]) {
+    const d = describeTerm(termText(b), b);
+    items.push({ ...d, empty: b.name === 'none' && !b.args.length });
+  }
+  return items;
+}
+function renderStatus(now) {
+  if (!statusOpen) return;
+  if (now - statusAt > 500) {          // what it carries (twice a second; the board waits)
+    statusAt = now;
+    const html = inventory().map(d => `<div class="item${d.whole ? ' whole' : ''}${d.empty ? ' empty' : ''}"><b>${esc(d.text || '')}</b>${d.term && d.term !== d.text ? `<div class="term">${esc(d.term)}</div>` : ''}</div>`).join('')
+               || '<div class="item empty"><b>not on the board</b></div>';
+    if ($('st-inv').innerHTML !== html) $('st-inv').innerHTML = html;
+  }
+  // the local map: the view around the camera, through drawTiles
+  const lc = $('st-local'), gc = $('st-global'), t = game.terminal(me);
+  const dpr = window.devicePixelRatio || 1, W = Math.max(60, Math.round(lc.clientWidth * dpr)) || 360;
+  for (const c of [lc, gc]) if (c.width !== W) { c.width = W; c.height = W; }
+  const lx = lc.getContext('2d'); lx.fillStyle = '#000'; lx.fillRect(0, 0, W, W);
+  const at = t ? (t.site >= 0 ? t.site : t.last) : undefined;
+  if (at !== undefined && at >= 0) {
+    const c = cam && cam.game === game ? cam : { base: at, fq: 0, fr: 0 }, keepT = T, keepCtx = ctx;
+    ctx = lx; T = W / Math.min(playCells, N);
+    try { drawTiles({ rect: { x: 0, y: 0, w: W, h: W }, cq: c.base % N + c.fq, cr: Math.floor(c.base / N) + c.fr, main: false }); }
+    finally { ctx = keepCtx; T = keepT; }
+  }
+  // the whole level: the board a pixel a cell, scaled, the character ringed
+  const gx = gc.getContext('2d');
+  if (!statusPix) statusPix = document.createElement('canvas');
+  if (statusPix.width !== S * N || statusPix.height !== N) { statusPix.width = S * N; statusPix.height = N; }
+  statusPix.getContext('2d').putImageData(image, 0, 0);
+  gx.fillStyle = '#000'; gx.fillRect(0, 0, W, W); gx.imageSmoothingEnabled = false;
+  const k = W / Math.max(S * N, N);
+  gx.drawImage(statusPix, 0, 0, S * N * k, N * k);
+  if (at !== undefined && at >= 0) {
+    const q = at % N, rr = Math.floor(at / N), x = (((q + Math.floor(rr / S)) % N) * S + rr % S) * k, y = rr * k, r = Math.max(5 * dpr, k * 1.2);
+    gx.strokeStyle = '#fff'; gx.lineWidth = 2 * dpr; gx.beginPath(); gx.arc(x + S * k / 2, y + k / 2, r, 0, 2 * Math.PI); gx.stroke();
+    gx.strokeStyle = '#74e0c8'; gx.beginPath(); gx.arc(x + S * k / 2, y + k / 2, r + 2 * dpr, 0, 2 * Math.PI); gx.stroke();
+  }
+}
+let statusPix = null;
+
+$('run').onclick = () => setRunning(!running);
+function setRunning(on) {
+  running = on;
   const rb = $('run');
   if (rb.querySelector('svg')) { rb.classList.toggle('paused', !running); rb.title = running ? 'Pause' : 'Run'; rb.setAttribute('aria-label', rb.title); }   // (the sandbox's icon button)
   else rb.textContent = running ? 'Pause' : 'Run';
   if (running && game) gameWall = performance.now() - game.k / TICKS * 1000;   // no catch-up after a pause
-};
+}
 
 // ---------------------------------------------------------------- game layer
 // Keys go to the game when it binds them (and not while typing in the editor).
 const typing = t => t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(t.type));
-const gameKey = ev => game && !typing(ev.target)
+const gameKey = ev => game && !typing(ev.target) && !statusOpen
                       && me !== null && game.g.keys.some(k => k.code === ev.key);
 $('hud-msg-ok').onclick = () => { if (game && game.modalFor(me)) game.ack(me); };
 window.addEventListener('keydown', ev => {
   if (game && game.modalFor(me) && !game.over && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); game.ack(me); }
 });
-window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (goal) releaseGoal(); viewPan = { q: 0, r: 0 }; if (!ev.repeat) game.keyDown(ev.key, me); } });
-window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); game.keyUp(ev.key, me); } });
+window.addEventListener('keydown', ev => { if (gameKey(ev)) { ev.preventDefault(); if (goal) releaseGoal(); playKey(); held.add(ev.key); if (!ev.repeat) game.keyDown(ev.key, me); } });
+window.addEventListener('keyup', ev => { if (gameKey(ev)) { ev.preventDefault(); held.delete(ev.key); game.keyUp(ev.key, me); } });
+window.addEventListener('blur', () => held.clear());
+// The game keys this page holds down (keyboard or buttons). A script may
+// release a terminal's keys (release/2: tap to go lets go of every arrow
+// when its walk ends or is cancelled); a key still held here is pressed
+// again, through the game's key events, so replays keep it.
+const held = new Set();
+function reassertKeys() {
+  const t = game && me !== null ? game.terminal(me) : null;
+  if (!t || !held.size) return;
+  for (const code of held) if (!t.down.has(code) && !game.queue.some(e => e[0] === 'down' && e[1] === me && e[2] === code)) game.keyDown(code, me);
+}
 // On-screen keys for the character this page plays (its keys, from the
 // compiler: name, step, relative, moves, rules). Four keys whose steps are
 // up, left, right and down and which the same rules read form a compass.
@@ -875,8 +1334,8 @@ function buildPads() {
   const button = (k, label) => {
     const code = game.g.keys.find(g => g.key === k.name).code, b = document.createElement('button');
     b.type = 'button'; b.setAttribute('aria-label', k.name); b.textContent = label;
-    const press = ev => { ev.preventDefault(); b.setPointerCapture(ev.pointerId); b.classList.add('down'); if (goal) releaseGoal(); viewPan = { q: 0, r: 0 }; if (game && me !== null) game.keyDown(code, me); };
-    const lift = () => { if (!b.classList.contains('down')) return; b.classList.remove('down'); if (game && me !== null) game.keyUp(code, me); };
+    const press = ev => { ev.preventDefault(); b.setPointerCapture(ev.pointerId); b.classList.add('down'); if (goal) releaseGoal(); playKey(); held.add(code); if (game && me !== null) game.keyDown(code, me); };
+    const lift = () => { if (!b.classList.contains('down')) return; b.classList.remove('down'); held.delete(code); if (game && me !== null) game.keyUp(code, me); };
     b.addEventListener('pointerdown', press);
     for (const e of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(e, lift);
     b.addEventListener('contextmenu', ev => ev.preventDefault());
@@ -905,7 +1364,7 @@ function buildCharacters() {
     b.type = 'button'; b.dataset.value = opt.value;
     const cv = document.createElement('canvas'); cv.width = cv.height = 72;
     b.append(cv, document.createTextNode(opt.value || 'watch'));
-    b.onclick = () => { sel.value = opt.value; reset(); };
+    b.onclick = () => { sel.value = opt.value; choosing = false; closeStatus(); reset(); };
     box_.append(b);
     paintCard(cv, ch ? BigInt(ch.state) : null, 0);
   }
@@ -967,7 +1426,24 @@ function renderHud() {
   if (msg && $('hud-msg-text').textContent !== msg.text) $('hud-msg-text').textContent = msg.text;
   const o = game.over || (me !== null && game.terminal(me) && game.terminal(me).over);
   $('hud-over').hidden = !o;
-  if (o) $('hud-over').innerHTML = `<p>${esc(o.message)}</p><p class="note">Reset to play again</p>`;
+  if (o && $('hud-over').dataset.message !== o.message) {
+    $('hud-over').dataset.message = o.message;
+    $('hud-over').innerHTML = `<p>${esc(o.message)}</p>` + (SANDBOX ? '<p class="note">Reset to play again</p>' : '<button type="button" id="over-restart">Play again</button>');
+    const b = $('over-restart'); if (b) b.onclick = restartGame;
+  }
+  if (!o) delete $('hud-over').dataset.message;
+  // Go to, zoom and the status screen while playing (the zoom only for a view, which follows the character)
+  const tools = $('hud-tools');
+  if (tools) {
+    const show = !SANDBOX && document.body.classList.contains('playing');
+    if (tools.hidden === show) tools.hidden = !show;
+    const z = show && zoomable();
+    for (const id of ['zoom-in', 'zoom-out']) if ($(id).hidden === z) $(id).hidden = !z;
+    const go = show && gotoAllowed(); if (!go) goMode = false;
+    if ($('goto').hidden === go) $('goto').hidden = !go;
+    if ($('goto').getAttribute('aria-pressed') !== String(goMode)) $('goto').setAttribute('aria-pressed', String(goMode));
+    document.body.classList.toggle('going', goMode);
+  }
   // a script that failed with an error (the game carried on without its effects)
   const errs = game.scriptErrors || [], last = errs[errs.length - 1], el = $('script-error');
   el.hidden = !last;
@@ -975,10 +1451,10 @@ function renderHud() {
               if (el.textContent !== text) el.textContent = text; }
 }
 $('step').onclick = () => { sim.run(N * N); draw(); };
-$('reset').onclick = reset;
+$('reset').onclick = () => { choosing = true; reset(); };
 $('character').onchange = reset;
 // Replays: the seed and the tick-stamped key and paint events of this game.
-$('replay').onclick = () => { if (game) { pendingReplay = game.record(); reset(); } };
+$('replay').onclick = () => { if (game) { pendingReplay = game.record(); choosing = false; reset(); } };
 $('save-replay').onclick = () => {
   if (!game) return;
   const a = document.createElement('a');
@@ -987,7 +1463,7 @@ $('save-replay').onclick = () => {
 };
 $('load-replay').onchange = async e => {
   const f = e.target.files[0]; if (!f || !game) return;
-  pendingReplay = JSON.parse(await f.text()); e.target.value = ''; reset();
+  pendingReplay = JSON.parse(await f.text()); e.target.value = ''; choosing = false; reset();
 };
 $('size').onchange = reset;
 
@@ -1197,10 +1673,9 @@ function zoomScales(W, H) {
 }
 const wrapD = (d) => ((d % N) + N + N / 2) % N - N / 2;
 function cursorPos(now) {
-  const t = game && me !== null ? game.terminal(me) : null;
-  const at = t ? (t.site >= 0 ? t.site : t.last) : undefined;
-  if (at === undefined || at < 0) return null;
-  const c = follow(at, now);
+  const tg = me !== null ? cameraTarget(now) : null;
+  if (!tg) return null;
+  const c = follow(tg.site, tg.oq, tg.or, now);
   return { q: c.base % N + c.fq, r: Math.floor(c.base / N) + c.fr };
 }
 function drawPixels(rect, cq, cr, s) {

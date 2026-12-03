@@ -197,6 +197,8 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_rollout.mjs out/gems out/test_duo out/test_corridor
 	node tests/test_train_page.mjs
 	node tests/test_sandbox_page.mjs
+	node tests/test_viewer_page.mjs
+	node tests/test_pending_clock.mjs
 	$(SWIPL) rdc.pl -- models/test/memory.pl out/test_memory > /dev/null
 	$(SWIPL) rdc.pl -- models/games/sokoban.pl out/sokoban > /dev/null
 	node tests/test_sokoban.mjs out/sokoban
@@ -251,6 +253,7 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_hands.mjs out/test_hands
 	node tests/test_sandbox.mjs
 	$(SWIPL) rdc.pl -- models/test/route.pl out/test_route > /dev/null
+	node tests/test_viewer_goto.mjs out/test_route
 	$(SWIPL) rdc.pl -- models/test/wide_game.pl out/test_wide_game > /dev/null
 	$(SWIPL) rdc.pl -- models/test/lights.pl out/test_lights > /dev/null
 	$(SWIPL) rdc.pl -- models/test/wide_game_words.pl out/test_wide_game_words --wide > /dev/null
