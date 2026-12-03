@@ -19,26 +19,28 @@
 %
 % --- the runner ------------------------------------------------------------
 %
-% On foot a runner is me(Kit, HP, Pose, Level, Faction).
+% On foot a runner is me(Kit, HP, Facing, Level, Faction, Impulse).
 %
-% Kit is k(Class, Dominant, Off): the runner's class (fighter, ranger,
-% thief or magic, a magic user), what its dominant hand holds and what its
-% other (off) hand holds, three fields (a rule that reads only the off
-% hand keys on it alone). Each object goes in one hand (hand_of/2); the
-% rules that pick objects up keep class objects to their class. Rules name
-% the parts in their patterns and test constants in their bodies
-% (Kc1 == pickaxe): a constant in a runner's pattern made the game layer
-% enumerate a state per combination of them. The off hand also holds the runner's
-% one buff or debuff (status/1): strength, fire resistance, invisibility,
-% speed, burning, berserker rage or poison. Catching one loses what that
-% hand held: when it comes from something used up in the same reaction (a
-% particle of poison gas, a potion drunk from the floor)
-% the object is put down where that thing was, and otherwise it is
-% destroyed. Only the dominant hand is a weapon.
+% Kit is k(Class, Dominant, Off, Buff): the runner's class (fighter,
+% ranger, thief or magic, a magic user), what its dominant hand holds,
+% what its other (off) hand holds, and its buff, four fields (a rule that
+% reads only the buff keys on it alone). Each object goes in one hand
+% (hand_of/2); the rules that pick objects up keep class objects to their
+% class. Rules name the parts in their patterns and test constants in
+% their bodies (Kc1 == pickaxe): a constant in a runner's pattern made the
+% game layer enumerate a state per combination of them. The buff is
+% strength, fire resistance, invisibility, speed or burning (buff/1). The
+% two debuffs, berserker rage and poison (debuff/1), live in the off hand:
+% catching one clears the buff and loses what that hand held; when the
+% debuff comes from something used up in the same reaction (a particle of
+% poison gas, a dart, a potion drunk from the floor) the object is put
+% down where that thing was, and otherwise it is destroyed. Nothing
+% grants a buff while a debuff is held. Only the dominant hand is a weapon.
 %
 % HP is its hit points (1 to max_hp/1), Level 1 to 4, Faction 0 or 1.
-% Pose is the direction it faces, or D + 10 while it is shoved toward D
-% (see "pushable runners"; it lands facing D).
+% Facing is the direction it faces; Impulse is none, or the direction D
+% it is being shoved (see "pushable runners"; it lands still facing as it
+% did).
 %
 % A runner runs on a clock of pace/1 beats a second and acts at most once
 % a beat. The arrows step (or turn the runner to face whatever blocks the
@@ -48,19 +50,22 @@
 % with bare floor in front it puts down the dominant hand's object, or
 % else the off hand's). t throws the dominant hand's object, u uses it
 % (with the dominant hand empty, u uses the off hand's object: food, a
-% potion, the key), q drinks the potion in front (a magic user reads a
-% scroll), and f fires a bow, a quiver or a wand.
+% potion, a key), q drinks the potion in front (a magic user reads a
+% scroll), and f fires a bow, a quiver or a wand. Facing a bag (see "the
+% bag"), d, o and g take from it and put into it.
 %
 % The objects (hand_of/2): in the dominant hand the pick-axe, a stick, a
-% torch (a lit stick), a full or empty bucket, a coil of rope and the
-% class weapons (a fighter's sword and bow, a ranger's quiver, a thief's
-% or magic user's dagger, a magic user's wand); in the off hand a shield,
-% the copper key, food, the thief's lock-pick set, and held rope (held/3).
-% Everything else lies in the level as a cell
-% state: potions of every kind, scrolls, herbs, treasure, crates, and the
-% brass and iron keys, which are pushed (see "pushables and crafting").
-% An object of another class is not picked up: to that runner it is an
-% obstacle. A ranger who picks up a bow gets a quiver.
+% torch (a lit stick), a full or empty bucket, a coil of rope, a bomb and
+% the class weapons (a fighter's sword and bow, a ranger's quiver and
+% poisoned quiver, a thief's or magic user's dagger, a magic user's wand);
+% in the off hand a shield, the copper, brass and iron keys, food, a
+% potion of healing or an unidentified potion (any other potion picked up
+% is unidentified), the thief's lock-pick set, and held rope (held/3).
+% Everything else lies in the level as a cell state: potions of every
+% kind (drunk in place, or picked up), scrolls, herbs, treasure and crates
+% (see "pushables and crafting"). An object of another class is not
+% picked up: to that runner it is an obstacle. A ranger who picks up a bow
+% gets a quiver.
 %
 % A pick-axe turns a straight pipe segment in front (kept, 2 failures in
 % 10) and breaks the wall in front into floor (used up); the outer rock
@@ -68,15 +73,16 @@
 % stick and a bush into a herb, and cuts rope. A full bucket puts out the
 % flame or fire in front and becomes an empty bucket; an empty bucket
 % fills from a puddle or a drain. A stick held to a flame or a fire is a
-% torch, which lights the flammable fixture in front (kept). A fighter
-% fires its bow (it comes with arrows, and one shot in ten uses it up), a
-% ranger its quiver (one in ten uses it up), a magic user its wand (one in
-% twenty). A magic user's full bucket used on a herb brews a potion.
+% torch, which lights the flammable fixture in front (kept), or sets off
+% a bomb. A fighter fires its bow (it comes with arrows, and one shot in
+% ten uses it up), a ranger its quiver or poisoned quiver (darts, which
+% poison; one in ten uses it up), a magic user its wand (one in twenty).
+% A magic user's full bucket used on a herb brews a potion.
 %
 % --- pushing --------------------------------------------------------------
 %
-% Light pushables (potions, herbs, scrolls, treasure and the pushed keys)
-% are pushed by any runner; barrels, crates, stone
+% Light pushables (potions, herbs, scrolls, treasure, and bags) are
+% pushed by any runner; barrels, crates, stone
 % blocks and pulleys only by a strong one (strength or berserker rage).
 % The push gives the object an impulse (as in pusher.pl); it moves if the
 % cell beyond is floor; the runner stays put, and its next step takes it
@@ -273,6 +279,11 @@
 % grown.
 
 world(moore).                               % directions clockwise from east: 0 east, 1 south-east, 2 south, ...
+% clauses whose tables would grow with the fields they read (the fights
+% between runners read both kits, facings and hit points; the bag's rules
+% read its six slots) are lowered to code (README, "The code lowering");
+% the viewer's compiler reads the option too
+compile_option(lower(auto)).
 % Everything but the projectiles keeps to the four orthogonal directions,
 % 0 east, 2 south, 4 west and 6 north (y down): their states hold only
 % those, and every rule that names no direction of its own acts only along
@@ -282,23 +293,17 @@ orth(D) :- is_orthogonal(D).
 % --- parameters -------------------------------------------------------------
 
 % the runner's fields (spec/pipeline-queue.md, "Hands, classes, pushable
-% crafting (built, with deviations)": with eight hit points, a facing
-% field beside an impulse field, and objects in either hand, a runner had
-% about 1.8 million states, and the browser's compiler builds about
-% 350,000)
-max_hp(4).
+% crafting"; the clauses whose tables would grow with them are lowered to
+% code, compile_option(lower(auto)) below)
+max_hp(8).
 hp(H) :- max_hp(M), between(1, M, H).
 level(L) :- between(1, 4, L).
 faction(0). faction(1).
 class(fighter). class(ranger). class(thief). class(magic).
-% a runner's pose: the direction it faces, or D + 10, shoved toward D
-pose(D) :- orth(D).
-pose(S) :- shoved(_, S).
-% shoved(D, S): the pose of a runner shoved toward D is S = D + 10 (a
-% field of 8 integers: a term s(D) beside the directions made its codes
-% sparse, three and a half times as many as its values)
-shoved(0, 10). shoved(2, 12). shoved(4, 14). shoved(6, 16).
-upright(0). upright(2). upright(4). upright(6).
+% a runner's impulse: none, or the direction it is being shoved (see
+% "pushable runners"), a field of its own beside the way it faces
+runner_imp(none).
+runner_imp(D) :- orth(D).
 
 % the objects carried, and the hand each goes in (dom: dominant, off: the
 % other hand; each object goes in one, which keeps the kit at hundreds of
@@ -306,9 +311,9 @@ upright(0). upright(2). upright(4). upright(6).
 hand_of(pickaxe, dom). hand_of(stick, dom). hand_of(torch, dom).
 hand_of(water, dom). hand_of(bucket, dom). hand_of(coil, dom).   % (water: a full bucket)
 hand_of(sword, dom). hand_of(bow, dom). hand_of(quiver, dom).
-hand_of(dagger, dom). hand_of(wand, dom).
-hand_of(shield, off). hand_of(copper_key, off). hand_of(food, off).
-hand_of(lockpick, off).
+hand_of(dagger, dom). hand_of(wand, dom). hand_of(bomb, dom). hand_of(poison_quiver, dom).
+hand_of(shield, off). hand_of(copper_key, off). hand_of(brass_key, off). hand_of(iron_key, off). hand_of(food, off).
+hand_of(lockpick, off). hand_of(health, off). hand_of(unknown, off).
 hand_of(A, off) :- held(_, _, A).
 object(O) :- hand_of(O, _).
 rope_place(end). rope_place(middle).
@@ -321,31 +326,34 @@ held(end, loose, held_end_loose). held(end, taut, held_end_taut).
 held(middle, loose, held_middle_loose). held(middle, taut, held_middle_taut).
 swung(back(D)) :- orth(D).
 % the class objects, and the classes that hold them
-class_object(sword). class_object(bow). class_object(quiver).
+class_object(sword). class_object(bow). class_object(quiver). class_object(poison_quiver).
 class_object(dagger). class_object(wand). class_object(lockpick).
 belongs(sword, fighter). belongs(bow, fighter).
-belongs(quiver, ranger).
+belongs(quiver, ranger). belongs(poison_quiver, ranger).
 belongs(dagger, thief). belongs(dagger, magic). belongs(lockpick, thief).
 belongs(wand, magic).
 usable(C, O) :- class(C), object(O), ( class_object(O) -> belongs(O, C) ; true ).
-% statuses: the one buff or debuff, held in the off hand
-status(strength). status(fireres). status(invis). status(speed).
-status(burning). status(berserk). status(poisoned).
-% the kit: class, dominant hand, off hand
-kit(k(C, D, N)) :- class(C), dom_held(D), off_held(N).
+% the buffs, in a field of their own, and the debuffs, held in the off hand
+% (a runner has at most one buff and at most one debuff; catching a
+% debuff clears the buff, and nothing grants a buff while a debuff is held)
+buff(strength). buff(fireres). buff(invis). buff(speed). buff(burning).
+debuff(berserk). debuff(poisoned).
+status(S) :- buff(S).
+status(S) :- debuff(S).
+% the kit: class, dominant hand, off hand, buff (four fields, a product:
+% a rule that reads only the buff keys on it alone)
+kit(k(C, D, N, B)) :- class(C), dom_held(D), off_held(N), buffed(B).
 dom_held(none). dom_held(O) :- hand_of(O, dom).
-off_held(none). off_held(O) :- hand_of(O, off). off_held(S) :- status(S).
-% (three fields: one field of legal (class, dominant, off) tuples was
-% read whole by every rule that reads the status, and the tables were
-% 7 MB; holds/3 lists what a class may hold)
+off_held(none). off_held(O) :- hand_of(O, off). off_held(S) :- debuff(S).
+buffed(none). buffed(B) :- buff(B).
+% holds/3 lists what a class may hold
 holds(C, _, none) :- class(C).
 holds(C, H, O) :- hand_of(O, H), usable(C, O).
-holds(C, off, S) :- class(C), status(S).
+holds(C, off, S) :- class(C), debuff(S).
 % what the off hand holds, as tests on the kit
 free(N) :- off_held(N), \+ rope_held(N).   % holding no rope
 holding(N, P, T) :- held(P, T, N).
-unbuffed(N) :- off_held(N), \+ status(N).
-% K2 is K with the off hand holding N2 (whatever it held is gone)
+calm(N) :- off_held(N), \+ debuff(N).     % no debuff
 
 % what may happen on one beat of a runner's clock, as chances: a buff
 % wears off, a debuff costs a hit point or wears off (see "hit points");
@@ -354,17 +362,18 @@ wears_off(strength, 0.01).
 wears_off(fireres, 0.008). wears_off(berserk, 0.008). wears_off(invis, 0.008).
 wears_off(speed, 0.004).
 wears_off(burning, 0.05). wears_off(poisoned, 0.025).
-bleeds(burning, 0.08). bleeds(poisoned, 0.04).
+bleeds(burning, 0.16). bleeds(poisoned, 0.08).
 % the chance a push of each heavy mass wears strength off
 push_wear(runner, 0.3). push_wear(barrel, 0.1). push_wear(crate, 0.2). push_wear(block, 0.4). push_wear(pulley, 0.4).
 toxic(poison(dense), 3.0). toxic(poison(light), 1.5). toxic(venom, 1.5).   % poisoning a runner next to it, per bond
-scorch_hp(2).                               % a flame's damage (fire resistance: 1; a berserker takes one less)
-plasma_hp(1).                               % plasma's damage, per contact
+scorch_hp(3).                               % a flame's damage (fire resistance: 1; a berserker takes one less)
+plasma_hp(2).                               % plasma's damage, per contact (fire resistance halves it)
 plasma_rate(6.0).                           % plasma hurting a runner next to it, per bond
 plasma_kill(1.0).                           % and killing it outright (not with fire resistance), per bond
 eye_pulses(2).                              % the most pulses an eye can hold
 throw_range(3).                             % cells a thrown object can fly
 arrow_hit(0.5).                             % the chance an arrow flying into a runner wounds it
+arrow_hp(2).                                % and what the wound costs (a berserker takes one less)
 
 pace(6).                                    % the runner's steps a second
 pipe_pace(10).                              % cells a second in a pipe (and a shoved runner's)
@@ -419,7 +428,7 @@ pulse_pass(0.5).                            % the chance a segment passes a puls
 point_fade(0.01).                           % the chance a tail-proximity point fades with a step
 long_shove(0.8). short_shove(0.3).          % a push a beat succeeding, in a snake that is not short and one that is
 long_bite(1.0). short_bite(0.3).            % a bite tried at a runner in front, a beat (it lands as "combat" says)
-bite_hp(1).                                 % what a bite costs
+bite_hp(2).                                 % what a bite costs (a berserker takes one less)
 neck_decay(0.25).                           % a neck segment turning into body, a beat (only from the neck's tail end)
 pulse_spend(0.1).                           % the chance a pulse that turns neck into body is used up
 splice_link(3000).                          % a spliced neck linking to the body's head side (faster than a tail's beat, 600 a second)
@@ -439,23 +448,22 @@ pj_scan(60).                                % each of a stalled projectile's two
 pj_decay(0.5).                              % a projectile falling to the floor, a second (2 s of flight on average)
 
 % pushing: masses, and the floor's friction. Heavy pushables need a strong
-% runner; light ones (light/1) any runner (not a class object's owner,
-% for whom it is an object to pick up)
+% runner; light ones (light/1) any runner. (A class object lying in the
+% level is an obstacle to a runner of another class, not a pushable: as
+% a pushable, obj(O) inside imp(K, D) gave the fixture field 31,318 codes,
+% and the code stage ran out of room; see spec/pipeline-next.md.)
 heavy(barrel). heavy(crate). heavy(block). heavy(pulley).
 light(herb). light(scroll). light(A) :- potion_cell(_, A).
 light(coins). light(jewel).
-light(A) :- key_cell(_, A).
 % (written out flat: the compiler does not unfold a helper that only
 % calls another helper, and keys the rule on the whole neighbor)
 pushable(barrel). pushable(crate). pushable(block). pushable(pulley).
 pushable(herb). pushable(scroll).
 pushable(strength_potion). pushable(fireres_potion). pushable(invis_potion). pushable(speed_potion). pushable(health_potion). pushable(unknown_potion).
 pushable(coins). pushable(jewel).
-pushable(brass_key). pushable(iron_key).
 mass(barrel, 1). mass(crate, 2). mass(block, 4). mass(pulley, 4).
 mass(herb, 1). mass(scroll, 1). mass(coins, 1). mass(jewel, 1).
 mass(strength_potion, 1). mass(fireres_potion, 1). mass(invis_potion, 1). mass(speed_potion, 1). mass(health_potion, 1). mass(unknown_potion, 1).
-mass(brass_key, 1). mass(iron_key, 1).
 friction(0.1).
 % potions lying in the level (drunk in place with q; see "potions")
 potion_kind(strength). potion_kind(fireres). potion_kind(invis). potion_kind(speed).
@@ -464,16 +472,14 @@ potion_kind(health). potion_kind(unknown).
 treasure(coins, 1). treasure(jewel, 4).
 % food lying in the level: diverse, but food once picked up
 food_kind(apple). food_kind(bread). food_kind(feast).
-% doors and keys: the copper key is carried, the brass and iron keys are
-% pushed (the spec allows pushable keys where no puzzle needs one in a pipe)
+% doors and keys: each kind of door has a key, carried in the off hand
 door_kind(copper). door_kind(brass). door_kind(iron).
-pushed_key(brass). pushed_key(iron).
+key_of(copper_key, copper). key_of(brass_key, brass). key_of(iron_key, iron).
 % the cells of the pushables named by a kind: atoms, so that the field of
 % fixtures stays dense (a pushable term potion(P) inside imp(K, D) made
 % its codes run to 31,188 for a few hundred values)
 potion_cell(strength, strength_potion). potion_cell(fireres, fireres_potion). potion_cell(invis, invis_potion).
 potion_cell(speed, speed_potion). potion_cell(health, health_potion). potion_cell(unknown, unknown_potion).
-key_cell(brass, brass_key). key_cell(iron, iron_key).
 door_state(locked). door_state(unlocked).
 door_state(back(D)) :- orth(D).             % displaced by a runner; its frame is toward D
 % guilds: a fixture per class holding credit (see "treasure and guilds")
@@ -498,7 +504,7 @@ cell(pipe(S)) :- segment(S).
 fixture(imp(K, D)) :- pushable(K), orth(D).       % a pushable object pushed toward D
 cell(m(D)) :- orth(D).                            % a flame heading D
 cell(fly(O, D, N)) :- throwable(O), orth(D), throw_range(K), between(1, K, N).
-cell(me(K, H, F, L, Fa)) :- kit(K), hp(H), pose(F), level(L), faction(Fa).
+cell(me(K, H, F, L, Fa, M)) :- kit(K), hp(H), orth(F), level(L), faction(Fa), runner_imp(M).
 
 cell(gas(K, earth)) :- gaseous(K, _, _, _, _).   % (gases keep to bare earth: the field is always earth, see "terrain")                % a particle of gas
 cell(pp(S, K, H, L, Fa, D)) :- rides(S, D), ridden(K), hp(H), level(L), faction(Fa).   % (the segment and the traversal state as one field: jl and jb a junction left_tried and both_tried)
@@ -506,7 +512,7 @@ cell(pp(S, K, H, L, Fa, D)) :- rides(S, D), ridden(K), hp(H), level(L), faction(
 rides(h, 0). rides(h, 4). rides(v, 2). rides(v, 6).
 rides(S, D) :- member(S, [j, jl, jb]), orth(D).
 % what a rider carries: no buff, no rope
-ridden(k(C, D, N)) :- class(C), dom_held(D), off_held(N), \+ status(N), \+ rope_held(N).
+ridden(k(C, D, N, none)) :- class(C), dom_held(D), calm(N), \+ rope_held(N).
 cell(hd(I, M, S, O, Wh, earth)) :- orth(I), tied_mode(M), head_count(S), mouth(O), soak(Wh).   % (the snake keeps to bare earth, see "terrain")   % the snake's head
 head_count(S) :- stored(S).
 head_count(S) :- near(S).
@@ -533,16 +539,17 @@ fixture(guild(C, Cr)) :- class(C), credit_cap(M), between(0, M, Cr).
 fixture(wire(D, S)) :- orth(D), pulse(S).
 fixture(eye(D, N, Ph)) :- orth(D), eye_pulses(K), between(0, K, N), phase(Ph).
 cell(rope(K, I, O, T)) :- rope_kind(K), rport(I), rport(O), tension(T), ( I == null ; I \== O ).   % a unit of rope (see "rope")
+cell(bag(S1, S2, S3, S4, S5, S6, M)) :- bag_slot(S1), bag_slot(S2), bag_slot(S3), bag_slot(S4), bag_slot(S5), bag_slot(S6), bag_imp(M).   % a bag (see "the bag"; any slots, though only a queue filled from S1 is reached)
 
 segment(h). segment(v). segment(j).
 traversal(h, entered). traversal(v, entered).
 traversal(j, entered). traversal(j, left_tried). traversal(j, both_tried).
 pulse(off). pulse(on).
-pj_kind(ray). pj_kind(bres).
-ray_kind(ray).
+pj_kind(ray). pj_kind(dart). pj_kind(bres).
+ray_kind(ray). ray_kind(dart).
 wall_kind(outer). wall_kind(inner).
 pj_mode(go). pj_mode(stall). pj_mode(open). pj_mode(seen).
-pj_turn(ray, 0).
+pj_turn(ray, 0). pj_turn(dart, 0).
 pj_turn(bres, T) :- member(T, [0, 1, 7]).
 phase(armed). phase(seen). phase(spent).
 wetness(dry). wetness(wet). wetness(burning).
@@ -582,14 +589,19 @@ doubled(S) :- bunch_n(N), bunch_k(K), between(1, K, J), S is 2 ^ (N + J).
 % objects on the floor: what is put down (droppable/1, and dropped/2: the
 % cell left where an object is put down), and what a runner of class C
 % takes from a cell (taken/3)
-droppable(O) :- object(O), \+ rope_held(O).
+droppable(O) :- object(O), \+ rope_held(O), \+ member(O, [food, health, unknown]).
 throwable(O) :- hand_of(O, dom).
 dropped(food, fixed(food(bread))).
-dropped(O, fixed(obj(O))) :- droppable(O), \+ member(O, [food, health, unknown]).
+dropped(health, fixed(health_potion)).
+dropped(unknown, fixed(unknown_potion)).
+dropped(O, fixed(obj(O))) :- droppable(O).
 put_down(none, floor).
 put_down(O, Y) :- dropped(O, Y).
 taken(C, fixed(obj(O)), O2) :- droppable(O), usable_as(C, O, O2).
 taken(C, fixed(food(K)), food) :- class(C), food_kind(K).
+% a potion picked up: healing stays healing, any other is unidentified
+carried_potion(health, health).
+carried_potion(P, unknown) :- potion_kind(P), P \== health.
 % usable_as(C, O, O2): a runner of class C picking up O holds O2 (a ranger
 % takes a bow as a quiver)
 usable_as(ranger, bow, quiver).
@@ -623,14 +635,14 @@ bond_type(r, rope).
 % kinds of neighbor, by pattern (see "fixtures" above)
 harmless(fixed(imp(_, _))). harmless(fly(_, _, _)).    % moving, but not a flame
 harmless(rope(_, _, _, _)).
-harmless(me(_, _, _, _, _)). harmless(pp(_, _, _, _, _, _)).
+harmless(me(_, _, _, _, _, _)). harmless(pp(_, _, _, _, _, _)).
 harmless(hd(_, _, _, _, _, _)). harmless(lh(_, _, _, _, _)). harmless(sn(_, _, _, _, _, _, _)). harmless(ph(_, _, _, _, _)).
 harmless(pj(_, _, _, _, _)).
-% lethal(X, K): what kills a runner with kit K who walks in (a flame
+% lethal(X, B): what kills a runner with buff B who walks in (a flame
 % hurts instead, see "hit points")
-lethal(fixed(spikes), N) :- off_held(N).
-lethal(fixed(fire(_)), N) :- off_held(N), N \== fireres.
-lethal(gas(plasma, _), N) :- off_held(N).
+lethal(fixed(spikes), B) :- buffed(B).
+lethal(fixed(fire(_)), B) :- buffed(B), B \== fireres.
+lethal(gas(plasma, _), B) :- buffed(B).
 
 % --- directions ---------------------------------------------------------------
 
@@ -648,53 +660,51 @@ enters(j, D) :- orth(D).               % or into a junction from any side
 % --- walking ------------------------------------------------------------------
 
 % Each arrow is read by the clauses below on the bond in its direction, at
-% the runner's beat rate. (The rules do not test that the runner is not
-% being shoved: reading the pose made every walking rule's table eight
-% times as large; an arrow held while shoved steers the runner, which
-% then faces the arrow's way.)
+% the runner's beat rate. (The rules do not test the impulse, and copy it:
+% an arrow held while shoved steers the runner, which then faces the
+% arrow's way and is still shoved.)
 arrow(D, R) :- key_dir(K, D), beat(B), key(K, G), R = B * G.
 % the arrow's rate times the chance Q of one outcome
 arrow(D, Q, R) :- key_dir(K, D), beat(B), key(K, G), BQ is B * Q, R = BQ * G.
 
 % A step is a beat of the runner's clock, so what a beat may do to its
 % buff or hit points (fate/5, see "hit points") happens with the step.
-me(k(C, D, N), H, F, L, Fa) + X => X + me(k(C, D, N2), H2, Dr, L, Fa) @ R :- dir(Dr), free(N), pace_into(X, Qp), swap, fate(N, H, N2, H2, Q0), Q is Q0 * Qp, arrow(Dr, Q, R).   % (a thin gas it walks into is scattered)
-me(k(C, D, N), H, F, L, Fa) + X => me(k(C, D, N), H, Dr, L, Fa) + X @ R :- dir(Dr), free(N), slowed_into(X, Q), reset_clock(home), arrow(Dr, Q, R).   % (slowed by its terrain: the beat goes by)
-me(k(C, D, N), H, F, L, Fa) + puddle(T) => Y + me(k(C, D, N2), H2, Dr, L, Fa) @ R :- dir(Dr), free(N), under(T, Y), swap, wetted(N, N1), fate(N1, H, N2, H2, Q), arrow(Dr, Q, R).   % (water puts out burning)
-me(k(C, D, N), H, F, L, Fa) + fixed(gem) => floor + me(k(C, D, N2), H2, Dr, L, Fa) @ R :- dir(Dr), free(N), swap, gain(gems, 1), fate(N, H, N2, H2, Q), arrow(Dr, Q, R).
-me(k(_, _, N), H, _, _, _) + X => fixed(dead) + X @ R :- dir(Dr), open(X), fatal(N, H, Q), remove(source), arrow(Dr, Q, R).
-me(k(C, D, N), H, F, L, Fa) + pipe(S) => floor + pp(S, k(C, D, N2), H, L, Fa, Dr) @ R :- dir(Dr), enters(S, Dr), boards(N, N2), swap, arrow(Dr, R).   % (every buff gone, any rope let go)
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + X => X + me(k(C, D, N2, Bf2), H2, Dr, L, Fa, Mi) @ R :- dir(Dr), free(N), pace_into(X, Qp), swap, fate(N, Bf, H, N2, Bf2, H2, Q0), Q is Q0 * Qp, arrow(Dr, Q, R).   % (a thin gas it walks into is scattered)
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, D, N, Bf), H, Dr, L, Fa, Mi) + X @ R :- dir(Dr), free(N), slowed_into(X, Q), reset_clock(home), arrow(Dr, Q, R).   % (slowed by its terrain: the beat goes by)
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + puddle(T) => Y + me(k(C, D, N2, Bf2), H2, Dr, L, Fa, Mi) @ R :- dir(Dr), free(N), under(T, Y), swap, wetted(Bf, Bf1), fate(N, Bf1, H, N2, Bf2, H2, Q), arrow(Dr, Q, R).   % (water puts out burning)
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(gem) => floor + me(k(C, D, N2, Bf2), H2, Dr, L, Fa, Mi) @ R :- dir(Dr), free(N), swap, gain(gems, 1), fate(N, Bf, H, N2, Bf2, H2, Q), arrow(Dr, Q, R).
+me(k(_, _, N, Bf), H, _, _, _, _) + X => fixed(dead) + X @ R :- dir(Dr), open(X), fatal(N, Bf, H, Q), remove(source), arrow(Dr, Q, R).
+me(k(C, D, N, Bf), H, F, L, Fa, _) + pipe(S) => floor + pp(S, k(C, D, N2, none), H, L, Fa, Dr) @ R :- dir(Dr), enters(S, Dr), boards(N, N2), Bf \== burning, swap, arrow(Dr, R).   % (every buff gone, any rope let go)
 % an unlocked door: the runner changes places with it and the door, swung
 % aside, pushes it on (see "doors"); a locked one opens to its key (kept)
 % or, now and then, a thief's lock-pick set
-me(k(C, D, N), H, F, L, Fa) + fixed(door(Kd, unlocked)) => fixed(door(Kd, back(Dr))) + me(k(C, D, N), H, S, L, Fa) @ R :- dir(Dr), free(N), shoved(Dr, S), swap, arrow(Dr, R).
-me(k(C, D, N), H, F, L, Fa) + fixed(door(Kd, locked)) => me(k(C, D, N), H, Dr, L, Fa) + fixed(door(Kd, unlocked)) @ R :- dir(Dr), opens(C, N, Kd, Q), reset_clock(home), arrow(Dr, Q, R).
-me(k(C, D, N), H, F, L, Fa) + fixed(door(Kd, locked)) => me(k(C, D, N), H, Dr, L, Fa) + fixed(door(Kd, locked)) @ R :- dir(Dr), opens(C, N, Kd, Q), Q < 1, Q1 is 1 - Q, reset_clock(home), arrow(Dr, Q1, R).
-me(k(C, D, N), H, F, L, Fa) + fixed(Kp) => me(k(C, D, N2), H, Dr, L, Fa) + fixed(imp(Kp, Dr)) @ R :- dir(Dr), pushable(Kp), pushes(N, Kp, N2, Q), reset_clock(home), arrow(Dr, Q, R).   % (a push takes the beat even when the runner's state stays as it was)
-me(k(_, _, N), _, _, _, _) + X => fixed(dead) + X @ R :- dir(Dr), lethal(X, N), remove(source), arrow(Dr, R).
+me(k(C, D, N, Bf), H, F, L, Fa, _) + fixed(door(Kd, unlocked)) => fixed(door(Kd, back(Dr))) + me(k(C, D, N, Bf), H, Dr, L, Fa, Dr) @ R :- dir(Dr), free(N), swap, arrow(Dr, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(door(Kd, locked)) => me(k(C, D, N, Bf), H, Dr, L, Fa, Mi) + fixed(door(Kd, unlocked)) @ R :- dir(Dr), opens(C, N, Kd, Q), reset_clock(home), arrow(Dr, Q, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(door(Kd, locked)) => me(k(C, D, N, Bf), H, Dr, L, Fa, Mi) + fixed(door(Kd, locked)) @ R :- dir(Dr), opens(C, N, Kd, Q), Q < 1, Q1 is 1 - Q, reset_clock(home), arrow(Dr, Q1, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(Kp) => me(k(C, D, N, Bf2), H, Dr, L, Fa, Mi) + fixed(imp(Kp, Dr)) @ R :- dir(Dr), pushable(Kp), pushes(N, Bf, Kp, Bf2, Q), reset_clock(home), arrow(Dr, Q, R).   % (a push takes the beat even when the runner's state stays as it was)
+me(k(_, _, _, Bf), _, _, _, _, _) + X => fixed(dead) + X @ R :- dir(Dr), lethal(X, Bf), remove(source), arrow(Dr, R).
 % a flame in the way burns (see "hit points"), and a runner with fire
 % resistance walking into a fire is burned for a hit point and kept out
-me(k(C, D, N), H, F, L, Fa) + m(E) => me(k(C, D, N2), H2, Dr, L, Fa) + m(E) @ R :- dir(Dr), scorched(N, H, N2, H2), arrow(Dr, R).
-me(k(_, _, N), H, _, _, _) + m(E) => fixed(dead) + m(E) @ R :- dir(Dr), scorch_kills(N, H), remove(source), arrow(Dr, R).
-me(k(C, D, N), H, F, L, Fa) + fixed(fire(Kf)) => me(k(C, D, N), H2, Dr, L, Fa) + fixed(fire(Kf)) @ R :- dir(Dr), N == fireres, H > 1, H2 is H - 1, arrow(Dr, R).
-me(k(_, _, N), H, _, _, _) + fixed(fire(Kf)) => fixed(dead) + fixed(fire(Kf)) @ R :- dir(Dr), N == fireres, H == 1, remove(source), arrow(Dr, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + m(E) => me(k(C, D, N, Bf2), H2, Dr, L, Fa, Mi) + m(E) @ R :- dir(Dr), scorched(N, Bf, H, Bf2, H2), arrow(Dr, R).
+me(k(_, _, N, Bf), H, _, _, _, _) + m(E) => fixed(dead) + m(E) @ R :- dir(Dr), scorch_kills(N, Bf, H), remove(source), arrow(Dr, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(fire(Kf)) => me(k(C, D, N, Bf), H2, Dr, L, Fa, Mi) + fixed(fire(Kf)) @ R :- dir(Dr), Bf == fireres, H > 1, H2 is H - 1, arrow(Dr, R).
+me(k(_, _, _, Bf), H, _, _, _, _) + fixed(fire(Kf)) => fixed(dead) + fixed(fire(Kf)) @ R :- dir(Dr), Bf == fireres, H == 1, remove(source), arrow(Dr, R).
 % a runner walking into its guild with credit enough goes up a level
 % (see "treasure and guilds")
-me(k(C, D, N), H, F, L, Fa) + fixed(guild(C, Cr)) => me(k(C, D, N), H, Dr, L2, Fa) + fixed(guild(C, Cr2)) @ R :- dir(Dr), levels_up(L, Cr, L2, Cr2), reset_clock(home), arrow(Dr, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(guild(C, Cr)) => me(k(C, D, N, Bf), H, Dr, L2, Fa, Mi) + fixed(guild(C, Cr2)) @ R :- dir(Dr), levels_up(L, Cr, L2, Cr2), reset_clock(home), arrow(Dr, R).
 % blocked: turn to face the obstacle
-me(K, H, F, L, Fa) + pipe(S) => me(K, H, Dr, L, Fa) + pipe(S) @ R :- dir(Dr), F \== Dr, \+ enters(S, Dr), arrow(Dr, R).
-me(k(C, D, N), H, F, L, Fa) + pipe(S) => me(k(C, D, N), H, Dr, L, Fa) + pipe(S) @ R :- dir(Dr), F \== Dr, enters(S, Dr), barred(N), arrow(Dr, R).   % (poisoned, burning or berserk: kept out)
-me(k(C, D, N), H, F, L, Fa) + fixed(door(Kd, S)) => me(k(C, D, N), H, Dr, L, Fa) + fixed(door(Kd, S)) @ R :- dir(Dr), F \== Dr, shut_to(C, N, Kd, S), arrow(Dr, R).
-me(k(C, D, N), H, F, L, Fa) + fixed(Kp) => me(k(C, D, N), H, Dr, L, Fa) + fixed(Kp) @ R :- dir(Dr), F \== Dr, pushable(Kp), \+ can_push(N, Kp), \+ threads(N, Kp), arrow(Dr, R).
-me(K, H, F, L, Fa) + fixed(Ks) => me(K, H, Dr, L, Fa) + fixed(Ks) @ R :- dir(Dr), F \== Dr, solid(Ks), arrow(Dr, R).
-me(K, H, F, L, Fa) + fixed(food(Kf)) => me(K, H, Dr, L, Fa) + fixed(food(Kf)) @ R :- dir(Dr), F \== Dr, arrow(Dr, R).
-me(K, H, F, L, Fa) + fixed(guild(C, Cr)) => me(K, H, Dr, L, Fa) + fixed(guild(C, Cr)) @ R :- dir(Dr), F \== Dr, arrow(Dr, R).   % (facing it; once facing, walking in levels up when it can)
-me(K, H, F, L, Fa) + X => me(K, H, Dr, L, Fa) + X @ R :- dir(Dr), F \== Dr, harmless(X), arrow(Dr, R).
+me(K, H, F, L, Fa, Mi) + pipe(S) => me(K, H, Dr, L, Fa, Mi) + pipe(S) @ R :- dir(Dr), F \== Dr, \+ enters(S, Dr), arrow(Dr, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + pipe(S) => me(k(C, D, N, Bf), H, Dr, L, Fa, Mi) + pipe(S) @ R :- dir(Dr), F \== Dr, enters(S, Dr), debuff(N), arrow(Dr, R).   % (poisoned or berserk: kept out)
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + pipe(S) => me(k(C, D, N, Bf), H, Dr, L, Fa, Mi) + pipe(S) @ R :- dir(Dr), F \== Dr, enters(S, Dr), calm(N), Bf == burning, arrow(Dr, R).   % (burning: kept out)
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(door(Kd, S)) => me(k(C, D, N, Bf), H, Dr, L, Fa, Mi) + fixed(door(Kd, S)) @ R :- dir(Dr), F \== Dr, shut_to(C, N, Kd, S), arrow(Dr, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(Kp) => me(k(C, D, N, Bf), H, Dr, L, Fa, Mi) + fixed(Kp) @ R :- dir(Dr), F \== Dr, pushable(Kp), \+ can_push(N, Bf, Kp), \+ threads(N, Kp), arrow(Dr, R).
+me(K, H, F, L, Fa, Mi) + fixed(Ks) => me(K, H, Dr, L, Fa, Mi) + fixed(Ks) @ R :- dir(Dr), F \== Dr, solid(Ks), arrow(Dr, R).
+me(K, H, F, L, Fa, Mi) + fixed(food(Kf)) => me(K, H, Dr, L, Fa, Mi) + fixed(food(Kf)) @ R :- dir(Dr), F \== Dr, arrow(Dr, R).
+me(K, H, F, L, Fa, Mi) + fixed(guild(C, Cr)) => me(K, H, Dr, L, Fa, Mi) + fixed(guild(C, Cr)) @ R :- dir(Dr), F \== Dr, arrow(Dr, R).   % (facing it; once facing, walking in levels up when it can)
+me(K, H, F, L, Fa, Mi) + X => me(K, H, Dr, L, Fa, Mi) + X @ R :- dir(Dr), F \== Dr, harmless(X), arrow(Dr, R).
 % a poisoned, burning or berserk runner cannot enter a pipe; any other
 % buff is lost on the way in, and so is any rope
-barred(N) :- status(N), member(N, [poisoned, burning, berserk]).
-boards(N, N) :- off_held(N), \+ status(N), \+ rope_held(N).
-boards(S, none) :- status(S), \+ member(S, [poisoned, burning, berserk]).
+boards(N, N) :- calm(N), \+ rope_held(N).
 boards(Hr, none) :- rope_held(Hr).
 % strength lets a runner push heavy objects; so does a berserker's rage
 solid(wall). solid(rock). solid(dead). solid(bars). solid(wire(_, _)). solid(eye(_, _, _)).
@@ -707,16 +717,16 @@ solid(dw(_, _)).
 % pushes(K, Kp, K2, Q): a runner with kit K pushes Kp and has kit K2 after,
 % with chance Q: a light object (not its own class's), or a heavy one
 % when strong (a push may wear strength off, push_wear/2)
-pushes(N, Kp, N, 1) :- off_held(N), light(Kp).
-pushes(N, Kp, N2, Q) :- heavy(Kp), strain(Kp, N, N2, Q).
+pushes(N, B, Kp, B, 1) :- off_held(N), buffed(B), light(Kp).
+pushes(N, B, Kp, B2, Q) :- heavy(Kp), strain(Kp, N, B, B2, Q).
 % (the same as tests: a negation must be ground)
-can_push(N, Kp) :- pushes(N, Kp, _, _).
+can_push(N, B, Kp) :- pushes(N, B, Kp, _, _).
 can_open(C, N, Kd) :- opens(C, N, Kd, _).
 puts(N) :- dropped(N, _).
-% opens(K, Kd, Q): a runner with kit K unlocks a locked door of kind Kd
-% walking into it, with chance Q: the copper key opens copper doors (the
-% pushed keys open theirs, see "doors"), a thief's lock-pick set any door
-opens(C, copper_key, copper, 1) :- class(C).
+% opens(C, N, Kd, Q): a runner of class C with N in its off hand unlocks
+% a locked door of kind Kd walking into it, with chance Q: each key opens
+% its own kind of door, a thief's lock-pick set any door
+opens(C, Ky, Kd, 1) :- class(C), key_of(Ky, Kd).
 opens(thief, lockpick, Kd, 0.7) :- door_kind(Kd).
 % shut_to(K, Kd, S): a door that stops a runner with kit K: locked, with
 % nothing to open it; displaced; any door to a runner holding rope
@@ -743,37 +753,38 @@ pressed(K, Q, R) :- beat(B), key(K, G), BQ is B * Q, R = BQ * G.
 % d and o: swap one hand with the cell in front: an object there for that
 % hand is taken (as taken/3 says) and the hand's own object put down in
 % its place; with bare floor in front the hand's object is put down. A
-% status in the off hand cannot be put down, so a buffed runner takes
-% nothing in that hand. g rotates the cell in front through both hands:
+% debuff in the off hand cannot be put down, so a berserk or poisoned
+% runner takes nothing in that hand. g rotates the cell in front through both hands:
 % an object in front goes into its hand (as d or o would take it), and
 % with bare floor in front the dominant hand's object is put down, or,
 % with the dominant hand empty, the off hand's. (Each kind of cell in
 % front has its own rule, so that the compiler keys each on the few
 % fields it reads.)
-me(k(C, D, N), H, F, L, Fa) + fixed(obj(O)) => me(k(C, O2, N), H, F, L, Fa) + Y @ R :- dir(F), usable_as(C, O, O2), hand_of(O2, dom), put_down(D, Y), dom_keys(R).
-me(k(C, D, N), H, F, L, Fa) + floor => me(k(C, none, N), H, F, L, Fa) + Y @ R :- dir(F), hand_of(D, dom), dropped(D, Y), dom_keys(R).
-me(k(C, D, N), H, F, L, Fa) + fixed(obj(O)) => me(k(C, D, O2), H, F, L, Fa) + Y @ R :- dir(F), usable_as(C, O, O2), hand_of(O2, off), put_down(N, Y), off_keys(1, R).
-me(k(C, D, N), H, F, L, Fa) + fixed(food(Kf)) => me(k(C, D, food), H, F, L, Fa) + Y @ R :- dir(F), food_kind(Kf), put_down(N, Y), off_keys(1, R).
-me(k(C, D, N), H, F, L, Fa) + floor => me(k(C, D, none), H, F, L, Fa) + Y @ R :- dir(F), dropped(N, Y), pressed(off, R).
-me(k(C, Kc1, N), H, F, L, Fa) + floor => me(k(C, none, none), H, F, L, Fa) + Y @ R :- Kc1 == none, dir(F), dropped(N, Y), pressed(get, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(obj(O)) => me(k(C, O2, N, Bf), H, F, L, Fa, Mi) + Y @ R :- dir(F), usable_as(C, O, O2), hand_of(O2, dom), put_down(D, Y), dom_keys(R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + floor => me(k(C, none, N, Bf), H, F, L, Fa, Mi) + Y @ R :- dir(F), hand_of(D, dom), dropped(D, Y), dom_keys(R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(obj(O)) => me(k(C, D, O2, Bf), H, F, L, Fa, Mi) + Y @ R :- dir(F), usable_as(C, O, O2), hand_of(O2, off), put_down(N, Y), off_keys(1, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(food(Kf)) => me(k(C, D, food, Bf), H, F, L, Fa, Mi) + Y @ R :- dir(F), food_kind(Kf), put_down(N, Y), off_keys(1, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(A) => me(k(C, D, P2, Bf), H, F, L, Fa, Mi) + Y @ R :- dir(F), potion_cell(P, A), carried_potion(P, P2), put_down(N, Y), off_keys(1, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + floor => me(k(C, D, none, Bf), H, F, L, Fa, Mi) + Y @ R :- dir(F), dropped(N, Y), pressed(off, R).
+me(k(C, Kc1, N, Bf), H, F, L, Fa, Mi) + floor => me(k(C, none, none, Bf), H, F, L, Fa, Mi) + Y @ R :- Kc1 == none, dir(F), dropped(N, Y), pressed(get, R).
 % carried_potion(P, O): a potion of P picked up is O: healing stays
 % healing, any other potion is unidentified
 % the keys of the dominant hand (d and g), with the off hand's in "rope"
 dom_keys(R) :- beat(B), key(dom, G1), key(get, G2), R = B * G1 + B * G2.
 
 % t: the dominant hand's object flies off from the cell in front
-me(k(C, D, N), H, F, L, Fa) + X => me(k(C, none, N), H, F, L, Fa) + fly(D, F, Nr) @ R :- dir(F), open(X), throwable(D), throw_range(Nr), pressed(throw, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, none, N, Bf), H, F, L, Fa, Mi) + fly(D, F, Nr) @ R :- dir(F), open(X), throwable(D), throw_range(Nr), pressed(throw, R).
 
 % u: use the dominant hand's object on the cell in front. A use works with
 % the object's odds/3; a pick-axe that fails is kept, and spends the beat
 % (reset_clock/1).
-me(k(C, Kc1, N), H, F, L, Fa) + X => me(k(C, D2, N), H, F, L, Fa) + Y @ R :- Kc1 == pickaxe, dir(F), picked(X, Y, D2), odds(pickaxe, N, Q), pressed(use, Q, R).
-me(k(C, Kc1, N), H, F, L, Fa) + X => me(k(C, pickaxe, N), H, F, L, Fa) + X @ R :- Kc1 == pickaxe, dir(F), picked(X, _, _), odds(pickaxe, N, Q), Q < 1, Q1 is 1 - Q, reset_clock(home), pressed(use, Q1, R).   % (a fumble: nothing changes, but the beat is spent)
-me(k(C, D, N), H, F, L, Fa) + X => me(k(C, D, N), H, F, L, Fa) + Y @ R :- dir(F), blade(D), severs(X, Y), pressed(use, R).
-me(k(C, Kc1, N), H, F, L, Fa) + X => me(k(C, torch, N), H, F, L, Fa) + X @ R :- Kc1 == stick, dir(F), lights(X), pressed(use, R).
-me(k(C, Kc1, N), H, F, L, Fa) + X => me(k(C, torch, N), H, F, L, Fa) + Y @ R :- Kc1 == torch, dir(F), kindled(X, Y), pressed(use, R).
-me(k(C, Kc1, N), H, F, L, Fa) + X => me(k(C, bucket, N), H, F, L, Fa) + Y @ R :- Kc1 == water, dir(F), quenched(X, Y), pressed(use, R).
-me(k(C, Kc1, N), H, F, L, Fa) + X => me(k(C, water, N), H, F, L, Fa) + Y @ R :- Kc1 == bucket, dir(F), filled(X, Y), pressed(use, R).
+me(k(C, Kc1, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, D2, N, Bf), H, F, L, Fa, Mi) + Y @ R :- Kc1 == pickaxe, dir(F), picked(X, Y, D2), odds(pickaxe, N, Q), pressed(use, Q, R).
+me(k(C, Kc1, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, pickaxe, N, Bf), H, F, L, Fa, Mi) + X @ R :- Kc1 == pickaxe, dir(F), picked(X, _, _), odds(pickaxe, N, Q), Q < 1, Q1 is 1 - Q, reset_clock(home), pressed(use, Q1, R).   % (a fumble: nothing changes, but the beat is spent)
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, D, N, Bf), H, F, L, Fa, Mi) + Y @ R :- dir(F), blade(D), severs(X, Y), pressed(use, R).
+me(k(C, Kc1, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, torch, N, Bf), H, F, L, Fa, Mi) + X @ R :- Kc1 == stick, dir(F), lights(X), pressed(use, R).
+me(k(C, Kc1, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, torch, N, Bf), H, F, L, Fa, Mi) + Y @ R :- Kc1 == torch, dir(F), kindled(X, Y), pressed(use, R).
+me(k(C, Kc1, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, bucket, N, Bf), H, F, L, Fa, Mi) + Y @ R :- Kc1 == water, dir(F), quenched(X, Y), pressed(use, R).
+me(k(C, Kc1, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, water, N, Bf), H, F, L, Fa, Mi) + Y @ R :- Kc1 == bucket, dir(F), filled(X, Y), pressed(use, R).
 % what each tool does to the cell in front, as the runner uses it (one
 % helper a tool, so that each rule's cases follow the cell in front):
 % picked(X, Y, L): a pick-axe turns X into Y and is L after (none: used up)
@@ -791,6 +802,7 @@ lights(m(D)) :- orth(D).
 kindled(fixed(wood), fixed(fire(wood))). kindled(fixed(crate), fixed(fire(crate))). kindled(fixed(barrel), fixed(fire(barrel))).
 kindled(fixed(herb), fixed(fire(herb))). kindled(fixed(scroll), fixed(fire(scroll))).
 kindled(fixed(tree), fixed(fire(tree))). kindled(fixed(bush), fixed(fire(bush))).
+kindled(fixed(obj(bomb)), gas(plasma, earth)).
 % quenched(X, Y): a full bucket puts out X, leaving Y (and is empty)
 quenched(m(D), floor) :- orth(D).
 quenched(fixed(fire(K)), Y) :- doused(K, Y).
@@ -798,21 +810,22 @@ quenched(fixed(fire(K)), Y) :- doused(K, Y).
 filled(puddle(T), Y) :- under(T, Y).
 filled(fixed(drain), fixed(drain)).
 % a magic user's full bucket used on a herb brews a potion (see "potions")
-me(k(Kc1, Kc2, N), H, F, L, Fa) + fixed(herb) => me(k(magic, bucket, N), H, F, L, Fa) + fixed(A) @ R :- Kc1 == magic, Kc2 == water, dir(F), brews(P, Q), potion_cell(P, A), pressed(use, Q, R).
+me(k(Kc1, Kc2, N, Bf), H, F, L, Fa, Mi) + fixed(herb) => me(k(magic, bucket, N, Bf), H, F, L, Fa, Mi) + fixed(A) @ R :- Kc1 == magic, Kc2 == water, dir(F), brews(P, Q), potion_cell(P, A), pressed(use, Q, R).
 % with the dominant hand empty, u uses the off hand: eat the food or drink
 % the potion it holds (see "hit points"), or lock or unlock the door in
 % front with its key. (Eating ignores the cell in front, so its rule names
 % one direction, dir(0), rather than the four.)
-me(k(C, Kc1, N), H, F, L, Fa) + X => me(k(C, none, N2), H2, F, L, Fa) + X @ R :- Kc1 == none, dir(0), consumed(N, H, N2, H2, Q), pressed(use, Q, R).
-me(k(C, Kc1, Kc2), H, F, L, Fa) + fixed(door(copper, S)) => me(k(C, none, copper_key), H, F, L, Fa) + fixed(door(copper, S2)) @ R :- Kc1 == none, Kc2 == copper_key, dir(F), toggled(S, S2), reset_clock(home), pressed(use, R).
+me(k(C, Kc1, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, none, N2, Bf2), H2, F, L, Fa, Mi) + X @ R :- Kc1 == none, dir(0), consumed(N, Bf, H, N2, Bf2, H2, Q), pressed(use, Q, R).
+me(k(C, Kc1, Ky, Bf), H, F, L, Fa, Mi) + fixed(door(Kd, S)) => me(k(C, none, Ky, Bf), H, F, L, Fa, Mi) + fixed(door(Kd, S2)) @ R :- Kc1 == none, dir(F), key_of(Ky, Kd), toggled(S, S2), reset_clock(home), pressed(use, R).
 toggled(locked, unlocked). toggled(unlocked, locked).
 
 % q: drink the potion lying in front, with its own effect (see "potions"),
-% without picking it up. A status it gives takes the off hand, and what
-% that hand held is put down where the potion was. A magic user reads a
-% scroll in front: it is used up in a flame heading the way it faces.
-me(k(C, D, N), H, F, L, Fa) + fixed(A) => me(k(C, D, N2), H2, F, L, Fa) + Y @ R :- dir(F), potion_cell(P, A), quaffed(P, N, H, N2, H2, Q), displaced(N, N2, Y), pressed(quaff, Q, R).
-me(k(Kc1, D, N), H, F, L, Fa) + fixed(scroll) => me(k(magic, D, N), H, F, L, Fa) + m(F) @ R :- Kc1 == magic, dir(F), reset_clock(home), pressed(quaff, R).
+% without picking it up. A buff it gives takes the buff field; a debuff
+% takes the off hand and clears the buff, and what that hand held is put
+% down where the potion was. A magic user reads a scroll in front: it is
+% used up in a flame heading the way it faces.
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(A) => me(k(C, D, N2, Bf2), H2, F, L, Fa, Mi) + Y @ R :- dir(F), potion_cell(P, A), quaffed(P, N, Bf, H, N2, Bf2, H2, Q), displaced(N, N2, Y), pressed(quaff, Q, R).
+me(k(Kc1, D, N, Bf), H, F, L, Fa, Mi) + fixed(scroll) => me(k(magic, D, N, Bf), H, F, L, Fa, Mi) + m(F) @ R :- Kc1 == magic, dir(F), reset_clock(home), pressed(quaff, R).
 % displaced(N, N2, Y): an off hand holding N that comes to hold N2 leaves
 % Y where the potion was
 displaced(N, N, floor) :- holds(thief, off, N).
@@ -823,9 +836,9 @@ displaced(N, N2, floor) :- holds(thief, off, N2), N2 \== N, holds(thief, off, N)
 % user's) held in the dominant hand: a
 % projectile (see "projectiles") flies from the cell in front, the way the
 % runner faces. A shot uses the bow or quiver up with chance armed/3 gives.
-me(k(C, D, N), H, F, L, Fa) + X => me(k(C, D, N), H, F, L, Fa) + pj(Kp, go, F, 0, G2) @ R :- dir(F), earthy(X, G2), armed(D, Kp, W), Q1 is 1 - W, reset_clock(home), pressed(fire, Q1, R).   % (a shot takes the beat)
-me(k(C, D, N), H, F, L, Fa) + X => me(k(C, none, N), H, F, L, Fa) + pj(Kp, go, F, 0, G2) @ R :- dir(F), earthy(X, G2), armed(D, Kp, W), pressed(fire, W, R).
-armed(bow, ray, 0.1). armed(quiver, ray, 0.1). armed(wand, ray, 0.05).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, D, N, Bf), H, F, L, Fa, Mi) + pj(Kp, go, F, 0, G2) @ R :- dir(F), earthy(X, G2), armed(D, Kp, W), Q1 is 1 - W, reset_clock(home), pressed(fire, Q1, R).   % (a shot takes the beat)
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, none, N, Bf), H, F, L, Fa, Mi) + pj(Kp, go, F, 0, G2) @ R :- dir(F), earthy(X, G2), armed(D, Kp, W), pressed(fire, W, R).
+armed(bow, ray, 0.1). armed(quiver, ray, 0.1). armed(poison_quiver, dart, 0.1). armed(wand, ray, 0.05).
 % works(O, F, X, Y, L), for a thrown object and a lone snake's head: O used facing F turns X into Y and becomes L (none:
 % used up). A pick-axe turns a straight pipe (and is kept) or breaks a
 % wall (and is used up); a blade cuts rope, a tree into a stick and a
@@ -841,6 +854,7 @@ works(O, _, fixed(P), fixed(C), O) :- blade(O), cutting(P, C).   % (a blade cuts
 works(stick, _, fixed(fire(K)), fixed(fire(K)), torch) :- burns(K).
 works(stick, _, m(D), m(D), torch) :- orth(D).
 works(torch, _, fixed(K), fixed(fire(K)), torch) :- flammable(K).
+works(torch, _, fixed(obj(bomb)), gas(plasma, earth), torch).
 works(water, _, m(D), floor, bucket) :- orth(D).
 works(water, _, fixed(fire(K)), Y, bucket) :- doused(K, Y).
 works(bucket, _, puddle(T), Y, water) :- under(T, Y).
@@ -855,105 +869,125 @@ blade(pickaxe). blade(sword). blade(dagger).
 
 % --- hit points -----------------------------------------------------------------
 %
-% A runner has max_hp/1 (4) hit points and at most one buff or debuff, in
-% its off hand: strength, fireres (fire resistance), invis (invisible:
-% eyes do not see it), speed, burning, berserk or poisoned. Drinking a
-% potion or catching a debuff replaces whatever the hand held. A
-% poisoned, burning or berserk runner cannot enter a pipe; entering one
-% takes any other buff away.
+% A runner has max_hp/1 (8) hit points, at most one buff in its buff
+% field (strength, fireres: fire resistance, invis: invisible, so eyes do
+% not see it, speed, burning) and at most one debuff in its off hand
+% (berserk, poisoned). A debuff replaces whatever the hand held and clears
+% the buff. A poisoned, burning or berserk runner cannot enter a pipe;
+% entering one takes any other buff away.
 %
 % The runner acts on its clock, so whatever happens to it over time
-% happens on its beats: fate(K, H, K2, H2, Q) gives what one beat may do,
-% each with its chance. A buff wears off (wears_off/2: strength about one
-% beat in a hundred, fire resistance, berserker and invisibility a little
-% less often), burning costs a hit point one beat in twelve and wears off
-% one in twenty, poison costs one in twenty-five and wears off one in
-% forty; burning and poison may well kill before they wear off. A step
-% carries the beat's fate; standing still, the same chances come at pace/1
-% beats a second through tick reactions, so a burning runner loses about a
-% hit point every two seconds whether it walks or waits. Walking into a
-% puddle puts out burning; a potion of healing usually cures poison.
+% happens on its beats: fate(N, B, H, N2, B2, H2, Q) gives what one beat
+% may do, each with its chance. A buff or debuff wears off (wears_off/2:
+% strength about one beat in a hundred, fire resistance, berserker and
+% invisibility a little less often), burning costs a hit point about one
+% beat in six and wears off one in twenty, poison costs one in twelve and
+% wears off one in forty; burning and poison may well kill before they
+% wear off (a runner both burning and poisoned bleeds at the sum of the
+% chances). A step carries the beat's fate; standing still, the same
+% chances come at pace/1 beats a second through tick reactions, so a
+% burning runner loses about a hit point a second whether it walks or
+% waits. Walking into a puddle puts out burning; a potion of healing
+% usually cures poison.
 %
 % Damage, by hazard:
 %   - spikes and walking into a fire kill outright (with fire resistance a
 %     fire costs a hit point and keeps the runner out);
 %   - a flame, walking into the runner or walked into, costs scorch_hp/1
-%     (2) hit points and sets the runner burning; with fire resistance it
-%     costs one and does not set it alight; a berserker takes one less;
-%   - plasma next to the runner costs plasma_hp/1 (1) at plasma_rate/1 per
-%     bond and kills outright at plasma_kill/1 per bond (both: hit points,
-%     with a chance of death); fire resistance saves it from the kill;
-%     walking into plasma kills;
+%     (3) hit points and sets the runner burning in place of any buff;
+%     with fire resistance it costs one and does not set it alight; a
+%     berserker takes one less;
+%   - plasma next to the runner costs plasma_hp/1 (2; 1 with fire
+%     resistance) at plasma_rate/1 per bond and kills outright at
+%     plasma_kill/1 per bond (both: hit points, with a chance of death);
+%     fire resistance saves it from the kill; walking into plasma kills;
 %   - poison gas next to the runner poisons it (toxic/2), and the particle
-%     is used up, leaving the off hand's object where it was;
-%   - an arrow costs a hit point; a snake's bite and a
-%     runner's blow cost one (see "combat").
+%     is used up, leaving the off hand's object where it was; a dart does
+%     the same;
+%   - an arrow, a snake's bite and a runner's blow cost 2 (see "combat"),
+%     a berserker one less.
 % Any damage that takes the last hit point kills.
 %
 % (Hit points are drawn as pips over the runner and its buff is its glow;
 % a game meter can only count what its owner's own reactions gain, and
 % most damage comes from the other cell's side.)
-fate(N, H, N, H, Q) :- hp(H), off_held(N), fade(N, Q0), bleed(N, Q1), Q is 1 - Q0 - Q1.
-fate(N, H, none, H, Q) :- hp(H), status(N), wears_off(N, Q).
-fate(N, H, N, H2, Q) :- hp(H), H > 1, status(N), bleeds(N, Q), H2 is H - 1.
-fade(N, Q) :- ( wears_off(N, Q0) -> Q = Q0 ; Q = 0 ).
-bleed(N, Q) :- ( bleeds(N, Q0) -> Q = Q0 ; Q = 0 ).
-fatal(N, 1, Q) :- status(N), bleeds(N, Q).
+fate(N, B, H, N, B, H, Q) :- hp(H), off_held(N), buffed(B), fade(N, Q0), fade(B, Q1), bleed(N, Q2), bleed(B, Q3), Q is 1 - Q0 - Q1 - Q2 - Q3.
+fate(N, B, H, none, B, H, Q) :- hp(H), debuff(N), buffed(B), wears_off(N, Q).
+fate(N, B, H, N, none, H, Q) :- hp(H), off_held(N), buff(B), wears_off(B, Q).
+fate(N, B, H, N, B, H2, Q) :- hp(H), H > 1, off_held(N), buffed(B), bleed(N, Q0), bleed(B, Q1), Q is Q0 + Q1, Q > 0, H2 is H - 1.
+fade(S, Q) :- ( wears_off(S, Q0) -> Q = Q0 ; Q = 0 ).
+bleed(S, Q) :- ( bleeds(S, Q0) -> Q = Q0 ; Q = 0 ).
+fatal(N, B, 1, Q) :- off_held(N), buffed(B), bleed(N, Q0), bleed(B, Q1), Q is Q0 + Q1, Q > 0.
 wetted(burning, none).
-wetted(N, N) :- off_held(N), N \== burning.
+wetted(B, B) :- buffed(B), B \== burning.
 % the changes alone, for the ticks of a runner standing still
-changes(N, H, N2, H2, Q) :- fate(N, H, N2, H2, Q), ( N2 \== N ; H2 \== H ).
-me(k(C, D, N), H, F, L, Fa) + X => me(k(C, D, N2), H2, F, L, Fa) + X @ R :- dir(0), changes(N, H, N2, H2, Q), pace(P), R is P * Q.
-me(k(_, _, N), H, _, _, _) + X => fixed(dead) + X @ R :- dir(0), fatal(N, H, Q), remove(source), pace(P), R is P * Q.
-% hurt(K, H, N, H2): N hit points of damage, one less for a berserker,
-% leave H2 of H; slain(K, H, N): they take the last one
+changes(N, B, H, N2, B2, H2, Q) :- fate(N, B, H, N2, B2, H2, Q), ( N2 \== N ; B2 \== B ; H2 \== H ).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + X => me(k(C, D, N2, Bf2), H2, F, L, Fa, Mi) + X @ R :- dir(0), changes(N, Bf, H, N2, Bf2, H2, Q), pace(P), R is P * Q.
+me(k(_, _, N, Bf), H, _, _, _, _) + X => fixed(dead) + X @ R :- dir(0), fatal(N, Bf, H, Q), remove(source), pace(P), R is P * Q.
+% hurt(N, H, Dm, H2): Dm hit points of damage, one less for a berserker
+% (N in the off hand), leave H2 of H; slain(N, H, Dm): they take the last one
 hurt(N, H, Dm, H2) :- hp(H), off_held(N), cut(N, Dm, Dm1), H2 is H - Dm1, H2 >= 1.
 slain(N, H, Dm) :- hp(H), off_held(N), cut(N, Dm, Dm1), Dm1 >= H.
 cut(berserk, Dm, Dm1) :- Dm1 is max(1, Dm - 1).
 cut(N, Dm, Dm) :- off_held(N), N \== berserk.
-% a flame: two hit points and burning (the off hand's object burns), or
-% one with fire resistance
-scorched(fireres, H, fireres, H2) :- hurt(fireres, H, 1, H2).
-scorched(N, H, burning, H2) :- off_held(N), N \== fireres, scorch_hp(Dm), hurt(N, H, Dm, H2).
-scorch_kills(fireres, H) :- slain(fireres, H, 1).
-scorch_kills(N, H) :- off_held(N), N \== fireres, scorch_hp(Dm), slain(N, H, Dm).
-% plasma: a hit point, and a chance of death
-gas(plasma, Ggas0) + me(k(C, D, N), H, F, L, Fa) => gas(plasma, Ggas0) + me(k(C, D, N), H2, F, L, Fa) @ R :- dir(Dn), orth(Dn), plasma_hp(Dm), hurt(N, H, Dm, H2), plasma_rate(R).
-gas(plasma, Ggas0) + me(k(_, _, N), H, _, _, _) => gas(plasma, Ggas0) + fixed(dead) @ R :- dir(Dn), orth(Dn), plasma_hp(Dm), slain(N, H, Dm), remove(target), plasma_rate(R).
-gas(plasma, Ggas0) + me(k(_, _, N), _, _, _, _) => gas(plasma, Ggas0) + fixed(dead) @ R :- dir(Dn), orth(Dn), off_held(N), N \== fireres, remove(target), plasma_kill(R).
-% poison gas: the particle is used up, and what the off hand held is put
-% down in its place
-gas(Kg, G) + me(k(C, D, N), H, F, L, Fa) => Y + me(k(C, D, poisoned), H, F, L, Fa) @ R :- dir(Dn), orth(Dn), toxic(Kg, R), off_held(N), N \== poisoned, left_by(N, G, Y).
+% a flame: three hit points and burning (in place of any buff), or one
+% with fire resistance
+scorched(N, fireres, H, fireres, H2) :- hurt(N, H, 1, H2).
+scorched(N, B, H, burning, H2) :- buffed(B), B \== fireres, scorch_hp(Dm), hurt(N, H, Dm, H2).
+scorch_kills(N, fireres, H) :- slain(N, H, 1).
+scorch_kills(N, B, H) :- buffed(B), B \== fireres, scorch_hp(Dm), slain(N, H, Dm).
+% plasma: two hit points (one with fire resistance), and a chance of death
+% (none with fire resistance)
+resisted(fireres, Dm, Dm1) :- Dm1 is max(1, Dm // 2).
+resisted(B, Dm, Dm) :- buffed(B), B \== fireres.
+gas(plasma, Ggas0) + me(k(C, D, N, Bf), H, F, L, Fa, Mi) => gas(plasma, Ggas0) + me(k(C, D, N, Bf), H2, F, L, Fa, Mi) @ R :- dir(Dn), orth(Dn), plasma_hp(Dm0), resisted(Bf, Dm0, Dm), hurt(N, H, Dm, H2), plasma_rate(R).
+gas(plasma, Ggas0) + me(k(_, _, N, Bf), H, _, _, _, _) => gas(plasma, Ggas0) + fixed(dead) @ R :- dir(Dn), orth(Dn), plasma_hp(Dm0), resisted(Bf, Dm0, Dm), slain(N, H, Dm), remove(target), plasma_rate(R).
+gas(plasma, Ggas0) + me(k(_, _, _, Bf), _, _, _, _, _) => gas(plasma, Ggas0) + fixed(dead) @ R :- dir(Dn), orth(Dn), buffed(Bf), Bf \== fireres, remove(target), plasma_kill(R).
+% poison gas: the particle is used up, the buff is cleared, and what the
+% off hand held is put down in its place
+gas(Kg, G) + me(k(C, D, N, _), H, F, L, Fa, Mi) => Y + me(k(C, D, poisoned, none), H, F, L, Fa, Mi) @ R :- dir(Dn), orth(Dn), toxic(Kg, R), off_held(N), N \== poisoned, left_by(N, G, Y).
 % left_by(N, G, Y): a particle on terrain G used up as it takes the off
 % hand's N leaves Y: N put down, or the terrain
 left_by(N, _, Y) :- dropped(N, Y).
 left_by(N, G, Y) :- holds(thief, off, N), \+ puts(N), under(G, Y).
-% consumed(N, H, N2, H2, Q): eating or drinking N from the off hand takes
-% hit points H to H2 and leaves N2, with chance Q. Food is a good meal (+1,
-% half the time), an excellent one (+2, a quarter) or spoiled (nothing).
-consumed(food, H, none, H2, Q) :- meal(N, Q), hp(H), max_hp(M), H2 is min(M, H + N).
+% consumed(N, B, H, N2, B2, H2, Q): eating or drinking N from the off hand
+% with buff B takes hit points H to H2 and leaves N2 and B2, with chance Q.
+% Food is a good meal (+1, half the time), an excellent one (+2, a
+% quarter) or spoiled (nothing). A potion of healing restores every hit
+% point; an unidentified potion is strength, fire resistance,
+% invisibility, speed or poison, a fifth each (see "potions").
+consumed(food, B, H, none, B, H2, Q) :- meal(N, Q), buffed(B), hp(H), max_hp(M), H2 is min(M, H + N).
+consumed(health, B, H, none, B, M, 1) :- buffed(B), hp(H), max_hp(M).
+consumed(unknown, B, H, N2, B2, H, Q) :- effect(unknown, E, Q), affected(E, none, B, N2, B2), hp(H).
 meal(1, 0.5). meal(2, 0.25). meal(0, 0.25).
 
 % --- potions ---------------------------------------------------------------------
 %
 % Potions lie in the level as pushables (potion_cell/2: strength_potion
 % and the like), and are drunk in place
-% with q (above). quaffed(P, N, H, N2, H2, Q): drinking P with N in the off
-% hand and H hit points leaves N2 and H2, with chance Q. Strength is
-% berserker rage half the time; fire resistance is rage a third of the
-% time; invisibility and speed are what they say; healing restores every
-% hit point and cures poison two times in three (and leaves any other
-% status); an unidentified potion is any of the potions that give a
-% status, or poison, a fifth each.
-quaffed(strength, N, H, S, H, 0.5) :- holds(thief, off, N), hp(H), member(S, [strength, berserk]).
-quaffed(fireres, N, H, fireres, H, Q) :- holds(thief, off, N), hp(H), Q is 2 / 3.
-quaffed(fireres, N, H, berserk, H, Q) :- holds(thief, off, N), hp(H), Q is 1 / 3.
-quaffed(invis, N, H, invis, H, 1) :- holds(thief, off, N), hp(H).
-quaffed(speed, N, H, speed, H, 1) :- holds(thief, off, N), hp(H).
-quaffed(health, poisoned, _, none, M, Q) :- max_hp(M), Q is 2 / 3.
-quaffed(health, poisoned, _, poisoned, M, Q) :- max_hp(M), Q is 1 / 3.
-quaffed(health, N, _, N, M, 1) :- holds(thief, off, N), N \== poisoned, max_hp(M).
-quaffed(unknown, N, H, S, H, 0.2) :- holds(thief, off, N), hp(H), member(S, [strength, fireres, invis, speed, poisoned]).
+% with q (above). quaffed(P, N, B, H, N2, B2, H2, Q): drinking P with N
+% in the off hand, buff B and H hit points leaves N2, B2 and H2, with
+% chance Q. Strength is berserker rage half the time; fire resistance is
+% rage a third of the time; invisibility and speed are what they say;
+% healing restores every hit point and cures poison two times in three
+% (and leaves any other status); an unidentified potion is any of the
+% potions that give a buff, or poison, a fifth each. A buff replaces the
+% buff, but not while a debuff is held (the potion is drunk for nothing);
+% a debuff takes the off hand and clears the buff (affected/5).
+quaffed(P, N, B, H, N2, B2, H, Q) :- effect(P, E, Q), affected(E, N, B, N2, B2), hp(H).
+quaffed(health, poisoned, B, _, none, B, M, Q) :- buffed(B), max_hp(M), Q is 2 / 3.
+quaffed(health, poisoned, B, _, poisoned, B, M, Q) :- buffed(B), max_hp(M), Q is 1 / 3.
+quaffed(health, N, B, _, N, B, M, 1) :- holds(thief, off, N), N \== poisoned, buffed(B), max_hp(M).
+effect(strength, strength, 0.5). effect(strength, berserk, 0.5).
+effect(fireres, fireres, Q) :- Q is 2 / 3.
+effect(fireres, berserk, Q) :- Q is 1 / 3.
+effect(invis, invis, 1). effect(speed, speed, 1).
+effect(unknown, E, 0.2) :- member(E, [strength, fireres, invis, speed, poisoned]).
+% affected(E, N, B, N2, B2): status E taken with N in the off hand and buff
+% B leaves N2 and B2
+affected(E, N, B, N, E) :- buff(E), calm(N), buffed(B).
+affected(E, N, B, N, B) :- buff(E), debuff(N), buffed(B).
+affected(E, N, B, E, none) :- debuff(E), holds(thief, off, N), buffed(B).
 % (holds(thief, off, N) lists every off-hand value: the thief's list holds
 % the lock-pick set as well as everything common to the classes)
 % brews(P, Q): a magic user's full bucket on a herb brews potion P with
@@ -963,18 +997,18 @@ brews(health, 0.5). brews(strength, 0.25). brews(fireres, 0.25).
 % --- combat ---------------------------------------------------------------------
 %
 % A fight is a pair reaction between an attacker and a defender. Each side's
-% bonuses are summed (attack/3 and defense/3 below), and an attack hits with
+% bonuses are summed (attack/6 and defense/5 below), and an attack hits with
 % chance 1 / (1 + exp(-(A - D))), a logistic in the difference of the
 % attacker's attack bonus A and the defender's defense bonus D, worked out
-% at compile time for each pair of states. Each sum is a lookup on the kit
-% and one on the level, so the compiler keys the fight's table on the sum
-% (derived keys, README).
+% at compile time for each pair of states. The fights between runners read
+% both kits, levels, factions and poses, so they are lowered to code
+% (compile_option(lower(auto)) below).
 %
 % Bonuses: class (fighter +2, ranger +1, thief 0, magic user -1) and level
 % (0 at level 1, +1 a level above it) count for attack and defense. The
 % weapon in the dominant hand adds to attack (pick-axe +2, sword +3, stick
 % +1, dagger +1, bare hands 0), and a shield in the off hand adds 1 to
-% defense. Buffs, as attack and defense: strength +1 and +1, fire
+% defense. Statuses, as attack and defense: strength +1 and +1, fire
 % resistance -1 and +2, berserker +2 and -1, invisibility +3 and +2, speed
 % +2 and +3, poisoned -2 and -1, burning -1 and -2. Terrain counts in
 % footing/3 (mud -1 attack and defense, paved +1 defense), but a runner
@@ -982,15 +1016,16 @@ brews(health, 0.5). brews(strength, 0.25). brews(fireres, 0.25).
 %
 % Attacks go the way the attacker faces. The victim's defense drops by 1
 % when it faces a quarter turn away from its attacker and by 2 with its
-% back turned (facing_penalty/3). A blow that lands costs a hit point;
-% on a victim with no buff it brings on berserker rage, with chance 0.8
-% from an attacker of the victim's own faction and 0.2 from one of the
-% other faction (berserk_chance/2). (It does not turn the victim to face
-% its attacker: with the victim's pose in the fight's key the tabulation
-% went past the compile budget.) An uncontrolled runner attacks a runner of the other faction that
-% it faces now and then (spont_attack/1), and any runner when it is
-% berserk, more often (berserk_attack/1); the player attacks with u
-% (keyed_fight/0, see spec/pipeline-queue.md).
+% back turned (facing_penalty/3). A blow that lands costs blow_hp/1 (2)
+% hit points (a berserker takes one less). On a victim with no status it
+% brings on berserker rage, with chance 0.8 from an attacker of the
+% victim's own faction and 0.2 from one of the other faction
+% (berserk_chance/2), and, independently, it turns the victim to face its
+% attacker with chance 0.8 (face_chance/1). An uncontrolled runner attacks
+% a runner of the other faction that it faces now and then
+% (spont_attack/1), and any runner when it is berserk, more often
+% (berserk_attack/1); the player attacks with u (keyed_fight/0, see
+% spec/pipeline-queue.md).
 %
 % The fights: a runner cutting a snake segment with a weapon (a snake's
 % defense is 0), a lone head cutting with the weapon in its mouth, a
@@ -1000,71 +1035,70 @@ brews(health, 0.5). brews(strength, 0.25). brews(fireres, 0.25).
 class_bonus(fighter, 2). class_bonus(ranger, 1). class_bonus(thief, 0). class_bonus(magic, -1).
 weapon(pickaxe, 2). weapon(sword, 3). weapon(stick, 1). weapon(dagger, 1).
 breaks(stick, 0.25). breaks(pickaxe, 0.05). breaks(sword, 0.01). breaks(dagger, 0.02).
-buff_bonus(none, 0, 0).                     % buff_bonus(B, Attack, Defense)
-buff_bonus(strength, 1, 1).
-buff_bonus(fireres, -1, 2).
-buff_bonus(berserk, 2, -1).
-buff_bonus(invis, 3, 2).
-buff_bonus(speed, 2, 3).
-buff_bonus(poisoned, -2, -1).
-buff_bonus(burning, -1, -2).
+status_bonus(none, 0, 0).                   % status_bonus(S, Attack, Defense)
+status_bonus(strength, 1, 1).
+status_bonus(fireres, -1, 2).
+status_bonus(berserk, 2, -1).
+status_bonus(invis, 3, 2).
+status_bonus(speed, 2, 3).
+status_bonus(poisoned, -2, -1).
+status_bonus(burning, -1, -2).
 wields(O, N) :- ( weapon(O, N0) -> N = N0 ; N = 0 ).
-held_bonus(N, A, D) :- ( buff_bonus(N, A0, D0) -> A = A0, D = D0 ; N == shield -> A = 0, D = 1 ; A = 0, D = 0 ).
-% kit_attack(K, A), kit_defense(K, D): the kit's part of the sums
+% held_bonus(N, A, D): the off hand's part of the sums (a debuff, or a shield)
+held_bonus(N, A, D) :- ( status_bonus(N, A0, D0) -> A = A0, D = D0 ; N == shield -> A = 0, D = 1 ; A = 0, D = 0 ).
 level_bonus(L, B) :- level(L), B is L - 1.
-attack(C, D, N, L, A) :- class_bonus(C, CB), wields(D, W), held_bonus(N, HA, _), level_bonus(L, LB), A is CB + W + HA + LB.
-defense(C, N, L, Df) :- class_bonus(C, CB), held_bonus(N, _, HD), level_bonus(L, LB), Df is CB + HD + LB.
+attack(C, D, N, B, L, A) :- class_bonus(C, CB), wields(D, W), held_bonus(N, HA, _), status_bonus(B, BA, _), level_bonus(L, LB), A is CB + W + HA + BA + LB.
+defense(C, N, B, L, Df) :- class_bonus(C, CB), held_bonus(N, _, HD), status_bonus(B, _, BD), level_bonus(L, LB), Df is CB + HD + BD + LB.
 % footing(G, Attack, Defense): mud -1 and -1, paved ground +1 defense
 footing(earth, 0, 0). footing(grass, 0, 0). footing(mud, -1, -1). footing(paved, 0, 1).
 hit_chance(A, D, P) :- P is 1 / (1 + exp(-(A - D))).
 snake_attack(0). snake_defense(0).
-% facing_penalty(A, F, P): a victim with pose F attacked from its side
+% facing_penalty(A, F, P): a victim facing F attacked from its side
 % toward A (the attacker faces A) loses P from its defense: 0 facing the
-% attacker (or shoved), 1 a quarter turn off, 2 with its back turned
+% attacker, 1 a quarter turn off, 2 with its back turned
 facing_penalty(A, F, 0) :- orth(A), back(A, F).
 facing_penalty(A, F, 1) :- orth(A), orth(F), F \== A, \+ back(A, F).
 facing_penalty(A, A, 2) :- orth(A).
-facing_penalty(A, S, 0) :- orth(A), shoved(_, S).
 spont_attack(0.3).                          % an uncontrolled runner attacking the other faction, a second
 berserk_attack(1.0).                        % a berserk uncontrolled runner attacking anyone, a second
-berserk_chance(same, 0.8).                  % a blow bringing on rage in a victim with no buff: from its own faction,
+berserk_chance(same, 0.8).                  % a blow bringing on rage in a victim with no status: from its own faction,
 berserk_chance(other, 0.2).                 % and from the other faction
+face_chance(0.8).                           % a blow turning its victim to face the attacker
+blow_hp(2).                                 % what a blow costs
 keyed_fight.                                % (the player's u against a runner: on since the compiler round of main 505b5b8)
-% blow(K, H, K2, H2, W1, W0): a blow landing on a victim with kit K and H
-% hit points leaves K2 and H2; W1 and W0 weigh the chance of rage (see
-% struck_rates/7): 1 and 0 for rage, 0 and 1 for none, 0 and 0 for a
-% victim with a status. (The victim does not turn to face its attacker:
-% with its pose in the fight's key beside its kit and hit points the
-% table was over the case budget; see spec/pipeline-queue.md.)
-rage_weights(N, berserk, 1, 0) :- unbuffed(N).
-rage_weights(N, N, 0, 1) :- unbuffed(N).
-rage_weights(N, N, 0, 0) :- status(N).
-% struck_rates(K, Fa, Fa2, W1, W0, Rh, Qr): an uncontrolled attacker with
-% kit K of faction Fa attacks a victim of faction Fa2 at Rh a second (the
-% other faction at spont_attack/1, anyone at berserk_attack/1 when it is
-% berserk), and the victim's rage, weighed by W1 and W0, has chance Qr
-% (berserk_chance/2: by whether the factions differ). Written as
+% rage_weights(N, B, N2, W1, W0): a blow landing on a victim with N in the
+% off hand and buff B leaves N2 there; W1 and W0 weigh the chance of rage
+% (see struck_rates/7): 1 and 0 for rage, 0 and 1 for none, 0 and 0 for a
+% victim with a status. Rage destroys what the off hand held.
+rage_weights(N, none, berserk, 1, 0) :- calm(N).
+rage_weights(N, none, N, 0, 1) :- calm(N).
+rage_weights(N, B, N, 0, 0) :- debuff(N), buffed(B).
+rage_weights(N, B, N, 0, 0) :- calm(N), buff(B).
+% turned(A, F, F2, Q): a victim facing F struck from its side toward A
+% faces F2 after, with chance Q: it turns to face the attacker with
+% chance face_chance/1
+turned(A, F, F2, Q) :- orth(A), orth(F), back(A, F2), F2 \== F, face_chance(Q).
+turned(A, F, F, Q) :- orth(A), orth(F), back(A, F2), F2 \== F, face_chance(Q0), Q is 1 - Q0.
+turned(A, F, F, 1) :- back(A, F).
+% struck_rates(N, Fa, Fa2, W1, W0, Rh, Qr): an uncontrolled attacker with
+% N in its off hand, of faction Fa, attacks a victim of faction Fa2 at Rh a
+% second (the other faction at spont_attack/1, anyone at berserk_attack/1
+% when it is berserk), and the victim's rage, weighed by W1 and W0, has
+% chance Qr (berserk_chance/2: by whether the factions differ). Written as
 % arithmetic on two lookups, the attacker's rage (0 or 1) and the
-% difference of the factions, so that the compiler keys the fight on
-% them rather than on the attacker's kit (derived keys, README).
+% difference of the factions.
 struck_rates(N, Fa, Fa2, W1, W0, Rh, Qr) :- rage_of(N, Bz), Bv is Bz, Df is Fa - Fa2, spont_attack(S), berserk_attack(Bk),
     berserk_chance(same, Ps), berserk_chance(other, Po),
     Rh is Bk * Bv + S * Df * Df * (1 - Bv), Pr is Po + (Ps - Po) * (1 - Df * Df), Qr is W1 * Pr + W0 * (1 - Pr) + (1 - W1 - W0).
 rage_of(berserk, 1).
 rage_of(N, 0) :- off_held(N), N \== berserk.
 % an uncontrolled runner strikes the runner it faces (idle/1: no cursor)
-% (one rule for each of the victim's hit points: the compiler's budget
-% for one clause's tabulation was not enough for all of them at once)
-me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N2), 2, F2, L2, Fa2) => me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N3), 1, F2, L2, Fa2) @ R :- dir(F), attack(C, D, N, L, A), defense(C2, N2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), rage_weights(N2, N3, W1, W0), struck_rates(N, Fa, Fa2, W1, W0, Rh, Qr), idle(G), RQ is Rh * P * Qr, R = RQ * G.
-me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N2), 3, F2, L2, Fa2) => me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N3), 2, F2, L2, Fa2) @ R :- dir(F), attack(C, D, N, L, A), defense(C2, N2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), rage_weights(N2, N3, W1, W0), struck_rates(N, Fa, Fa2, W1, W0, Rh, Qr), idle(G), RQ is Rh * P * Qr, R = RQ * G.
-me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N2), 4, F2, L2, Fa2) => me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N3), 3, F2, L2, Fa2) @ R :- dir(F), attack(C, D, N, L, A), defense(C2, N2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), rage_weights(N2, N3, W1, W0), struck_rates(N, Fa, Fa2, W1, W0, Rh, Qr), idle(G), RQ is Rh * P * Qr, R = RQ * G.
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + me(k(C2, D2, N2, Bf2), H2, F2, L2, Fa2, Mi2) => me(k(C, D, N, Bf), H, F, L, Fa, Mi) + me(k(C2, D2, N3, Bf2), H3, F3, L2, Fa2, Mi2) @ R :- dir(F), attack(C, D, N, Bf, L, A), defense(C2, N2, Bf2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), blow_hp(Dm), hurt(N2, H2, Dm, H3), rage_weights(N2, Bf2, N3, W1, W0), turned(F, F2, F3, Qt), struck_rates(N, Fa, Fa2, W1, W0, Rh, Qr), idle(G), RQ is Rh * P * Qr * Qt, R = RQ * G.
 % a blow that takes the last hit point kills
-me(k(C, D, N), H, F, L, Fa) + me(k(C2, _, N2), 1, F2, L2, Fa2) => me(k(C, D, N), H, F, L, Fa) + fixed(dead) @ R :- dir(F), attack(C, D, N, L, A), defense(C2, N2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), struck_rates(N, Fa, Fa2, 0, 0, Rh, _), remove(target), idle(G), RQ is Rh * P, R = RQ * G.
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + me(k(C2, _, N2, Bf2), H2, F2, L2, Fa2, Mi2) => me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(dead) @ R :- dir(F), attack(C, D, N, Bf, L, A), defense(C2, N2, Bf2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), blow_hp(Dm), slain(N2, H2, Dm), struck_rates(N, Fa, Fa2, 0, 0, Rh, _), remove(target), idle(G), RQ is Rh * P, R = RQ * G.
 % the player's blow with u (keyed_fight/0)
-me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N2), 2, F2, L2, Fa2) => me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N3), 1, F2, L2, Fa2) @ R :- keyed_fight, dir(F), attack(C, D, N, L, A), defense(C2, N2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), rage_weights(N2, N3, W1, W0), struck_rates(N, Fa, Fa2, W1, W0, _, Qr), PQ is P * Qr, reset_clock(home), pressed(use, PQ, R).
-me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N2), 3, F2, L2, Fa2) => me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N3), 2, F2, L2, Fa2) @ R :- keyed_fight, dir(F), attack(C, D, N, L, A), defense(C2, N2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), rage_weights(N2, N3, W1, W0), struck_rates(N, Fa, Fa2, W1, W0, _, Qr), PQ is P * Qr, reset_clock(home), pressed(use, PQ, R).
-me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N2), 4, F2, L2, Fa2) => me(k(C, D, N), H, F, L, Fa) + me(k(C2, D2, N3), 3, F2, L2, Fa2) @ R :- keyed_fight, dir(F), attack(C, D, N, L, A), defense(C2, N2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), rage_weights(N2, N3, W1, W0), struck_rates(N, Fa, Fa2, W1, W0, _, Qr), PQ is P * Qr, reset_clock(home), pressed(use, PQ, R).
-me(k(C, D, N), H, F, L, Fa) + me(k(C2, _, N2), 1, F2, L2, _) => me(k(C, D, N), H, F, L, Fa) + fixed(dead) @ R :- keyed_fight, dir(F), attack(C, D, N, L, A), defense(C2, N2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), remove(target), reset_clock(home), pressed(use, P, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + me(k(C2, D2, N2, Bf2), H2, F2, L2, Fa2, Mi2) => me(k(C, D, N, Bf), H, F, L, Fa, Mi) + me(k(C2, D2, N3, Bf2), H3, F3, L2, Fa2, Mi2) @ R :- keyed_fight, dir(F), attack(C, D, N, Bf, L, A), defense(C2, N2, Bf2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), blow_hp(Dm), hurt(N2, H2, Dm, H3), rage_weights(N2, Bf2, N3, W1, W0), turned(F, F2, F3, Qt), struck_rates(N, Fa, Fa2, W1, W0, _, Qr), PQ is P * Qr * Qt, reset_clock(home), pressed(use, PQ, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + me(k(C2, _, N2, Bf2), H2, F2, L2, _, Mi2) => me(k(C, D, N, Bf), H, F, L, Fa, Mi) + fixed(dead) @ R :- keyed_fight, dir(F), attack(C, D, N, Bf, L, A), defense(C2, N2, Bf2, L2, D0), facing_penalty(F, F2, Pen), Df is D0 - Pen, hit_chance(A, Df, P), blow_hp(Dm), slain(N2, H2, Dm), remove(target), reset_clock(home), pressed(use, P, R).
 
 % --- pushing --------------------------------------------------------------------
 
@@ -1092,17 +1126,17 @@ immovable(vent(_)).
 immovable(dw(_, _)).
 immovable(imp(_, _)).
 halts(pipe(_)). halts(ground(_)). halts(m(_)). halts(fly(_, _, _)). halts(rope(_, _, _, _)).
-halts(me(k(_, _, N), _, S, _, _)) :- off_held(N), pose(S), ( holding(N, _, _) ; shoved(_, S) ).   % (a runner holding no rope, not already shoved, takes the impulse: see "pushable runners")
+halts(me(k(_, _, N, _), _, _, _, _, M)) :- off_held(N), runner_imp(M), ( holding(N, _, _) ; M \== none ).   % (a runner holding no rope, not already shoved, takes the impulse: see "pushable runners")
 halts(pp(_, _, _, _, _, _)).
 halts(hd(_, _, _, _, _, _)). halts(lh(_, _, _, _, _)). halts(sn(_, _, _, _, _, _, _)). halts(ph(_, _, _, _, _)).
 halts(pj(_, _, _, _, _)).
-% strain(Kp, K, K2, Q): a strong runner with kit K pushing Kp has K2 after,
-% with chance Q
-strain(Kp, strength, strength, Q) :- push_wear(Kp, W), Q is 1 - W.
-strain(Kp, strength, none, W) :- push_wear(Kp, W).
-strain(Kp, berserk, berserk, 1) :- push_wear(Kp, _).          % (a berserker's rage does not wear off by pushing)
+% strain(Kp, N, B, B2, Q): a strong runner (strength, or berserker rage in
+% its off hand N) with buff B pushing Kp has buff B2 after, with chance Q
+strain(Kp, N, strength, strength, Q) :- calm(N), push_wear(Kp, W), Q is 1 - W.
+strain(Kp, N, strength, none, W) :- calm(N), push_wear(Kp, W).
+strain(Kp, berserk, B, B, 1) :- buffed(B), push_wear(Kp, _).          % (a berserker's rage does not wear off by pushing)
 stays(fixed(_)). stays(pipe(_)). stays(m(_)). stays(fly(_, _, _)). stays(puddle(_)). stays(ground(_)). stays(gas(plasma, _)).   % occupied, but no impulse
-stays(me(_, _, _, _, _)). stays(pp(_, _, _, _, _, _)).
+stays(me(_, _, _, _, _, _)). stays(pp(_, _, _, _, _, _)).
 stays(hd(_, _, _, _, _, _)). stays(lh(_, _, _, _, _)). stays(sn(_, _, _, _, _, _, _)). stays(ph(_, _, _, _, _)).
 stays(pj(_, _, _, _, _)).
 
@@ -1111,15 +1145,11 @@ stays(pj(_, _, _, _, _)).
 % A crafting reaction is a pair reaction in which a pushable A reacts with
 % B only while A carries an impulse onto B's cell. A potion pushed onto a
 % potion mixes with it (mixed/3); treasure pushed into a guild adds its
-% value to the guild's credit (see "treasure and guilds"); a brass or iron
-% key pushed into a door of its kind locks or unlocks it and stops there
-% (a skeleton key, kept).
+% value to the guild's credit (see "treasure and guilds").
 crafts(A, B) :- potion_cell(_, A), potion_cell(_, B).
 crafts(T, guild(C, Cr)) :- treasure(T, _), fixture(guild(C, Cr)).
-crafts(A, door(K, S)) :- key_cell(K, A), door_state(S), \+ swung(S).
 fixed(imp(Pa, D)) + fixed(Pb) => floor + fixed(Pm) @ R :- dir(D), potion_cell(A, Pa), potion_cell(B, Pb), mixed(A, B, M), potion_cell(M, Pm), fast(R).
 fixed(imp(T, D)) + fixed(guild(C, Cr)) => floor + fixed(guild(C, Cr2)) @ R :- dir(D), treasure(T, V), credit_cap(M), between(0, M, Cr), Cr2 is min(M, Cr + V), fast(R).
-fixed(imp(Ka, D)) + fixed(door(K, S)) => fixed(Ka) + fixed(door(K, S2)) @ R :- dir(D), key_cell(K, Ka), toggled(S, S2), fast(R).
 % mixed(A, B, M): healing and strength make speed, strength and fire
 % resistance make invisibility; anything else is unidentified
 mixed(A, B, M) :- mix(A, B, M).
@@ -1143,9 +1173,9 @@ mix(health, strength, speed). mix(strength, fireres, invis).
 %
 % A door, door(Kind, State), is copper, brass or iron, locked or unlocked.
 % Doors are not pipes. Its key, a skeleton key kept when used, unlocks it:
-% the copper key, carried in the off hand, as the runner walks into the
-% door (u with the dominant hand empty locks or unlocks the door in
-% front); a brass or iron key pushed into it (above). A thief's lock-pick
+% the key of its kind, carried in the off hand, as the runner walks into
+% the door (u with the dominant hand empty locks or unlocks the door in
+% front). A thief's lock-pick
 % set opens any locked door 7 times in 10. A runner walking into an
 % unlocked door changes places with it, and the door, displaced,
 % remembers the way back to its frame, door(Kind, back(D)); the door
@@ -1182,7 +1212,7 @@ straight(h). straight(v).
 % out(L, D, X, C): carrying L, a rider heading D leaves the pipe into X
 % (floor, a puddle or a gem) as C: the runner on foot with no buff, or a
 % lone head
-out(runner(K, H, L, Fa), D, X, me(K, H, D, L, Fa)) :- landing(X), stepped_on(X, earth).
+out(runner(K, H, L, Fa), D, X, me(K, H, D, L, Fa, none)) :- landing(X), stepped_on(X, earth).
 out(snake(Z, O), D, X, lh(D, go, Z, O, earth)) :- landing(X), stepped_on(X, earth).
 landing(floor).
 landing(ground(_)).
@@ -1195,7 +1225,7 @@ landing(fixed(gem)) :- gain(gems, 1).
 pp(S, K, H, L, Fa, D) + pipe(Q) => pipe(S) + pp(Q, K, H, L, Fa, D) @ R :- dir(D), straight(S), rides(Q, D), swap, pipe_beat(R).
 pp(S, K, H, L, Fa, D) + pipe(Q) => pp(S, K, H, L, Fa, B) + pipe(Q) @ R :- dir(D), straight(S), straight(Q), \+ aligned(Q, D), back(D, B), pipe_beat(R).   % (a straight segment across the way bounces the runner: its rider heads along its axis)
 pp(S, K, H, L, Fa, D) + X => pipe(S) + C @ R :- dir(D), straight(S), out(runner(K, H, L, Fa), D, X, C), swap, pipe_beat(R).
-pp(S, k(_, _, N), _, _, _, D) + X => fixed(dead) + X @ R :- dir(D), straight(S), lethal(X, N), remove(source), pipe_beat(R).
+pp(S, _, _, _, _, D) + X => fixed(dead) + X @ R :- dir(D), straight(S), lethal(X, none), remove(source), pipe_beat(R).
 pp(S, K, H, L, Fa, D) + fixed(Kf) => pp(S, K, H, L, Fa, B) + fixed(Kf) @ R :- dir(D), straight(S), rebounds(Kf), back(D, B), pipe_beat(R).
 pp(S, K, H, L, Fa, D) + X => pp(S, K, H, L, Fa, B) + X @ R :- dir(D), straight(S), harmless(X), back(D, B), pipe_beat(R).
 pp(S, K, H, L, Fa, D) + X => pp(S, K, H, L, Fa, B) + X @ R :- dir(D), straight(S), unearthed(X), back(D, B), pipe_beat(R).   % (a rider comes out only onto earth)
@@ -1228,9 +1258,9 @@ ph(j, both_tried, Z, O, D) + X => ph(j, both_tried, Z, O, B) + X @ R :- dir(D), 
 closed(floor, _). closed(puddle(_), _). closed(ground(_), _). closed(fixed(_), _). closed(gas(_, _), _).
 closed(pipe(Q), D) :- orth(D), segment(Q), \+ aligned(Q, D).
 closed(m(_), _). closed(fly(_, _, _), _).
-closed(me(_, _, _, _, _), _). closed(pp(_, _, _, _, _, _), _).
+closed(me(_, _, _, _, _, _), _). closed(pp(_, _, _, _, _, _), _).
 closed(hd(_, _, _, _, _, _), _). closed(lh(_, _, _, _, _), _). closed(sn(_, _, _, _, _, _, _), _). closed(ph(_, _, _, _, _), _).
-closed(pj(_, _, _, _, _), _).
+closed(pj(_, _, _, _, _), _). closed(bag(_, _, _, _, _, _, _), _).
 
 % --- flames ---------------------------------------------------------------------
 
@@ -1241,8 +1271,8 @@ m(D) + puddle(T) => gas(steam, earth) + Y @ R :- dir(D), under(T, Y), flame_beat
 m(D) + gas(K, _) => floor + m(D) @ R :- dir(D), inert(K), flame_beat(R).
 m(D) + X => m(D) + fixed(dead) @ R :- dir(D), prey(X), remove(target), flame_beat(R).
 % a flame that walks into a runner burns it (see "hit points") and turns left
-m(Dm) + me(k(C, D, N), H, F, L, Fa) => m(Lt) + me(k(C, D, N2), H2, F, L, Fa) @ R :- dir(Dm), left(Dm, Lt), scorched(N, H, N2, H2), flame_beat(R).
-m(Dm) + me(k(_, _, N), H, _, _, _) => m(Dm) + fixed(dead) @ R :- dir(Dm), scorch_kills(N, H), remove(target), flame_beat(R).
+m(Dm) + me(k(C, D, N, Bf), H, F, L, Fa, Mi) => m(Lt) + me(k(C, D, N, Bf2), H2, F, L, Fa, Mi) @ R :- dir(Dm), left(Dm, Lt), scorched(N, Bf, H, Bf2, H2), flame_beat(R).
+m(Dm) + me(k(_, _, N, Bf), H, _, _, _, _) => m(Dm) + fixed(dead) @ R :- dir(Dm), scorch_kills(N, Bf, H), remove(target), flame_beat(R).
 m(D) + X => m(L) + X @ R :- dir(D), blocks_flame(X), left(D, L), flame_beat(R).
 prey(hd(_, _, _, _, _, _)). prey(lh(_, _, _, _, _)).
 blocks_flame(fixed(_)). blocks_flame(pipe(_)). blocks_flame(m(_)). blocks_flame(fly(_, _, _)). blocks_flame(pp(_, _, _, _, _, _)).
@@ -1250,7 +1280,7 @@ blocks_flame(sn(_, _, _, _, _, _, _)). blocks_flame(ph(_, _, _, _, _)). blocks_f
 blocks_flame(gas(K, _)) :- flammable_gas(K).   % (the fumes catch, from their side)
 blocks_flame(gas(plasma, _)).
 blocks_flame(ground(_)).   % (flames keep to bare earth, which leaves the terrain as it is)
-blocks_flame(rope(_, _, _, _)).
+blocks_flame(rope(_, _, _, _)). blocks_flame(bag(_, _, _, _, _, _, _)).
 % --- the snake --------------------------------------------------------------------
 
 % The snake is a polymer, a chain of segments sn(In, Out, L, W, Pu, N) ending in a
@@ -1428,36 +1458,38 @@ blocks_head(ph(_, _, _, _, _), _, _, 1).
 blocks_head(pj(_, _, _, _, _), _, _, 1).
 blocks_head(rope(_, _, _, taut), _, _, 1).      % (taut rope bunches it)
 blocks_head(rope(sheave, _, _, loose), _, _, 1).
+blocks_head(bag(_, _, _, _, _, _, _), _, _, 1).
 blocks_head(fixed(K), _, S, Q) :- pushable(K), shove(S, Q0), Q is 1 - Q0.
-blocks_head(me(k(C, _, N), _, _, L, _), _, S, Q) :- bites(S, C, N, L, Q0), Q is 1 - Q0.
+blocks_head(me(k(C, _, N, B), _, _, L, _, _), _, S, Q) :- bites(S, C, N, B, L, Q0), Q is 1 - Q0.
 % pushing and biting, as chances a beat: weaker in a short snake
 shove(S, Q) :- head_count(S), ( short(S) -> short_shove(Q) ; long_shove(Q) ).
 bite(S, Q) :- head_count(S), ( short(S) -> short_bite(Q) ; long_bite(Q) ).
-% bites(S, K, L, Q): a bite tried and landing on a runner with kit K at
+% bites(S, C, N, B, L, Q): a bite tried and landing on a runner of class C,
+% with N in its off hand and buff B, at
 % level L (see "combat"), a beat. (Its footing is left out: the runner's
 % terrain in the bite's key made its table four times as large, and the
 % cold compile ran out of stack.)
-bites(S, C, N, L, Q) :- bite(S, Qt), defense(C, N, L, D), snake_attack(A), hit_chance(A, D, P), Q is Qt * P.
+bites(S, C, N, B, L, Q) :- bite(S, Qt), defense(C, N, B, L, D), snake_attack(A), hit_chance(A, D, P), Q is Qt * P.
 hd(I, go, S, O, Wh, Ghd0) + fixed(K) => hd(I, go, S, O, Wh, Ghd0) + fixed(imp(K, H)) @ R :- facing(I, H), dir(H), pushable(K), shove(S, Q), reset_clock(home), ahead(H, Q, R).
-hd(I, go, S, O, Wh, Ghd0) + me(k(C, D, N), H, F, L, Fa) => hd(I, go, S, O, Wh, Ghd0) + me(k(C, D, N), H2, F, L, Fa) @ R :- facing(I, Hd), dir(Hd), bites(S, C, N, L, Q), bite_hp(Dm), hp(H), H > Dm, H2 is H - Dm, reset_clock(home), ahead(Hd, Q, R).   % (a bite costs one hit point, so a berserker's one less makes no difference)
-hd(I, go, S, _, _, Ghd0) + me(k(C, _, N), H, _, L, _) => hd(I, go, S, none, dry, Ghd0) + fixed(dead) @ R :- facing(I, Hd), dir(Hd), bites(S, C, N, L, Q), bite_hp(Dm), hp(H), H =< Dm, remove(target), ahead(Hd, Q, R).
+hd(I, go, S, O, Wh, Ghd0) + me(k(C, D, N, Bf), H, F, L, Fa, Mi) => hd(I, go, S, O, Wh, Ghd0) + me(k(C, D, N, Bf), H2, F, L, Fa, Mi) @ R :- facing(I, Hd), dir(Hd), bites(S, C, N, Bf, L, Q), bite_hp(Dm), hurt(N, H, Dm, H2), reset_clock(home), ahead(Hd, Q, R).
+hd(I, go, S, _, _, Ghd0) + me(k(C, _, N, Bf), H, _, L, _, _) => hd(I, go, S, none, dry, Ghd0) + fixed(dead) @ R :- facing(I, Hd), dir(Hd), bites(S, C, N, Bf, L, Q), bite_hp(Dm), slain(N, H, Dm), remove(target), ahead(Hd, Q, R).
 hd(I, stall, S, O, Wh, Ghd0) + X => hd(I, stall, S1, O, Wh, Ghd0) + X @ R :- dir(I), linear_top(L), S < L, S1 is S + 1, snake_beat(R).
 hd(I, stall, S, O, Wh, Ghd0) + X => hd(I, stall, S2, O, Wh, Ghd0) + X @ R :- dir(I), doubled(S2), S is S2 // 2, snake_pace(P), R is P / (S - 1).
 % stalls(X, O): what stops a head holding O
 stalls(fixed(K), _) :- snake_wall(K).
 stalls(fixed(door(_, locked)), _).
 stalls(pipe(_), _). stalls(ground(_), _). stalls(puddle(T), _) :- terrain(T), T \== earth. stalls(fixed(imp(_, _)), _). stalls(fly(_, _, _), _).
-stalls(me(_, _, _, _, _), _). stalls(pp(_, _, _, _, _, _), _).
+stalls(me(_, _, _, _, _, _), _). stalls(pp(_, _, _, _, _, _), _).
 stalls(ph(_, _, _, _, _), _). stalls(pj(_, _, _, _, _), _).
-stalls(rope(_, _, _, _), _).
+stalls(rope(_, _, _, _), _). stalls(bag(_, _, _, _, _, _, _), _).
 % (the same without pipes, for the lone head's turn below; each list is
 % flat, so that the compiler unfolds it)
 stalls_solid(fixed(K), _) :- snake_wall(K).
 stalls_solid(fixed(door(_, locked)), _).
 stalls_solid(fixed(imp(_, _)), _). stalls_solid(ground(_), _). stalls_solid(puddle(T), _) :- terrain(T), T \== earth. stalls_solid(fly(_, _, _), _).
-stalls_solid(me(_, _, _, _, _), _). stalls_solid(pp(_, _, _, _, _, _), _).
+stalls_solid(me(_, _, _, _, _, _), _). stalls_solid(pp(_, _, _, _, _, _), _).
 stalls_solid(ph(_, _, _, _, _), _). stalls_solid(pj(_, _, _, _, _), _).
-stalls_solid(rope(_, _, _, taut), _). stalls_solid(rope(sheave, _, _, loose), _).
+stalls_solid(rope(_, _, _, taut), _). stalls_solid(rope(sheave, _, _, loose), _). stalls_solid(bag(_, _, _, _, _, _, _), _).
 snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain). snake_wall(lamp). snake_wall(sky(_)).
 snake_wall(K) :- plant(K).
 snake_wall(wire(_, _)). snake_wall(eye(_, _, _)).
@@ -1594,13 +1626,13 @@ sensed(M, S, S) :- tied_mode(M), head_count(S), ( S > 0 ; M == stall ).
 % A cut is a fight (see "combat"): it hits with the logistic chance, and
 % the weapon may break, hit or miss. A miss with the weapon kept spends
 % the beat.
-me(k(C, D, N), H, F, L, Fa) + sn(_, _, _, _, _, Nk, Gs) => me(k(C, D2, N), H, F, L, Fa) + Y @ R :- dir(F), struck(C, D, N, L, hit, D2, Q), cut_leaves(Nk, Gs, Y), pressed(use, Q, R).
-me(k(C, D, N), H, F, L, Fa) + sn(I, O, Ls, W, Pu, N1, Gsn1) => me(k(C, none, N), H, F, L, Fa) + sn(I, O, Ls, W, Pu, N1, Gsn1) @ R :- dir(F), struck(C, D, N, L, miss, none, Q), pressed(use, Q, R).
-me(k(C, D, N), H, F, L, Fa) + sn(I, O, Ls, W, Pu, N1, Gsn1) => me(k(C, D, N), H, F, L, Fa) + sn(I, O, Ls, W, Pu, N1, Gsn1) @ R :- dir(F), struck(C, D, N, L, miss, D, Q), reset_clock(home), pressed(use, Q, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + sn(_, _, _, _, _, Nk, Gs) => me(k(C, D2, N, Bf), H, F, L, Fa, Mi) + Y @ R :- dir(F), struck(C, D, N, Bf, L, hit, D2, Q), cut_leaves(Nk, Gs, Y), pressed(use, Q, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + sn(I, O, Ls, W, Pu, N1, Gsn1) => me(k(C, none, N, Bf), H, F, L, Fa, Mi) + sn(I, O, Ls, W, Pu, N1, Gsn1) @ R :- dir(F), struck(C, D, N, Bf, L, miss, none, Q), pressed(use, Q, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + sn(I, O, Ls, W, Pu, N1, Gsn1) => me(k(C, D, N, Bf), H, F, L, Fa, Mi) + sn(I, O, Ls, W, Pu, N1, Gsn1) @ R :- dir(F), struck(C, D, N, Bf, L, miss, D, Q), reset_clock(home), pressed(use, Q, R).
 % struck(K, L, Res, K2, Q): a runner with kit K at level L attacking a
 % snake with the weapon in its dominant hand has result Res (hit or miss)
 % and kit K2 after (the weapon gone: it broke), with chance Q
-struck(C, O, N, L, Res, O2, Q) :- weapon(O, _), attack(C, O, N, L, A), snake_defense(D), hit_chance(A, D, P), fought(O, P, Res, O2, Q).
+struck(C, O, N, B, L, Res, O2, Q) :- weapon(O, _), attack(C, O, N, B, L, A), snake_defense(D), hit_chance(A, D, P), fought(O, P, Res, O2, Q).
 % lone_struck(O, Res, O2, Q): the same for a lone head holding O
 lone_struck(O, Res, O2, Q) :- weapon(O, W), snake_attack(A0), A is A0 + W, snake_defense(D), hit_chance(A, D, P), fought(O, P, Res, O2, Q).
 fought(O, P, hit, O, Q) :- breaks(O, K), Q is P * (1 - K).
@@ -1700,6 +1732,7 @@ snake_head(hd(_, _, _, _, dry, _)). snake_head(lh(_, _, _, _, _)).   % (a wet he
 burns(K) :- flammable(K).
 burns(snake).
 burns(rope).
+burns(bag).
 
 % --- terrain --------------------------------------------------------------------------
 %
@@ -1824,27 +1857,26 @@ ground(mud) => fixed(bush) @ R :- mud_bush(R).
 %
 % Runners are pushable (snakes are not). A runner holding no rope that
 % takes an impulse (from wind, a moving pushable object, a strong runner
-% walking into it, or a door it walks through) is shoved: its pose becomes
-% D + 10, and on the pipe clock it goes one cell toward D and lands there,
-% facing D, or lands where it is when something stops it (passing the
+% walking into it, or a door it walks through) is shoved: its impulse
+% field becomes D, and on the pipe clock it goes one cell toward D and
+% lands there, or lands where it is when something stops it (passing the
 % impulse on to a pushable object it meets, and killed by spikes or a
-% fire). Its kit, hit points, level and faction are untouched. (The pose
-% holds the impulse in place of the facing: a facing field beside an
-% impulse field of 5 values made the runner two and a half times as
-% large.) An impulse passes from a pushable object to a runner with the
-% chance passes/3 gives for a runner's mass (3).
+% fire). Its facing, kit, hit points, level and faction are untouched (a
+% door faces the runner it pushes on the way through). An impulse passes
+% from a pushable object to a runner with the chance passes/3 gives for a
+% runner's mass (3).
 mass(runner, 3).
 wind_drift(12).                             % wind drifting downwind, per bond
 gust(0.5).                                  % wind giving what is downwind an impulse, per bond
 gas(wind(D), G) + floor => floor + gas(wind(D), G) @ R :- dir(D), wind_drift(R).
 gas(wind(D), G) + fixed(K) => gas(wind(D), G) + fixed(imp(K, D)) @ R :- dir(D), pushable(K), gust(R).
-gas(wind(D), G) + me(k(C, Dh, N), H, F, L, Fa) => gas(wind(D), G) + me(k(C, Dh, N), H, S, L, Fa) @ R :- dir(D), free_flag(N, Fl), Fv is Fl, shoved(D, S), gust(G0), R is G0 * Fv.
+gas(wind(D), G) + me(k(C, Dh, N, Bf), H, F, L, Fa, _) => gas(wind(D), G) + me(k(C, Dh, N, Bf), H, F, L, Fa, D) @ R :- dir(D), free_flag(N, Fl), Fv is Fl, gust(G0), R is G0 * Fv.
 gas(wind(D), G) + rope(line, I, O, loose) => gas(wind(D), G) + rope(line, I, O, taut) @ R :- dir(D), gust(R).
 % an impulse meets a runner holding no rope, which takes it or not by mass
-fixed(imp(Kp, D)) + me(k(C, Dh, N), H, F, L, Fa) => fixed(Kp) + me(k(C, Dh, N), H, S, L, Fa) @ R :- dir(D), free_flag(N, Fl), Fv is Fl, shoved(D, S), passes(Kp, runner, Q), fast(F0), R is F0 * Q * Fv.
-fixed(imp(Kp, D)) + me(k(C, Dh, N), H, F, L, Fa) => fixed(Kp) + me(k(C, Dh, N), H, F, L, Fa) @ R :- dir(D), free_flag(N, Fl), Fv is Fl, passes(Kp, runner, Q), fast(F0), R is F0 * (1 - Q) * Fv.
+fixed(imp(Kp, D)) + me(k(C, Dh, N, Bf), H, F, L, Fa, _) => fixed(Kp) + me(k(C, Dh, N, Bf), H, F, L, Fa, D) @ R :- dir(D), free_flag(N, Fl), Fv is Fl, passes(Kp, runner, Q), fast(F0), R is F0 * Q * Fv.
+fixed(imp(Kp, D)) + me(k(C, Dh, N, Bf), H, F, L, Fa, Mi) => fixed(Kp) + me(k(C, Dh, N, Bf), H, F, L, Fa, Mi) @ R :- dir(D), free_flag(N, Fl), Fv is Fl, passes(Kp, runner, Q), fast(F0), R is F0 * (1 - Q) * Fv.
 % a strong runner walking into a runner holding no rope shoves it
-me(k(C, Dh, N), H, F, L, Fa) + me(k(C2, D2, N2), H2, F2, L2, Fa2) => me(k(C, Dh, N3), H, D, L, Fa) + me(k(C2, D2, N2), H2, S, L2, Fa2) @ R :- dir(D), free_flag(N2, Fl), Fv is Fl, shoved(D, S), strain(runner, N, N3, Q), Q2 is Q * Fv, reset_clock(home), arrow(D, Q2, R).
+me(k(C, Dh, N, Bf), H, F, L, Fa, Mi) + me(k(C2, D2, N2, Bf2), H2, F2, L2, Fa2, _) => me(k(C, Dh, N, Bf3), H, D, L, Fa, Mi) + me(k(C2, D2, N2, Bf2), H2, F2, L2, Fa2, D) @ R :- dir(D), free_flag(N2, Fl), Fv is Fl, strain(runner, N, Bf, Bf3, Q), Q2 is Q * Fv, reset_clock(home), arrow(D, Q2, R).
 % free_flag(K, B): 1 for a runner holding no rope, 0 for one holding it (as
 % a number in the rate, so that the compiler keys the shove on it rather
 % than on the shoved runner's kit)
@@ -1852,18 +1884,102 @@ free_flag(N, 1) :- free(N).
 free_flag(N, 0) :- holding(N, _, _).
 % the shove: a cell on into bare ground or a thin gas, landing there; stopped
 % by anything else, landing in place
-me(K, H, S, L, Fa) + X => X + me(K, H, D, L, Fa) @ R :- dir(D), shoved(D, S), pace_into(X, _), swap, pipe_beat(R).
-me(K, H, S, L, Fa) + fixed(J) => me(K, H, D, L, Fa) + fixed(imp(J, D)) @ R :- dir(D), shoved(D, S), passes(runner, J, Q), pipe_beat(B0), R is B0 * Q.
-me(K, H, S, L, Fa) + fixed(J) => me(K, H, D, L, Fa) + fixed(J) @ R :- dir(D), shoved(D, S), passes(runner, J, Q), pipe_beat(B0), R is B0 * (1 - Q).
-me(k(_, _, N), _, S, _, _) + X => fixed(dead) + X @ R :- dir(D), shoved(D, S), lethal(X, N), remove(source), pipe_beat(R).
-me(K, H, S, L, Fa) + X => me(K, H, D, L, Fa) + X @ R :- dir(D), shoved(D, S), shove_stop(X), pipe_beat(R).
+me(K, H, F, L, Fa, D) + X => X + me(K, H, F, L, Fa, none) @ R :- dir(D), pace_into(X, _), swap, pipe_beat(R).
+me(K, H, F, L, Fa, D) + fixed(J) => me(K, H, F, L, Fa, none) + fixed(imp(J, D)) @ R :- dir(D), passes(runner, J, Q), pipe_beat(B0), R is B0 * Q.
+me(K, H, F, L, Fa, D) + fixed(J) => me(K, H, F, L, Fa, none) + fixed(J) @ R :- dir(D), passes(runner, J, Q), pipe_beat(B0), R is B0 * (1 - Q).
+me(k(_, _, _, Bf), _, _, _, _, D) + X => fixed(dead) + X @ R :- dir(D), lethal(X, Bf), remove(source), pipe_beat(R).
+me(K, H, F, L, Fa, D) + X => me(K, H, F, L, Fa, none) + X @ R :- dir(D), shove_stop(X), pipe_beat(R).
 shove_stop(fixed(K)) :- solid(K).
 shove_stop(fixed(food(_))).
 shove_stop(fixed(K)) :- harmless_fixture(K).
 shove_stop(puddle(_)). shove_stop(pipe(_)). shove_stop(m(_)). shove_stop(fly(_, _, _)). shove_stop(rope(_, _, _, _)).
-shove_stop(me(_, _, _, _, _)). shove_stop(pp(_, _, _, _, _, _)). shove_stop(hd(_, _, _, _, _, _)). shove_stop(lh(_, _, _, _, _)).
+shove_stop(me(_, _, _, _, _, _)). shove_stop(pp(_, _, _, _, _, _)). shove_stop(hd(_, _, _, _, _, _)). shove_stop(lh(_, _, _, _, _)).
 shove_stop(sn(_, _, _, _, _, _, _)). shove_stop(ph(_, _, _, _, _)). shove_stop(pj(_, _, _, _, _)).
+shove_stop(bag(_, _, _, _, _, _, _)).
 harmless_fixture(gem). harmless_fixture(door(_, _)). harmless_fixture(imp(_, _)). harmless_fixture(guild(_, _)).
+
+% --- the bag ------------------------------------------------------------------------
+%
+% A bag, bag(S1, S2, S3, S4, S5, S6, M), is a pushable cell holding up to six
+% inventory objects, a queue filled from S1 (bag_slot/1: an object a hand
+% holds, or none; no debuff and no held rope). M is its impulse: none, or
+% the direction it was pushed. Any runner pushes it (it is light), an
+% impulse passes to and from it by mass (bag_mass/1) as between pushable
+% fixtures, wind pushes it, and it does not go into pipes. Facing it, the
+% key that turns a hand (d for the dominant hand, o for the other, g for
+% either) takes S1 into that hand if it is empty, and the rest move up; a
+% hand that holds an object puts it in the first empty slot, so taking and
+% putting back cycles through the contents. A runner takes only what its
+% class may hold (usable_as/3). A bag catches fire as a crate does, and
+% burns with what it holds; a snake stalls at it. (16^6 x 5, about 84
+% million bag states: the compiler never lists them, since cell/1 states a
+% bag as six independent one-slot goals, and the rules that read the slots
+% are lowered to code.)
+bag_slot(none).
+bag_slot(O) :- storable(O).
+storable(O) :- hand_of(O, dom).
+storable(shield). storable(copper_key). storable(brass_key). storable(iron_key). storable(food).
+storable(lockpick). storable(health). storable(unknown).
+bag_imp(none).
+bag_imp(D) :- orth(D).
+bag_mass(2).
+bag_count(S1, S2, S3, S4, S5, S6, N) :- in_bag(S1, A1), in_bag(S2, A2), in_bag(S3, A3), in_bag(S4, A4), in_bag(S5, A5), in_bag(S6, A6), N is A1 + A2 + A3 + A4 + A5 + A6.
+in_bag(none, 0). in_bag(O, 1) :- storable(O).
+% bag_passes(J, Q): an impulse passes from a bag to the pushable J with
+% chance Q, or from K to a bag (bag_takes/2), as passes/3 between fixtures
+bag_passes(J, Q) :- mass(J, M2), bag_mass(M1), friction(Mu), Q is min(1, 2 * M1 / (M1 + M2)) * (1 - Mu).
+bag_takes(K, Q) :- pushable(K), mass(K, M1), bag_mass(M2), friction(Mu), Q is min(1, 2 * M1 / (M1 + M2)) * (1 - Mu).
+% pushing: a runner walking into a bag at rest gives it an impulse
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, S5, S6, none) => me(k(C, D, N, Bf), H, Dr, L, Fa, Mi) + bag(S1, S2, S3, S4, S5, S6, Dr) @ R :- dir(Dr), reset_clock(home), arrow(Dr, R).
+% moving: a cell on into floor, a puddle or a gas, where its impulse is spent
+bag(S1, S2, S3, S4, S5, S6, D) + X => floor + bag(S1, S2, S3, S4, S5, S6, none) @ R :- dir(D), slides(X), fast(R).
+% meeting a pushable fixture: the impulse passes on, or is spent
+bag(S1, S2, S3, S4, S5, S6, D) + fixed(J) => bag(S1, S2, S3, S4, S5, S6, none) + fixed(imp(J, D)) @ R :- dir(D), bag_passes(J, Q), fast(F), R is F * Q.
+bag(S1, S2, S3, S4, S5, S6, D) + fixed(J) => bag(S1, S2, S3, S4, S5, S6, none) + fixed(J) @ R :- dir(D), bag_passes(J, Q), fast(F), R is F * (1 - Q).
+% anything else stops it
+bag(S1, S2, S3, S4, S5, S6, D) + fixed(J) => bag(S1, S2, S3, S4, S5, S6, none) + fixed(J) @ R :- dir(D), fixture(J), \+ pushable(J), fast(R).
+bag(S1, S2, S3, S4, S5, S6, D) + X => bag(S1, S2, S3, S4, S5, S6, none) + X @ R :- dir(D), halts(X), fast(R).
+bag(S1, S2, S3, S4, S5, S6, D) + bag(T1, T2, T3, T4, T5, T6, M) => bag(S1, S2, S3, S4, S5, S6, none) + bag(T1, T2, T3, T4, T5, T6, M) @ R :- dir(D), fast(R).
+% a moving bag meets a runner holding no rope, which takes the impulse or
+% not by mass (see "pushable runners")
+bag(S1, S2, S3, S4, S5, S6, D) + me(k(C, Dh, N, Bf), H, F, L, Fa, _) => bag(S1, S2, S3, S4, S5, S6, none) + me(k(C, Dh, N, Bf), H, F, L, Fa, D) @ R :- dir(D), free_flag(N, Fl), Fv is Fl, bag_passes(runner, Q), fast(F0), R is F0 * Q * Fv.
+bag(S1, S2, S3, S4, S5, S6, D) + me(k(C, Dh, N, Bf), H, F, L, Fa, Mi) => bag(S1, S2, S3, S4, S5, S6, none) + me(k(C, Dh, N, Bf), H, F, L, Fa, Mi) @ R :- dir(D), free_flag(N, Fl), Fv is Fl, bag_passes(runner, Q), fast(F0), R is F0 * (1 - Q) * Fv.
+% a moving pushable fixture meets a bag at rest
+fixed(imp(K, D)) + bag(S1, S2, S3, S4, S5, S6, none) => fixed(K) + bag(S1, S2, S3, S4, S5, S6, D) @ R :- dir(D), bag_takes(K, Q), fast(F), R is F * Q.
+fixed(imp(K, D)) + bag(S1, S2, S3, S4, S5, S6, none) => fixed(K) + bag(S1, S2, S3, S4, S5, S6, none) @ R :- dir(D), bag_takes(K, Q), fast(F), R is F * (1 - Q).
+% a thrown object lands before it; a rider in a straight pipe bounces off it
+fly(O, D, _) + bag(S1, S2, S3, S4, S5, S6, M) => Z + bag(S1, S2, S3, S4, S5, S6, M) @ R :- dir(D), dropped(O, Z), fast(R).
+pp(S, K, H, L, Fa, D) + bag(S1, S2, S3, S4, S5, S6, M) => pp(S, K, H, L, Fa, B) + bag(S1, S2, S3, S4, S5, S6, M) @ R :- dir(D), straight(S), back(D, B), pipe_beat(R).
+ph(S, entered, Z, O, D) + bag(S1, S2, S3, S4, S5, S6, M) => ph(S, entered, Z, O, B) + bag(S1, S2, S3, S4, S5, S6, M) @ R :- dir(D), straight(S), back(D, B), pipe_beat(R).
+% wind
+gas(wind(D), G) + bag(S1, S2, S3, S4, S5, S6, none) => gas(wind(D), G) + bag(S1, S2, S3, S4, S5, S6, D) @ R :- dir(D), gust(R).
+% fire: it catches from a flame, a fire, a burning segment or plasma, and
+% burns with what it holds
+bag(_, _, _, _, _, _, _) + X => fixed(fire(bag)) + X @ R :- dir(Dn), orth(Dn), igniter(X), ignite_rate(R).
+% taking: an empty hand takes S1, and the rest move up
+me(k(C, Kc1, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, S5, S6, none) => me(k(C, O2, N, Bf), H, F, L, Fa, Mi) + bag(S2, S3, S4, S5, S6, none, none) @ R :- Kc1 == none, dir(F), usable_as(C, S1, O2), hand_of(O2, dom), dom_keys(R).
+me(k(C, D, Kc2, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, S5, S6, none) => me(k(C, D, S1, Bf), H, F, L, Fa, Mi) + bag(S2, S3, S4, S5, S6, none, none) @ R :- Kc2 == none, dir(F), usable(C, S1), hand_of(S1, off), off_keys(1, R).
+% putting: a held object goes in the first empty slot (a clause for each
+% fill: the slots before it only tested as full, and copied)
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(none, none, none, none, none, none, none) => me(k(C, none, N, Bf), H, F, L, Fa, Mi) + bag(D, none, none, none, none, none, none) @ R :- dir(F), storable(D), hand_of(D, dom), dom_keys(R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, none, none, none, none, none, none) => me(k(C, none, N, Bf), H, F, L, Fa, Mi) + bag(S1, D, none, none, none, none, none) @ R :- dir(F), S1 \== none, storable(D), hand_of(D, dom), dom_keys(R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, none, none, none, none, none) => me(k(C, none, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, D, none, none, none, none) @ R :- dir(F), S1 \== none, S2 \== none, storable(D), hand_of(D, dom), dom_keys(R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, none, none, none, none) => me(k(C, none, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, D, none, none, none) @ R :- dir(F), S1 \== none, S2 \== none, S3 \== none, storable(D), hand_of(D, dom), dom_keys(R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, none, none, none) => me(k(C, none, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, D, none, none) @ R :- dir(F), S1 \== none, S2 \== none, S3 \== none, S4 \== none, storable(D), hand_of(D, dom), dom_keys(R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, S5, none, none) => me(k(C, none, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, S5, D, none) @ R :- dir(F), S1 \== none, S2 \== none, S3 \== none, S4 \== none, S5 \== none, storable(D), hand_of(D, dom), dom_keys(R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(none, none, none, none, none, none, none) => me(k(C, D, none, Bf), H, F, L, Fa, Mi) + bag(N, none, none, none, none, none, none) @ R :- dir(F), storable(N), hand_of(N, off), off_keys(1, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, none, none, none, none, none, none) => me(k(C, D, none, Bf), H, F, L, Fa, Mi) + bag(S1, N, none, none, none, none, none) @ R :- dir(F), S1 \== none, storable(N), hand_of(N, off), off_keys(1, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, none, none, none, none, none) => me(k(C, D, none, Bf), H, F, L, Fa, Mi) + bag(S1, S2, N, none, none, none, none) @ R :- dir(F), S1 \== none, S2 \== none, storable(N), hand_of(N, off), off_keys(1, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, none, none, none, none) => me(k(C, D, none, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, N, none, none, none) @ R :- dir(F), S1 \== none, S2 \== none, S3 \== none, storable(N), hand_of(N, off), off_keys(1, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, none, none, none) => me(k(C, D, none, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, N, none, none) @ R :- dir(F), S1 \== none, S2 \== none, S3 \== none, S4 \== none, storable(N), hand_of(N, off), off_keys(1, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, S5, none, none) => me(k(C, D, none, Bf), H, F, L, Fa, Mi) + bag(S1, S2, S3, S4, S5, N, none) @ R :- dir(F), S1 \== none, S2 \== none, S3 \== none, S4 \== none, S5 \== none, storable(N), hand_of(N, off), off_keys(1, R).
+
+% a bomb lying next to fire goes off, a burst of plasma (which sets off
+% bombs next to it at once); a bomb's blast destroys a bag next to it,
+% contents and all
+fixed(obj(bomb)) + X => gas(plasma, earth) + X @ R :- dir(Dn), orth(Dn), igniter(X), ignite_rate(R).
+fixed(obj(bomb)) + gas(plasma, G) => gas(plasma, earth) + gas(plasma, G) @ R :- dir(Dn), orth(Dn), gas_ignite(R).
+bag(_, _, _, _, _, _, _) + gas(plasma, G) => gas(plasma, earth) + gas(plasma, G) @ R :- dir(Dn), orth(Dn), gas_ignite(R).
 
 % --- water --------------------------------------------------------------------------
 
@@ -1966,9 +2082,13 @@ pj(Kr, go, A, 0, Gpj0) + fixed(dw(K, N)) => pj(Kr, go, A2, 0, Gpj0) + fixed(dw(K
 pj(bres, go, A, T, Gpj0) + fixed(dw(K, N)) => pj(bres, go, A2, T2, Gpj0) + fixed(dw(K, N)) @ V :- dir(A), reflect_program(N, A, T, A2, T2), pj_speed(V).
 pj(_, _, _, _, earth) => floor @ R :- pj_decay(R).
 % an arrow flying into a runner wounds it (arrow_hit/1 of the times; else
-% it waits beside it), a hit point
-pj(ray, go, A, 0, G) + me(K, H, F, L, Fa) => Y + me(K, H2, F, L, Fa) @ V :- dir(A), hp(H), H > 1, H2 is H - 1, under(G, Y), arrow_hit(Q), pj_speed(V0), V is V0 * Q.
-pj(ray, go, A, 0, G) + me(_, 1, _, _, _) => Y + fixed(dead) @ V :- dir(A), under(G, Y), remove(target), arrow_hit(Q), pj_speed(V0), V is V0 * Q.
+% it waits beside it), arrow_hp/1 hit points
+pj(ray, go, A, 0, G) + me(k(C, D, N, Bf), H, F, L, Fa, Mi) => Y + me(k(C, D, N, Bf), H2, F, L, Fa, Mi) @ V :- dir(A), arrow_hp(Dm), hurt(N, H, Dm, H2), under(G, Y), arrow_hit(Q), pj_speed(V0), V is V0 * Q.
+pj(ray, go, A, 0, G) + me(k(_, _, N, _), H, _, _, _, _) => Y + fixed(dead) @ V :- dir(A), arrow_hp(Dm), slain(N, H, Dm), under(G, Y), remove(target), arrow_hit(Q), pj_speed(V0), V is V0 * Q.
+% a dart (a ranger's poisoned quiver) flying into a runner poisons it, as
+% often as an arrow wounds; the dart is used up, the buff cleared, and what
+% the off hand held is put down where the dart was
+pj(dart, go, A, 0, G) + me(k(C, D, N, _), H, F, L, Fa, Mi) => Y + me(k(C, D, poisoned, none), H, F, L, Fa, Mi) @ V :- dir(A), off_held(N), N \== poisoned, left_by(N, G, Y), arrow_hit(Q), pj_speed(V0), V is V0 * Q.
 % an arrow cuts the rope it flies into, and flies on (see "rope")
 pj(Kr, go, A, 0, Gpj0) + rope(K, _, _, _) => pj(Kr, go, A, 0, Gpj0) + Y @ V :- ray_kind(Kr), dir(A), cut_rope(K, Y), pj_speed(V).
 pj(bres, go, A, T, Gpj0) + rope(K, _, _, _) => pj(bres, go, A, T, Gpj0) + Y @ V :- dir(A), pj_turn(bres, T), cut_rope(K, Y), pj_speed(V).
@@ -1978,11 +2098,11 @@ pj(bres, go, A, T, Gpj0) + rope(K, _, _, _) => pj(bres, go, A, T, Gpj0) + Y @ V 
 % a flame it is not flying into) it waits, until the cell clears or it
 % falls to the floor. (Listing every kind would cost about 15 cases per
 % rule and direction instead of 5.)
-pj_wall(fixed(K)) :- undirected(K). pj_wall(puddle(_)). pj_wall(pipe(_)). pj_wall(sn(_, _, _, _, _, _, _)). pj_wall(pj(_, _, _, _, _)).
+pj_wall(bag(_, _, _, _, _, _, _)). pj_wall(fixed(K)) :- undirected(K). pj_wall(puddle(_)). pj_wall(pipe(_)). pj_wall(sn(_, _, _, _, _, _, _)). pj_wall(pj(_, _, _, _, _)).
 % pj_seen(X): what a stalled projectile's looks take for an obstacle: the
 % same, with every fixture (a directed wall too) one case, which keeps the
 % looks' tables from keying on the fixture
-pj_seen(fixed(_)). pj_seen(puddle(_)). pj_seen(pipe(_)). pj_seen(sn(_, _, _, _, _, _, _)). pj_seen(pj(_, _, _, _, _)).
+pj_seen(bag(_, _, _, _, _, _, _)). pj_seen(fixed(_)). pj_seen(puddle(_)). pj_seen(pipe(_)). pj_seen(sn(_, _, _, _, _, _, _)). pj_seen(pj(_, _, _, _, _)).
 turn8(D, K, E) :- direction(D), E is (D + K) mod 8.
 % the fixtures without a direction (all but dw/2)
 undirected(wall). undirected(rock). undirected(gem). undirected(spikes). undirected(dead).
@@ -2099,7 +2219,7 @@ along(N, X) :- apart(N, X, K), K =< 2.
 % the unit's other port was set, end if not.
 %
 % A runner holding rope opens no doors, is not shoved, and lets go of the
-% rope when it enters a pipe, catches a status or dies.
+% rope when it enters a pipe, catches a debuff or dies.
 %
 % Tension: neighboring units swap their tensions at commute/1 (fast), and so
 % do a runner and the units that point at it, so the extension wanders
@@ -2161,19 +2281,19 @@ place_of(I, null, end) :- direction(I).
 off_keys(Q, R) :- beat(B), key(off, G1), key(get, G2), BQ is B * Q, R = BQ * G1 + BQ * G2.
 
 % picking up, tying and dropping
-me(k(C, D, N), H, F, L, Fa) + rope(Kr, I, O, T) => Y + me(k(C, D, Hr), H, F, L, Fa) @ R :- dir(F), frail(Kr), put_down(N, Y), place_of(I, O, P), swap, held(P, T, Hr), off_keys(1, R).
-me(k(C, Kc1, Kc2), H, F, L, Fa) + X => rope(end, F, Bk, loose) + me(k(C, none, held_end_loose), H, F, L, Fa) @ R :- Kc1 == coil, Kc2 == none, dir(Bk), back(F, Bk), laid_on(X, _), swap, pressed(use, R).
-me(k(C, D, Hr), H, F, L, Fa) + floor => rope(line, null, null, T) + me(k(C, D, none), H, F, L, Fa) @ R :- dir(F), held(_, T, Hr), swap, drop_keys(D, R).
+me(k(C, D, N, Bf), H, F, L, Fa, Mi) + rope(Kr, I, O, T) => Y + me(k(C, D, Hr, Bf), H, F, L, Fa, Mi) @ R :- dir(F), frail(Kr), put_down(N, Y), place_of(I, O, P), swap, held(P, T, Hr), off_keys(1, R).
+me(k(C, Kc1, Kc2, Bf), H, F, L, Fa, Mi) + X => rope(end, F, Bk, loose) + me(k(C, none, held_end_loose, Bf), H, F, L, Fa, Mi) @ R :- Kc1 == coil, Kc2 == none, dir(Bk), back(F, Bk), laid_on(X, _), swap, pressed(use, R).
+me(k(C, D, Hr, Bf), H, F, L, Fa, Mi) + floor => rope(line, null, null, T) + me(k(C, D, none, Bf), H, F, L, Fa, Mi) @ R :- dir(F), held(_, T, Hr), swap, drop_keys(D, R).
 % (g drops the dominant hand's object first)
 drop_keys(none, R) :- off_keys(1, R).
 drop_keys(D, R) :- hand_of(D, dom), pressed(off, R).
-me(k(C, Dh, N), H, F, L, Fa) + X => rope(line, null, null, T) + me(k(C, Dh, none), H, D, L, Fa) @ R :- dir(D), holding(N, middle, T), bare(X, _), swap, arrow(D, R).
+me(k(C, Dh, N, Bf), H, F, L, Fa, Mi) + X => rope(line, null, null, T) + me(k(C, Dh, none, Bf), H, D, L, Fa, Mi) @ R :- dir(D), holding(N, middle, T), bare(X, _), swap, arrow(D, R).
 % a loose runner holding an end steps: it lays its loose unit and is taut
 % (a unit of extension); into a pulley, the unit laid is a sheave
-me(k(C, Dh, Kc1), H, F, L, Fa) + X => rope(end, null, D, loose) + me(k(C, Dh, held_end_taut), H, D, L, Fa) @ R :- Kc1 == held_end_loose, dir(D), treads(X), swap, arrow(D, R).
-me(k(C, Dh, Kc1), H, F, L, Fa) + fixed(pulley) => rope(sheave, null, D, loose) + me(k(C, Dh, held_end_taut), H, D, L, Fa) @ R :- Kc1 == held_end_loose, dir(D), swap, arrow(D, R).
+me(k(C, Dh, Kc1, Bf), H, F, L, Fa, Mi) + X => rope(end, null, D, loose) + me(k(C, Dh, held_end_taut, Bf), H, D, L, Fa, Mi) @ R :- Kc1 == held_end_loose, dir(D), treads(X), swap, arrow(D, R).
+me(k(C, Dh, Kc1, Bf), H, F, L, Fa, Mi) + fixed(pulley) => rope(sheave, null, D, loose) + me(k(C, Dh, held_end_taut, Bf), H, D, L, Fa, Mi) @ R :- Kc1 == held_end_loose, dir(D), swap, arrow(D, R).
 % sliding along the rope
-me(k(C, Dh, N), H, F, L, Fa) + rope(Kr, I, O, Tu) => rope(Kr, I2, O2, Tu) + me(k(C, Dh, Hr), H, D, L, Fa) @ R :- dir(D), frail(Kr), holding(N, _, T), slid(D, I, O, I2, O2, P), held(P, T, Hr), swap, arrow(D, R).
+me(k(C, Dh, N, Bf), H, F, L, Fa, Mi) + rope(Kr, I, O, Tu) => rope(Kr, I2, O2, Tu) + me(k(C, Dh, Hr, Bf), H, D, L, Fa, Mi) @ R :- dir(D), frail(Kr), holding(N, _, T), slid(D, I, O, I2, O2, P), held(P, T, Hr), swap, arrow(D, R).
 % slid(D, I, O, I2, O2, P): a unit with ports I and O, one pointing back
 % along D at the runner, slid onto by a step D, has ports I2 and O2 and
 % leaves the runner at place P
@@ -2192,7 +2312,7 @@ inside(line, line). inside(end, line). inside(sheave, sheave).
 rope(line, I, O, T) + X => rope(end, I, O, T) + X @ R :- dir(O), holder(X), link_rate(R).
 rope(line, I, O, T) + X => rope(end, I, O, T) + X @ R :- dir(I), holder(X), link_rate(R).
 rope(line, I, O, T) + fixed(C) => rope(end, I, O, T) + fixed(C) @ R :- dir(I), tieable(C), link_rate(R).
-holder(me(k(_, _, N), _, _, _, _)) :- holding(N, _, _).
+holder(me(k(_, _, N, _), _, _, _, _, _)) :- holding(N, _, _).
 % ports let go of what a partner leaves behind when it goes: an in port
 % of floor, a snake's segment (a head broke through) or a fixture that
 % holds no rope (fire, a skull, a pulley, an object being pushed away); an
@@ -2206,29 +2326,29 @@ rope(K, I, O, T) + floor => rope(K, null, O, T) + floor @ R :- dir(I), let_go(R)
 rope(K, I, O, T) + fixed(J) => rope(K, null, O, T) + fixed(J) @ R :- dir(I), \+ tieable(J), let_go(R).
 rope(K, I, O, T) + sn(A, B, C, D, E, N1, Gsn1) => rope(K, null, O, T) + sn(A, B, C, D, E, N1, Gsn1) @ R :- dir(I), let_go(R).
 rope(K, I, O, T) + rope(K2, I2, O2, T2) => rope(K, null, O, T) + rope(K2, I2, O2, T2) @ R :- dir(I), back(I, Bk), O2 \== Bk, O2 \== null, I2 \== null, let_go(R).
-rope(K, I, O, T) + me(k(Cm, Dm, Nm), H, F, L, Fa) => rope(K, null, O, T) + me(k(Cm, Dm, Nm), H, F, L, Fa) @ R :- dir(I), free(Nm), let_go(R).
+rope(K, I, O, T) + me(k(Cm, Dm, Nm, Bf), H, F, L, Fa, Mi) => rope(K, null, O, T) + me(k(Cm, Dm, Nm, Bf), H, F, L, Fa, Mi) @ R :- dir(I), free(Nm), let_go(R).
 rope(K, I, O, T) + floor => rope(K, I, null, T) + floor @ R :- dir(O), let_go(R).
 rope(K, I, O, T) + fixed(J) => rope(K, I, null, T) + fixed(J) @ R :- dir(O), let_go(R).
 rope(K, I, O, T) + sn(A, B, C, D, E, N1, Gsn1) => rope(K, I, null, T) + sn(A, B, C, D, E, N1, Gsn1) @ R :- dir(O), let_go(R).
-rope(K, I, O, T) + me(k(Cm, Dm, Nm), H, F, L, Fa) => rope(K, I, null, T) + me(k(Cm, Dm, Nm), H, F, L, Fa) @ R :- dir(O), free(Nm), let_go(R).
+rope(K, I, O, T) + me(k(Cm, Dm, Nm, Bf), H, F, L, Fa, Mi) => rope(K, I, null, T) + me(k(Cm, Dm, Nm, Bf), H, F, L, Fa, Mi) @ R :- dir(O), free(Nm), let_go(R).
 rope(K, I, O, T) + rope(K2, I2, O2, T2) => rope(K, I, null, T) + rope(K2, I2, O2, T2) @ R :- dir(O), I2 \== null, back(O, Bk), I2 \== Bk, O2 \== null, let_go(R).
 
 % a taut runner holding an end, with a coil in its dominant hand, pays it
 % out at once: the coil is used up and the runner is loose, one more loose
 % unit. (Written from the rope's side, which has no clock, so that it
 % does not wait for the runner's beat.)
-rope(K, I, O, T) + me(k(C, Kc1, Kc2), H, F, L, Fa) => rope(K, I, O, T) + me(k(C, none, held_end_loose), H, F, L, Fa) @ R :- Kc1 == coil, Kc2 == held_end_taut, dir(O), link_rate(R).
-rope(K, I, O, T) + me(k(C, Kc1, Kc2), H, F, L, Fa) => rope(K, I, O, T) + me(k(C, none, held_end_loose), H, F, L, Fa) @ R :- Kc1 == coil, Kc2 == held_end_taut, dir(I), link_rate(R).
+rope(K, I, O, T) + me(k(C, Kc1, Kc2, Bf), H, F, L, Fa, Mi) => rope(K, I, O, T) + me(k(C, none, held_end_loose, Bf), H, F, L, Fa, Mi) @ R :- Kc1 == coil, Kc2 == held_end_taut, dir(O), link_rate(R).
+rope(K, I, O, T) + me(k(C, Kc1, Kc2, Bf), H, F, L, Fa, Mi) => rope(K, I, O, T) + me(k(C, none, held_end_loose, Bf), H, F, L, Fa, Mi) @ R :- Kc1 == coil, Kc2 == held_end_taut, dir(I), link_rate(R).
 % tension swaps along the rope, and between a runner and the units that
 % point at it
 rope(K, I, O, T) + rope(K2, I2, O2, T2) => rope(K, I, O, T2) + rope(K2, I2, O2, T) @ R :- dir(O), back(O, I2), T \== T2, commute(R).
-rope(K, I, O, T) + me(k(Cm, Dm, Nm), H, F, L, Fa) => rope(K, I, O, T2) + me(k(Cm, Dm, Hr), H, F, L, Fa) @ R :- dir(O), holding(Nm, P, T2), tension(T), T \== T2, held(P, T, Hr), commute(R).
-rope(K, I, O, T) + me(k(Cm, Dm, Nm), H, F, L, Fa) => rope(K, I, O, T2) + me(k(Cm, Dm, Hr), H, F, L, Fa) @ R :- dir(I), holding(Nm, P, T2), tension(T), T \== T2, held(P, T, Hr), commute(R).
+rope(K, I, O, T) + me(k(Cm, Dm, Nm, Bf), H, F, L, Fa, Mi) => rope(K, I, O, T2) + me(k(Cm, Dm, Hr, Bf), H, F, L, Fa, Mi) @ R :- dir(O), holding(Nm, P, T2), tension(T), T \== T2, held(P, T, Hr), commute(R).
+rope(K, I, O, T) + me(k(Cm, Dm, Nm, Bf), H, F, L, Fa, Mi) => rope(K, I, O, T2) + me(k(Cm, Dm, Hr, Bf), H, F, L, Fa, Mi) @ R :- dir(I), holding(Nm, P, T2), tension(T), T \== T2, held(P, T, Hr), commute(R).
 
 % a taut rope hauls its taut runner at an end back, and pulls a tied crate
 % or block
-rope(K, I, O, T) + me(k(Cm, Dm, Kc1), H, F, L, Fa) => me(k(Cm, Dm, Hr), H, F, L, Fa) + floor @ R :- Kc1 == held_end_taut, dir(O), hauls(K), tension(T), held(end, T, Hr), swap, haul(R).
-rope(K, I, O, T) + me(k(Cm, Dm, Kc1), H, F, L, Fa) => me(k(Cm, Dm, Hr), H, F, L, Fa) + floor @ R :- Kc1 == held_end_taut, dir(I), hauls(K), tension(T), held(end, T, Hr), swap, haul(R).
+rope(K, I, O, T) + me(k(Cm, Dm, Kc1, Bf), H, F, L, Fa, Mi) => me(k(Cm, Dm, Hr, Bf), H, F, L, Fa, Mi) + floor @ R :- Kc1 == held_end_taut, dir(O), hauls(K), tension(T), held(end, T, Hr), swap, haul(R).
+rope(K, I, O, T) + me(k(Cm, Dm, Kc1, Bf), H, F, L, Fa, Mi) => me(k(Cm, Dm, Hr, Bf), H, F, L, Fa, Mi) + floor @ R :- Kc1 == held_end_taut, dir(I), hauls(K), tension(T), held(end, T, Hr), swap, haul(R).
 rope(K, I, O, taut) + fixed(C) => fixed(C) + floor @ R :- dir(I), hauls(K), tieable(C), mass(C, M), pull_rate(P), R is P / M.
 % a taut free end frays (one rule for a null in port, one for a null out port)
 rope(K, null, O, taut) + X => Y + X @ R :- dir(0), frays(K, Y), fray_rate(R).
@@ -2256,7 +2376,7 @@ rope(K, _, _, _) + X => fixed(fire(rope)) + X @ R :- dir(_), frail(K), igniter(X
 % --- eyes and wires -------------------------------------------------------------
 
 % (an invisible runner is not seen)
-fixed(eye(D, N, armed)) + me(k(C, Dh, No), H, F, L, Fa) => fixed(eye(D, N, seen)) + me(k(C, Dh, No), H, F, L, Fa) @ R :- dir(Dn), orth(Dn), N > 0, No \== invis, off_held(No), fast(R).
+fixed(eye(D, N, armed)) + me(k(C, Dh, No, Bf), H, F, L, Fa, Mi) => fixed(eye(D, N, seen)) + me(k(C, Dh, No, Bf), H, F, L, Fa, Mi) @ R :- dir(Dn), orth(Dn), N > 0, buffed(Bf), Bf \== invis, fast(R).
 fixed(eye(D, N, seen)) + fixed(wire(E, off)) => fixed(eye(D, N1, spent)) + fixed(wire(E, on)) @ R :-
     dir(D), orth(E), N > 0, N1 is N - 1, fast(R).
 fixed(eye(D, N, spent)) + floor => fixed(eye(D, N, armed)) + floor @ R :- dir(Dn), orth(Dn), orth(D), N > 0, fast(R).
@@ -2266,9 +2386,9 @@ fixed(wire(D, on)) + fixed(bars) => fixed(wire(D, off)) + floor @ R :- dir(D), f
 
 % --- clocks ---------------------------------------------------------------------
 
-clock(me(k(_, _, speed), _, F, _, _), 1000, M) :- upright(F), pace(P), M is 0.5 / P.   % speed: twice the pace
-clock(me(k(_, _, N), _, F, _, _), 1000, M) :- off_held(N), N \== speed, upright(F), pace(P), M is 1 / P.
-clock(me(_, _, S, _, _), 1000, M) :- shoved(_, S), pipe_pace(P), M is 1 / P.   % (shoved: on the pipe clock)
+clock(me(k(_, _, _, speed), _, _, _, _, none), 1000, M) :- pace(P), M is 0.5 / P.   % speed: twice the pace
+clock(me(k(_, _, _, B), _, _, _, _, none), 1000, M) :- buffed(B), B \== speed, pace(P), M is 1 / P.
+clock(me(_, _, _, _, _, D), 1000, M) :- orth(D), pipe_pace(P), M is 1 / P.   % (shoved: on the pipe clock)
 clock(pp(_, _, _, _, _, _), 1000, M) :- pipe_pace(P), M is 1 / P.
 clock(m(_), 1000, M) :- flame_pace(P), M is 1 / P.
 clock(fixed(fire(_)), 10, M) :- burn_time(M).
@@ -2281,7 +2401,8 @@ clock(ph(_, _, _, _, _), 1000, M) :- pipe_pace(P), M is 1 / P.
 % --- drawing --------------------------------------------------------------------
 
 door_hue(copper, '#c8763a'). door_hue(brass, '#d8b84a'). door_hue(iron, '#8a9098').
-item_icon(copper_key, 'lorc/key', '#c8763a').
+item_icon(copper_key, 'lorc/key', '#c8763a'). item_icon(brass_key, 'lorc/key', '#d8b84a'). item_icon(iron_key, 'lorc/key', '#8a9098').
+item_icon(bomb, 'lorc/unlit-bomb', '#808890'). item_icon(poison_quiver, 'delapouite/quiver', '#9ad04a').
 item_icon(health, 'lorc/heart-bottle', '#e5534b').
 item_icon(unknown, 'lorc/standing-potion', '#c8b060').
 item_icon(food, 'delapouite/hot-meal', '#e5a04d').
@@ -2306,7 +2427,6 @@ heavy_icon(herb, 'delapouite/herbs-bundle', '#7ac060').
 heavy_icon(scroll, 'lorc/scroll-unfurled', '#e0c060').
 heavy_icon(coins, 'delapouite/two-coins', '#f0d040').
 heavy_icon(jewel, 'lorc/emerald', '#50e0a0').
-heavy_icon(A, 'lorc/key', H) :- key_cell(K, A), door_hue(K, H).
 heavy_icon(A, Ic, H) :- potion_cell(P, A), potion_icon(P, Ic, H).
 potion_icon(strength, 'lorc/potion-ball', '#b77be0').
 potion_icon(fireres, 'lorc/bubbling-flask', '#ff8a3d').
@@ -2322,6 +2442,7 @@ fixture_icon(tree, 'lorc/oak', '#3f8a3a').
 fixture_icon(bush, 'lorc/sprout', '#6ab04c').
 fixture_icon(K, Ic, H) :- heavy_icon(K, Ic, H).
 fixture_icon(wood, 'delapouite/packed-planks', '#b0773f').
+fixture_icon(bag, 'lorc/knapsack', '#b08850').
 
 color(fixed(wall), '#4a4440'). color(fixed(rock), '#2e2a26').
 color(fixed(wire(_, off)), '#4a4440'). color(fixed(wire(_, on)), '#8a6d2a').
@@ -2341,8 +2462,8 @@ color(fixed(doom(_)), '#140404').
 color(fixed(burst), '#ff6a3a').
 color(sn(_, _, _, _, _, _, _), '#24502a'). color(hd(_, _, _, _, _, _), '#24502a'). color(lh(_, _, _, _, _), '#24502a').
 % a runner's cell is tinted by its class (near black when it is invisible)
-color(me(k(_, _, invis), _, _, _, _), '#0a0c0e').
-color(me(k(C, _, N), _, _, _, _), H) :- class(C), off_held(N), N \== invis, class_hue(C, H0), dim(H0, H).
+color(me(k(_, _, _, invis), _, _, _, _, _), '#0a0c0e').
+color(me(k(C, _, _, B), _, _, _, _, _), H) :- class(C), buffed(B), B \== invis, class_hue(C, H0), dim(H0, H).
 dim('#ff8a6a', '#40231b'). dim('#7ad07a', '#1f341f'). dim('#a0a8b8', '#282a2e'). dim('#9a8aff', '#262340').
 color(_, '#17140f').
 
@@ -2391,20 +2512,21 @@ icon(pp(_, _, _, _, _, D), Ic, Opts) :- pointer(D, '#7fe0ff', Ic, Opts).
 icon(m(_), 'lorc/fire-bowl', [color('#ff8a3d')]).
 icon(m(D), Ic, Opts) :- pointer(D, '#ffd27f', Ic, Opts).
 % the runner: its body by level, its hit points as pips along the top, a
-% pointer the way it faces (a double one while shoved), and a mark for
+% pointer the way it faces, a white one toward its impulse while shoved,
+% and a mark for
 % the faction that is not the player's. Its class tints its cell
 % (color/2) and its buff is its glow (light/4). (The compiler works out a
 % character's keys from one state for each combination of the fields its
-% icons read: hit points, pose, level and faction make 256, where the
+% icons read: hit points, facing, impulse, level and faction make 1,280,
+% where the
 % kit would make that hundreds of times as many, so the kit is not drawn
 % on the runner.)
 level_hue(1, '#7fe0ff'). level_hue(2, '#a0f0a0'). level_hue(3, '#ffd27f'). level_hue(4, '#ff9adf').
-icon(me(_, _, _, L, _), 'delapouite/person', [color(C)]) :- level_hue(L, C).
-icon(me(_, _, F, L, _), Ic, Opts) :- upright(F), level_hue(L, C), pointer(F, C, Ic, Opts).
-icon(me(_, _, S, _, _), Ic, Opts) :- shoved(D, S), pointer(D, '#ffffff', Ic, Opts).
-icon(me(_, _, S, _, _), 'lorc/arrowhead', [color('#ffffff'), scale(0.25), at(X, Y), face(D), turn(-135)]) :- shoved(D, S), edge(D, X0, Y0), X is X0 * 0.5, Y is Y0 * 0.5.
-icon(me(_, _, _, _, 1), 'delapouite/plain-circle', [color('#ff4040'), scale(0.18), at(0.32, 0.32)]).
-icon(me(_, H, _, _, _), 'delapouite/plain-circle', [color('#e5534b'), scale(0.1), at(X, -0.44)]) :- between(1, H, K), X is -0.42 + 0.12 * (K - 1).
+icon(me(_, _, _, L, _, _), 'delapouite/person', [color(C)]) :- level_hue(L, C).
+icon(me(_, _, F, L, _, _), Ic, Opts) :- level_hue(L, C), pointer(F, C, Ic, Opts).
+icon(me(_, _, _, _, _, D), 'lorc/arrowhead', [color('#ffffff'), scale(0.25), at(X, Y), face(D), turn(-135)]) :- orth(D), edge(D, X0, Y0), X is X0 * 0.5, Y is Y0 * 0.5.
+icon(me(_, _, _, _, 1, _), 'delapouite/plain-circle', [color('#ff4040'), scale(0.18), at(0.32, 0.32)]).
+icon(me(_, H, _, _, _, _), 'delapouite/plain-circle', [color('#e5534b'), scale(0.1), at(X, -0.44)]) :- between(1, H, K), X is -0.42 + 0.12 * (K - 1).
 tie_hue(loose, '#d0aa6a'). tie_hue(taut, '#ff7a4a').
 icon(fixed(dead), 'lorc/dread-skull', [color('#ff8080')]).
 % the snake's head points down in its art: turn/1 turns it to face up
@@ -2439,6 +2561,10 @@ icon(rope(sheave, _, _, T), 'delapouite/plain-circle', [color(C), scale(0.2)]) :
 icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).
 icon(fixed(lamp), 'lorc/lantern-flame', [color('#ffd27f')]).
+% a bag: the object on top drawn small, and a pip for each object it holds
+icon(bag(_, _, _, _, _, _, _), 'lorc/knapsack', [color('#b08850')]).
+icon(bag(S1, _, _, _, _, _, _), Ic, [color(H), scale(0.4), at(0.28, 0.28)]) :- item_icon(S1, Ic, H).
+icon(bag(S1, S2, S3, S4, S5, S6, _), 'delapouite/plain-circle', [color('#f0e0c0'), scale(0.1), at(X, -0.44)]) :- bag_count(S1, S2, S3, S4, S5, S6, N), between(1, N, K), X is -0.3 + 0.12 * (K - 1).
 gas_icon(steam, 'delapouite/steam', '#c8d8e0').
 gas_icon(poison(dense), 'lorc/poison-gas', '#6a9a2a').
 gas_icon(poison(light), 'lorc/poison-gas', '#b8e070').
@@ -2461,6 +2587,7 @@ icon(fixed(dw(_, N)), Ic, Opts) :- pointer(N, '#e8dcc0', Ic, Opts).
 % a projectile: a ball, pointing the way it goes; a line follower on a
 % slope is green
 pj_hue(ray, _, '#ffe08a').
+pj_hue(dart, _, '#9ad04a').
 pj_hue(bres, 0, '#ffe08a').
 pj_hue(bres, T, '#8fe3a0') :- T > 0.
 icon(pj(K, M, _, T, _), 'delapouite/plain-circle', [color(C), scale(0.3)]) :- M == go, pj_hue(K, T, C).
@@ -2483,8 +2610,9 @@ light(fixed(sky(day)), 6, '#fff4d8').
 light(fixed(fire(_)), 3, '#ff4a20', flicker(0.45, 0.15)).
 light(m(_), 3, '#ff5a20', flicker(0.45, 0.15)).
 light(fixed(obj(torch)), 2, '#ffb060', flicker(0.3, 0.2)).
-light(me(k(_, torch, _), _, _, _, _), 2, '#ffb060', flicker(0.3, 0.2)).
-light(me(k(_, _, S), _, _, _, _), 1, H) :- status(S), status_hue(S, H).
+light(me(k(_, torch, _, _), _, _, _, _, _), 2, '#ffb060', flicker(0.3, 0.2)).
+light(me(k(_, _, _, S), _, _, _, _, _), 1, H) :- buff(S), status_hue(S, H).
+light(me(k(_, _, S, _), _, _, _, _, _), 1, H) :- debuff(S), status_hue(S, H).
 status_hue(strength, '#c8a0ff'). status_hue(fireres, '#ffb070'). status_hue(berserk, '#ff5050').
 status_hue(invis, '#202830'). status_hue(poisoned, '#9ad04a'). status_hue(speed, '#f0f070'). status_hue(burning, '#ff6a2a').
 light(gas(plasma, _), 2, '#ff9a30', flicker(0.6, 0.08)).
@@ -2501,15 +2629,36 @@ light(fixed(rock), 1, '#0a240e').
 % --- game layer -----------------------------------------------------------------
 
 % a runner of each class (the player is faction 0), and the snake
-character(runner, me(k(thief, none, none), H, 6, 1, 0)) :- max_hp(H).
-character(fighter, me(k(fighter, none, none), H, 6, 1, 0)) :- max_hp(H).
-character(ranger, me(k(ranger, none, none), H, 6, 1, 0)) :- max_hp(H).
-character(magic_user, me(k(magic, none, none), H, 6, 1, 0)) :- max_hp(H).
+character(runner, me(k(thief, none, none, none), H, 6, 1, 0, none)) :- max_hp(H).
+character(fighter, me(k(fighter, none, none, none), H, 6, 1, 0, none)) :- max_hp(H).
+character(ranger, me(k(ranger, none, none, none), H, 6, 1, 0, none)) :- max_hp(H).
+character(magic_user, me(k(magic, none, none, none), H, 6, 1, 0, none)) :- max_hp(H).
 character(snake, lh(0, go, S, none, earth)) :- start_length(S).
 spawn(C, X, Y) :- member(C, [runner, fighter, ranger, magic_user]), rows(Rows), find_in_rows(Rows, '@', X, Y).
 spawn(snake, X, Y) :- rows(Rows), find_in_rows(Rows, '&', X, Y).
-view(me(_, _, _, _, _), 9). view(pp(_, _, _, _, _, _), 9).
+view(me(_, _, _, _, _, _), 9). view(pp(_, _, _, _, _, _), 9).
 view(hd(_, _, _, _, _, _), 9). view(lh(_, _, _, _, _), 9). view(ph(_, _, _, _, _), 9).
+
+% painting (README, "Painting tools"): the palette holds the level's
+% fixtures, floor, ground, liquids, gases and objects, but no character, snake,
+% rider or flame, which cost their rate bound for as long as they stay on
+% the board (spec/rate-budget.md: a second of spraying runners slowed the
+% game ninefold); characters come from spawn/3. A terminal playing a
+% character gets no painting tools (tool_for/2 names tools only for floor,
+% where no terminal's cursor stands).
+palette(floor). palette(fixed(wall)). palette(fixed(rock)). palette(fixed(gem)).
+palette(fixed(spikes)). palette(fixed(wood)). palette(fixed(crate)). palette(fixed(barrel)).
+palette(fixed(block)). palette(fixed(pulley)). palette(fixed(lamp)). palette(fixed(drain)).
+palette(fixed(tree)). palette(fixed(bush)). palette(fixed(herb)). palette(fixed(scroll)).
+palette(fixed(coins)). palette(fixed(jewel)). palette(fixed(food(apple))).
+palette(fixed(strength_potion)). palette(fixed(health_potion)). palette(fixed(unknown_potion)).
+palette(fixed(obj(pickaxe))). palette(fixed(obj(stick))). palette(fixed(obj(water))).
+palette(fixed(obj(bucket))). palette(fixed(obj(coil))). palette(fixed(obj(shield))).
+palette(fixed(obj(copper_key))). palette(fixed(door(copper, locked))).
+palette(pipe(h)). palette(pipe(v)). palette(pipe(j)).
+palette(puddle(earth)). palette(ground(paved)). palette(ground(grass)). palette(ground(mud)).
+palette(gas(steam, earth)). palette(gas(fumes, earth)). palette(gas(poison(light), earth)).
+tool_for(floor, brush).
 
 meter(gems, stock(0, 0, 999)).
 meter(left, count(fixed(gem))).
@@ -2540,17 +2689,19 @@ happen(inf, terminal(lost), 20) :- self(T), removed(T), finish('You died').
 % this route through to the last gem.
 %
 % The rest is there to play with and lies off that route: a bow (a
-% fighter's), a quiver (a ranger's), a torch and a stone block in the
-% start room, and a runner of the other faction, a fighter with a sword,
-% in its south-west corner (facing the wall, so that it attacks only once
-% it is turned); a lamp in the wall between the start room and the hall,
-% castle walls along the hall's east side (and its inner corner), a puddle
-% on its floor, which puts the flame out if it walks in, and a vent of
-% fumes in its south wall, which the flame may set off; an empty bucket,
-% a barrel, a drain, a potion of healing, a stick, coins, a jewel and the
-% thieves' guild in the vault; food, a scroll and a lamp in the chamber; a
-% pulley and a coil of rope at the foot of the hall, and a sword at its
-% head.
+% fighter's), a quiver (a ranger's), a torch, a stone block and an empty
+% bag in the start room, and a runner of the other faction, a fighter
+% with a sword, in its south-west corner (facing the wall, so that it
+% attacks only once it is turned; a blow turns it to face its attacker
+% most of the time); a lamp in the wall between the start room and the
+% hall, castle walls along the hall's east side (and its inner corner), a
+% puddle on its floor, which puts the flame out if it walks in, a bomb
+% beside the puddle, and a vent of fumes in its south wall, which the
+% flame may set off; an empty bucket, a barrel, a drain, a potion of
+% healing, a stick, coins, a jewel and the thieves' guild in the vault;
+% food, a scroll, a lamp and a bag holding a stick and food in the
+% chamber; a pulley and a coil of rope at the foot of the hall, and a
+% sword at its head.
 
 include('../lib/rows.pl').   % draw_rows/1, find_in_rows/4
 world_size(24, 19).
@@ -2563,8 +2714,8 @@ rows(['RRRRRRRRRRRR^RRRRRRRRRRR',
       'R w     B   k   [#$  h R',
       'Rq     p#       [# *% UR',
       'RN b xp L x  *  [#u   LR',
-      'RSa     #   M"";[###|d#R',
-      'R &   o #P c  ~ [###|##R',
+      'RSa  {  #   M"";[###|d#R',
+      'R &   o #P c !~ [###|##R',
       'R###=######f####JRRR|##R',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
       'Rxxx|xxxRRRRRRRRRRRR|RRR',
@@ -2573,7 +2724,7 @@ rows(['RRRRRRRRRRRR^RRRRRRRRRRR',
       'RRRRRRRRRRRR|RRRRRRRRRRR',
       'RRRRRRRRRRRR|RRRRRRRRRRR',
       'RRRRRRRRRRF  *nRRRRRRRRR',
-      'RRRRRRRRRR *? LRRRRRRRRR',
+      'RRRRRRRRRR}*? LRRRRRRRRR',
       'RRRRRRRRRRRRRRRRRRRRRRRR']).
 legend('R', fixed(rock)).
 legend('#', fixed(wall)).
@@ -2614,6 +2765,7 @@ legend('J', fixed(dw(inner, 5))).        % and the hall's inner corner, facing n
 legend(f, fixed(vent(fumes))).           % a vent puffing fumes into the hall, where the flame may set them off
 legend(c, fixed(obj(coil))).             % a coil of rope, and a pulley to thread it through
 legend('P', fixed(pulley)).
+legend('!', fixed(obj(bomb))).            % a bomb by the hall's puddle
 legend(z, fixed(obj(sword))).            % a sword in the hall and a stick in the vault
 legend('Y', fixed(obj(stick))).
 legend(':', ground(paved)).              % paving at the head of the hall, grass and mud by its puddle
@@ -2626,4 +2778,6 @@ legend('G', fixed(guild(thief, 0))).     % the thieves' guild, with treasure, in
 legend('$', fixed(coins)).
 legend('%', fixed(jewel)).
 legend('?', fixed(scroll)).
-legend('N', me(k(fighter, sword, none), 4, 4, 1, 1)).   % a fighter of the other faction
+legend('N', me(k(fighter, sword, none, none), 8, 4, 1, 1, none)).   % a fighter of the other faction
+legend('{', bag(none, none, none, none, none, none, none)).   % an empty bag in the start room, and one with a stick and food in the chamber
+legend('}', bag(stick, food, none, none, none, none, none)).

@@ -2782,6 +2782,31 @@ every status in the off hand and fewer objects carried bring Pipeline to
 native compiler builds it cold in 167 s (964 MB resident), the browser's
 compiler in about 177 s (1.74 GB resident under Node).
 
+With the code lowering (`compile_option(lower(auto)).` in the model) most
+of those cuts are undone (spec/pipeline-queue.md, "Restored with the code
+lowering"). A runner is `me(k(Class, Dominant, Off, Buff), HP, Facing,
+Level, Faction, Impulse)`: the buffs (strength, fire resistance,
+invisibility, speed, burning) have a field of their own, and only the
+debuffs, berserker rage and poison, live in the off hand, where catching
+one clears the buff and displaces the hand's object; 8 hit points with
+the original damage; a facing beside an impulse field, so a shoved runner
+keeps its facing; a blow that lands turns its victim to face the attacker
+with chance 0.8, independently of the rage roll. The bomb, the ranger's
+poisoned quiver (darts that poison), the potions of healing and
+unidentified potions and the brass and iron keys are carried again. A
+pushable bag, `bag(S1, ..., S6, M)`, is a queue of six slots: facing it,
+d, o and g take the first object into the hand it goes in or put the
+held object into the first empty slot; fire burns it with its contents,
+a bomb's blast destroys it. Pipeline has 573,878,258 states in 38 bits
+(the bag's 84 million times the rest), 4,200 cases and 4,158,800 table
+bytes; the native compiler builds it in about 820 s (1.66 GB resident
+with a 2 GB stack limit; the default 1 GB also fits), the browser's
+compiler in about 735 s (1.53 GB). The
+fights between runners are units of code, which takes the certified
+worst case to 70,524 instructions an attempt; measured attempts stay near
+1,500. `palette/1` leaves characters, snakes, riders and flames out of
+the painting tools, and `tool_for/2` gives a playing terminal none.
+
 With `view/2` the camera follows the cursor, easing toward it as it moves.
 The camera is not part of the game: nothing in a model reads or moves it. On
 hex worlds the viewer draws hexagonal tiles, and sight and icon facing
