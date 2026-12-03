@@ -201,24 +201,56 @@ clause_case(Model, Opts, CT, rc(I, H, Body, Line, Names), Case) :-
     % --lower-lines), or chosen (--lower=auto) where the clause's table on
     % raw keys would pass the case budget (lower_above/2); a clause it
     % cannot lower is tabulated
+    LowerCase = lower_case(Model, Opts, CT, KeyRecs0, PassRecs0, t(PA,PB,PC,PD,PR-TVs,B1,N1), I-Line-Desc, code(LSpec, LStats)),
+    CodeCase = case(_, I, Line, tests(MA, VA, MB, VB), [], code(LSpec, LStats), [], info(Desc, LKeyNames, [])),
     (   I \= _-overlap,                        % (not the unfolder's overlap checks)
         lower_mode(Opts, Line, LM), LM \== (table), ct_width(CT, CW), CW =< 64,
-        keys_size(KeyRecs0, LS0), ( LM == code -> true ; lower_above(Opts, Above), LS0 > Above ),
-        lower_case(Model, Opts, CT, KeyRecs0, PassRecs0, t(PA,PB,PC,PD,PR-TVs,B1,N1), I-Line-Desc, code(LSpec, LStats))
-    ->  maplist(rec_name(N1), KeyRecs0, LKeyNames), keys_size(KeyRecs0, LTab),
-        format(user_error, "lowered to code: clause ~w (line ~w), key ~w (a table of ~D entries): ~w~n", [I, Line, LKeyNames, LTab, LStats]),
-        Case = case(_, I, Line, tests(MA, VA, MB, VB), [], code(LSpec, LStats), [], info(Desc, LKeyNames, []))
+        keys_size(KeyRecs0, LS0),
+        (   LM == code -> true
+        ;   lower_above(Opts, Above), LS0 > Above,
+            true ),
+        % (the lowering may take 64 inferences for each raw entry, between
+        % 1 and 64 million, a tenth of what tabulating takes; forced, 64
+        % million)
+        ( LM == auto -> Cap is max(1_000_000, min(64_000_000, 64 * LS0)) ; Cap = 64_000_000 ),
+        setup_call_cleanup(nb_setval(rd_lower_cap, Cap), call(LowerCase), nb_setval(rd_lower_cap, 8_000_000)),
+        ( LM == code -> true ; code_pays(LS0, LStats) )
+    ->  lowered_note(N1, I, Line, KeyRecs0, LStats, LKeyNames), Case = CodeCase
+    ;   I \= _-overlap, lower_mode(Opts, Line, auto), ct_width(CT, CW), CW =< 64
+    ->  % (--lower=auto: a clause whose table passes the budget only once
+        % its uncopyable fields are keys, or whose body passes the
+        % compile's inference budget, is lowered after all)
+        catch(clause_case_table(Model, Opts, CT, I, Line, Desc, MA, VA, MB, VB, PA, PB, PC, PD, PR, TVs, N1, Recs, B1, KeyRecs0, PassRecs0, Case),
+              rd(Kind, Detail),
+              (   memberchk(Kind, [case_table_over_budget, compile_budget_exceeded]), call(LowerCase)
+              ->  lowered_note(N1, I, Line, KeyRecs0, LStats, LKeyNames), Case = CodeCase
+              ;   throw(rd(Kind, Detail)) ))
     ;   clause_case_table(Model, Opts, CT, I, Line, Desc, MA, VA, MB, VB, PA, PB, PC, PD, PR, TVs, N1, Recs, B1, KeyRecs0, PassRecs0, Case) ).
 
+% (--lower=auto keeps a unit of code where its paths are few for its
+% table: at most one path for every 256 raw entries, or any number where
+% the raw table has more than 65,536 entries (tabulating that many is the
+% work in proportion to the states this avoids). A clause whose paths are
+% many is one the table's classes and merging shrink: Pipeline's clauses
+% that read a runner's kit through several lookups have a path for every
+% 16 to 20 raw entries.)
+code_pays(Raw, lower(paths(NP), _, _, _, _)) :- ( Raw > 1 << 16 -> true ; NP * 256 =< Raw ).
+
+lowered_note(N1, I, Line, KeyRecs0, LStats, LKeyNames) :-
+    maplist(rec_name(N1), KeyRecs0, LKeyNames), keys_size(KeyRecs0, LTab),
+    format(user_error, "lowered to code: clause ~w (line ~w), key ~w (a table of ~D entries): ~w~n", [I, Line, LKeyNames, LTab, LStats]).
+
 % (--lower=auto: code where the table on raw keys would have more than
-% 2^20 entries, the case budget, or --lower-above=N. The raw size is all
-% that is known before tabulating: classes and merging often make the
-% stored table far smaller, and a unit of code is not merged, so below the
-% budget the table is kept.)
+% 4,096 entries, or --lower-above=N. The raw size is all that is known
+% before tabulating, and tabulating it is work in proportion to it: past
+% 4,096 entries the body runs for every tuple of fields whose product grows
+% with the state count, where a unit of code runs it once. Classes and
+% merging often make the stored table far smaller, and a unit of code is
+% not merged, so below that the table is kept.)
 lower_above(Opts, Above) :-
     (   memberchk(lower_above(Above), Opts) -> true
     ;   nb_current(rd_lower_opts, LOs), memberchk(lower_above(Above), LOs) -> true
-    ;   Above = 1048576 ).
+    ;   Above = 4096 ).
 
 clause_case_table(Model, Opts, CT, I, Line, Desc, MA, VA, MB, VB, PA, PB, PC, PD, PR, TVs, N1, Recs, B1, KeyRecs0, PassRecs0, Case) :-
     derived_choice(Model, Recs, N1, B1, PR, PC, PD, TVs, KeyRecs0, PassRecs0, B2, PR2, KeyRecs1, PassRecs1),

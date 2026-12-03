@@ -4,7 +4,8 @@
                      rd_progress/3,         % +Stage, +Done, +Total
                      rd_stage/1,            % +Label (CPU time per stage, with RDC_STAGES set)
                      body_call/4,           % +Body, +Polarity, -Pred, -Polarity2 (the predicates a body calls)
-                     legal_state/2,         % +Module, +State: some legal state matches (cell/1, untabled)
+                     legal_state/2,         % +Module, +State: some legal state matches (the type, or cell/1 untabled)
+                     first_answer/3,        % +Model, +Goal, -true (Goal's first answer, untabled)
                      model_rclauses/2,      % +Model, -RClauses
                      model_cclauses/2,      % +Model, -CellClauses
                      model_hclauses/2,      % +Model, -HelperClauses
@@ -620,6 +621,25 @@ model_time_bases(Model, Defs) :-
         ( append(_, [N1, N2|_], NsS), N1 == N2 -> rd_error(duplicate_time_basis, N1) ; true ),
         nb_setval(rd_time_bases_cache, M-Defs1), Defs = Defs1 ).
 
+%!  first_answer(+Model, +Goal, -Found) is semidet.
+%   Goal's first answer (binding Goal), found depth first clause by clause
+%   through the model's predicates without their tables: a tabled call
+%   lists every answer before the first, which for a predicate of the
+%   states is every state. A clause with a cut is called as it is.
+first_answer(Model, Goal, true) :-
+    model_module(Model, M), model_hclauses(Model, hclauses(HCs, _)),
+    once(fa_solve(M, HCs, Goal)).
+fa_solve(_, _, true) :- !.
+fa_solve(M, HCs, (A, B)) :- !, fa_solve(M, HCs, A), fa_solve(M, HCs, B).
+fa_solve(M, HCs, (C -> T ; E)) :- !, ( fa_solve(M, HCs, C) -> fa_solve(M, HCs, T) ; fa_solve(M, HCs, E) ).
+fa_solve(M, HCs, (A ; B)) :- !, ( fa_solve(M, HCs, A) ; fa_solve(M, HCs, B) ).
+fa_solve(M, HCs, \+ G) :- !, \+ fa_solve(M, HCs, G).
+fa_solve(M, HCs, G) :-
+    callable(G), functor(G, F, N), functor(H0, F, N),
+    (   memberchk(hc(H0, _, _), HCs), \+ ( member(hc(H1, B1, _), HCs), functor(H1, F, N), sub_term(X, B1), X == ! )
+    ->  member(hc(H, B, _), HCs), functor(H, F, N), copy_term(H-B, G-B2), fa_solve(M, HCs, B2)
+    ;   call(M:G) ).
+
 %!  run_bounded(+Model, :Goal, +What)
 %   Run Goal once (deterministically, it is normally a findall) under the
 %   model's compile-time inference budget. Exceeding it is a rejection.
@@ -847,19 +867,24 @@ rd_progress(Stage) :-
     (   nb_current(rd_progress, true)
     ->  format(user_error, "%%rdc-progress ~w 0 0~n", [Stage]), flush_output(user_error), nb_setval(rd_progress_step, -1)
     ;   true ).
-% legal_state(+M, +S): some state cell/1 allows matches S (through
-% '$rd_legal'/1 when there is one; it binds nothing). A ground state is
+% legal_state(+M, +S): some state cell/1 allows matches S (on the cell
+% type where it is exact, rd_type type_legal/3: a state with open fields
+% is then never searched for; else through '$rd_legal'/1 when there is
+% one; it binds nothing). A ground state is
 % tested by the untabled '$rd_cell'/1 directly: a table per ground state
 % is a table per state (the game's keys visit a quarter of a million of
 % Pipeline's, 78 MB of tables), and a test of a ground state is a check
 % rather than a search.
 legal_state(M, S) :-
-    (   current_predicate(M:'$rd_legal'/1)
+    (   catch(rd_type:type_legal(M, S, L), type_legal_inexact, fail) -> L == true
+    ;   current_predicate(M:'$rd_legal'/1)
     ->  ( ground(S) -> \+ \+ M:'$rd_cell'(S) ; \+ \+ M:'$rd_legal'(S) )
     ;   \+ \+ M:cell(S) ).
 
 % rd_stage(Label): with the environment variable RDC_STAGES set, the CPU
 % seconds since the previous mark and the global stack in use, on stderr
+% (RDC_STAGES=gc collects garbage first; RDC_STAGES=cp also counts the
+% choice points left, by predicate, which keep what came before alive)
 rd_stage(Label) :-
     (   getenv('RDC_STAGES', _)
     ->  ( getenv('RDC_STAGES', gc) -> garbage_collect ; true ),
@@ -868,8 +893,18 @@ rd_stage(Label) :-
         statistics(stack, St), StM is St / 1048576,
         ( catch(statistics(table_space_used, TS), _, fail) -> TSM is TS / 1048576 ; TSM = 0 ),
         get_time(Now), Wall is integer(Now),
-        format(user_error, "%%rdc-stage ~w ~3f s (global ~1f MB, stacks ~1f MB, tables ~1f MB, at ~w)~n", [Label, D, GM, StM, TSM, Wall])
+        format(user_error, "%%rdc-stage ~w ~3f s (global ~1f MB, stacks ~1f MB, tables ~1f MB, at ~w)~n", [Label, D, GM, StM, TSM, Wall]),
+        ( getenv('RDC_STAGES', cp) -> prolog_current_choice(Ch), choice_count(Ch, 0, NCh), format(user_error, "%%rdc-choices ~w ~w~n", [Label, NCh]),
+          findall(PI-PPI, ( choice_in(Ch, C1), prolog_choice_attribute(C1, frame, F), catch(prolog_frame_attribute(F, predicate_indicator, PI), _, fail), ( catch((prolog_frame_attribute(F, parent, PF), prolog_frame_attribute(PF, parent, PF2), prolog_frame_attribute(PF2, predicate_indicator, PPI)), _, fail) -> true ; PPI = none ) ), PIs), msort(PIs, S), clumped_pairs(S, Cl), format(user_error, "   ~w~n", [Cl]) ; true )
     ;   true ).
+choice_in(Ch, Ch).
+choice_in(Ch, C) :- prolog_choice_attribute(Ch, parent, P), choice_in(P, C).
+clumped_pairs([], []).
+clumped_pairs([X|Xs], [X-N|R]) :- take_eq(X, Xs, 1, N, Rest), clumped_pairs(Rest, R).
+take_eq(X, [Y|Ys], N0, N, R) :- Y == X, !, N1 is N0 + 1, take_eq(X, Ys, N1, N, R).
+take_eq(_, R, N, N, R).
+choice_count(Ch, N0, N) :-
+    ( prolog_choice_attribute(Ch, parent, P) -> N1 is N0 + 1, choice_count(P, N1, N) ; N = N0 ).
 rd_progress(Stage, Done, Total) :-
     (   nb_current(rd_progress, true), Total > 0
     ->  Step is Done * 20 // Total,

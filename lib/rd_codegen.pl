@@ -66,8 +66,8 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ( memberchk(dir_bits(true), Opts) -> nb_setval(rd_dir_bits, true) ; nb_setval(rd_dir_bits, false) ),
     % harmonic mode is decided first: it lets plan_units bound M by the peak
     % of each row's summed (A, B, C) vector
-    findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases), member(_-COs, CRows),
-                 member(o(x(_, E),_,_,_), COs) ), CEsP),
+    findall(E, ( member(case(_,_,_,_,_,CRows,_,_), Cases),
+                 ( member(_-COs, CRows), member(o(x(_, E),_,_,_), COs) ; code_texpr(CRows, E) ) ), CEsP),
     % site reactions with time-dependent rates (lib/rd_site.pl, site_rate):
     % thinned, so the exact modes (harmonic, piecewise linear, basis) are off
     ( memberchk(sites(site(_, _, _, SRowsT, _, _, _, _, _, _)), Opts) -> true ; SRowsT = [] ),
@@ -165,9 +165,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     (   SiteAdd + HoodAdd =:= 0 -> ( var(Bound) -> Bound = Bound1 ; true )
     ;   Bound is Bound1 + SiteAdd + HoodAdd ),
     ( memberchk(profile(true), Opts) -> Profile = true ; Profile = false ),
+    % (the dispatch's arms are encoded to bytes as they are lowered, but in
+    % a profiled build, whose instrumentation reads the instructions)
+    ( Profile == true -> nb_setval(rd_encode_arms, false) ; nb_setval(rd_encode_arms, true) ),
     % time-dependent rates: distinct expressions get indices 1.. (0 = constant)
-    findall(E, ( member(G, Groups), member(u(_,_,_,Rows,_,_), G), member(_-Os, Rows),
-                 member(o(x(_, E),_,_,_), Os) ), Es0),
+    findall(E, ( member(G, Groups), member(u(_,_,_,Rows,_,_), G),
+                 ( member(_-Os, Rows), member(o(x(_, E),_,_,_), Os) ; code_texpr(Rows, E) ) ), Es0),
     list_to_set(Es0, TExprsP), nb_getval(rd_site_texprs, SiteEs1),
     findall(E, ( member(E, SiteEs1), \+ ( member(E1, TExprsP), E1 == E ) ), SiteEs2),
     append(TExprsP, SiteEs2, TExprs0), nb_setval(rd_texprs, TExprs0),
@@ -354,9 +357,12 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     dirs_bytes(Offs, DirBytes), dirs_base(DB),
     (   BMode \== none
     ->  basis_attempt_body(BChans, AttemptBody0), basis_enum_body(BChans, EnumBody)
-    ;   dispatch_code(attempt, Dispatch, Placed, [i32_const(0)], AttemptBody00),
+    ;   dispatch_code(attempt, Dispatch, Placed, [i32_const(0)], AttemptBody000),
+        % (the dispatch's instructions as bytes now, but for a profiled
+        % build, which instruments them)
+        ( memberchk(profile(true), Opts) -> AttemptBody00 = AttemptBody000 ; encode_body(AttemptBody000, AttemptBody00) ),
         site_fix_entry(SiteFix), append(SiteFix, AttemptBody00, AttemptBody0),
-        dispatch_code(enumerate, Dispatch, Placed, [local_get(6)], EnumBody) ),
+        dispatch_code(enumerate, Dispatch, Placed, [local_get(6)], EnumBody0), encode_body(EnumBody0, EnumBody) ),
     nb_setval(rd_dir_tagw, CTTagW), nb_setval(rd_world_degree, K),
     dir_pick_body(DirPlaced, DirPick0),
     ( DirSpec == none -> DirMode = none ; DirMode = directional ),
@@ -677,7 +683,7 @@ layout_unit(U, pu(U1, RB, TB, OB, Stride, MaxRow), Off0, Off) :-
 % (a leaf table is padded with zeros to a power of two entries, and its
 % index masked to it, so that any code, even an illegal state's, reads
 % inside it)
-place_leaf(leaf(Id, i32, Vs0), leaf(Id, i32, Vs, Base), O0, O) :- pad_pow2(Vs0, 0, Vs), Base is (O0 + 3) // 4 * 4, length(Vs, N), O is Base + 4 * N.
+place_leaf(leaf(Id, i32, Vs0), leaf(Id, i32, Vs, Base), O0, O) :- !, pad_pow2(Vs0, 0, Vs), Base is (O0 + 3) // 4 * 4, length(Vs, N), O is Base + 4 * N.
 place_leaf(leaf(Id, f64, Vs0), leaf(Id, f64, Vs, Base), O0, O) :- pad_pow2(Vs0, 0.0, Vs), Base is (O0 + 7) // 8 * 8, length(Vs, N), O is Base + 8 * N.
 pad_pow2(Vs0, Z, Vs) :-
     length(Vs0, N0), ( N0 =< 1 -> P = 1 ; P is 1 << (msb(N0 - 1) + 1) ),
@@ -707,6 +713,20 @@ comp_span(dk(_,R,_,M), P0, P1) :- ( M = map(_,N,_,_) -> P1 is P0*N ; P1 is P0*R 
 % A unit's bytes start where the previous unit ended (units end 8-aligned):
 % maps first (if any), padding, then the row index, totals and outcomes.
 unit_timed(u(_,_,_,Rows,_,_)) :- member(_-Os, Rows), member(o(x(_,_),_,_,_), Os), !.
+
+% a rate with key or idle indicators of a path of a unit of code
+% (lib/rd_lower.pl), as a rate expression of the kernel's with each value
+% the path computes at its bound: what decides the kernel's time mode and
+% the keys' places in the indicator mask (the path evaluates its own rate)
+code_texpr(code(cspec(_, Arms, _, _), _), E) :-
+    member(_-arm(Ps, _), Arms), member(p(_, _, _, RE, RH, _, _, _), Ps),
+    sub_term(X, RE), compound(X), X = ind(_), !,
+    code_texpr_bounded(RE, RH, E).
+code_texpr_bounded(ind(I), _, I) :- !.
+code_texpr_bounded(c(f64, V), _, V) :- !.
+code_texpr_bounded(op(Op, [A, B]), RH, E) :- memberchk(Op-F, [f64_add-(+), f64_sub-(-), f64_mul-(*)]), !,
+    code_texpr_bounded(A, RH, EA), code_texpr_bounded(B, RH, EB), E =.. [F, EA, EB].
+code_texpr_bounded(_, RH, RH).
 
 % Harmonic mode: every time-dependent rate is A + B sin(W t) + C cos(W t)
 % with one W, and there are no per-cell clocks. Timed units then store each
@@ -4021,11 +4041,18 @@ class_dirb(cl(_, _, _-DB), DB) :- !.
 class_dirb(_, none).
 
 % Add rule ranges (narrowest first) while the enumeration stays within budget.
-choose_ranges([], Acc, Acc).
-choose_ranges([R|Rs], Acc, Out) :-
+% (at most 65,536 keys; 4,096 in a model with units of code, whose
+% bounds do not depend on a's fields: the per-key tables of a model large
+% enough to need code took the compile past its stack, and a bound over
+% fewer keys is looser, still valid)
+choose_ranges(Rs, Acc, Out) :-
+    ( nb_current(rd_code_regs, regs(_, _, _)) -> Max = 4096 ; Max = 65536 ),
+    choose_ranges(Rs, Max, Acc, Out).
+choose_ranges([], _, Acc, Acc).
+choose_ranges([R|Rs], Max, Acc, Out) :-
     rd_dir:coalesce_ranges([R|Acc], Cs),
     comps_radix_product(Cs, 1, Size),
-    ( Size =< 65536 -> choose_ranges(Rs, [R|Acc], Out) ; choose_ranges(Rs, Acc, Out) ).
+    ( Size =< Max -> choose_ranges(Rs, Max, [R|Acc], Out) ; choose_ranges(Rs, Max, Acc, Out) ).
 comps_radix_product([], P, P).
 comps_radix_product([k(_,_,_,X,_)|Cs], P0, P) :- P1 is P0 * X, comps_radix_product(Cs, P1, P).
 

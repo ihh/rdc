@@ -141,7 +141,12 @@ game_json(Model, CT, HCs, J) :-
     (   WSz = [world_size(Wd, Ht)|_]
     ->  ( integer(Wd), integer(Ht), Wd >= 1, Ht >= 1, Wd * Ht =< 1 << 20 -> Size = [Wd, Ht] ; rd_error(bad_world_size, Wd-Ht) )
     ;   Size = null ),
-    once(( member(hc(cell(S2), B2, _), HCs), run_bounded(Model, findall(S2, M:B2, [Blank0|_]), blank) )),
+    % (the first answer of the first cell/1 clause; on a type of more than
+    % 2^20 states found clause by clause without tables, rd_load
+    % first_answer/3, since a tabled call lists every state first)
+    (   ct_count(CT, NBl), NBl > 1 << 20
+    ->  once(( member(hc(cell(S2), B2, _), HCs), run_bounded(Model, first_answer(Model, B2, true), blank) )), Blank0 = S2
+    ;   once(( member(hc(cell(S2), B2, _), HCs), run_bounded(Model, findall(S2, M:B2, [Blank0|_]), blank) )) ),
     code(CT, Blank0, Blank),
     % characters
     answers(Model, HCs, character(_, _), Chs),
@@ -370,11 +375,19 @@ pair_case(CT, Model, H-B, F/Ar, gc(PA, PC, B2, PR2, ARawVals, AOVs, AOAs, BInner
     % hp(H) say, which with the field unbound generated its values: with
     % sums, the partner's fields the body reads are bound to each value,
     % but for a whole state of over 4,096 values, left to the body)
-    ( DRecs == [] -> BIn1 = BIn0 ; include(small_rec, BRaw, BSm), append(BIn0, BSm, BIn1) ),
+    % (and while the combinations of the fields bound stay at most 4,096:
+    % past that the rest are left to the body, so that the runs do not
+    % multiply with a product of fields, a bag's slots, say)
+    ( DRecs == [] -> BIn1 = BIn0 ; include(small_rec, BRaw, BSm0), capped_recs(BSm0, 4096, BSm), append(BIn0, BSm, BIn1) ),
     dedup_recs(BIn1, BInner),
     joint_sums(IBOs, NR, JointSB).
 small_rec(whole(_, _, _, FCT)) :- ct_count(FCT, N), N =< 4096.
 small_rec(joint(_, _, _, _, Ts)) :- length(Ts, N), N =< 4096.
+capped_recs([], _, []).
+capped_recs([R|Rs], Room, Out) :-
+    ( R = whole(_, _, _, FCT) -> ct_count(FCT, N) ; R = joint(_, _, _, _, Ts), length(Ts, N) ),
+    (   N =< Room -> Room1 is Room // max(1, N), Out = [R|Out1], capped_recs(Rs, Room1, Out1)
+    ;   capped_recs(Rs, Room, Out) ).
 
 % Preps p(K, Const, Ins) per sum; the source's other summed fields (AOVs,
 % a list of variables per sum) with their assocs (AOAs); I-BOs, the
@@ -462,14 +475,21 @@ case_key_effects(Model, M, HB, Case, Kind, KEs) :-
     append(KEss, KEs).
 shares(Vs, As, S) :- foldl([V, A, S0, S1]>>( get_assoc(V, A, X), S1 is S0 + X ), Vs, As, 0, S).
 
+% (each distinct answer is kept once, and the runs stop after 5 million
+% inferences with the answers found so far: a body that leaves many of
+% the partner's fields to generate, a put into a bag of five slots, makes
+% a million partners alike in what matters here, which keys the rate reads
+% and what the source becomes; so past the cap the keys are a sample of
+% the partners, a heuristic for the viewer's buttons)
 group_key_effects(Model, M, HB, gc(PA, PC, B2, PR2, ARawVals, _, _, BInner, Preps, JointSB), Vals-SAs, Ts, KEs) :-
-    (   catch(run_bounded(Model,
-                  findall(r(PA, KN, Moves, PC),
-                          ( ARawVals = Vals, maplist(bind_rec, BInner),
-                            member(SB, JointSB), bind_sums(Preps, SAs, SB),
-                            with_effects(M:B2, Es), rate_key(5, PR2, Es, KN, Moves) ), Rs0),
-                  character_keys), _, fail)
-    ->  sort(Rs0, Rs),
+    nb_setval(rd_key_runs, []),
+    (   catch(call_with_inference_limit(
+                  forall(distinct(R, ( R = r(PA, KN, Moves, PC), ARawVals = Vals, maplist(bind_rec, BInner),
+                                       member(SB, JointSB), bind_sums(Preps, SAs, SB),
+                                       with_effects(M:B2, Es), rate_key(5, PR2, Es, KN, Moves) )),
+                         ( nb_getval(rd_key_runs, A0), nb_setval(rd_key_runs, [R|A0]) )),
+                  5_000_000, _), _, fail)
+    ->  nb_getval(rd_key_runs, Rs0), sort(Rs0, Rs),
         findall(KN-T-Mv-New, ( member(T, Ts), member(R, Rs), copy_term(R, r(T1, KN, Mv, New)), T1 = T ), KEs)
     ;   findall(T-HA-REs, ( member(T, Ts),
                             catch(run_bounded(Model, clause_run(M, HB, T, HA, REs), character_keys), _, fail) ), Runs),

@@ -77,7 +77,7 @@ topology_spec1(Model, CT, DCs, _T, Spec) :-
     findall(Ws, ( member(at(_, Vecs), AltTabs0), member(Ws, Vecs) ), AllVecs0),
     list_to_set(AllVecs0, Classes),
     maplist({Classes}/[at(Comps, Vecs), alt(Comps, Ids)]>>
-                maplist({Classes}/[V, Id]>>nth0(Id, Classes, V), Vecs, Ids),
+                maplist({Classes}/[V, Id]>>once(nth0(Id, Classes, V)), Vecs, Ids),   % (once: no choice point left per key)
             AltTabs0, AltTabs),
     (   Classes = [W1], \+ ( member(X, W1), X =\= 1.0 ) -> Spec = isotropic
     ;   Classes = [W1], W1 = [X0|_], X0 > 0, \+ ( member(X, W1), X =\= X0 ) -> Spec = isotropic

@@ -1,5 +1,6 @@
 :- module(rd_type, [ infer_cell_type/2,    % +Model, -CT
                      infer_cell_type/3,    % +Model, -CT, -Legality
+                     type_legal/3,         % +Module, +State, -true|false (on the type, without enumerating)
                      legal_code/2,         % +Legality, +Code
                      alt_member_code/4,    % +CT, +Tag, ?Term, ?Code (enumerates)
                      set_has/2,            % +CodeSet, +Code (Legality's pieces)
@@ -77,7 +78,36 @@ cell_type(Model, CT, Cons) :-
     ( Alts0 == [] -> rd_error(empty_cell_type, cell/1) ; true ),
     check_disjoint(Alts0),
     make_union(Alts0, CT0),
-    layout_cell_type(Model, Cons, CT0, CT).
+    layout_cell_type(Model, Cons, CT0, CT),
+    % (the type, for legality tests of states with open fields: exact for
+    % every alternative but those whose ports cell/1 correlates)
+    model_module(Model, M), findall(I, ( nth0(I, Cons, C), C \== [] ), Inexact),
+    nb_setval(rd_legal_type, M-CT-Inexact).
+
+%!  type_legal(+M, +S, -Legal) is semidet.
+%   Legal = true if some state of the type matches S (a state with open
+%   fields, each open field a variable of its own), false if none does,
+%   decided on the type of model module M without enumerating its states;
+%   fails when the type cannot decide (no type, an alternative whose ports
+%   cell/1 correlates, a variable twice).
+type_legal(M, S, Legal) :-
+    nb_current(rd_legal_type, M1-CT-Inexact), M1 == M,
+    term_variables(S, Vs), length(Vs, NV),
+    aggregate_all(count, ( sub_term(X, S), var(X) ), NO), NO =:= NV,
+    ( type_matches(CT, S, Inexact) -> Legal = true ; Legal = false ).
+type_matches(_, S, _) :- var(S), !.
+type_matches(ct(_, _, Alts), S, Inexact) :-
+    (   atomic(S), Alts = [_, _, _, _, _, _, _, _, _|_], constant_index(Alts, S, I0) -> I0 >= 0, \+ memberchk(I0, Inexact)
+    ;   functor(S, N, A), alt_with_functor_t(Alts, N, A, 0, I, Alt),
+        ( memberchk(I, Inexact) -> throw(type_legal_inexact) ; true ),
+        alt_holes_copy(Alt, Sk, Fs), \+ \+ ( Sk = S, maplist(field_matches, Fs) ) ), !.
+field_matches(fld([H], _, sub(CT))) :- !, type_matches(CT, H, []).
+field_matches(fld(Hs, _, joint(_, Ts))) :- ( ground(Hs) -> joint_index(Ts, Hs, _) ; \+ \+ memberchk(Hs, Ts) ).
+alt_with_functor_t([Alt|As], N, A, I0, I, Out) :-
+    Alt = alt(S, _, _),
+    (   ( var(S) -> true ; functor(S, N, A) )
+    ->  ( I = I0, Out = Alt ; I1 is I0 + 1, alt_with_functor_t(As, N, A, I1, I, Out) )
+    ;   I1 is I0 + 1, alt_with_functor_t(As, N, A, I1, I, Out) ).
 
 %% ---------------------------------------------------------------------------
 %% Layout: where each field's bits go
@@ -278,6 +308,11 @@ comp_field(Model, M, Line, TVars, Ports, c(Gs, Vs), Acc-CAcc, [Fs|Acc]-CAcc1) :-
         Fs = [], CAcc1 = CAcc,
         ( run_bounded(Model, (M:Goal -> R = true ; R = false), cell_guard(Line)), R == true -> true
         ; throw(rd(clause_empty, Line)) )
+    ; Holes = [H1], Gs = [G1], structural_type(Model, G1, H1, SCT), ct_count(SCT, SN), SN > 4096
+    ->  % (a component that is one call of a predicate whose clauses are
+        % products, with more values than are worth enumerating: its type
+        % from the clauses, never enumerated)
+        inline_or_sub(H1, SCT, Fs), CAcc1 = CAcc
     ; run_bounded(Model, findall(Holes, M:Goal, Ts0), enumerate_cell_component(Line, Holes)),
       ( member(Tup, Ts0), \+ ground(Tup) -> rd_error(nonground_cell_component, line(Line, Tup)) ; true ),
       sort(Ts0, Ts),
@@ -291,6 +326,34 @@ comp_field(Model, M, Line, TVars, Ports, c(Gs, Vs), Acc-CAcc, [Fs|Acc]-CAcc1) :-
 
 field_holes([], []).
 field_holes([f(Hs, _)|Fs], [Hs|Hss]) :- field_holes(Fs, Hss).
+
+%% Structural types. A component p(H) of a cell/1 clause (or of such a
+%% component's clauses, recursively) whose predicate's clauses are each a
+%% product of independent goals has as values the union of the clauses'
+%% products: its type is made from the clauses as cell/1's is, each
+%% clause's components enumerated (or made structurally in turn), so that
+%% the states are never listed. The clauses' heads must be distinct in
+%% their principal functors (so that the alternatives are disjoint without
+%% enumerating them) and carry no cut; otherwise, or past a depth of 8,
+%% the component is enumerated. The alternatives are in the order
+%% type_of_set/2 gives them (by functor). Only components of more than
+%% 4,096 values take this route, so a smaller one has the type its
+%% enumeration gives.
+structural_type(Model, G, H, CT) :-
+    ( nb_current(rd_struct_depth, D0) -> true ; D0 = 0 ), D0 < 8,
+    compound(G), G =.. [P, A], A == H,
+    model_hclauses(Model, hclauses(HCs, _)),
+    findall(hc(Hd, B, L), ( member(hc(Hd, B, L), HCs), functor(Hd, P, 1) ), Cs), Cs \== [],
+    \+ ( member(hc(_, B, _), Cs), sub_term(X, B), X == ! ),
+    findall(F/N, ( member(hc(Hd, _, _), Cs), arg(1, Hd, T), ( var(T) -> F = '$var', N = 0 ; functor(T, F, N) ) ), FNs),
+    \+ memberchk('$var'/0, FNs), msort(FNs, S1), sort(FNs, S2), length(S1, N1), length(S2, N1),
+    D1 is D0 + 1,
+    setup_call_cleanup(nb_setval(rd_struct_depth, D1),
+        catch(foldl([hc(Hd, B, L), A0, A1]>>( arg(1, Hd, T), clause_alts(Model, cc(cell(T), B, L), A0, A1) ), Cs, [], AltsRev), _, fail),
+        nb_setval(rd_struct_depth, D0)),
+    reverse(AltsRev, Pairs), pairs_keys(Pairs, Alts0), Alts0 \== [],
+    map_list_to_pairs([alt(S, _, _), F/N]>>functor(S, F, N), Alts0, FAs), keysort(FAs, FAs1), pairs_values(FAs1, Alts),
+    make_union(Alts, CT).
 
 list_to_conj([G], G) :- !.
 list_to_conj([G|Gs], (G,R)) :- list_to_conj(Gs, R).

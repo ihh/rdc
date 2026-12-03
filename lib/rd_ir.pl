@@ -88,6 +88,9 @@ Expressions:
                               which the kernel keeps (harmonic mode)
   call(F, Args)               an intrinsic: 0 the uniform generator, 23 a
                               time-dependent rate at the current time
+  ind(I)                      a key or idle indicator of a's site now
+                              ('$key'(K) or '$idle', an f64 0 or 1: the
+                              game layer sets them between ticks)
   ranged(R, E)                E, a field whose code is below R in every
                               legal state (for the analyses)
   pmap(Src, Off, W, Packed, Mode)
@@ -98,6 +101,7 @@ Expressions:
   do(Stmts, E)                Stmts, then E
 */
 
+:- discontiguous ir_unit/3.
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(rd_wasm, [instr_count/2]).
@@ -142,7 +146,17 @@ ir_group(Mode, PUs, Units) :- maplist(ir_unit(Mode), PUs, Units).
 % the mass B, its bound: in attempt, u >= B skips it (u less B), and u
 % below B that no path's draw takes ends the attempt with nothing, so each
 % outcome still fires with probability rate / M and M covers B
+% (a unit of code is in every dispatch group it can run in: its statements
+% are made once per mode and shared, a global variable's value, which
+% nb_getval/2 returns without copying)
 ir_unit(Mode, PU, unit(PU, Mode, Body)) :-
+    PU = pu(u(_, [], 1, code(_, _), _, _), RB, _, _, _, _),
+    memo_key(unit, Mode, RB, Key), nb_current(Key, Body0), !, Body = Body0.
+ir_unit(Mode, PU, unit(PU, Mode, Body)) :-
+    PU = pu(u(_, [], 1, code(_, _), _, _), RB, _, _, _, _),
+    memo_key(unit, Mode, RB, Key), !,
+    code_unit_body(Mode, PU, Body0), nb_setval(Key, Body0), nb_getval(Key, Body).
+code_unit_body(Mode, PU, Body) :-
     PU = pu(u(t(MA,VA,MB,VB), [], 1, code(cspec(SC, Arms, Leaves, B), _), _, _), _, _, _, _, _), !,
     maplist([k(S,O,W,R,St), k(S,O,W,R,St,id)]>>true, SC, Comps),
     key_expr(Comps, KE),
@@ -403,10 +417,19 @@ lower_stmts([S|Ss], D, Is) :-
 % D: the depth of the current code below the innermost unit's block
 lower_stmt(switch(Sel, Labels, Default, Arms), D, Is) :- !,
     ir_lower_expr(Sel, SelIs),
-    maplist({D}/[A, C]>>lower_stmts(A, D, C), Arms, Codes),   % (arms only return or exit by ret)
+    maplist({D}/[A, C]>>lower_arm(A, D, C), Arms, Codes),   % (arms only return or exit by ret)
     append(SelIs, [br_table(Labels, Default)], Selector),
     rd_codegen:switch(Selector, Codes, Is).
-lower_stmt(unit(_, _, Body), _, [block(Is)]) :- !, lower_stmts(Body, 0, Is).
+% (a unit of code is encoded to bytes as soon as it is lowered: a clause
+% whose patterns match many pairs of tags is copied into every dispatch
+% group it can run in, and as instruction lists its copies were the
+% module's largest terms)
+lower_stmt(unit(PU, Mode, Body), _, [block(Is)]) :- !,
+    (   PU = pu(u(_, _, _, code(_, _), _, _), RB, _, _, _, _)
+    ->  memo_key(code, Mode, RB, Key),
+        (   nb_current(Key, Is) -> true
+        ;   lower_stmts(Body, 0, Is0), rd_wasm:encode_body(Is0, Is1), nb_setval(Key, Is1), Is = Is1 )
+    ;   lower_stmts(Body, 0, Is) ).
 lower_stmt(guard(Src, M, V), _, Is) :- !, rd_codegen:src_local(Src, L), rd_codegen:test_instrs(L, M, V, Is).
 lower_stmt(key(E, Check), _, Is) :- !,
     ir_lower_expr(E, EIs),
@@ -441,6 +464,13 @@ lower_stmt(value(E), _, Is) :- !, ir_lower_expr(E, Is).
 lower_stmt(effect(K, P), _, Is) :- !, effect_instrs(K, P, Is).
 lower_stmt(S, _, _) :- throw(rd(unknown_ir_statement, S)).
 
+% (an arm of a switch is encoded to bytes as soon as it is lowered, with
+% its static count: the same bytes, and the dispatch's instruction lists
+% are never all alive at once; not in a profiled build, rd_codegen)
+lower_arm(A, D, C) :-
+    lower_stmts(A, D, C0),
+    ( nb_current(rd_encode_arms, true) -> rd_wasm:encode_body(C0, C) ; C = C0 ).
+
 %!  ir_lower_expr(+Expr, -Instrs) is det.
 ir_lower_expr(c(i32, V), [i32_const(V)]) :- !.
 ir_lower_expr(c(i64, V), [i64_const(V)]) :- !.
@@ -467,6 +497,7 @@ ir_lower_expr(pmap(Src, SO, W, Packed, Mode), Is) :- !,
              i64_const(PS), local_get(19), i64_shr_u, i64_const(15), i64_and, local_tee(19),
              i64_const(15), i64_eq, if(Cannot), local_get(19) ] ], Is).
 ir_lower_expr(ranged(_, E), Is) :- !, ir_lower_expr(E, Is).
+ir_lower_expr(ind(I), Is) :- !, once(rd_texpr:texpr_wasm(I, 0, Is)).
 ir_lower_expr(do(Ss, E), Is) :- !, lower_stmts(Ss, 0, SIs), ir_lower_expr(E, EIs), append(SIs, EIs, Is).
 ir_lower_expr(E, _) :- throw(rd(unknown_ir_expression, E)).
 
@@ -474,11 +505,14 @@ load_op(f64, Off, f64_load(Off)).
 load_op(i64, Off, i64_load(Off)).
 load_op(i32, Off, i32_load(Off)).
 
-tload_instrs(cmap(Base, 1, _), [i32_load8_u(Base)]).
-tload_instrs(cmap(Base, 2, _), [i32_const(1), i32_shl, i32_load16_u(Base)]).
-tload_instrs(dtab(Base, _), [i32_const(2), i32_shl, i32_load(Base)]).
-tload_instrs(totals(TB), [i32_const(3), i32_shl, f64_load(TB)]).
-tload_instrs(ltab(Base, i32, P), [i32_const(P1), i32_and, i32_const(2), i32_shl, i32_load(Base)]) :- P1 is P - 1.
+% (each clause cut: indexing on the first argument does not tell them
+% apart, and a choice point left per load kept the whole dispatch's
+% instructions alive through the module's writing)
+tload_instrs(cmap(Base, 1, _), [i32_load8_u(Base)]) :- !.
+tload_instrs(cmap(Base, 2, _), [i32_const(1), i32_shl, i32_load16_u(Base)]) :- !.
+tload_instrs(dtab(Base, _), [i32_const(2), i32_shl, i32_load(Base)]) :- !.
+tload_instrs(totals(TB), [i32_const(3), i32_shl, f64_load(TB)]) :- !.
+tload_instrs(ltab(Base, i32, P), [i32_const(P1), i32_and, i32_const(2), i32_shl, i32_load(Base)]) :- !, P1 is P - 1.
 tload_instrs(ltab(Base, f64, P), [i32_const(P1), i32_and, i32_const(3), i32_shl, f64_load(Base)]) :- P1 is P - 1.
 
 % The effects of firing an outcome, run after its words are written: the
@@ -662,7 +696,17 @@ rows_max(PU, Dom, K, H) :-
         ( Ts == [] -> H = 0.0 ; max_list(Ts, H) ) ).
 
 :- dynamic rowsum_memo/4.
-ir_bounds_reset :- retractall(rowsum_memo(_, _, _, _)).
+ir_bounds_reset :- retractall(rowsum_memo(_, _, _, _)), memo_reset.
+
+% the global variables holding a compile's shared statements and encoded
+% units of code (forgotten at the start of each compile)
+memo_key(Kind, Mode, RB, Key) :-
+    format(atom(Key), 'rd_memo_~w_~w_~w', [Kind, Mode, RB]),
+    ( nb_current(rd_memo_keys, Ks) -> true ; Ks = [] ),
+    ( memberchk(Key, Ks) -> true ; nb_setval(rd_memo_keys, [Key|Ks]) ).
+memo_reset :-
+    ( nb_current(rd_memo_keys, Ks) -> forall(member(K, Ks), nb_delete(K)) ; true ),
+    nb_setval(rd_memo_keys, []).
 
 % (each unit's row totals once per domain, keyed by its row index's address)
 unit_rowsums(pu(U, RB, _, _, _, _), Dom, Assoc, Max) :-

@@ -2,7 +2,8 @@
                      f64_bytes/2,           % +Float, -Bytes (little-endian IEEE-754)
                      u32_bytes/2,
                      u64_bytes/2,
-                     instr_count/2          % +Instrs, -Count (static, nested bodies included)
+                     instr_count/2,         % +Instrs, -Count (static, nested bodies included)
+                     encode_body/2          % +Instrs, -enc(String) (a function body encoded now)
                    ]).
 
 /** <module> Minimal WebAssembly binary encoder (no external toolchain).
@@ -69,7 +70,7 @@ list([X|Xs]) --> [X], list(Xs).
 
 vec(G, Xs) --> { length(Xs, N) }, uleb(N), items(G, Xs).
 items(_, []) --> [].
-items(G, [X|Xs]) --> call(G, X), items(G, Xs).
+items(G, [X|Xs]) --> call(G, X), !, items(G, Xs).   % (no choice point left per item)
 
 functype(func(Ps, Rs)) --> [0x60], vec(valtype, Ps), vec(valtype, Rs).
 
@@ -85,8 +86,23 @@ export(export(Name, Kind, Idx)) -->
 kind(func) --> [0]. kind(memory) --> [2]. kind(global) --> [3].
 
 code(fn(_, Locals, Body), S0, S) :-
-    phrase(( locals(Locals), instrs(Body), [0x0B] ), Bs), string_codes(Str, Bs), string_length(Str, N),
+    phrase(( locals(Locals), instrs(Body), [0x0B] ), Bs), bytes_string(Bs, Str),
+    string_length(Str, N),
     phrase(uleb(N), S0, [str(Str)|S]).
+
+%!  encode_body(+Instrs, -[enc(String, Count)]) is det.
+%   Instructions encoded as soon as they are made, as one instruction
+%   enc(String, Count) of their bytes and their static count (the pair functions of a model with many
+%   units of code are the compile's largest terms as instruction lists,
+%   and a string is far smaller); instr//1 writes the bytes as they are.
+encode_body(Is, [enc(Str, N)]) :- phrase(instrs(Is), Bs), bytes_string(Bs, Str), instr_count(Is, N).
+
+% byte codes, and encoded parts as str(String) among them, as one string
+% (the parts joined by writing, with no recursion over their bytes)
+bytes_string(Bs, Str) :-
+    (   memberchk(str(_), Bs)
+    ->  with_output_to(string(Str), forall(member(X, Bs), ( X = str(T) -> write(T) ; put_code(X) )))
+    ;   string_codes(Str, Bs) ).
 
 % Locals are run-length grouped by type.
 locals(Ls) --> { group_locals(Ls, Gs) }, vec(local_group, Gs).
@@ -108,6 +124,7 @@ str_items([], S, S).
 str_items([X|Xs], [str(X)|S0], S) :- str_items(Xs, S0, S).
 
 instrs([]) --> [].
+instrs([enc(S, _)|Is]) --> !, [str(S)], instrs(Is).
 instrs([I|Is]) --> instr(I), instrs(Is).
 
 % One instruction, deterministically: the encodings below are tried by the
@@ -219,6 +236,7 @@ le_bytes(K, N, [B|Bs]) :- B is N /\ 0xFF, N1 is N >> 8, K1 is K-1, le_bytes(K1, 
 instr_count(Is, N) :- instr_count(Is, 0, N).
 instr_count([], N, N).
 instr_count([I|Is], N0, N) :- icount(I, C), N1 is N0 + C, instr_count(Is, N1, N).
+icount(enc(_, N), N) :- !.                    % (instructions encoded already: their count)
 icount(block(B), N) :- !, instr_count(B, M), N is M+1.
 icount(block(_,B), N) :- !, instr_count(B, M), N is M+1.
 icount(loop(B), N) :- !, instr_count(B, M), N is M+1.
