@@ -843,7 +843,9 @@ check_alt(Prog, TagM, AI, Comps, Ids, ClT, AB, M, Sh, K, Derived, r(NK, NBad, NT
     % (latest-held keys: a class bound kv(Bnd, Bnds) is checked as Bnd, and
     % each key value's bound with the analysis at that value, rd_kv, and
     % the alternative's bound at that value)
-    findall(Bad, ( nth0(Key, Ids, Id), Id1 is Id + 1, arg(Id1, ClT, cl(_, _, Bnd0)),
+    % (with site reactions a class's bound also holds its site bounds,
+    % which the pair program does not bound: they are set aside)
+    findall(Bad, ( nth0(Key, Ids, Id), Id1 is Id + 1, arg(Id1, ClT, cl(_, _, Bnd00)), rd_codegen:class_bond_bound(Bnd00, Bnd0),
                    rd_dir:key_word(Comps, Key, 0, A0), A is A0 \/ AI, A /\ TagM =:= AI,
                    (   Bnd0 = kv(Bnd, Bnds)
                    ->  nb_getval(rd_alt_bounds_v, ABV), nth0(AI, ABV, ABs),

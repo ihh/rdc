@@ -10,10 +10,11 @@ Tools written for it (no model or compiler changes):
 * `tools/rate_budget.mjs`: real time, attempts, events and (with a
   `--profile` build) instructions per attempt, by board composition.
 * `tools/fast_census.mjs`: per kind on a board, the clocked kernel's
-  attempt rate, the rate the module's tables actually give, the rate the
-  board's rules make the kind, its mean-field lifetime, and (`--worst`,
-  `--corner`) the least exit hazard over all neighborhoods and the bound
-  with no cursor.
+  attempt rate (each cell at its class's bounds for its site's key value,
+  site bound included), the rate the module's tables actually give at that
+  key value, the rate the board's rules make the kind, its mean-field
+  lifetime, and (`--worst`, `--corner`) the least exit hazard over all
+  neighborhoods and a state's class rate for each key value.
 * `Simulation.TIGHT_DIRECTIONS` in `runtime/rd_runtime.mjs`, written as an
   opt-in prototype: with r/6, a cell attempts at the sum of its direction
   bounds instead of deg times its alternative's bond bound. It is now the
@@ -21,7 +22,8 @@ Tools written for it (no model or compiler changes):
   the older rate for comparison.
 
 Recommendations 1 and 3 of section 6 are done; section 7 has what they
-measured. Sections 1 to 6 are the investigation as it was written, with the
+measured. Recommendation 4 is done as bounds per key value (section 8),
+and 8 as site bounds per class (section 9). Sections 1 to 6 are the investigation as it was written, with the
 older rate as "today".
 
 All numbers are from one machine (Apple silicon laptop, Node 24) on the
@@ -335,7 +337,7 @@ real seconds per physical second and 1.15e6 attempts.
 | 5 | Cost-aware tools: refuse or budget placements by class bound, from `model.json` | small to medium | bounds what any palette can add, for every model |
 | 6 | Exact rates for armed clocked cells, with sleeping cells | large | attempts fall to events, about 1,000 times fewer on the level; ends the dependence on bound tightness |
 | 7 | Clocks that act at the end of their delay | large, changes the law | bounds of clocked kinds / 100; the precondition for any certified uniformized clock |
-| 8 | Per-class site bound | small | now nearly all of the level's attempts: every cell attempts its site at 20 a second, about 4.5e4 a second on the 48 x 48 level against 2.2e3 for every bond (section 8) |
+| 8 | Per-class site bound | small | done (section 9): the level's bound load from 1.37e4 to 2.21e3 attempts a second, its site part from 1.15e4 to 20 |
 | 9 | Fast-particle census as a compile-time report (`tools/fast_census.mjs` grown into `rdc --rates`): list steady-fast and placeable-fast kinds with their bounds and A for transient kinds | small to medium | tells a model author which states need a palette entry or a different rule; no runtime effect |
 
 With 1 and 4 the reported scenario costs nothing until the sprayed runners
@@ -451,6 +453,10 @@ after:
 | attempts per physical s, before | 3.22e5 | 4.59e5 | 8.64e5 | 2.50e6 | 9.02e6 |
 | attempts per physical s, after | 4.55e4 | 4.55e4 | 4.55e4 | 4.55e4 | 4.55e4 |
 
+(Section 9 corrects this table: on the clocked kernel its attempts rows,
+and the 4.55e4 below, count cells times slices, not attempts, and the
+level is 24 x 24.)
+
 Each idle runner added 1.36e5 attempts a second before and adds about
 10 now (its bound with no cursor, 9.5 a second measured as the bound
 load's growth from 0 to 64 runners); the player, a cursor with no key,
@@ -470,15 +476,91 @@ against 12 minutes 28 seconds for the independent build (the bounds per
 key value of the units of code, in plan_units, and the clock classes per
 value, refine_clocks 72 s).
 
+## 9. Done: per-class site bounds, taps that cannot act, attempts counted
+
+**Site bounds per class.** Under the clocked kernel a cell attempts its
+site at its clock class's site bound for its site's key value, beside its
+bonds' bound, where every cell used to take the module's largest row
+total, 20 a second in Pipeline (the sky turning with the day). A class's
+site bound is the largest row total over the site classes its states can
+be in, at every neighbor count and, with latest-held keys, at the corner
+of the indicators that the key value sets; the site classes' fields are
+offered to the clock classes' refinement before the rules' ranges, so that
+fixed rock and the fixed sky land in different classes. The law does not
+change: a site attempt at rate M_s fires outcome c with probability
+s_c / M_s, so c fires at rate s_c for any M_s at least the cell's total
+site rate, and each class's bound is one (`tests/test_site_bounds.mjs`
+checks every site row of sampled states against its class's bound for
+every key value, and counts at a time against the module's one bound and,
+in switching modules, the uniformized and direct kernels; an auto clock
+mean keeps the module's bound, since the delay is part of the law). In
+Pipeline 188 of 2,177 classes (1,640 before) have a site bound: the sky
+20, burning snake segments 0.8, projectiles 0.5, puddles 0.2 or 0.1, mud
+0.023; rock, floor, runners and everything else 0. Pipeline's site rates
+read no key, so each class's bound is the same at every key value.
+
+**Attempts counted.** `tools/rate_budget.mjs` counted attempts as
+`Simulation.attempts`, which the event kernels' `run(n)` advances by n,
+the most a slice may take, however few it does; so on the clocked kernel
+the column was cells times slices, 4.55e4 a second on the level in section
+8 whatever the board. The tool now takes attempts from the profiling
+build, which counts each attempt, on the same trajectory, and prints none
+without it. The level as `begin/0` draws it is 24 x 24 (576 cells), not 48
+x 48 as section 8 says. Its attempts with the module's site bound were
+1.33e4 a second, 1.15e4 of them site attempts (576 x 20), as the bound
+load says.
+
+The level with N idle runners written onto it, as in section 8 (5 s
+measured after 0.5 s; `node tools/rate_budget.mjs out/pipeline
+out/pipeline-prof --kinds=runner --secs=5`), before (the build at the
+merge base) and after:
+
+| N idle runners | 0 | 1 | 4 | 16 | 64 |
+|---|---|---|---|---|---|
+| attempts per physical s, before | 1.33e4 | 1.33e4 | 1.33e4 | 1.35e4 | 1.39e4 |
+| attempts per physical s, after | 1.82e3 | 1.84e3 | 1.86e3 | 2.00e3 | 2.45e3 |
+| bound load (all cells armed), before | 1.37e4 | 1.37e4 | 1.37e4 | 1.39e4 | 1.43e4 |
+| bound load, after | 2.21e3 | 2.22e3 | 2.25e3 | 2.36e3 | 2.81e3 |
+| real s per physical s, before | 0.0052 | 0.0053 | 0.0054 | 0.0054 | 0.0054 |
+| real s per physical s, after | 0.0034 | 0.0034 | 0.0036 | 0.0034 | 0.0031 |
+
+(Real time: the mean of two runs of 10 s each, the builds taken in turn,
+without the profiling build; other compiles ran on the machine meanwhile.)
+The site part of the bound load falls from 1.15e4 to 20 a second (the one
+sky cell), and attempts fall 7.3 times on the bare level. Real time falls
+1.6 times, from 5.3 ms to 3.4 ms per physical second: the 1.15e4 site
+attempts took about 2 ms, and what is left is mostly the game layer's
+ticks (60 a second, each with its masks, cursors and meters) rather than
+the kernel's 1.8e3 attempts. Each idle runner adds about 10 attempts a
+second (its bound with no cursor, 9.3), as in section 8.
+
+**Taps that cannot act.** A tap latches its key for `key_latch/2` (0.4 s in
+Pipeline), and under latest-held keys a latched tap is the cell's key
+value, so a tap over a held arrow took the arrow's place until the tap was
+processed or expired: g tapped with nothing to take stopped a walking
+runner for 0.4 s, 34 ticks between steps against 10. The game layer now
+drops a latch that cannot act: at the start of each slice, if the latest
+key is latest by its latch alone and no outcome of the cell's bonds has a
+higher rate with it latest than with no key (enumerated through the
+module's `set_site`, which points the rates' indicators at a site), the
+latch goes as if it had expired. The tap's rule is enumerated with the
+board as it stands, so a tap that can fire still waits for the cell's beat
+(the runner in its clock's delay takes it on arming), and one that cannot
+fire costs at most the tick it is pressed in, during which the key is held.
+Masks change only between slices, so the law within a slice is the one
+before. A model whose site reactions read keys keeps the plain latch,
+since site rates are not enumerated.
+
 ## Reproducing
 
 ```sh
-swipl rdc.pl -- models/games/pipeline.pl out/pipeline-prof --profile   # 3 min
-node tools/rate_budget.mjs viewer/models/pipeline out/pipeline-prof --secs=2 [--loose] [--json=F]
+swipl rdc.pl -- models/games/pipeline.pl out/pipeline-prof --profile   # 15 min
+node tools/rate_budget.mjs viewer/models/pipeline out/pipeline-prof --secs=2 [--loose] [--global-site] [--json=F]
 node tools/rate_budget.mjs viewer/models/pipeline --arena=48 --kinds=runner --counts=0,16,64
 swipl rdc.pl -- models/games/pipeline.pl out/pipeline-indep --keys=independent   # the older meaning of key/2
 node tools/rate_budget.mjs out/pipeline-indep --kinds=runner --secs=5   # (and out/pipeline: section 8)
-node tools/fast_census.mjs viewer/models/pipeline [--add=runner:16]
-node tools/fast_census.mjs viewer/models/pipeline --arena=12 --warm=0 '--worst=fixed(imp(crate,0));m(0)'
-node tools/fast_census.mjs viewer/models/pipeline --arena=12 --warm=0 '--corner=me(k(thief,none,none),4,6,1,0)'
+node tools/rate_budget.mjs viewer/models/pipeline out/pipeline-prof --kinds=runner --secs=5   # section 9
+node tools/fast_census.mjs viewer/models/pipeline [--add=runner:16] [--global-site]
+node tools/fast_census.mjs viewer/models/pipeline '--corner=me(k(thief,none,none,none),8,6,1,0,none);fixed(sky(day))'
+# (--worst lists every state: models of at most 10^6 states, not Pipeline now)
 ```

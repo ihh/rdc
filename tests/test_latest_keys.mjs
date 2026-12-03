@@ -18,6 +18,9 @@
 //       first step the key's way;
 //   (e) through the game layer (pusher): holding right then down moves down,
 //       releasing down moves right again, a stack of held keys;
+//   (g) through the game layer (pusher): a tap that cannot act (d with no
+//       block to drop) is dropped once released, and suspends no held
+//       arrow; one that can act still acts;
 //   (f) Pipeline, when its two builds are given: a runner's steps a second
 //       with an arrow held and the wait after an arrow pressed mid-run, the
 //       idle runner's class bound for every key value, and its attempts.
@@ -186,6 +189,49 @@ out.push('released: no step after');
   const p4 = xy(); for (let k = 0; k < 30; k++) game.tick();
   assert.deepEqual(xy(), p4, 'both released: it stays');
   out.push('game layer: right, down over it, right again');
+
+  // (g) a tap that cannot act suspends nothing (Game.maskLatest): the
+  // player holds right with no blocks in hand and taps d (drop a block to
+  // the right), which no rule of its cell can take; the latch is dropped at
+  // the first tick after the release and the steps right over the next
+  // quarter second are those of runs without the latch. With blocks in hand
+  // the tap drops one.
+  const P = B => encode(b.meta.cell_type, `c(plain,p(${B},3))`), block = encode(b.meta.cell_type, 'c(plain,block)');
+  const walk = async (seed, tapKey, blocks) => {
+    const s2 = await instantiate(b.wasm, b.meta), g2 = new Game(s2, b.meta, null, rdc.play);
+    s2.configure(W, W); s2.seed(seed); g2.seed = seed; g2.start();
+    const id2 = g2.join('pusher'); g2.tick();
+    const t2 = g2.terminal(id2), gr = s2.grid();
+    for (let i = 0; i < gr.length; i++) { gr[i] = i === t2.site ? P(blocks) : none; s2.touch(i); }
+    const far2 = (t2.site + W / 2) % W + W * ((Math.floor(t2.site / W) + W / 2) % W); gr[far2] = encode(b.meta.cell_type, 'c(plain,box)'); s2.touch(far2);
+    g2.keyDown('ArrowRight', id2); for (let k = 0; k < 12; k++) g2.tick();
+    // (the tick it is down d is held, and the latest held key, as a held
+    // key that cannot act is: the stack of held keys; the runs without the
+    // tap hold d too for that tick, so that only the latch differs)
+    let dropped = false;
+    g2.keyDown('d', id2); g2.tick(); g2.keyUp('d', id2);
+    if (!tapKey) t2.latched.delete('d');
+    const x0 = t2.site % W;
+    g2.tick(); dropped ||= [...s2.grid()].includes(block);
+    const latched = t2.latched.has('d'), regained = s2.grid()[t2.site] !== P(blocks);
+    for (let k = 0; k < 15; k++) { g2.tick(); dropped ||= [...s2.grid()].includes(block); }
+    return { steps: ((t2.site % W) - x0 + W) % W, latched, dropped, regained };
+  };
+  const tapped = [], plain = [];
+  for (let s = 0; s < 80; s++) {
+    const r = await walk(20000 + s, 'd', 0); tapped.push(r.steps);
+    // (a block comes back to hand at 0.1 a second, 2.5% of runs here: d can then act)
+    if (!r.regained) assert.ok(!r.latched && !r.dropped, 'the tap that cannot act is not latched once released, and drops nothing');
+    plain.push((await walk(30000 + s, null, 0)).steps);
+  }
+  const ag = agree(tapped, plain);
+  assert.ok(ag.ok && mean(plain) > 1, `right held, d tapped with no block: ${fmt(mean(tapped))} steps in 0.25 s after the tap against ${fmt(mean(plain))} without it (se ${fmt(ag.se)})`);
+  // (the drop fires at 10 a second while the tap is latest, so within the
+  // 16 ticks watched with probability 0.93)
+  let drops = 0;
+  for (let s = 0; s < 40; s++) drops += (await walk(40000 + s, 'd', 2)).dropped;
+  assert.ok(drops >= 32, `with blocks in hand the tap drops one (${drops} of 40)`);
+  out.push(`unusable tap: ${fmt(mean(tapped))}/${fmt(mean(plain))} steps after it; usable tap dropped ${drops}/40`);
 }
 
 // (f) Pipeline

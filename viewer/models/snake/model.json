@@ -983,7 +983,7 @@
     "pair":"approximate",
     "summary":"mean field: time-dependent (trajectories only); pair approximation: approximate (r/6: bonds differ by direction); both approximate (declared clocks, shapes [1000.0], delay cells)"
   },
-  "module_bytes":109523,
+  "module_bytes":109542,
   "plan": {
     "analyser_bound":1600.0,
     "cases":26,

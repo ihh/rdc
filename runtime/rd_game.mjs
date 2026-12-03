@@ -599,14 +599,22 @@ export class Game {
     }
     return m;
   }
+  //
+  // A tap lasts while it can act: when the latest key is latest by its
+  // latch alone (a tap, or a repeat) and no outcome of the cell's bonds
+  // fires faster with it latest than with no key (tapUsable), the latch is
+  // dropped now, as if it had expired, and the key before it is latest.
+  // So a tap of a key whose rule cannot fire there never takes a held
+  // arrow's place, and one that can fire keeps it until the cell processes
+  // it or the latch expires, as before.
   maskLatest(t) {
-    let L = -1, Lw = -Infinity, H = -1, Hw = -Infinity;
+    let L = -1, Lw = -Infinity, H = -1, Hw = -Infinity, Lheld = false;
     this.ind.forEach((x, j) => {
-      let w = -Infinity;                    // when the key became active: tick * 1e6 + its order
+      let w = -Infinity, wh = -Infinity;    // when the key became active: tick * 1e6 + its order
       if (t.down.has(x.code)) {
         const at = t.downAt.get(x.code) ?? this.k, held = this.k - at;
         if (x.repeat === 0) {
-          if (held >= x.delay) { w = (at + x.delay) * 1e6 + (t.downSeq.get(x.code) ?? 0); if (w > Hw) { Hw = w; H = j; } }
+          if (held >= x.delay) { w = wh = (at + x.delay) * 1e6 + (t.downSeq.get(x.code) ?? 0); if (w > Hw) { Hw = w; H = j; } }
         } else if (held >= x.delay) {
           const due = 1 + Math.floor((held - x.delay) / x.repeat);
           if (due > (t.repeats.get(x.code) ?? 0)) { t.repeats.set(x.code, due); this.latchKey(t, x.code, this.k + x.ticks); }
@@ -614,9 +622,31 @@ export class Game {
       }
       const until = t.latched.get(x.code);
       if (until !== undefined) { if (until > this.k) w = Math.max(w, t.latchW.get(x.code) ?? 0); else t.latched.delete(x.code); }
-      if (w > Lw) { Lw = w; L = j; }
+      if (w > Lw) { Lw = w; L = j; Lheld = w === wh; }
     });
+    if (L >= 0 && !Lheld && !this.tapUsable(t, L)) { t.latched.delete(this.ind[L].code); return this.maskLatest(t); }
     return latestMask(L, H, t.latched.size > 0);
+  }
+  // Whether key j, latest at terminal t's cell by its latch, can act there
+  // now: some outcome of the cell's bonds (in any direction, with the board
+  // as it stands) has a higher rate with j latest than with no key
+  // (Simulation.bondOutcomes, which reads the rates' indicators at the
+  // cell). The mask changes only between slices, so the law within a slice
+  // is untouched. True where it cannot be told: no cell, an older module
+  // without set_site, or site reactions that read keys (their rates are not
+  // enumerated).
+  tapUsable(t, j) {
+    const sim = this.sim;
+    if (t.site < 0 || !sim.x.set_site || this.meta.indicators.site_keys) return true;
+    const tap = latestMask(j), none = latestMask(-1), deg = this.meta.world.degree;
+    for (let d = 0; d < deg; d++) {
+      const n = this.neighbour(t.site, d), base = new Map();
+      for (const [c, e, r] of sim.bondOutcomes(t.site, n, d, none)) base.set(`${c} ${e}`, (base.get(`${c} ${e}`) || 0) + r);
+      const up = new Map();
+      for (const [c, e, r] of sim.bondOutcomes(t.site, n, d, tap)) up.set(`${c} ${e}`, (up.get(`${c} ${e}`) || 0) + r);
+      for (const [k, r] of up) if (r > (base.get(k) || 0)) return true;
+    }
+    return false;
   }
   // a key pressed (or latched again by its repeat) at this tick: latched
   // until tick `until`, and the latest key to become active
