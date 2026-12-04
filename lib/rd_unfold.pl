@@ -72,7 +72,7 @@ direction_irs([D|Ds], M, CT, Opts, K, S0, [IRd|IRs], [Logd|Logs]) :-
     % (once: a choice point left here would keep each direction's work alive)
     once(( model_direction(M, D, Md0), prune_direction(Md0, Md),
            clauses_ir(Md, CT, [bound(false)|Opts], ir(CT1, W, Cs0, B, St), Logd) )),
-    share_cases(Cs0, S0, S1, Cs), IRd = ir(CT1, W, Cs, B, St),
+    share_cases(Cs0, S0, S1, Cs), IRd = ir(CT1, W, Cs, B, St), rd_stage(direction(D)),
     direction_irs(Ds, M, CT, Opts, K, S1, IRs, Logs).
 
 % (by clause and line, then ==: cases of one clause are few)
@@ -200,9 +200,19 @@ clause_entry(M, CT, Opts, Ctx-Ctx0, NRC, RC, K-Cs0-Ls0, K1-[Cs|Cs0]-[Ls|Ls0]) :-
     RC = rc(I, H, B, Line, Names),
     reach_hash(M, B, RH),
     RawKey = raw(Ctx0, RH, H, B),
+    statistics(cputime, T0),
     cached(clause(Ctx, RH, H, B, Names), raw_clause_result(RawKey, M, CT, Opts, RC, V0), V0),
+    clause_time(T0, Line),
     cache_touch(RawKey),
     restore_result(V0, I, Line, v(Cs, Ls)).
+
+% (RDC_CLAUSES=S: each clause whose analysis took S CPU seconds or more,
+% on stderr)
+clause_time(T0, Line) :-
+    (   getenv('RDC_CLAUSES', S0), atom_number(S0, S)
+    ->  statistics(cputime, T), D is T - T0,
+        ( D >= S -> format(user_error, "%%rdc-clause line ~w ~3f s~n", [Line, D]) ; true )
+    ;   true ).
 
 % A clause's analysis with the raw memo (rd_analyze, raw_memo/5): the
 % outcomes its tabulations found for each tuple of key values, kept under a

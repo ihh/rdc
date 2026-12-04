@@ -133,7 +133,8 @@ cached(Key, Goal, Value) :-
         ->  use(H),
             ( N =:= 0 -> true ; rd_load:add_inferences(N, cached) ),
             fast_term_serialized(V, S), Value = V, count(hits)
-        ;   inferences_used(U0), once(Goal), inferences_used(U1), N is U1 - U0,
+        ;   ( getenv('RDC_CACHE_MISSES', _) -> functor(Key, KF, KA), format(user_error, "%%rdc-miss ~w/~w ~w~n", [KF, KA, H]) ; true ),
+            inferences_used(U0), once(Goal), inferences_used(U1), N is U1 - U0,
             count(misses), put(H, Value, N) )
     ;   once(Goal) ).
 

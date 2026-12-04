@@ -223,7 +223,7 @@ row_peak(Os, T) :-
     ->  rd_codegen:harmonic_row_peak(Os, T)
     ;   nb_current(rd_pl, pl(_, _))
     ->  rd_codegen:row_knot_vals(Os, Vs), max_list(Vs, T)
-    ;   foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_mass(R,U), X1 is X0+U), Os, 0.0, T) ).
+    ;   rd_analyze:mass_sum(Os, 0.0, T) ).
 
 %% ---------------------------------------------------------------------------
 %% Greedy merging within a group
@@ -235,8 +235,8 @@ row_peak(Os, T) :-
 % fails again in every later round of the same group.
 % A pair's raw merged size depends only on the bit ranges its two units
 % read, so it is kept for the whole plan (size_memo, keyed by a hash of
-% each unit's ranges, found once per round): a round costs a pass over the
-% pairs, and the pairs that recur in other dispatch groups cost a lookup.
+% each unit's ranges): the pairs that recur in other dispatch groups cost
+% a lookup.
 :- dynamic size_memo/3.
 % (a unit keyed on a derived key is not merged: merging reads bit ranges,
 % and a derived key reads several fields through tables)
@@ -247,33 +247,74 @@ merge_group(MaxMerge, Units0, Out) :-
 derived_unit(u(_, Comps, _, _, _, _)) :- memberchk(dk(_, _, _, _), Comps).
 derived_unit(u(_, _, _, code(_, _), _, _)).
 
-merge_group(MaxMerge, Units, Failed, Out) :-
+merge_group(MaxMerge, Units, [], Out) :-
     EnumLimit is min(65536, max(4096, MaxMerge * 16)),
     maplist(unit_entry, Units, Es),
+    findall(I-E, nth0(I, Es, E), IEs), list_to_assoc(IEs, UA),
+    empty_assoc(F0),
     findall(c(Growth, I, J),
-            ( nth0(I, Es, e(U1, R1, H1)), nth0(J, Es, e(U2, R2, H2)), I < J,
-              \+ failed_pair(U1, U2, Failed),
-              (   size_memo(H1, H2, Raw) -> true
-              ;   ranges_size(R1, R2, Raw), assertz(size_memo(H1, H2, Raw)) ),
-              Raw =< EnumLimit,
-              arg(3, U1, S1), arg(3, U2, S2), Growth is Raw - S1 - S2 ),
+            ( nth0(I, Es, E1), nth0(J, Es, E2), I < J, pair_candidate(EnumLimit, F0, E1, E2, Growth) ),
             Cands0),
     msort(Cands0, Cands),
-    first_merge(Cands, Units, MaxMerge, Failed, Result),
-    (   Result = merged(I, J, U, Failed1)
-    ->  nth0(J, Units, _, Rest0), nth0(I, Rest0, _, Rest1), nth0(I, Units1, U, Rest1),
-        merge_group(MaxMerge, Units1, Failed1, Out)
-    ;   Out = Units ).
+    merge_rounds(Cands, UA, F0, MaxMerge, EnumLimit, Out).
+
+% The rounds of a group's merging. A candidate is c(Growth, I, J), I and J
+% the ranks of its units, in the order of their places in the group: a
+% merged unit takes the rank (and the place) of the first of its two, and
+% the second leaves, so ranks keep the order of places and the candidates
+% sort as by places. Each round takes the first candidate in order whose
+% merge fits the cap; those before it failed and are dropped, and so are
+% those of the two units merged; the merged unit's candidates with every
+% other unit are added in order. This is the same sequence of merges as
+% recomputing every candidate in each round, without the pass over every
+% pair of units in every round.
+merge_rounds(Cands, UA, F0, MaxMerge, EnumLimit, Out) :-
+    (   first_merge_r(Cands, UA, MaxMerge, F0, Result),
+        Result = merged(I, J, U, Rest, F1)
+    ->  del_assoc(J, UA, _, UA1), unit_entry(U, EU), put_assoc(I, UA1, EU, UA2),
+        exclude_pairs(Rest, I, J, Rest1),
+        assoc_to_list(UA2, KEs),
+        findall(c(Growth, A, B),
+                ( member(K-EK, KEs), K =\= I,
+                  ( K < I -> A = K, B = I, EA = EK, EB = EU ; A = I, B = K, EA = EU, EB = EK ),
+                  pair_candidate(EnumLimit, F1, EA, EB, Growth) ),
+                New0),
+        msort(New0, New),
+        merge_sorted(Rest1, New, Cands1),
+        merge_rounds(Cands1, UA2, F1, MaxMerge, EnumLimit, Out)
+    ;   assoc_to_values(UA, EsOut), findall(U1, member(e(U1, _, _), EsOut), Out) ).
+
+% a candidate pair (the first unit placed before the second): not failed,
+% and its raw merged table within EnumLimit; its growth
+pair_candidate(EnumLimit, Failed, e(U1, R1, H1), e(U2, R2, H2), Growth) :-
+    arg(6, U1, O1), arg(6, U2, O2), \+ get_assoc(O1-O2, Failed, _),
+    (   size_memo(H1, H2, Raw) -> true
+    ;   ranges_size(R1, R2, Raw), assertz(size_memo(H1, H2, Raw)) ),
+    Raw =< EnumLimit,
+    arg(3, U1, S1), arg(3, U2, S2), Growth is Raw - S1 - S2.
+
+first_merge_r([], _, _, _, none).
+first_merge_r([c(_, I, J)|Cs], UA, MaxMerge, Failed, Result) :-
+    get_assoc(I, UA, e(U1, _, _)), get_assoc(J, UA, e(U2, _, _)),
+    pair_merge(U1, U2, MaxMerge, R),
+    (   R = fits(U) -> Result = merged(I, J, U, Cs, Failed)
+    ;   arg(6, U1, O1), arg(6, U2, O2), put_assoc(O1-O2, Failed, true, Failed1),
+        first_merge_r(Cs, UA, MaxMerge, Failed1, Result) ).
+
+exclude_pairs([], _, _, []).
+exclude_pairs([C|Cs], I, J, Out) :-
+    C = c(_, A, B),
+    ( ( A =:= I ; A =:= J ; B =:= I ; B =:= J ) -> Out = Out1 ; Out = [C|Out1] ),
+    exclude_pairs(Cs, I, J, Out1).
+
+% two lists in standard order merged (msort's order, duplicates kept)
+merge_sorted([], Ys, Ys) :- !.
+merge_sorted(Xs, [], Xs) :- !.
+merge_sorted([X|Xs], [Y|Ys], Out) :-
+    (   X @=< Y -> Out = [X|Out1], merge_sorted(Xs, [Y|Ys], Out1)
+    ;   Out = [Y|Out1], merge_sorted([X|Xs], Ys, Out1) ).
 
 unit_entry(U, e(U, R, H)) :- unit_ranges(U, R), variant_sha1(R, H).
-
-first_merge([], _, _, _, none).
-first_merge([c(_, I, J)|Cs], Units, MaxMerge, Failed, Result) :-
-    nth0(I, Units, U1), nth0(J, Units, U2),
-    pair_merge(U1, U2, MaxMerge, R),
-    (   R = fits(U) -> Result = merged(I, J, U, Failed)
-    ;   arg(6, U1, O1), arg(6, U2, O2),
-        first_merge(Cs, Units, MaxMerge, [O1-O2|Failed], Result) ).
 
 % The merge of two units, compressed: fits(U) if it fits the cap, else
 % too_big. It depends only on the two units, and the same pair recurs in
@@ -287,7 +328,6 @@ pair_merge(U1, U2, MaxMerge, R) :-
     ;   merge_units(U1, U2, U0), compress_within(U0, MaxMerge, R),
         assertz(pair_memo(H, R)) ).
 
-failed_pair(U1, U2, Failed) :- arg(6, U1, O1), arg(6, U2, O2), memberchk(O1-O2, Failed).
 
 % Bit ranges a unit reads: key components, and runs of 1-bits in its masks.
 unit_ranges(u(t(MA,_,MB,_), Comps, _, _, _, _), Rs) :-

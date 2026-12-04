@@ -59,6 +59,10 @@ rate_ub(x(U, _), U).
 rate_mass(R, U) :-
     (   R = x(_, E), nb_current(rd_kv, V), V \== none, has_indicator(E) -> texpr_key_ub(E, V, U)
     ;   rate_ub(R, U) ).
+% the sum of a row's outcomes' masses, in order from A0 (a plain loop: it
+% runs for every row of every unit, in each bound)
+mass_sum([], T, T).
+mass_sum([o(R,_,_,_)|Os], A0, T) :- rate_mass(R, U), A1 is A0 + U, mass_sum(Os, A1, T).
 code_bound(cspec(_, _, Leaves, B), BV) :-
     (   nb_current(rd_kv, V), V \== none,
         ( memberchk(leaf(bv, f64, Vs), Leaves) -> true ; memberchk(leaf(bv, f64, Vs, _), Leaves) )

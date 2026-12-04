@@ -2609,7 +2609,8 @@ A state can be described in words. `describe(State, Text)` and
 second as the character on Viewer sees it (the state under the cursor of
 the terminal that asks), so two characters can read one cell differently.
 The first clause in source order whose patterns match and whose body
-succeeds gives the text; a `describe/3` clause needs a viewer, and a state
+succeeds gives the text, the body's first answer as Prolog without tables
+gives it (helpers in clause order); a `describe/3` clause needs a viewer, and a state
 no clause describes reads as its functor with underscores as spaces. Text
 is an atom, a string, a number or a list of parts: atoms, strings,
 numbers, nested lists, `and(Items)` (the items that are not empty, joined
@@ -3825,6 +3826,119 @@ each slot by empty or not; a bag nested inside another alternative of
 several would have its slots read whole); and `compile_option(lower(auto)).`
 in the model, so that the viewer compiles it the same way. For the buff
 field nothing in the rules has to change, only the option.
+
+The fifth round took Pipeline (with `compile_option(lower(auto))`, the
+daylight version) from 916 s to 324 s natively and from 1,009 s to 365 s
+in the browser's compiler, every bundled model's output the same but
+one change to Pipeline's descriptions, below. `RDC_STAGES=1` prints each
+stage's CPU time and memory on stderr (`rdc-stage`, as in the table);
+`RDC_CLAUSES=S` prints each clause analysis and each clause's character
+keys that took S seconds or more, and the analysis now reports each
+direction as a stage of its own. User CPU of a cold compile (a new output
+directory, so an empty cache), one machine with other compiles alongside;
+the browser's compiler under Node:
+
+| Stage | Native before | Native after | Browser before | Browser after |
+|---|---:|---:|---:|---:|
+| load | 5.4 s | 1.3 s | 7.4 s | 1.3 s |
+| analysis (8 directions) | 522 s | 123 s | 582 s | 140 s |
+| plan_units (compress, merge) | 179 s | 50 s | 201 s | 60 s |
+| refine_clocks (bounds, clock classes) | 77 s | 42 s | 83 s | 45 s |
+| game (character keys, descriptions) | 97 s | 76 s | 102 s | 91 s |
+| the rest (tables, code, module, JSON) | 35 s | 32 s | 34 s | 29 s |
+| total | 916 s | 324 s | 1,009 s | 365 s |
+
+Most of the time had gone, again, to work done over and over:
+
+* *Lambdas over large terms.* A yall lambda is copied at each call with
+  whatever its free variables are bound to. The code lowering evaluated an
+  arm's expressions through `maplist([X, Y]>>ev(X, Leaves, ...), ...)`,
+  copying every leaf table at every operation, and bounded an arm by a
+  `foldl` whose lambda held the assignment; the projectiles' landing
+  clause (a 3,123-path arm over 3,416 assignments) took 63 s in each of
+  the four orthogonal directions, now 1.5 s. Leaf tables, flag tables and
+  code tables were filled by a `memberchk` per index inside a lambda that
+  copied the list (quadratic in the table); they are now a walk of the
+  sorted pairs. The game layer's sums, the row totals the bounds read and
+  the analysis's legality test (`type_legal/3` counted a state's
+  variables through `aggregate_all` for each of 278,000 tests) are plain
+  loops.
+* *An arm's bound path by path.* An arm's bound is the largest sum
+  over the assignments of the expressions its paths test. Each path now
+  adds its upper end to the assignments its facts allow, a product of a
+  few values each, in path order, so each sum is the same floats.
+* *Set semantics within an arm.* Each path was compared with every
+  earlier path; now the earlier paths with the same effects and whose
+  fixed bits agree are found through groups by effect and computed-bit
+  masks, and only those are tested for distinctness.
+* *Merging.* Each round of a group's merging rebuilt every candidate pair
+  and checked each against a list of failed pairs. The candidates are now
+  kept sorted from one round to the next: a merged unit takes the place
+  (and rank) of the first of its two, so the order is the order of places,
+  the candidates of the two merged units leave, and the merged unit's are
+  merged in. The sequence of merges is the same.
+* *Per key value.* With latest-held keys every bound is taken for each of
+  Pipeline's 14 key values. A unit of code's bound per key value was
+  recomputed in every dispatch group it is copied into; it is now kept by
+  a hash of its arms. The interval analysis walked the whole pair program
+  once per key value; it walks it once into a tree of the same sums and
+  maxima, evaluated for each value. The clock classes' unit and family
+  tables are kept by hashes of their contents, and those made without a
+  key value serve every value.
+* *Smaller items.* Finding the helper predicates when loading a model was
+  quadratic (5.4 s to 1.2 s); a proof with no side effects skips the three
+  `findall`s that sorted its effects (SWI-Prolog 9.0's `findall` costs a
+  cleanup handler); derived-key rewrites are memoized in the recorded
+  database, keyed by their hash, with only the inputs' variables stored;
+  each direction reuses the cell type.
+
+Pipeline's descriptions changed in one respect. `describe/3` takes the
+first answer of its body, and the body ran in the tabled module, where a
+table's answers come in an order that depends on the calls made before
+and on the order the atoms were made in: a dagger belongs to a thief and
+to a magic user, and the description of a dagger to a fighter said either
+"a thief's" or "a magic user's" from one build to the next (main's build
+says the second, the build before it the first). The body now runs
+untabled, its answers depth first in clause order (`rd_unfold`'s bounded
+solver, the tabled body only past its budget of steps), as the
+description's specification says, so it says "a thief's" whatever else
+the compiler does. The same instability made a warm compile miss every
+clause analysis in the cache: `time_basis/3` is tabled, its answers came
+in either order, and the cache keys hold the bases. They are now sorted
+by name (every use looks a basis up by name).
+
+The cache (natively the same output directory, so its cache file; in
+the browser the same compiler instance):
+
+| Rebuild | Native before | Native after | Browser before | Browser after |
+|---|---:|---:|---:|---:|
+| warm (nothing changed) | 227 s | 89 s | | 87 s |
+| one rule's rate edited (the projectile landing rule) | 835 s | 89 s | 281 s | 92 s |
+
+A warm compile spends its time on what is not cached: the link (tables,
+code and module, about 17 s), reading back each dispatch group's merged
+units and each alternative's clock classes (16 s and 9 s), the game
+layer's per-state tables and descriptions (23 s) and loading the cache
+file and the model (3 s). After the one-rule edit the compile
+re-analyzes that rule in each of the four directions it fires in (the
+unit of code the rule lowers to, 4 of 1,518 clause analyses),
+re-compresses 28 units, re-merges 2 of 194 dispatch groups and re-makes
+the clock classes of the projectile's alternative; everything else comes
+from the cache, so the edit costs what a warm compile costs. Before,
+the clock classes of an alternative were keyed by every alternative's
+bound, so a change to any rate re-made all 17 alternatives' (32 s); they
+are keyed by the alternative's own bound now. (The 835 s before is a
+compile that missed every clause analysis in the cache: the time-basis
+order described above had flipped since the compile that wrote it.)
+`RDC_CACHE_MISSES=1` names each miss on stderr, by the kind of entry and
+its hash, which is how the flipped keys showed.
+
+What is left: the analysis is the body runs and lowerings themselves
+(24 s for each orthogonal direction, 6 s for each diagonal); merging is
+the 3,201 pair merges tried, half of which fail the cap; and 40 s of the
+game layer is the runner's `use` blow, whose keys are found by running
+the clause for every class of the runner against every partner it reads
+(about 1.5 million runs of the body in all).
 
 ## Food webs and mean field
 

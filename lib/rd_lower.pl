@@ -61,6 +61,8 @@ falls outside what the interpreter handles; otherwise it is tabulated.
 :- use_module(library(apply)).
 :- use_module(library(ordsets)).
 :- use_module(library(aggregate)).
+:- use_module(library(pairs)).
+:- use_module(library(assoc)).
 
 opt(Opts, Name, Default, V) :- Opt =.. [Name, V], ( memberchk(Opt, Opts) -> true ; V = Default ).
 
@@ -311,9 +313,11 @@ code_function(E, CVs, I, V) :-
 code_table(Map, Default, Id, Lo) :-
     pairs_keys(Map, Ks), min_list(Ks, Lo), max_list(Ks, Hi), Span is Hi - Lo + 1,
     ( Span =< 65536 -> true ; throw(lower(table_too_large(Span))) ),
-    numlist(Lo, Hi, Cs),
-    maplist({Map, Default}/[C, X]>>( memberchk(C-X0, Map) -> X = X0 ; X = Default ), Cs, Vals),
+    findall(I-X, ( member(C-X, Map), I is C - Lo ), IMap),
+    ios_dense(IMap, Span, Dense), dense_default(Dense, Default, Vals),
     new_leaf(i32, Vals, Id).
+dense_default([], _, []).
+dense_default([O|Os], D, [X|Xs]) :- ( O == '$none' -> X = D ; X = O ), dense_default(Os, D, Xs).
 ix_off(E, 0, E) :- !.
 ix_off(E, Lo, op(i32_sub, [E, c(i32, Lo)])).
 
@@ -676,13 +680,16 @@ tabulate_expr(T, tload(ltab(Id, f64), Ix)) :-
                                     ; throw(lower(transcendental_of_float)) ), Vs, Ks),
     foldl([k(_, _, Sp, _), P0, P1]>>(P1 is P0 * Sp), Ks, 1, Size),
     ( Size =< 4096 -> true ; throw(lower(table_too_large(Size))) ),
-    numlist(1, Size, Ns),
-    maplist({Vs, Ks, T}/[N, X]>>( I is N - 1,
-                (   ix_values(Ks, I, Xs), copy_term(Vs-T, Vs1-T1), attvars_plain(Vs1), Vs1 = Xs,
-                    catch(X0 is T1, _, fail) -> X is float(X0) ; X = 0.0 ) ), Ns, Vals),
+    expr_values(0, Size, Vs, Ks, T, Vals),
     new_leaf(f64, Vals, Id),
     ix_expr(Ks, 1, Ix).
 
+% (a plain loop: a lambda would copy the term and the keys at every index)
+expr_values(I, Size, _, _, _, []) :- I >= Size, !.
+expr_values(I, Size, Vs, Ks, T, [X|Xs]) :-
+    (   ix_values(Ks, I, Ys), copy_term(Vs-T, Vs1-T1), attvars_plain(Vs1), Vs1 = Ys,
+        catch(X0 is T1, _, fail) -> X is float(X0) ; X = 0.0 ),
+    I1 is I + 1, expr_values(I1, Size, Vs, Ks, T, Xs).
 ix_values([], _, []).
 ix_values([k(_, Lo, Sp, S)|Ks], I, [V|Vs]) :- D is I mod Sp, V is Lo + D, ord_memberchk(V, S), I1 is I // Sp, ix_values(Ks, I1, Vs).
 ix_expr([], _, c(i32, 0)).
@@ -743,19 +750,24 @@ leaf_function(M, G, SymArgs, Outs) :-
 % (a table of one symbolic argument: past its flag's guard, the argument
 % has only the values with an answer)
 narrow([V], lt([k(_, Lo, _, _)], _, IOs, _, _)) :- !,
+    pairs_keys(IOs, Is0), sort(Is0, Is),
     (   get_attr(V, rd_lower, e(E, Pairs))
-    ->  include({IOs, Lo}/[C-_]>>( I is C - Lo, memberchk(I-_, IOs) ), Pairs, P1), P1 \== [], put_attr(V, rd_lower, e(E, P1))
+    ->  include(code_listed(Is, Lo), Pairs, P1), P1 \== [], put_attr(V, rd_lower, e(E, P1))
     ;   get_attr(V, rd_lower, s(E, Set))
-    ->  include({IOs, Lo}/[X]>>( I is X - Lo, memberchk(I-_, IOs) ), Set, S1), S1 \== [], put_attr(V, rd_lower, s(E, S1))
+    ->  include(value_listed(Is, Lo), Set, S1), S1 \== [], put_attr(V, rd_lower, s(E, S1))
     ;   true ).
 narrow(_, _).
 narrow_not([V], lt([k(_, Lo, _, _)], _, IOs, _, _)) :- !,
+    pairs_keys(IOs, Is0), sort(Is0, Is),
     (   get_attr(V, rd_lower, e(E, Pairs))
-    ->  exclude({IOs, Lo}/[C-_]>>( I is C - Lo, memberchk(I-_, IOs) ), Pairs, P1), P1 \== [], put_attr(V, rd_lower, e(E, P1))
+    ->  exclude(code_listed(Is, Lo), Pairs, P1), P1 \== [], put_attr(V, rd_lower, e(E, P1))
     ;   get_attr(V, rd_lower, s(E, Set))
-    ->  exclude({IOs, Lo}/[X]>>( I is X - Lo, memberchk(I-_, IOs) ), Set, S1), S1 \== [], put_attr(V, rd_lower, s(E, S1))
+    ->  exclude(value_listed(Is, Lo), Set, S1), S1 \== [], put_attr(V, rd_lower, s(E, S1))
     ;   true ).
 narrow_not(_, _).
+% (the table's indices with an answer, Is, an ordered set of integers)
+code_listed(Is, Lo, C-_) :- I is C - Lo, ord_memberchk(I, Is).
+value_listed(Is, Lo, X) :- I is X - Lo, ord_memberchk(I, Is).
 cond_args(C, SymArgs) :- C =.. [_|Args], include(is_sym_or_attr, Args, SymArgs).
 
 % leaf_table(+M, +G, +SymArgs, +Outs, +Mode, -lt(Ks, Ix, IOs, Size, NCombos)):
@@ -768,7 +780,7 @@ leaf_table(M, G, SymArgs, Outs, Mode, lt(Ks, Ix, IOs, Size, NC)) :-
     maplist(arg_dom, SymArgs, Ks),
     foldl([k(_, _, Sp, _), P0, P1]>>(P1 is P0 * Sp), Ks, 1, Size), Size =< 65536,
     findall(Xs-Sol, ( copy_term(SymArgs-Outs-G, SA1-O1-G1), attvars_plain(SA1),
-                      maplist([k(_, _, _, CVs), X]>>member(_-X, CVs), Ks, SA1), Xs = SA1,
+                      maplist(dom_value, Ks, SA1), Xs = SA1,
                       (   Mode == first
                       ->  ( b_getval('$rd_effects', E0), call(M:G1), b_getval('$rd_effects', E1) -> ( E1 == E0 -> Sol = [O1] ; Sol = effects ) ; Sol = [] )
                       ;   findall(O1-Ok, ( b_getval('$rd_effects', E0), call(M:G1), b_getval('$rd_effects', E1), ( E1 == E0 -> Ok = 1 ; Ok = 0 ) ), Sol0),
@@ -781,7 +793,7 @@ leaf_table(M, G, SymArgs, Outs, Mode, lt(Ks, Ix, IOs, Size, NC)) :-
 
 % a guard on the table of flags (ne: the combination has an answer; eq: none)
 leaf_flag(lt(_, Ix, IOs, Size, _), Op) :-
-    numlist(1, Size, Ns), maplist({IOs}/[N, Fl]>>( I is N - 1, ( memberchk(I-_, IOs) -> Fl = 1 ; Fl = 0 ) ), Ns, Flags),
+    ios_dense(IOs, Size, Dense), dense_flags(Dense, Flags),
     new_leaf(i32, Flags, FId),
     ( Op == ne -> IOp = i32_ne ; IOp = i32_eq ),
     add_guard(op(IOp, [tload(ltab(FId, i32), Ix), c(i32, 0)])).
@@ -818,6 +830,7 @@ arg_dom(V, K) :-
         K = k(DE, 0, N, DCVs)
     ;   K = k(E, Lo, Span, CVs) ).
 
+dom_value(k(_, _, _, CVs), X) :- member(_-X, CVs).
 combo_index([], [], _, I, I).
 combo_index([k(_, Lo, Sp, CVs)|Ks], [X|Xs], St, I0, I) :-
     once(( member(C-X1, CVs), X1 == X )), I1 is I0 + (C - Lo) * St, St1 is St * Sp, combo_index(Ks, Xs, St1, I1, I).
@@ -826,18 +839,46 @@ combo_index([k(_, Lo, Sp, CVs)|Ks], [X|Xs], St, I0, I) :-
 % doubles, or of codes of an enumeration of its own (any other ground terms)
 leaf_output(IOs, Size, Ix, Out, Pos) :-
     findall(X, ( member(_-O, IOs), nth0(Pos, O, X) ), Xs0), sort(Xs0, Set),
-    numlist(1, Size, Ns),
     (   Set = [C] -> Out = C
-    ;   maplist(integer, Set)
-    ->  maplist({IOs, Pos}/[N, X]>>( I is N - 1, ( memberchk(I-O, IOs) -> nth0(Pos, O, X) ; X = 0 ) ), Ns, Vals),
-        new_leaf(i32, Vals, Id), let(i32, tload(ltab(Id, i32), Ix), LE), put_attr(V, rd_lower, s(LE, Set)), Out = V
-    ;   maplist(number, Set)
-    ->  maplist({IOs, Pos}/[N, X]>>( I is N - 1, ( memberchk(I-O, IOs) -> nth0(Pos, O, X0), X is float(X0) ; X = 0.0 ) ), Ns, Vals),
-        min_list(Set, Lo0), max_list(Set, Hi0), Lo is float(Lo0), Hi is float(Hi0),
-        new_leaf(f64, Vals, Id), let(f64, tload(ltab(Id, f64), Ix), LE), put_attr(V, rd_lower, f(LE, Lo, Hi)), Out = V
-    ;   findall(K-X, nth0(K, Set, X), Local),
-        maplist({IOs, Pos, Set}/[N, K]>>( I is N - 1, ( memberchk(I-O, IOs) -> nth0(Pos, O, X), once(( nth0(K, Set, X1), X1 == X )) ; K = 0 ) ), Ns, Vals),
-        new_leaf(i32, Vals, Id), let(i32, tload(ltab(Id, i32), Ix), LE), put_attr(V, rd_lower, e(LE, Local)), Out = V ).
+    ;   ios_dense(IOs, Size, Dense),
+        (   maplist(integer, Set)
+        ->  dense_ints(Dense, Pos, Vals),
+            new_leaf(i32, Vals, Id), let(i32, tload(ltab(Id, i32), Ix), LE), put_attr(V, rd_lower, s(LE, Set)), Out = V
+        ;   maplist(number, Set)
+        ->  dense_floats(Dense, Pos, Vals),
+            min_list(Set, Lo0), max_list(Set, Hi0), Lo is float(Lo0), Hi is float(Hi0),
+            new_leaf(f64, Vals, Id), let(f64, tload(ltab(Id, f64), Ix), LE), put_attr(V, rd_lower, f(LE, Lo, Hi)), Out = V
+        ;   findall(K-X, nth0(K, Set, X), Local),
+            dense_places(Dense, Pos, Set, Vals),
+            new_leaf(i32, Vals, Id), let(i32, tload(ltab(Id, i32), Ix), LE), put_attr(V, rd_lower, e(LE, Local)), Out = V ) ).
+
+% ios_dense(+IOs, +Size, -Dense): the outputs of each index 0 .. Size-1, in
+% order, as memberchk(I-O, IOs) finds them (the first pair of an index), or
+% '$none'. (A walk of the sorted pairs: a memberchk for each index, in a
+% lambda that copies IOs at every call, was quadratic in the table.)
+ios_dense(IOs, Size, Dense) :-
+    keysort(IOs, Sorted), first_of_keys(Sorted, Firsts),
+    dense_fill(0, Size, Firsts, Dense).
+first_of_keys([], []).
+first_of_keys([K-V|KVs], [K-V|Rest]) :- skip_key(KVs, K, KVs1), first_of_keys(KVs1, Rest).
+skip_key([K1-_|KVs], K, Rest) :- K1 == K, !, skip_key(KVs, K, Rest).
+skip_key(KVs, _, KVs).
+dense_fill(I, Size, _, []) :- I >= Size, !.
+dense_fill(I, Size, KVs, [X|Xs]) :-
+    ( KVs = [K-V|KVs1], K =:= I -> X = V ; X = '$none', KVs1 = KVs ),
+    I1 is I + 1, dense_fill(I1, Size, KVs1, Xs).
+dense_ints([], _, []).
+dense_ints([O|Os], Pos, [X|Xs]) :- ( O == '$none' -> X = 0 ; nth0(Pos, O, X) ), dense_ints(Os, Pos, Xs).
+dense_floats([], _, []).
+dense_floats([O|Os], Pos, [X|Xs]) :- ( O == '$none' -> X = 0.0 ; nth0(Pos, O, X0), X is float(X0) ), dense_floats(Os, Pos, Xs).
+dense_places([], _, _, []).
+dense_places([O|Os], Pos, Set, [K|Ks]) :-
+    ( O == '$none' -> K = 0 ; nth0(Pos, O, X), once(( nth0(K, Set, X1), X1 == X )) ),
+    dense_places(Os, Pos, Set, Ks).
+dense_or_zero([], []).
+dense_or_zero([O|Os], [X|Xs]) :- ( O == '$none' -> X = 0 ; X = O ), dense_or_zero(Os, Xs).
+dense_flags([], []).
+dense_flags([O|Os], [F|Fs]) :- ( O == '$none' -> F = 0 ; F = 1 ), dense_flags(Os, Fs).
 
 %% Paths to outcomes ----------------------------------------------------------
 
@@ -936,8 +977,7 @@ joint_code(Hs, Ts, tload(ltab(Id, i32), Ix)) :-
                    pairs_values(CXs, Xs), pairs_keys_values(Sub, Ss, Xs),
                    maplist([H, V]>>( memberchk(H-V0, Sub) -> V = V0 ; V = H ), Hs, Tup),
                    ( rd_analyze:joint_index(Ts, Tup, J) -> true ; throw(lower(output_value_outside_its_field(Tup))) ) ), IJs),
-    numlist(1, Size, Ns),
-    maplist({IJs}/[N, J]>>( I is N - 1, ( memberchk(I-J0, IJs) -> J = J0 ; J = 0 ) ), Ns, Vals),
+    ios_dense(IJs, Size, Dense), dense_or_zero(Dense, Vals),
     new_leaf(i32, Vals, Id),
     ix_expr(Ks, 1, Ix).
 
@@ -978,15 +1018,47 @@ signed(U, S) :- U0 is U /\ 0xFFFFFFFFFFFFFFFF, ( U0 >= 1 << 63 -> S is U0 - (1 <
 % repeat, d(Flag, J, Rate), J the earlier path's place in the arm (its
 % outputs are in registers of its own, rd_ir). An arm's register count:
 % n(NI, NF).
-dedupe_arm(Key-Os, Key-arm(Ps, NRegs)) :- dedupe(Os, [], n(0, 0), 0, Ps, NRegs).
-dedupe([], _, N, _, [], N).
-dedupe([o(Steps0-n(PI, PF), CE0, DE0, RE0, RH, Es, Fx)|Os], Prev, n(I0, F0), J, [p(Steps, CE, DE, RE, RH, Es, Ds, Flag)|Ps], N) :-
+dedupe_arm(Key-Os, Key-arm(Ps, NRegs)) :-
+    dedupe_candidates(Os, Cands), empty_assoc(Q0),
+    dedupe(Os, Cands, Q0, n(0, 0), 0, Ps, NRegs).
+dedupe([], _, _, N, _, [], N).
+dedupe([o(Steps0-n(PI, PF), CE0, DE0, RE0, RH, Es, _Fx)|Os], [Cs|Css], Q0, n(I0, F0), J, [p(Steps, CE, DE, RE, RH, Es, Ds, Flag)|Ps], N) :-
     renumber(I0, F0, Steps0, Steps), renumber(I0, F0, CE0, CE), renumber(I0, F0, DE0, DE), renumber(I0, F0, RE0, RE),
     FI is I0 + PI, Flag = rr(i32, FI), I1 is FI + 1, F1 is F0 + PF,
-    findall(d(Fl1, J1, R1), ( member(q(S1, J1, R1, Es1, Fx1, Fl1, L1), Prev),
-                              Es1 == Es, \+ fixed_bits_differ(Fx, Fx1), \+ distinct(Steps0, CE0-DE0-RE0, S1, L1) ), Ds),
+    findall(d(Fl1, J1, R1), ( member(J1, Cs), get_assoc(J1, Q0, q(S1, R1, Fl1, L1)),
+                              \+ distinct(Steps0, CE0-DE0-RE0, S1, L1) ), Ds),
+    put_assoc(J, Q0, q(Steps0, RE, Flag, CE0-DE0-RE0), Q1),
     J2 is J + 1,
-    dedupe(Os, [q(Steps0, J, RE, Es, Fx, Flag, CE0-DE0-RE0)|Prev], n(I1, F1), J2, Ps, N).
+    dedupe(Os, Css, Q1, n(I1, F1), J2, Ps, N).
+
+% For each path of an arm, the earlier paths (latest first) with the same
+% effects and whose outputs do not differ in a bit neither computes
+% (fixed_bits_differ/2), the only ones distinct/4 is then asked about. The
+% paths are grouped by their effects and the masks of the bits they
+% compute; between two groups the bits neither computes are one mask, and
+% a group's paths are found by their fixed bits under it. (Testing every
+% earlier path was quadratic: Pipeline's projectiles have arms of 3,123
+% paths.)
+dedupe_candidates(Os, Cands) :-
+    findall(g(Es, CM, DM)-(J-b(CB, DB)), nth0(J, Os, o(_, _, _, _, _, Es, f(CB, CM, DB, DM))), GJs0),
+    keysort(GJs0, GJs), group_pairs_by_key(GJs, Groups),
+    findall(J-Js, ( member(g(Es, CMa, DMa)-Ma, Groups), member(g(Es2, CMb, DMb)-Mb, Groups), Es2 == Es,
+                    Mc is \ (CMa \/ CMb), Md is \ (DMa \/ DMb),
+                    masked_index(Mb, Mc, Md, KA),
+                    member(J-b(CB, DB), Ma), C is CB /\ Mc, D is DB /\ Md,
+                    get_assoc(C-D, KA, Js0), earlier(Js0, J, Js), Js \== [] ), Pairs0),
+    keysort(Pairs0, Pairs), group_pairs_by_key(Pairs, ByJ),
+    length(Os, N), cands_list(0, N, ByJ, Cands).
+masked_index(Mb, Mc, Md, KA) :-
+    findall((C-D)-Jb, ( member(Jb-b(CB, DB), Mb), C is CB /\ Mc, D is DB /\ Md ), KJs0),
+    keysort(KJs0, KJs), group_pairs_by_key(KJs, KG), list_to_assoc(KG, KA).
+earlier([], _, []).
+earlier([X|Xs], J, Ys) :- ( X < J -> Ys = [X|Ys1] ; Ys = Ys1 ), earlier(Xs, J, Ys1).
+cands_list(J, N, _, []) :- J >= N, !.
+cands_list(J, N, ByJ, [Cs|Css]) :-
+    (   ByJ = [J1-Jss|ByJ1], J1 =:= J -> append(Jss, Cs0), sort(0, @>=, Cs0, Cs)
+    ;   Cs = [], ByJ1 = ByJ ),
+    J2 is J + 1, cands_list(J2, N, ByJ1, Css).
 
 % two outputs differ in a bit that neither computes
 fixed_bits_differ(f(CB1, CM1, DB1, DM1), f(CB2, CM2, DB2, DM2)) :-
@@ -1065,8 +1137,11 @@ ev(field(S, O, _, _), _, A, _, V) :- !, ( memberchk(f(S, O, V0), A) -> V = V0 ; 
 ev(tload(ltab(Id, Ty), Ix0), L, A, R, V) :- !,
     ev(Ix0, L, A, R, Ix), memberchk(leaf(Id, Ty, Vs), L), length(Vs, N), pow2_at_least(N, P),
     I is Ix /\ (P - 1), ( I < N -> nth0(I, Vs, V) ; Ty == f64 -> V = 0.0 ; V = 0 ).
-ev(op(Op, Args), L, A, R, V) :- !, maplist([X, Y]>>ev(X, L, A, R, Y), Args, Vs), ( ev_op(Op, Vs, V) -> true ; throw(ev(Op)) ).
+ev(op(Op, Args), L, A, R, V) :- !, ev_args(Args, L, A, R, Vs), ( ev_op(Op, Vs, V) -> true ; throw(ev(Op)) ).
 ev(E, _, _, _, _) :- throw(ev(E)).
+% (a plain loop: a lambda would copy the leaf tables L at every call)
+ev_args([], _, _, _, []).
+ev_args([X|Xs], L, A, R, [Y|Ys]) :- ev(X, L, A, R, Y), ev_args(Xs, L, A, R, Ys).
 pow2_at_least(N, P) :- ( N =< 1 -> P = 1 ; P is 1 << (msb(N - 1) + 1) ).
 w32(X, Y) :- Y is ((X + (1 << 31)) mod (1 << 32)) - (1 << 31).
 w64(X, Y) :- Y is ((X + (1 << 63)) mod (1 << 64)) - (1 << 63).
@@ -1114,8 +1189,19 @@ arm_bound(_-arm(Ps, _), B) :-
     maplist({FRs}/[X, X-Vs]>>( findall(V, ( member(Fs-_, FRs), member(f(X1, _, V), Fs), X1 == X ), Vs0), sort([other|Vs0], Vs) ), Xs, XVs),
     foldl([_-Vs, N0, N1]>>( length(Vs, L), N1 is N0 * L ), XVs, 1, NC),
     (   NC =< 4096
-    ->  aggregate_all(max(S), ( maplist([X-Vs, X-V]>>member(V, Vs), XVs, Asg),
-                                 foldl({Asg}/[Fs-RH, S0, S1]>>( forall(member(F, Fs), holds_fact(F, Asg)) -> S1 is S0 + RH ; S1 = S0 ), FRs, 0.0, S) ), B0),
+    ->  % (each assignment's sum is kept in an argument of Acc, and each
+        % path in turn adds its upper end to the assignments its facts
+        % allow, a product of the values each expression may take: each
+        % sum is the same floats added in the same order as path by path
+        % for each assignment, but a path visits only its own assignments;
+        % Pipeline's projectiles have arms of 3,123 paths over 3,416
+        % assignments, each path allowing a few)
+        maplist(indexed_facts(Xs), FRs, IFRs),
+        pairs_values(XVs, Vss),
+        functor(Acc, acc, NC), acc_zero(NC, Acc),
+        length(Vss, K), assignment_strides(Vss, 1, Strides),
+        acc_paths(IFRs, K, Vss, Strides, Acc),
+        Acc =.. [_, A1|As], foldl(float_max, As, A1, B0),
         B = B0
     ;   foldl([_-RH, B0, B1]>>(B1 is B0 + RH), FRs, 0.0, B) ).
 
@@ -1178,6 +1264,23 @@ fact(op(i32_eq, [X, c(_, V)]), f(X, eq, V)) :- X \= c(_, _), \+ sub_term(rr(_, _
 fact(op(i32_eq, [c(_, V), X]), f(X, eq, V)) :- X \= c(_, _), \+ sub_term(rr(_, _), X), !.
 fact(op(i32_ne, [X, c(_, V)]), f(X, ne, V)) :- X \= c(_, _), \+ sub_term(rr(_, _), X), !.
 fact(op(i32_ne, [c(_, V), X]), f(X, ne, V)) :- X \= c(_, _), \+ sub_term(rr(_, _), X), !.
-holds_fact(f(X, Op, V), Asg) :- member(X1-A, Asg), X1 == X, !, ( Op == eq -> A == V ; A \== V ).
+indexed_facts(Xs, Fs-RH, IFs-RH) :- maplist(indexed_fact(Xs), Fs, IFs).
+indexed_fact(Xs, f(X, Op, V), f(I, Op, V)) :- nth1(I, Xs, X1), X1 == X, !.
+acc_zero(N, Acc) :- ( N =:= 0 -> true ; nb_setarg(N, Acc, 0.0), N1 is N - 1, acc_zero(N1, Acc) ).
+assignment_strides([], _, []).
+assignment_strides([Vs|Vss], St, [St|Sts]) :- length(Vs, L), St1 is St * L, assignment_strides(Vss, St1, Sts).
+acc_paths([], _, _, _, _).
+acc_paths([IFs-RH|FRs], K, Vss, Strides, Acc) :-
+    allowed_places(Vss, 1, IFs, Jss),
+    forall(path_assignment(Jss, Strides, 1, Ix), ( arg(Ix, Acc, S0), S1 is S0 + RH, nb_setarg(Ix, Acc, S1) )),
+    acc_paths(FRs, K, Vss, Strides, Acc).
+% the places among each expression's values that a path's facts allow
+allowed_places([], _, _, []).
+allowed_places([Vs|Vss], I, IFs, [Js|Jss]) :-
+    findall(J, ( nth0(J, Vs, A), \+ ( member(f(I1, Op, V), IFs), I1 =:= I, \+ ( Op == eq -> A == V ; A \== V ) ) ), Js),
+    I1 is I + 1, allowed_places(Vss, I1, IFs, Jss).
+path_assignment([], [], Ix, Ix).
+path_assignment([Js|Jss], [St|Sts], Ix0, Ix) :- member(J, Js), Ix1 is Ix0 + J * St, path_assignment(Jss, Sts, Ix1, Ix).
+float_max(X, M0, M) :- M is max(M0, X).
 dedup_eq([], []).
 dedup_eq([X|Xs], [X|Ys]) :- exclude(==(X), Xs, Xs1), dedup_eq(Xs1, Ys).

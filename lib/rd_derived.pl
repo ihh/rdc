@@ -88,21 +88,30 @@ max_field_width(12).
 
 % (The same clause is analyzed many times: its unfolding candidates' sizes,
 % each direction's cases. The result is kept by a hash of the inputs, with
-% the inputs as they are after it (inlining binds variables of the body),
-% so that a hit unifies the inputs with them and links the outputs.)
+% the inputs' variables as they are after it (inlining binds variables of
+% the body), so that a hit binds them so and links the outputs.)
 :- dynamic derived_memo/2, eval_memo/2.
-derived_reset :- retractall(derived_memo(_, _)), retractall(eval_memo(_, _)).
+derived_reset :- retractall(derived_memo(_, _)), retractall(eval_memo(_, _)),
+    forall(recorded(rd_derived_memo_keys, K, KRef), ( forall(recorded(K, _, Ref), erase(Ref)), erase(KRef) )).
 
 derived_rewrite(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2, PR2, DRecs) :-
     model_module(Model, Mod),
     In = t(Recs, Names, Body, PR, PC, PD, TVs),
     variant_sha1(Mod-In, Key),
-    (   derived_memo(Key, Stored)
-    ->  Stored \== none, copy_term(Stored, In-o(Body2, PR2, DRecs))
-    ;   derived_rewrite1(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2a, PR2a, DRecs0)
-    ->  copy_term(In-o(Body2a, PR2a, DRecs0), S), assertz(derived_memo(Key, S)),
-        Body2 = Body2a, PR2 = PR2a, DRecs = DRecs0
-    ;   assertz(derived_memo(Key, none)), fail ).
+    % (kept in the recorded database, which stores a copy of the term,
+    % rather than as a clause, which compiles it; and of the inputs only
+    % what their variables are bound to, since the inputs hold the field
+    % types, large for a union: inputs of the same hash are variants, and
+    % list their variables in the same order. The record's key is the
+    % hash, an atom, which the database indexes.)
+    term_variables(In, Vs),
+    (   recorded(Key, Stored)
+    ->  Stored \== none, Vs-o(Body2, PR2, DRecs) = Stored
+    ;   recordz(rd_derived_memo_keys, Key),
+        (   derived_rewrite1(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2a, PR2a, DRecs0)
+        ->  recordz(Key, Vs-o(Body2a, PR2a, DRecs0)),
+            Body2 = Body2a, PR2 = PR2a, DRecs = DRecs0
+        ;   recordz(Key, none), fail ) ).
 
 derived_rewrite1(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2, PR2, DRecs) :-
     model_module(Model, Mod), nb_setval(rd_derived_module, Mod),
