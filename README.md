@@ -2005,16 +2005,101 @@ as a line drawn on a grid does, the camera follows the line itself:
   distance: the larger coordinate on the Moore world, their sum on the von
   Neumann world, hex distance on hex). A detour round an obstacle (the icon
   more than 1.6 cells off the line) starts a new line from there;
-* the cycle line: when the last steps repeat with a period of 1 to 6 seen
-  twice running (north, north, north-east, ...: a projectile's or an idle
-  snake's Bresenham program, a held key, any rate-programmed line), the
-  camera sits on the line through the mean of the last period's positions,
-  which advances by exactly the mean step per move. It needs no knowledge of
-  the program, only the moves, so it covers anything the camera follows.
-  A line with a long period (a slope of 7:24) is left to the goal line, or
-  else to the icon.
-Once the character stops (150 ms after a slide ends with no next step) the
-camera eases back onto the icon.
+* the drift line: the model's drift table (`game.drift`, below) gives the
+  character's state, with the latest key its terminal holds (else no key),
+  either a line, the drift v per move and the offset c from its cell to the
+  line as it arrives, or an expected displacement. On a line the camera
+  sits at c - v (1 - e) from the cell while the slide into it runs
+  (progress e), a point that advances by exactly v a move from the first
+  step, whatever the period (a 7:24 slope included); with an expected
+  displacement it leads the icon by it. The point is weighted toward the
+  icon from 1 cell away and dropped past 2, so a forced turn (a bounce)
+  moves the camera off the line until the new state's entry takes over;
+* the cycle line, for what the table does not cover: when the last steps
+  repeat with a period of 1 to 6 seen twice running (north, north,
+  north-east, ...), the camera sits on the line through the mean of the
+  last period's positions, which advances by exactly the mean step per
+  move. It needs no knowledge of the program, only the moves.
+Once the character stops (150 ms after a slide ends with no next step; 400
+ms on the drift line, whose next step can come a little late when the
+game's ticks fall behind) the camera eases back onto the icon.
+
+#### Static drift: where movers go in open space
+
+`lib/rd_drift.pl` predicts from the rules, at compile time, where every
+mover goes when nothing is in its way, and writes it to `model.json` as
+`game.drift` (games only; `model.wasm` is unchanged by it):
+
+* **Movers and groups.** A pair reaction moves its initiator when the
+  target's new state has the initiator's functor and the initiator's own
+  new state does not (`pj(...) + X => Y + pj(...)`), or when it swaps. The
+  initiator patterns of the move clauses are merged by least general
+  generalization while they unify or share a shape (functor, and the
+  functor of each compound argument): each merged pattern is a group
+  (`pj(_, go, _, _, _)`; a snake's `hd(_, go, ...)` and `hd(_, veer(_), ...)`
+  are two). A state no group matches (a stalled projectile) has no entry.
+* **Free space.** Every neighbor holds one atomic state (Pipeline's
+  `floor`), the one that lets the most groups move. A state's transitions
+  are the moves and in-place changes its pair reactions give against it in
+  each direction, and its site reactions, each rate an expression over the
+  key indicators, evaluated with no key held and with each key alone held
+  (the latest-held-key semantics). An in-place change of functor (a snake's
+  head with floor where its body should be would become a lone head) and a
+  transition out of every group (a projectile falling, a death) are left
+  out.
+* **Motion fields.** Of a group's variables, the motion fields are the
+  least set such that varying any other one (the rest fixed, the state
+  legal) never changes the state's jump probabilities, to 0.001, to each
+  pair (direction or none, the next state's group and motion fields), in
+  any scenario; a state that cannot move in a scenario matches anything
+  there, so a field that only stops a mover or scales its speed is not one.
+  The set is a fixpoint over a moving base state (a character's starting
+  state where one fits) and the base with each motion field varied, on
+  domains read from the cell type; whole states are never enumerated. A
+  group whose motion fields have more than 1,024 combinations keeps those
+  with the fewest values that fit and takes the rest from the base.
+* **Chains.** Over motion keys each scenario gives a Markov chain. A key
+  whose chain is deterministic follows a path into a cycle (or to an end):
+  its entry is the line, v = the cycle's steps summed over its P moves and
+  c = the mean of p_m - v m over them (p_m the position before move m),
+  carried back along the path by c_prev = c_next + step - v. A stochastic
+  chain's entry is the expected displacement over 0.4 time units, solved
+  from du/dt = mu + Q u by 64 steps of RK4 in plain IEEE arithmetic (so the
+  browser's compiler writes the same numbers), a declared clock's mean added
+  to each state's holding time.
+
+The table: `{horizon, scenarios, entries, rows, table, kinds}`. `table` is
+a keyed table (as `view/2`'s, `runtime/rd_keyed.mjs`) over the groups'
+motion fields, its values row indices or null; `rows[i][s]` is an index
+into `entries` for scenario `s` (`scenarios[0]` is `"none"`, then the keys
+that change some row) or null; an entry is `{v: [vq, vr], c: [cq, cr],
+steps: [d, ...]}` (a line: the drift per move, the offset on arrival, the
+next period's directions) or `{e: [eq, er]}` (the expected displacement),
+in the world's lattice offsets. `kinds` lists each group's pattern, its
+motion fields, those cut to fit, and whether it moves in free space
+(`free`) or only by its neighbors (`neighbors`).
+
+In Pipeline the table gives lines for projectiles (rays and darts straight,
+`bres` the 1:2 and 2:1 programs: `pj(bres, go, 0, 7, _)` drifts (1, -0.5)
+a move with steps east, north-east), flames (straight), the snake's head
+(straight on its beat; a side arrow held turns it onto the arrow's line; a
+veer steps aside and goes on), the lone head and the runner (the held
+arrow's line; the runner keyed by its hit points, facing and impulse), thrown
+objects (straight until they land) and pushed crates, bags and swung doors
+(the one cell they move). Fragments and gas get an expected displacement of
+zero (they wander), and so does a shoved runner holding an arrow get the
+mean of the two motions. Movement decided by neighbors gets nothing or
+nothing useful: a snake's tail (it follows its body), riders in pipes (the
+pipe's segments steer them; in open floor they step out), rope (hauls and
+tension come from the rope's partners) and pushes (a crate moves only when
+something walks into it). It adds about 15 s to Pipeline's compile.
+`tests/test_drift.mjs` checks the table of `models/test/drift.pl`: the
+7:24 walker's 24 phases and a Bresenham projectile's 24 programs exactly,
+and a randomly veering walker's expected displacement against the closed
+form of its chain and against the module run 3,000 times from each heading;
+`tests/test_viewer_drift.mjs` follows the 7:24 walker on the viewer page in
+headless Chrome, where the camera strays about 0.05 cells across the line
+from the second step (the icon 0.88; 0.7 without the table).
 
 `tests/test_viewer_page.mjs` plays Pipeline on the viewer page in headless
 Chrome at phone and desktop widths (the status screen, the 16-cell view,

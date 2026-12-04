@@ -254,6 +254,9 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_sandbox.mjs
 	$(SWIPL) rdc.pl -- models/test/route.pl out/test_route > /dev/null
 	node tests/test_viewer_goto.mjs out/test_route
+	node tests/test_drift.mjs
+	$(SWIPL) rdc.pl -- models/test/drift.pl out/test_drift > /dev/null
+	node tests/test_viewer_drift.mjs out/test_drift
 	$(SWIPL) rdc.pl -- models/test/wide_game.pl out/test_wide_game > /dev/null
 	$(SWIPL) rdc.pl -- models/test/lights.pl out/test_lights > /dev/null
 	$(SWIPL) rdc.pl -- models/test/wide_game_words.pl out/test_wide_game_words --wide > /dev/null
