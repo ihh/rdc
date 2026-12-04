@@ -26,6 +26,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_mf).
 :- use_module(lib/rd_drift).
 :- use_module(lib/rd_cache).
+:- use_module(lib/rd_json).
 :- use_module(library(http/json)).
 :- use_module(library(main)).
 
@@ -186,12 +187,12 @@ finish_compile(M, Opts, Out, CT, MB, Meta0, Site, Async, Spike, LiveReport, MF0,
     Meta = Meta0b.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: GameJ, icons: Icons, bond_styles: BondStyles, directional: Dirl,
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
-    setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
+    setup_call_cleanup(open(JF, write, J), json_write_compact(J, Meta, 100), close(J)),
     rd_stage(json), rd_progress(agents), compile_agents(M, CT, Game1, Agents), rd_stage(agents),
     cache_end, cache_stats(CHits, CMiss), ( getenv('RDC_STAGES', _) -> format(user_error, "%%rdc-cache ~w hits, ~w misses~n", [CHits, CMiss]) ; true ),
     (   Agents == null -> true
     ;   directory_file_path(Out, 'agent.json', AF),
-        setup_call_cleanup(open(AF, write, AS), json_write_dict(AS, Agents, [width(100)]), close(AS)) ),
+        setup_call_cleanup(open(AF, write, AS), json_write_compact(AS, Agents, 100), close(AS)) ),
     ( memberchk(summary(true), Opts) -> nb_getval(rd_kept_ir, IR1), print_ir_summary(IR1), forall(member(L, LogS), format("  ~s~n", [L])) ; true ),
     Cert = Meta.certificate,
     Plan = Meta.plan,
