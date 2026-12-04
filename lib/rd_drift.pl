@@ -52,8 +52,8 @@ contexts (the base, and the base with each motion field varied), on
 domains read from the cell type (at most 32 values each, spread evenly);
 whole states are never enumerated. A group whose motion fields have more
 than 1,024 combinations keeps those with the fewest values that fit, the
-others taken from the base (Pipeline's runner keeps its hit points and
-impulse, not its hands).
+others taken from the base (Pipeline's runner keeps its hit points,
+facing and impulse, not its hands).
 
 Chains. Over motion keys (a group and its motion fields' values) each
 scenario gives a Markov chain: from a key, the moves (a direction and the
@@ -178,19 +178,32 @@ at_path(T, [], T).
 at_path(T, [I|Is], X) :- compound(T), arg(I, T, A), at_path(A, Is, X).
 
 % the values a variable of a pattern takes in the cell type (fields filled
-% only where they hold the variable), at most dom_cap, spread evenly
+% only where they hold the variable), at most dom_cap, spread evenly; the
+% enumeration stops after 5,000 answers (a slot of a bag whose slots form
+% one joint field repeats each value for every filling of the others)
 var_domain(ct(_, _, Alts), P, V, Dom) :-
-    findall(X, limit(400, ( member(Alt, Alts), alt_holes_copy(Alt, Sk, Fs), copy_term(P-V, P1-V1), P1 = Sk,
-                            term_variables(V1, Hs), fill_fields(Fs, Hs), X = V1, ground(X) )), Xs),
+    var_values(Alts, P, V, 5000, Xs, _),
     sort(Xs, S), dom_cap(Cap), spread(S, Cap, Dom).
-fill_fields([], _).
-fill_fields([fld(FHs, _, FT)|Fs], Hs) :-
-    (   term_variables(FHs, FVs), member(H, FVs), member(H1, Hs), H1 == H -> field_value_member(FT, FHs, _) ; true ),
-    fill_fields(Fs, Hs).
+% (how many values: at least 1,000,000 when the enumeration is cut short)
 var_domain_size(ct(_, _, Alts), P, V, N) :-
-    findall(X, limit(4097, ( member(Alt, Alts), alt_holes_copy(Alt, Sk, Fs), copy_term(P-V, P1-V1), P1 = Sk,
-                             term_variables(V1, Hs), fill_fields(Fs, Hs), X = V1, ground(X) )), Xs),
-    sort(Xs, S), length(S, N).
+    var_values(Alts, P, V, 20000, Xs, Cut),
+    ( Cut == true -> N = 1000000 ; sort(Xs, S), length(S, N) ).
+var_values(Alts, P, V, Cap, Xs, Cut) :-
+    findall(X, limit(Cap, ( member(Alt, Alts), alt_holes_copy(Alt, Sk, Fs), copy_term(P-V, P1-V1), P1 = Sk,
+                            fill_fields(Fs, V1), X = V1 )), Xs0),
+    length(Xs0, L), ( L >= Cap -> Cut = true ; Cut = false ),
+    include(ground, Xs0, Xs).
+fill_fields([], _).
+% (V: the variable's value so far, its holes those still open)
+fill_fields([fld(FHs, _, FT)|Fs], V) :-
+    term_variables(V, Hs),
+    (   \+ ( term_variables(FHs, FVs), member(H, FVs), member(H1, Hs), H1 == H ) -> true
+    ;   FHs = [T], nonvar(T), FT = sub(ct(_, _, Alts2))
+    ->  % (a field the pattern gives a shape: down into the sub-type's
+        % alternative of that shape, not every value of the field)
+        member(Alt2, Alts2), alt_holes_copy(Alt2, Sk2, Fs2), T = Sk2, fill_fields(Fs2, V)
+    ;   field_value_member(FT, FHs, _) ),
+    fill_fields(Fs, V).
 spread(S, Cap, Out) :-
     length(S, L),
     (   L =< Cap -> Out = S

@@ -2084,7 +2084,7 @@ In Pipeline the table gives lines for projectiles (rays and darts straight,
 a move with steps east, north-east), flames (straight), the snake's head
 (straight on its beat; a side arrow held turns it onto the arrow's line; a
 veer steps aside and goes on), the lone head and the runner (the held
-arrow's line; the runner keyed by its hit points and impulse), thrown
+arrow's line; the runner keyed by its hit points, facing and impulse), thrown
 objects (straight until they land) and pushed crates, bags and swung doors
 (the one cell they move). Fragments and gas get an expected displacement of
 zero (they wander), and so does a shoved runner holding an arrow get the
