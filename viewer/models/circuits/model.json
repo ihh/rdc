@@ -10468,6 +10468,19 @@
 	"state":"60"
       }
     ],
+    "drift": {
+      "entries": [
+	{"c": [0.0, 0.0 ], "steps": [2 ], "v": [0.0, 1.0 ]},
+	{"c": [0.0, 0.0 ], "steps": [4 ], "v": [-1.0, 0.0 ]},
+	{"c": [0.0, 0.0 ], "steps": [0 ], "v": [1.0, 0.0 ]},
+	{"c": [0.0, 0.0 ], "steps": [6 ], "v": [0.0, -1.0 ]}
+      ],
+      "horizon":0.4,
+      "kinds": [ {"cut": [], "motion": [], "moves":"free", "pattern":"eng(_0)"} ],
+      "rows": [ [null, 0, 1, 2, 3 ] ],
+      "scenarios": ["none", "down", "left", "right", "up" ],
+      "table": {"alts": [ [12, 0,  [] ] ], "tag_width":4, "values": [0 ]}
+    },
     "drive": [],
     "drive_states":null,
     "keys": [

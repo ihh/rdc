@@ -836,6 +836,14 @@
 	"state":"23"
       }
     ],
+    "drift": {
+      "entries": [ {"c": [0.0, 0.0 ], "steps": [2 ], "v": [-1.0, 0.0 ]} ],
+      "horizon":0.4,
+      "kinds": [ {"cut": [], "motion": [], "moves":"free", "pattern":"h(_0)"} ],
+      "rows": [ [null, 0 ] ],
+      "scenarios": ["none", "left" ],
+      "table": {"alts": [ [7, 0,  [] ] ], "tag_width":3, "values": [0 ]}
+    },
     "drive": [ {"features":0, "policy":"gem_seeker"},  {"features":0, "policy":"hunt"} ],
     "drive_states": {"alts": [ [5, 0,  [] ],  [7, 1,  [] ] ], "tag_width":3, "values": [ ["gem_seeker",  [] ],  ["hunt",  [] ] ]},
     "keys": [
