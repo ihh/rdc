@@ -93,7 +93,7 @@ space (free) or only by its neighbors (neighbors).
 :- use_module(library(pairs)).
 :- use_module(library(assoc)).
 
-:- dynamic d_trans/3, d_rep/2, d_res/3, d_motion/2, d_cut/2, d_keyless/2.
+:- dynamic d_trans/3, d_rep/2, d_res/3, d_motion/2, d_cut/2, d_keyless/2, d_group/2, d_jumps/2, d_clock/2, d_out/3.
 
 drift_horizon(0.4).
 % (RDC_DRIFT_TRACE set: progress on stderr)
@@ -106,7 +106,8 @@ compile_drift(Model, CT, Keys, Json) :-
           ( format(user_error, "warning: no drift table (~q)~n", [E]), Json = null )),
     cleanup.
 
-cleanup :- retractall(d_trans(_, _, _)), retractall(d_rep(_, _)), retractall(d_res(_, _, _)), retractall(d_motion(_, _)), retractall(d_cut(_, _)), retractall(d_keyless(_, _)).
+cleanup :- retractall(d_trans(_, _, _)), retractall(d_rep(_, _)), retractall(d_res(_, _, _)), retractall(d_motion(_, _)), retractall(d_cut(_, _)), retractall(d_keyless(_, _)),
+    retractall(d_group(_, _)), retractall(d_jumps(_, _)), retractall(d_clock(_, _)), retractall(d_out(_, _, _)).
 
 drift(Model, CT, Keys, Json) :-
     cleanup,
@@ -275,8 +276,10 @@ fill(M, S, [W|Ws], [D|Ds]) :-
 with_var(ctx(_, M, _, _, _, _, _, _, _, _), g(P, Vs, _, _, _, _), S, K, X, S2) :-
     copy_term(P-Vs, P1-Vs1), P1 = S,
     copy_term(P-Vs, S2-Vs2),
-    foldl([A, B, J0, J1]>>( J1 is J0 + 1, ( J0 =:= K -> B = X ; B = A ) ), Vs1, Vs2, 0, _),
+    set_var(Vs1, Vs2, 0, K, X),
     ground(S2), S2 \== S, legal_state(M, S2).
+set_var([], [], _, _, _).
+set_var([A|As], [B|Bs], J0, K, X) :- ( J0 =:= K -> B = X ; B = A ), J1 is J0 + 1, set_var(As, Bs, J1, K, X).
 
 %% ---------------------------------------------------------------------------
 %% Transitions against free space
@@ -359,7 +362,9 @@ subst_ind('$t', _, 0.0) :- !.
 subst_ind('$key'(K), Sc, V) :- !, ( Sc == K -> V = 1 ; V = 0 ).
 subst_ind('$basis'(_), _, 0) :- !.
 subst_ind(X, _, X) :- atomic(X), !.
-subst_ind(T, Sc, T1) :- T =.. [F|As], maplist([A, B]>>subst_ind(A, Sc, B), As, Bs), T1 =.. [F|Bs].
+subst_ind(T, Sc, T1) :- T =.. [F|As], subst_inds(As, Sc, Bs), T1 =.. [F|Bs].
+subst_inds([], _, []).
+subst_inds([A|As], Sc, [B|Bs]) :- subst_ind(A, Sc, B), subst_inds(As, Sc, Bs).
 
 scenarios(ctx(_, _, _, _, _, _, _, _, Keys, _), [none|Keys]).
 
@@ -371,24 +376,52 @@ has_move(Ctx, S) :-
 %% Motion fields
 
 % the motion key of a state: k(Group, Values of its motion fields), or out
+% (a ground state's group and its variables' values are kept, d_group/2:
+% the motion fields change as they are found, the group does not)
 key_of(Ctx, S, Key) :-
+    (   ground(S)
+    ->  (   d_group(S, G0) -> G = G0
+        ;   state_group(Ctx, S, G), assertz(d_group(S, G)) )
+    ;   state_group(Ctx, S, G) ),
+    (   G = I-VT
+    ->  ( d_motion(I, Ks) -> true ; Ks = [] ),
+        motion_values(Ks, VT, Xs), Key = k(I, Xs)
+    ;   Key = out ).
+state_group(Ctx, S, G) :-
     Ctx = ctx(_, _, _, _, _, _, _, _, _, Gs),
     (   member(g(P, Vs, _, _, I, B), Gs), B \== none, copy_term(P-Vs, P1-Vs1), P1 = S
-    ->  ( d_motion(I, Ks) -> true ; Ks = [] ),
-        findall(X, ( member(K, Ks), nth0(K, Vs1, X) ), Xs), Key = k(I, Xs)
-    ;   Key = out ).
+    ->  VT =.. [v|Vs1], G = I-VT
+    ;   G = out ).
+motion_values([], _, []).
+motion_values([K|Ks], VT, [X|Xs]) :- K1 is K + 1, arg(K1, VT, X), motion_values(Ks, VT, Xs).
 
 % a state's signature: per scenario, inert (no transition that moves or
 % changes the key) or the sorted jump probabilities
+% (each scenario's transitions at a positive rate, as D-N-V, are kept for
+% a ground state, d_jumps/2: the signatures are found again as the motion
+% fields grow, and only the keys change)
 signature(Ctx, S, Sig) :-
-    key_of(Ctx, S, K0), trans(Ctx, S, Ts), scenarios(Ctx, Scs),
-    findall(X, ( member(Sc, Scs), sc_jumps(Ctx, K0, Ts, Sc, X) ), Sig).
-sc_jumps(Ctx, K0, Ts, Sc, X) :-
-    findall((D-K)-V, ( member(t(D, N, R), Ts), rate_in(R, Sc, V), V > 0, key_of(Ctx, N, K), K \== out, \+ ( D == none, K == K0 ) ), Ps0),
+    key_of(Ctx, S, K0), state_jumps(Ctx, S, SJs),
+    findall(X, ( member(Js, SJs), sc_jumps(Ctx, K0, Js, X) ), Sig).
+state_jumps(Ctx, S, SJs) :-
+    (   ground(S), d_jumps(S, SJs0) -> SJs = SJs0
+    ;   trans(Ctx, S, Ts), scenarios(Ctx, Scs),
+        findall(Js, ( member(Sc, Scs), findall(j(D, N, V), ( member(t(D, N, R), Ts), rate_in(R, Sc, V), V > 0 ), Js) ), SJs),
+        ( ground(S) -> assertz(d_jumps(S, SJs)) ; true ) ).
+sc_jumps(Ctx, K0, Js, X) :-
+    findall((D-K)-V, ( member(j(D, N, V), Js), key_of(Ctx, N, K), K \== out, \+ ( D == none, K == K0 ) ), Ps0),
     (   Ps0 == [] -> X = inert
-    ;   keysort(Ps0, Ps1), group_pairs_by_key(Ps1, Gr), foldl([_-Vs, T0, T1]>>( sum_list(Vs, Sv), T1 is T0 + Sv ), Gr, 0.0, Tot),
-        findall(DK-P, ( member(DK-Vs, Gr), sum_list(Vs, Sv), P is round(Sv / Tot * 1000) ), X) ).
-sigs_differ(A, B) :- nth0(I, A, X), nth0(I, B, Y), X \== inert, Y \== inert, X \== Y, !.
+    ;   keysort(Ps0, Ps1), group_pairs_by_key(Ps1, Gr), group_sums(Gr, Sums), sum_from(Sums, 0.0, Tot),
+        jump_probs(Gr, Sums, Tot, X) ).
+% (plain loops: a lambda is copied at each call, and these run for every
+% signature)
+group_sums([], []).
+group_sums([_-Vs|Gr], [Sv|Svs]) :- sum_list(Vs, Sv), group_sums(Gr, Svs).
+sum_from([], T, T).
+sum_from([Sv|Svs], T0, T) :- T1 is T0 + Sv, sum_from(Svs, T1, T).
+jump_probs([], [], _, []).
+jump_probs([DK-_|Gr], [Sv|Svs], Tot, [DK-P|X]) :- P is round(Sv / Tot * 1000), jump_probs(Gr, Svs, Tot, X).
+sigs_differ([X|A], [Y|B]) :- ( X \== inert, Y \== inert, X \== Y -> true ; sigs_differ(A, B) ).
 
 motion_fixpoint(Ctx) :-
     Ctx = ctx(_, _, _, _, _, _, _, _, _, Gs),
@@ -421,9 +454,14 @@ key_rep(Ctx, Key, S) :-
     ;   Key = out -> fail
     ;   rd_error(drift_unknown_key, Key) ), _ = Ctx.
 note_rep(Key, S) :- ( Key == out -> true ; d_rep(Key, _) -> true ; assertz(d_rep(Key, S)) ).
+% (kept, d_out/3: out/4 is read only once the motion fields are final, by
+% the paths, the reachable sets and the chains, each many times)
 out(Ctx, Sc, Key, Js) :-
     (   Key == out -> Js = []
-    ;   key_rep(Ctx, Key, S), trans(Ctx, S, Ts),
+    ;   d_out(Sc, Key, Js0) -> Js = Js0
+    ;   out_(Ctx, Sc, Key, Js0), assertz(d_out(Sc, Key, Js0)), Js = Js0 ).
+out_(Ctx, Sc, Key, Js) :-
+    (   key_rep(Ctx, Key, S), trans(Ctx, S, Ts),
         findall((D-K)-V, ( member(t(D, N, R), Ts), rate_in(R, Sc, V), V > 0, key_of(Ctx, N, K), K \== out, note_rep(K, N),
                            \+ ( D == none, K == Key ) ), Ps0),
         keysort(Ps0, Ps1), group_pairs_by_key(Ps1, Gr),
@@ -502,10 +540,13 @@ lookahead(Ctx, Sc, Key, E) :-
         length(Ks, N), length(U0, N), maplist(=(0.0-0.0), U0),
         rk4(NSteps, H, Rows, U0, U),
         % (each key of them whose own path branches: another may be a line)
-        forall(( nth0(I, Ks, K), K \== out, ( K == Key -> true ; path(Ctx, Sc, K, [], 0, _, branch) ) ),
-               ( nth0(I, U, UX-UY), r6(UX, EX), r6(UY, EY),
+        % (Ks and U walked together: nth0/3 on each would be quadratic)
+        forall(( nth_pair(Ks, U, K, UX-UY), K \== out, ( K == Key -> true ; path(Ctx, Sc, K, [], 0, _, branch) ) ),
+               ( r6(UX, EX), r6(UY, EY),
                  ( d_res(Sc, K, _) -> true ; assertz(d_res(Sc, K, ahead([EX, EY]))) ) )),
         d_res(Sc, Key, E) ).
+nth_pair([K|_], [X|_], K, X).
+nth_pair([_|Ks], [_|Xs], K, X) :- nth_pair(Ks, Xs, K, X).
 reach(_, _, [], Seen, Ks) :- !, reverse(Seen, Ks).
 reach(Ctx, Sc, [K|Q], Seen, Ks) :-
     (   memberchk(K, Seen) -> reach(Ctx, Sc, Q, Seen, Ks)
@@ -519,13 +560,27 @@ list_to_assoc_idx(Ks, A) :- findall(K-I, nth0(I, Ks, K), Ps), list_to_assoc(Ps, 
 % added: each rate times 1 / (q m + 1), q its total rate)
 chain_row(Model, Ctx, Sc, Offs, Idx, K, row(MX-MY, Jumps)) :-
     out(Ctx, Sc, K, Js),
-    foldl([j(_, _, V), A0, A1]>>(A1 is A0 + V), Js, 0.0, Q),
-    (   K \== out, key_rep(Ctx, K, S), catch(ref_clock(Model, S, clock(_, Mn)), _, fail), number(Mn), Q > 0
+    js_total(Js, 0.0, Q),
+    (   K \== out, key_rep(Ctx, K, S), state_clock_mean(Model, S, Mn), number(Mn), Q > 0
     ->  Scale is 1 / (Q * Mn + 1)
     ;   Scale = 1.0 ),
-    foldl([j(D, _, V), X0-Y0, X1-Y1]>>( D == none -> X1 = X0, Y1 = Y0
-                                        ; nth0(D, Offs, d(DX, DY)), X1 is X0 + V * Scale * DX, Y1 is Y0 + V * Scale * DY ), Js, 0.0-0.0, MX-MY),
+    js_mean(Js, Offs, Scale, 0.0-0.0, MX-MY),
     findall(J-W, ( member(j(_, K2, V), Js), K2 \== K, get_assoc(K2, Idx, J), W is V * Scale ), Jumps).
+
+% (a state's declared clock mean, or none: kept, d_clock/2)
+state_clock_mean(Model, S, Mn) :-
+    (   d_clock(S, Mn0) -> true
+    ;   ( catch(ref_clock(Model, S, clock(_, Mn1)), _, fail) -> Mn0 = Mn1 ; Mn0 = none ),
+        assertz(d_clock(S, Mn0)) ),
+    Mn0 \== none, Mn = Mn0.
+
+js_total([], Q, Q).
+js_total([j(_, _, V)|Js], A0, Q) :- A1 is A0 + V, js_total(Js, A1, Q).
+js_mean([], _, _, M, M).
+js_mean([j(D, _, V)|Js], Offs, Scale, X0-Y0, M) :-
+    (   D == none -> X1 = X0, Y1 = Y0
+    ;   nth0(D, Offs, d(DX, DY)), X1 is X0 + V * Scale * DX, Y1 is Y0 + V * Scale * DY ),
+    js_mean(Js, Offs, Scale, X1-Y1, M).
 
 % du/dt = mu + Q u, by RK4
 rk4(0, _, _, U, U) :- !.
@@ -541,7 +596,9 @@ rk4_sum([], [], [], [], [], _, []).
 rk4_sum([X-Y|U], [A1-B1|K1], [A2-B2|K2], [A3-B3|K3], [A4-B4|K4], H6, [X1-Y1|V]) :-
     X1 is X + H6 * (A1 + 2 * A2 + 2 * A3 + A4), Y1 is Y + H6 * (B1 + 2 * B2 + 2 * B3 + B4),
     rk4_sum(U, K1, K2, K3, K4, H6, V).
-axpy(U, A0, K, V) :- A is A0, maplist([X-Y, P-Q, X1-Y1]>>( X1 is X + A * P, Y1 is Y + A * Q ), U, K, V).
+axpy(U, A0, K, V) :- A is A0, axpy_(U, K, A, V).
+axpy_([], [], _, []).
+axpy_([X-Y|U], [P-Q|K], A, [X1-Y1|V]) :- X1 is X + A * P, Y1 is Y + A * Q, axpy_(U, K, A, V).
 deriv(Rows, U, Du) :-
     UT =.. [u|U],
     deriv_rows(Rows, 1, UT, Du).
@@ -616,12 +673,15 @@ class_entries(Ctx, Scs, S, V) :-
     ->  % (its other fields from the base state where legal)
         copy_term(P-Vs, P2-BVs0), P2 = B,
         findall(K-X, ( member(K, Ks), nth0(K, Vs1, X) ), Fixed),
-        maplist([D, BV, [BV|D]]>>true, Ds, BVs0, Prefs),
+        prefs(Ds, BVs0, Prefs),
         once(complete(Ctx, P, Vs, Prefs, Fixed, Rep)),
         key_of(Ctx, Rep, Key), note_rep(Key, Rep),
         findall(E, ( member(Sc, Scs), result(Ctx, Sc, Key, E) ), Es),
         ( maplist(==(null), Es) -> V = null ; V = Es )
     ;   V = null ).
+
+prefs([], [], []).
+prefs([D|Ds], [BV|BVs], [[BV|D]|Ps]) :- prefs(Ds, BVs, Ps).
 
 entry_json(line(V, C, Steps), _{ v: V, c: C, steps: Steps }).
 entry_json(ahead(E), _{ e: E }).

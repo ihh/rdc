@@ -908,6 +908,12 @@ legal_state(M, S) :-
 % (RDC_STAGES=gc collects garbage first; RDC_STAGES=cp also counts the
 % choice points left, by predicate, which keep what came before alive)
 rd_stage(Label) :-
+    (   getenv('RDC_PROF', PS0)
+    ->  atomic_list_concat(PSs, ',', PS0), term_to_atom(Label, LA),
+        forall(( member(PS, PSs), atomic_list_concat([A, B], ':', PS) ),
+               ( ( LA == A -> profiler(_, cputime) ; true ),
+                 ( LA == B -> profiler(_, false), format("==== ~w~n", [PS]), show_profile([top(150), cumulative(true)]), show_profile([top(60), cumulative(false)]), reset_profiler ; true ) ))
+    ;   true ),
     (   getenv('RDC_STAGES', _)
     ->  ( getenv('RDC_STAGES', gc) -> garbage_collect ; true ),
         statistics(cputime, T), ( nb_current(rd_stage_t, T0) -> true ; T0 = 0 ), nb_setval(rd_stage_t, T),

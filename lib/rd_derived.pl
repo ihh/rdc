@@ -90,8 +90,8 @@ max_field_width(12).
 % each direction's cases. The result is kept by a hash of the inputs, with
 % the inputs' variables as they are after it (inlining binds variables of
 % the body), so that a hit binds them so and links the outputs.)
-:- dynamic derived_memo/2, eval_memo/2.
-derived_reset :- retractall(derived_memo(_, _)), retractall(eval_memo(_, _)),
+:- dynamic derived_memo/2, eval_memo/2, codes_memo/2, true_memo/2.
+derived_reset :- retractall(derived_memo(_, _)), retractall(eval_memo(_, _)), retractall(codes_memo(_, _)), retractall(true_memo(_, _)), nb_setval(rd_derived_mi, none),
     forall(recorded(rd_derived_memo_keys, K, KRef), ( forall(recorded(K, _, Ref), erase(Ref)), erase(KRef) )).
 
 derived_rewrite(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2, PR2, DRecs) :-
@@ -114,7 +114,7 @@ derived_rewrite(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2, PR2, DRecs) :-
         ;   recordz(Key, none), fail ) ).
 
 derived_rewrite1(Model, Recs, Names, Body, PR, PC, PD, TVs, Body2, PR2, DRecs) :-
-    model_module(Model, Mod), nb_setval(rd_derived_module, Mod),
+    model_module(Model, Mod), nb_setval(rd_derived_module, Mod), b_setval(rd_derived_model, Model),
     single_clauses(Model, Mod, HCs),
     field_vars(Recs, Whole, AllF),
     joint_fields(Recs, Joints),
@@ -386,9 +386,14 @@ group_field(Gs, fl(Whole, Joints), F) :-
     ;   member(Hs-R, Joints), member(H, Hs), member(G, Gs), occurs(H, G) -> F = Hs-R
     ;   F = none ).
 
+% (kept by a hash of the type: a clause's size is weighed for every
+% unfolding candidate, and each time its groups list their fields' values)
 field_codes(FCT, CVs) :-
     ct_width(FCT, W), max_field_width(MW), W =< MW,
-    findall(Code-Val, type_member(FCT, Val, Code), CVs0), sort(CVs0, CVs).
+    variant_sha1(FCT, H),
+    (   codes_memo(H, CVs0) -> CVs = CVs0
+    ;   findall(Code-Val, type_member(FCT, Val, Code), CVs1), sort(CVs1, CVs),
+        assertz(codes_memo(H, CVs)) ).
 % a field's codes with their values (a joint field's: its tuples)
 rec_codes(whole(_, _, _, FCT), CVs) :- field_codes(FCT, CVs).
 rec_codes(joint(_, _, _, W, Ts), CVs) :-
@@ -402,19 +407,41 @@ rec_key(joint(Hs, _, _, _, _), Hs).
 
 % the distinct tuples of leaf values (a set: answers that differ only in
 % other variables are one)
+% (A group's goals are searched depth first through the model's clauses,
+% within a budget of 2,000,000 steps, rd_unfold bt_solve/4: a count of
+% clauses entered and answers given, the same in every Prolog build. An
+% inference limit is not: the native and the browser's builds count
+% inferences differently, rd_unfold bounded_true/2. A group out of budget
+% is not evaluated, and its clause is compiled without derived keys.)
 group_tuples(Mod, Conj, Ls, Ts) :-
-    catch(call_with_inference_limit(findall(Ls, Mod:Conj, Ts0), 2_000_000, R), _, fail),
-    R \== inference_limit_exceeded,
+    derived_mi(Mod, MI),
+    catch(findall(Ls, rd_unfold:bt_solve(MI, Conj, c(0), 2_000_000), Ts0), _, fail),
     sort(Ts0, Ts).
 
 % a filter: succeeds for every value of its field
+% (kept by a hash of the group and its field's type, as eval_comp/5 keeps
+% a group's table)
 always_true(Mod, Fl, comp(_, Gs)) :-
     group_field(Gs, Fl, FV-FR),
-    rec_codes(FR, CVs),
     list_to_conj(Gs, Conj),
+    rec_type(FR, FT), variant_sha1(Mod-FV-Conj-FT, Key),
+    (   true_memo(Key, R) -> true
+    ;   ( always_true1(Mod, FV, FR, Conj) -> R = true ; R = false ),
+        assertz(true_memo(Key, R)) ),
+    R == true.
+always_true1(Mod, FV, FR, Conj) :-
+    rec_codes(FR, CVs),
+    derived_mi(Mod, MI),
     forall(member(_-Val, CVs),
            ( copy_term(FV-Conj, Val-Conj1),
-             catch(call_with_inference_limit(once(Mod:Conj1), 2_000_000, R), _, fail), R \== inference_limit_exceeded )).
+             catch(once(rd_unfold:bt_solve(MI, Conj1, c(0), 2_000_000)), _, fail) )).
+
+% the model's module and its clauses by name and arity, for bt_solve/4
+% (made once per model: derived_reset/0 forgets it)
+derived_mi(Mod, Mod-Ix) :-
+    (   nb_current(rd_derived_mi, Mod-Ix0) -> Ix = Ix0
+    ;   b_getval(rd_derived_model, Model), model_hclauses(Model, hclauses(HCs, _)),
+        rd_unfold:hc_index(HCs, Ix), nb_setval(rd_derived_mi, Mod-Ix) ).
 
 %% ---------------------------------------------------------------------------
 %% Rewriting the residual goals

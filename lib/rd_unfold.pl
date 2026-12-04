@@ -337,12 +337,13 @@ unfold_sub(Model, Opts, CT, D, RC, Acc0-L0, [Bs|Acc0]-L) :-
 best_unfolding(Model, Opts, CT, RC, Goal, Branches, S0, S1) :-
     clause_plan_size(Model, CT, RC, S0),
     opt(Opts, max_branches, 16, MaxB),
+    % (a candidate is given up as soon as its branches' sizes so far pass
+    % what it may total: sizes are never negative, and most candidates fail)
     findall(c(S, Len, G, Bs),
             ( candidate(Model, CT, RC, G, Bs),
               length(Bs, Len), Len =< MaxB,
-              branch_sizes(Bs, Model, CT, Ss),
-              sum_list(Ss, S),
-              ( Len =< 1 -> S =< S0 ; S < S0 ) ),
+              ( Len =< 1 -> Cap = le(S0) ; Cap = lt(S0) ),
+              branch_sizes(Bs, Model, CT, Cap, 0, S) ),
             Cands0),
     sort(1, @=<, Cands0, Cands),
     member(c(S1, Len1, Goal, Branches), Cands),
@@ -352,8 +353,12 @@ best_unfolding(Model, Opts, CT, RC, Goal, Branches, S0, S1) :-
 % (plain predicates rather than lambdas here: a lambda is copied at each
 % call, with the model and the cell type it names, and these run for every
 % goal of every clause)
-branch_sizes([], _, _, []).
-branch_sizes([B|Bs], Model, CT, [S|Ss]) :- clause_plan_size(Model, CT, B, S), branch_sizes(Bs, Model, CT, Ss).
+branch_sizes([], _, _, Cap, S, S) :- within_cap(Cap, S).
+branch_sizes([B|Bs], Model, CT, Cap, S0, S) :-
+    clause_plan_size(Model, CT, B, S1), S2 is S0 + S1, within_cap(Cap, S2),
+    branch_sizes(Bs, Model, CT, Cap, S2, S).
+within_cap(le(C), S) :- S =< C.
+within_cap(lt(C), S) :- S < C.
 
 clauses_of([], _, _, []).
 clauses_of([HC|HCs], F, A, Out) :-

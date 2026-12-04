@@ -1240,9 +1240,9 @@ arm_key_bounds(Leaves, Inds, Key-arm(Ps, NR), Bs) :-
     foldl([f(_, _, W), N0, N1]>>(N1 is N0 * (1 << W)), FKs, 1, NC),
     length(Inds, NV), length(Z, NV), maplist(=(0.0), Z),
     (   NC =< 4096,
-        catch(findall(Ts, ( maplist([f(S, O, W), f(S, O, X)]>>( M is (1 << W) - 1, between(0, M, X) ), FKs, Asg),
+        catch(findall(Ts, ( field_assignment(FKs, Asg),
                             foldl(path_fire_kv(Leaves, Asg, Inds), Ps, s([], [], Z), s(_, _, Ts)) ), Tss), ev(_), fail)
-    ->  foldl([Ts, M0, M1]>>maplist([X, Y, W]>>(W is max(X, Y)), Ts, M0, M1), Tss, Z, Bs)
+    ->  foldl(max_lists, Tss, Z, Bs)
     ;   findall(B, ( member(PsV, Inds),
                      setup_call_cleanup(nb_setval(rd_lower_inds, PsV), arm_bound(Key-arm(Ps, NR), B), nb_setval(rd_lower_inds, none)) ), Bs) ).
 
@@ -1253,12 +1253,23 @@ path_fire_kv(Leaves, Asg, Inds, p(Steps, CE, DE, RE, _, _, Ds, Flag), s(R0, Done
     (   run_steps(Steps, Leaves, Asg, R0, R1)
     ->  ev(CE, Leaves, Asg, R1, C), ev(DE, Leaves, Asg, R1, D),
         (   sub_term(X, RE), compound(X), X = ind(_)
-        ->  maplist({Leaves, Asg, R1, RE}/[PsV, Rv]>>ev(RE, Leaves, [inds(PsV)|Asg], R1, Rv), Inds, Rts), Ind = true, Rt = 0
+        ->  ev_inds(Inds, RE, Leaves, Asg, R1, Rts), Ind = true, Rt = 0
         ;   ev(RE, Leaves, Asg, R1, Rt), Ind = false, maplist(=(Rt), T0, Rts) ),
         (   Ind == false, member(d(F1, _, _), Ds), memberchk(F1-o(C, D, Rt1, false), Done0), Rt1 =:= Rt -> T = T0
-        ;   maplist([X0, Y0, W0]>>(W0 is X0 + Y0), T0, Rts, T) ),
+        ;   add_lists(T0, Rts, T) ),
         R = R1, Done = [Flag-o(C, D, Rt, Ind)|Done0]
     ;   R = R0, Done = Done0, T = T0 ).
+% (plain loops: a lambda is copied at each call, with the leaf tables it
+% names)
+field_assignment([], []).
+field_assignment([f(S, O, W)|FKs], [f(S, O, X)|Asg]) :- M is (1 << W) - 1, between(0, M, X), field_assignment(FKs, Asg).
+max_lists(Ts, M0, M1) :- max_list2(Ts, M0, M1).
+max_list2([], [], []).
+max_list2([X|Xs], [Y|Ys], [W|Ws]) :- W is max(X, Y), max_list2(Xs, Ys, Ws).
+add_lists([], [], []).
+add_lists([X|Xs], [Y|Ys], [W|Ws]) :- W is X + Y, add_lists(Xs, Ys, Ws).
+ev_inds([], _, _, _, _, []).
+ev_inds([PsV|Inds], RE, Leaves, Asg, R1, [Rv|Rts]) :- ev(RE, Leaves, [inds(PsV)|Asg], R1, Rv), ev_inds(Inds, RE, Leaves, Asg, R1, Rts).
 
 fact(op(i32_eq, [X, c(_, V)]), f(X, eq, V)) :- X \= c(_, _), \+ sub_term(rr(_, _), X), !.
 fact(op(i32_eq, [c(_, V), X]), f(X, eq, V)) :- X \= c(_, _), \+ sub_term(rr(_, _), X), !.
