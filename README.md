@@ -1741,7 +1741,13 @@ Site reactions on a state of more than 32 bits store each outcome's program
 bits apart from its code, which then takes whole words (a long entry: the
 rate, the program bits, the expression index if any, the words), and their
 copy programs run word by word (`site_copyl`); the 32-bit limit on site
-reactions is gone with it. Neighborhood rules and site reactions on a
+reactions is gone with it. A site outcome is thinned against its time
+function only when some site rate depends on time: the attempt once
+decided this by the entry's size, so on a long entry with no expression
+index it read the new state's first word as one and dropped every site
+outcome whose new state had nonzero low bits (Pipeline's site reactions
+stopped when its last time-dependent one went;
+`models/test/site_long.pl`, `tests/test_site_long.mjs`). Neighborhood rules and site reactions on a
 spike basis are rejected for wide states. On the JavaScript side
 `sim.grid()` of a wide state is a view whose elements are the cells'
 BigInt codes, put together from the planes on read and split on write;
@@ -2545,19 +2551,58 @@ flicker(Intensity, Seconds))` makes the light waver: its brightness is
 scaled by 1 + Intensity n(t / Seconds), n a smooth noise in [-1, 1] made of
 three sines at unrelated frequencies, each emitter with a phase of its own
 from its cell, so neighboring torches do not flicker together.
-`Game.lightMap(sites, t)` gives the factors at time t, steady without one
-(`models/test/lights.pl`: a flickering white torch, a steady red lamp and a
-wall, `tests/test_game.mjs`; `models/test/describe.pl`: a wall stops a
-torch and a crate halves it, `tests/test_describe.mjs`). The rays cost
-little: each light radius has a stencil of the cells it reaches and the
-cells on the line to each, each code's light and share are looked up once,
-and a cell whose alternative gives no light is passed over on its low bits
-without a BigInt. On a 64 by 64 board with 40 lights of radius 3 and a
-quarter of the cells walls, a frame's light map takes 0.13, 0.22 and
-0.40 ms for a 16, 32 and 48 cell square view (0.30, 0.37 and 0.48 ms
-before, when light passed every cell), and 1.2 to 1.4 ms on a 256 by 256
-board with 400 lights (3.7 to 4.1 ms before), so no light is cached
-between frames.
+
+A light's brightness can follow the game time: the fourth argument of
+`light/4` may instead be a brightness, or a list of a brightness and a
+flicker. A brightness is the name of one of the model's time bases
+(`time_basis/3`), the value `basis(Name, B)` gives in the clause's body,
+`sinusoidal(Period, Phase)` (the rates' `sinusoidal/3` with the time left
+out), a number, or arithmetic over these in the language of time-dependent
+rates (`min`, `max`, `cos` and the rest). The light's color is scaled by
+its value at the game time, the simulated seconds the rates' time bases
+follow, and the compiler rejects one that can go below 0. `ambient_light/1`
+takes a brightness too, kept between 0 and 1:
+
+```prolog
+time_basis(daylight, T, min(1, max(0, 3 * sinusoidal(T, 20, 0) - 1))).
+light(window, 4, '#ffffff', daylight).
+light(grass, 1, '#ffffff', B) :- basis(daylight, B).
+light(torch, 2, '#ff0000', [flicker(0.3, 0.2), sinusoidal(20, 0.5)]).   % burns by night
+ambient_light(A) :- basis(daylight, D), A = 0.1 + 0.2 * D.
+```
+
+A light's value in the game's JSON gains a fourth item, the function's
+expression (numbers, `"t"`, `["periodic", P, Knots]` and `[Op, Args...]`),
+and the ambient level an `ambient_fn` beside its value at time 0; a model
+that uses neither compiles to the same bytes as before.
+`Game.lightMap(sites, t, tg)` gives the factors at real time t for the
+flicker (steady without one) and game time tg (the simulation's clock by
+default; `models/test/lights.pl`: a flickering white torch, a steady red
+lamp and a wall, `tests/test_game.mjs`; `models/test/describe.pl`: a wall
+stops a torch and a crate halves it, `tests/test_describe.mjs`;
+`models/test/daylight.pl`: a window and grass lit by a clipped day
+sinusoid, a torch that burns by night and flickers, and an ambient level
+from 0.1 to 0.3, `tests/test_daylight.mjs`).
+
+The rays cost little. Each light radius has a stencil of the cells it
+reaches and the cells on the line to each, each code's light and share are
+looked up once, and a cell whose alternative gives no light is passed over
+on its low bits without a BigInt. What a light reaches and by how much
+depends only on its site, its radius and the shares of the cells on its
+rays, so each site's rays are kept between frames, with the codes of
+those cells: a frame compares the codes (two 32-bit words a cell) and
+looks up a share only where a code changed, and traces the rays again only
+where a share did. On the whole-board search an emitter is passed over
+when no wanted site lies in the rows (and, on a world without shear, the
+columns) its light can reach, and the light is summed in an array over the
+board. Daylight makes many sources: on a 64 by 64 board with a third of
+the cells grass (radius 1), one in 40 a window (radius 4) and one in six a
+wall, a frame takes 0.3 ms for a 32 by 32 view and 1.2 ms for the whole
+board with the rays kept (0.5 and 1.1 ms with 5 cells changed a frame),
+against 3.1 and 5.3 ms with the code before; a 32 by 32 view of a 256 by
+256 board with such sources takes 1.3 ms, against 32 ms
+(`tests/test_daylight.mjs` prints these; a fresh computation of every ray
+checks the kept ones after random changes).
 
 A state can be described in words. `describe(State, Text)` and
 `describe(State, Viewer, Text)` give a line of text for a state, the
@@ -2738,7 +2783,10 @@ around (one cell when the snake is short), and walls and rock a very
 faint green. The hand-made level has, off its scripted route, three
 lamps, a drain, a puddle, a wooden wall over the gem pocket, a barrel, a
 stone block, a bow, a quiver, a match, an empty bucket, castle walls along
-the hall and a vent of flammable fumes.
+the hall and a vent of flammable fumes. By day, light comes in through
+windows in the start room's north and west walls and the vault's east
+wall, and from the paving at the head of the hall and the grass by its
+puddle, which are open to the sky.
 
 Gases are the 16th top-level kind, `gas(K)` (the runner no longer waits
 for a pushed crate to move and follows it, which made room: it stays put
@@ -2898,13 +2946,28 @@ which the browser's compiler could not build; the snake, gases,
 projectiles and flames keep to bare earth (spec/pipeline-queue.md,
 "Terrain underfoot (built, with deviations)").
 
-Days last 120 s: two time bases, a square wave (`night`) and a sinusoid
-peaking at noon (`sun`), drive what changes with the time of day. The
-viewer's ambient light is a constant, so daylight comes through sky
-windows, fixtures in the rock that turn to day at dawn and to night at
-dusk and light the cells around them by day. Trees and bushes spread onto
-fertile ground (not paving) faster by day than by night, mud grows bushes,
-and a blade cuts a tree into a stick and a bush into a pushable herb.
+Days last 120 s and start at noon: two time bases, a sinusoid peaking
+at noon (`sun`) and daylight, the sun clipped (`min(1, max(0, 3 * sun -
+1))`, written out with `sinusoidal/3`), drive what changes with the time
+of day. Daylight is full while the sun is above 2/3 and none while it is
+below 1/3, with a smooth ramp between: 47 s of full day, 47 s of night,
+and 13 s each of dawn and dusk. It drives the light that comes from what
+is open to the sky: windows (`fixed(window)`, set in the outer walls,
+solid and immovable, passing 0.8 of the light that crosses them) give
+daylight five cells around, and paving, grass and puddles on them two cells
+around, all with the brightness `daylight` (`light(fixed(window), 5,
+'#a8a290', daylight)`). Bare earth (floor) and mud are not taken to be
+open to the sky, since mud is what a puddle leaves on bare earth, by the
+drain or anywhere indoors; grass that grows where such mud dries gives
+daylight like any other. The light goes along rays like any other, so a
+room is lit by day only through its windows and openings, and the
+ambient level stays 0.25 by day and by night. Trees and bushes spread onto
+fertile ground (not paving) faster by day than by night, following the
+sun, mud grows bushes, and a blade cuts a tree into a stick and a bush
+into a pushable herb. (Daylight used to come through sky cells, fixtures
+in the rock that a square wave turned to day at dawn and to night at
+dusk, because the ambient level and every light were constant; the sky,
+its two site reactions and the square wave are gone.)
 
 Wind is a gas with a heading, `gas(wind(D), _)`, puffed by fans and drifting
 downwind; now and then it gives what is downwind an impulse: pushable
@@ -3019,9 +3082,10 @@ class, level, hit points, hands and buff are holes, so the table has 2,156
 classes and 164 templates and compiles in 0.6 s. Walls, rock and what is
 set in them block light, while bars, doors, crates, barrels, stone blocks,
 trees and the guilds dim it (`transmits/2`); the rest is clear. The
-level's light map, all 576 cells with its walls, rock, lamps and the sky
-window lit, takes 0.34 ms a frame (0.25 ms with light passing every
-cell). Each class
+level's light map, all 576 cells with its walls, rock, lamps, windows and
+open ground lit, takes 0.15 ms a frame with each site's rays kept (1.0 ms
+when every ray is traced again, 0.39 ms with the code before the rays were
+kept; it was 0.34 ms with the sky window). Each class
 has a figure of its own, from the icon sets the model already uses: a
 fighter's helm, a ranger with a bow, a thief with a sack and a magic
 user's hat, colored by level. With the class drawn, the runner's icons

@@ -27,6 +27,43 @@ const SCRIPT_STEPS = { begin: 5000000, other: 500000 };
 export const TICKS = 60;              // game ticks per second of real time
 // a time in ms as game ticks ("inf": never; a time above 0 is at least a tick)
 const msTicks = ms => ms === 'inf' ? Infinity : ms > 0 ? Math.max(1, Math.round(ms * TICKS / 1000)) : 0;
+// A function of the game time from its expression (lib/rd_game.pl,
+// time_fn_json): a number, "t", ["periodic", P, [[X, V], ...]] (values at
+// fractions of the period, linear between them and from the last back to
+// the first a period later), or [Op | Args].
+export function timeFn(e) {
+  if (typeof e === 'number') return () => e;
+  if (e === 't') return t => t;
+  const [op, ...as] = e;
+  if (op === 'periodic') {
+    const [P, ks] = as, xs = ks.map(([x]) => x * P), vs = ks.map(([, v]) => v), n = ks.length;
+    return t => {
+      const x = t - P * Math.floor(t / P);
+      let k = n - 1; while (k >= 0 && xs[k] > x) k--;
+      const [xa, va] = k < 0 ? [xs[n - 1] - P, vs[n - 1]] : [xs[k], vs[k]];
+      const [xb, vb] = k + 1 < n ? [xs[k + 1], vs[k + 1]] : [xs[0] + P, vs[0]];
+      return va + (vb - va) * (x - xa) / (xb - xa);
+    };
+  }
+  if (op === '**') { const f = timeFn(as[0]), k = as[1]; return t => f(t) ** k; }
+  const [f, h] = as.map(timeFn);
+  switch (op) {
+    case '+': return t => f(t) + h(t);
+    case '-': return t => f(t) - h(t);
+    case '*': return t => f(t) * h(t);
+    case '/': return t => f(t) / h(t);
+    case 'min': return t => Math.min(f(t), h(t));
+    case 'max': return t => Math.max(f(t), h(t));
+    case 'neg': return t => -f(t);
+    case 'abs': return t => Math.abs(f(t));
+    case 'sqrt': return t => Math.sqrt(f(t));
+    case 'sin': return t => Math.sin(f(t));
+    case 'cos': return t => Math.cos(f(t));
+    case 'exp': return t => Math.exp(f(t));
+    case 'acos': return t => Math.acos(f(t));
+  }
+  throw new Error(`timeFn: unknown operator ${op}`);
+}
 
 export { Keyed };
 // run a generator to its end, returning its value
@@ -44,13 +81,18 @@ export class Game {
     this.viewBy = new Keyed(g.views);
     this.sightBy = new Keyed(g.sights);
     this.rememberBy = new Keyed(g.remember);
-    // light/3: [radius, color] by state; ambient_light/1 (0.3 with lights, unless given)
+    // light/3,4: [radius, color, flicker, brightness] by state (flicker
+    // [A, T] or null; the brightness, a function of the game time, only
+    // when it follows one); ambient_light/1 (0.3 with lights, unless
+    // given), a number or, with ambient_fn, a function of the game time
     this.lightBy = new Keyed(g.lights);
-    this.ambient = g.ambient_light ?? (this.lightBy.size ? 0.3 : 1);
+    this.ambient0 = g.ambient_light ?? (this.lightBy.size ? 0.3 : 1);
+    this.ambientFn = g.ambient_fn !== undefined ? timeFn(g.ambient_fn) : null;
     // transmits/2: the share of light a state's cell passes (1 where no
     // clause matches); without it transparent/1 passes all or nothing
     this.transmitBy = g.transmits ? new Keyed(g.transmits) : null;
-    this.memo = { light: new Map(), trans: new Map(), stencils: new Map() };
+    this.memo = { light: new Map(), trans: new Map(), stencils: new Map(), rays: new Map(), fns: new Map(), rgb: new Map(), mask: null, acc: null };
+    this.lightRadius = Math.max(0, ...[...this.lightBy.values()].map(v => Math.ceil(v[0])));
     // describe/2, describe/3 and called/2 (lib/rd_game.pl, describe_json)
     this.descr = g.describe ? { templates: g.describe.templates, table: new Keyed(g.describe.table),
                                 viewers: g.describe.viewers ? new Keyed(g.describe.viewers) : null } : null;
@@ -783,45 +825,145 @@ export class Game {
   // it, transparent/1 passes all or nothing, and with neither every cell
   // is clear). The emitter's cell and the lit cell itself do not count,
   // so a wall is lit on the side facing the light. An emitter with
-  // flicker(A, T) is scaled at time t (seconds) by 1 + A n(t / T), n a
-  // smooth noise in [-1, 1] (three sines at unrelated frequencies) with a
-  // phase of its own from its site, so neighboring lights do not flicker
-  // together (no time given: steady). Emitters are searched over the whole
-  // board when it has at most 65,536 cells, else among the given sites.
-  // null when the model declares no light.
-  lightMap(sites, t = null) {
+  // flicker(A, T) is scaled at time t (seconds of real time) by
+  // 1 + A n(t / T), n a smooth noise in [-1, 1] (three sines at unrelated
+  // frequencies) with a phase of its own from its site, so neighboring
+  // lights do not flicker together (no time given: steady). An emitter
+  // whose brightness follows a time function, and an ambient level that
+  // does, are scaled by its value at the game time tg (seconds of
+  // simulated time, the clock the rates' time bases follow; by default
+  // the simulation's). Emitters are searched over the whole board when it
+  // has at most 65,536 cells, else among the given sites. null when the
+  // model declares no light.
+  //
+  // What a light reaches, and by how much, depends only on its site, its
+  // radius and the cells on its rays, so each site's rays are kept between
+  // frames (raysFrom) and checked against those cells' codes. On the
+  // whole-board search an emitter is passed over when no given site lies
+  // in the rows (and, on a world without shear, the columns) its light
+  // can reach.
+  lightMap(sites, t = null, tg = null) {
     if (!this.lightBy.size) return null;
-    const g = this.sim.grid(), want = sites instanceof Set ? sites : new Set(sites), out = new Map(), a = this.ambient;
-    for (const i of want) out.set(i, [a, a, a]);
+    if (tg === null) tg = this.gameTime();
+    const g = this.sim.grid(), want = sites instanceof Set ? sites : new Set(sites), out = new Map(), a = this.ambientAt(tg);
     const occl = !!(this.transmitBy || this.transparent);
     // (a code whose alternative, its low bits, has no light is passed over
     // without a BigInt; WebAssembly memory is little-endian)
     const lo = g instanceof BigUint64Array ? new Uint32Array(g.buffer, g.byteOffset, 2 * g.length) : null;
     const tm = Number(this.lightBy.tm), lit = new Uint8Array(tm + 1);
     for (const ai of this.lightBy.alts.keys()) lit[ai] = 1;
+    // the given sites as a mask over the board, and the light summed at
+    // each (kept, and cleared after)
+    let mask = this.memo.mask, acc = this.memo.acc;
+    if (!mask || mask.length !== g.length) { mask = this.memo.mask = new Uint8Array(g.length); acc = this.memo.acc = new Float64Array(3 * g.length); }
+    for (const i of want) if (i >= 0 && i < g.length) mask[i] = 1;
     const from = g.length <= 65536 ? null : [...want], n = from ? from.length : g.length;
+    // (the rows and columns within the largest radius of a given site)
+    const W = this.sim.w, H = this.sim.h, Rm = this.lightRadius, sheared = (this.meta.world.shear || 1) > 1;
+    let rowNear = null, colNear = null;
+    if (!from && 2 * Rm + 1 < H) {
+      const rows = new Uint8Array(H), cols = new Uint8Array(W);
+      for (const i of want) if (i >= 0 && i < g.length) { rows[Math.floor(i / W)] = 1; cols[i % W] = 1; }
+      rowNear = new Uint8Array(H);
+      for (let y = 0; y < H; y++) if (rows[y]) for (let d = -Rm; d <= Rm; d++) rowNear[((y + d) % H + H) % H] = 1;
+      if (!sheared && 2 * Rm + 1 < W) {
+        colNear = new Uint8Array(W);
+        for (let x = 0; x < W; x++) if (cols[x]) for (let d = -Rm; d <= Rm; d++) colNear[((x + d) % W + W) % W] = 1;
+      }
+    }
+    const fnAt = new Map();
     for (let j = 0; j < n; j++) {
       const e = from ? from[j] : j;
       if (lo && !lit[lo[2 * e] & tm]) continue;
+      if (rowNear && (!rowNear[Math.floor(e / W)] || colNear && !colNear[e % W])) continue;
       const L = this.lightOf(g[e]); if (L === null) continue;
-      const [R, col, fl] = L;
-      let [cr, cg, cb] = this.rgbOf(col);
+      const [R, col, fl, fn] = L;
+      let m = 1;
+      if (fn !== undefined) {
+        let v = fnAt.get(fn);
+        if (v === undefined) { v = Math.max(0, this.timeFnOf(fn)(tg)); fnAt.set(fn, v); }
+        m = v;
+      }
       if (fl && t !== null) {
         const u = t / fl[1], p = (e * 0.618034) % 1 * 2 * Math.PI;
-        const n = (Math.sin(2 * Math.PI * u + p) + 0.5 * Math.sin(2 * Math.PI * 2.31 * u + 3.1 * p) + 0.25 * Math.sin(2 * Math.PI * 4.73 * u + 5.7 * p)) / 1.75;
-        const m = Math.max(0, 1 + fl[0] * n); cr *= m; cg *= m; cb *= m;
+        const nz = (Math.sin(2 * Math.PI * u + p) + 0.5 * Math.sin(2 * Math.PI * 2.31 * u + 3.1 * p) + 0.25 * Math.sin(2 * Math.PI * 4.73 * u + 5.7 * p)) / 1.75;
+        m *= Math.max(0, 1 + fl[0] * nz);
       }
-      for (const { dq, dr, k, path } of this.stencil(R, occl)) {
-        const s = this.offsetSite(e, dq, dr);
-        if (!want.has(s)) continue;
-        let f = k;
-        if (occl) for (let j = 0; j < path.length && f > 0; j += 2) f *= this.transmittance(g[this.offsetSite(e, path[j], path[j + 1])]);
-        if (f <= 0) continue;
-        const o = out.get(s);
-        o[0] += cr * f; o[1] += cg * f; o[2] += cb * f;
+      if (m <= 0) continue;
+      let rgb = this.memo.rgb.get(col);
+      if (!rgb) { rgb = this.rgbOf(col); this.memo.rgb.set(col, rgb); }
+      const [cr, cg, cb] = rgb, rr = cr * m, rg = cg * m, rb = cb * m;
+      const { to, f } = this.raysFrom(e, R, occl, g, lo);
+      for (let k = 0; k < to.length; k++) {
+        const s = to[k];
+        if (!mask[s]) continue;
+        const w = f[k];
+        acc[3 * s] += rr * w; acc[3 * s + 1] += rg * w; acc[3 * s + 2] += rb * w;
       }
     }
+    for (const i of want) {
+      if (i >= 0 && i < g.length) {
+        out.set(i, [a + acc[3 * i], a + acc[3 * i + 1], a + acc[3 * i + 2]]);
+        mask[i] = 0; acc[3 * i] = acc[3 * i + 1] = acc[3 * i + 2] = 0;
+      } else out.set(i, [a, a, a]);
+    }
     return out;
+  }
+  // The game time the light follows: the simulation's clock (an idle board,
+  // its time +inf, keeps the time it last ran to).
+  gameTime() { const t = this.sim.time(); return Number.isFinite(t) ? t : (this.sim.idleFrom ?? 0); }
+  // the ambient level at game time tg (and, as a property, now)
+  ambientAt(tg) { return this.ambientFn ? Math.max(0, this.ambientFn(tg)) : this.ambient0; }
+  get ambient() { return this.ambientAt(this.gameTime()); }
+  // (a brightness's function, compiled once per expression)
+  timeFnOf(e) {
+    let f = this.memo.fns.get(e);
+    if (!f) { f = timeFn(e); this.memo.fns.set(e, f); }
+    return f;
+  }
+  // The cells a light of radius R at site e reaches and the share of its
+  // light each receives (its falloff times the shares the cells on the
+  // line to it pass): { to, f }, kept per site while its radius and the
+  // shares of the cells on its rays are unchanged (their codes are
+  // compared first, and a share looked up only for a changed code).
+  raysFrom(e, R, occl, g, lo) {
+    let c = this.memo.rays.get(e);
+    if (c && c.R === R && c.occl === occl) {
+      const { deps, codes, shares } = c;
+      let ok = true;
+      for (let k = 0; k < deps.length; k++) {
+        const d = deps[k];
+        if (lo ? lo[2 * d] === codes[2 * k] && lo[2 * d + 1] === codes[2 * k + 1] : g[d] === codes[k]) continue;
+        if (this.transmittance(g[d]) !== shares[k]) { ok = false; break; }
+        if (lo) { codes[2 * k] = lo[2 * d]; codes[2 * k + 1] = lo[2 * d + 1]; } else codes[k] = g[d];
+      }
+      if (ok) return c;
+    }
+    const st = this.stencil(R, occl), to = new Int32Array(st.length), f = new Float64Array(st.length);
+    // (every cell on a ray is watched, those beyond a blocking one too:
+    // it may clear)
+    const depIx = new Map();
+    let m = 0;
+    for (const { dq, dr, k, path } of st) {
+      let w = k;
+      if (occl) for (let j = 0; j < path.length; j += 2) {
+        const d = this.offsetSite(e, path[j], path[j + 1]);
+        if (!depIx.has(d)) depIx.set(d, depIx.size);
+        if (w > 0) w *= this.transmittance(g[d]);
+      }
+      if (w <= 0) continue;
+      to[m] = this.offsetSite(e, dq, dr); f[m] = w; m++;
+    }
+    const deps = Int32Array.from(depIx.keys()), shares = new Float64Array(deps.length);
+    const codes = lo ? new Uint32Array(2 * deps.length) : new Array(deps.length);
+    for (let k = 0; k < deps.length; k++) {
+      const d = deps[k];
+      shares[k] = this.transmittance(g[d]);
+      if (lo) { codes[2 * k] = lo[2 * d]; codes[2 * k + 1] = lo[2 * d + 1]; } else codes[k] = g[d];
+    }
+    c = { R, occl, to: to.subarray(0, m), f: f.subarray(0, m), deps, codes, shares };
+    this.memo.rays.set(e, c);
+    return c;
   }
   // (per code: a state's light and the share it passes, looked up once)
   lightOf(code) {

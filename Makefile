@@ -261,6 +261,9 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	# descriptions (describe/2, describe/3, called/2) and light through cells (transmits/2)
 	$(SWIPL) rdc.pl -- models/test/describe.pl out/test_describe > /dev/null
 	node tests/test_describe.mjs out/test_describe
+	# light that follows the game time (a time basis, basis/2, sinusoidal/2), with flicker; rays kept between frames
+	$(SWIPL) rdc.pl -- models/test/daylight.pl out/test_daylight > /dev/null
+	node tests/test_daylight.mjs out/test_daylight
 	# latest-held keys against independent keys, on the same masks (make latest-keys-pipeline adds Pipeline's two builds)
 	for k in latest independent; do $(SWIPL) rdc.pl -- models/test/indicators.pl out/lk_ind_$$k --keys=$$k > /dev/null && \
 	  $(SWIPL) rdc.pl -- models/test/indicators.pl out/lk_clk_$$k --keys=$$k --kernel=clocked > /dev/null && \
@@ -284,8 +287,10 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	node tests/test_site_bounds.mjs out/test_site_classes out/test_site_classes_indep out/test_clocked_site:1.1 out/test_site_daily_clocked \
 	  out/test_heading_site:4 out/test_wide_clocked:4 --avoid=seg
 	node tests/test_site_bounds.mjs out/pipeline --bounds-only \
-	  '--states=puddle(earth);puddle(grass);ground(mud);fixed(sky(day));fixed(sky(night));fixed(rock);floor;pj(ray,go,0,0,earth);me(k(thief,none,none,none),8,6,1,0,none)'
+	  '--states=puddle(earth);puddle(grass);ground(mud);fixed(window);fixed(rock);floor;pj(ray,go,0,0,earth);me(k(thief,none,none,none),8,6,1,0,none)'
 	node tests/test_rates.mjs out/test_site_classes out/test_site_classes_indep out/test_wide_clocked
+	$(SWIPL) rdc.pl -- models/test/site_long.pl out/test_site_long > /dev/null
+	node tests/test_site_long.mjs out/test_site_long
 	$(SWIPL) rdc.pl -- models/test/wide_state.pl out/test_wide_state_aligned --wide --layout=aligned > /dev/null
 	node tests/test_layout.mjs out/test_wide_state out/test_wide_state_aligned --per-alt=25
 	for m in cavern_tiny cavern_large; do $(SWIPL) rdc.pl -- models/$$m.pl out/$${m}_aligned --layout=aligned > /dev/null || exit 1; done
