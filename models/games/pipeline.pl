@@ -525,7 +525,7 @@ fixture(wall). fixture(rock). fixture(gem). fixture(spikes).
 fixture(dead). fixture(bars). fixture(wood). fixture(drain).
 fixture(lamp).                                         % a lamp: a fixed light
 fixture(K) :- plant(K).                                % trees and bushes (see "day and night")
-fixture(sky(P)) :- daypart(P).                         % a window to the sky, lit by day
+fixture(window).                                       % a window in an outer wall, letting daylight in
 fixture(K) :- debris(K).                               % the death throes: doom(N), burst, frag
 fixture(vent(K)) :- vented(K).                         % a crack in the rock puffing out gas K
 fixture(dw(K, N)) :- wall_kind(K), direction(N).       % a directed castle wall, outward normal N
@@ -708,7 +708,7 @@ boards(N, N) :- calm(N), \+ rope_held(N).
 boards(Hr, none) :- rope_held(Hr).
 % strength lets a runner push heavy objects; so does a berserker's rage
 solid(wall). solid(rock). solid(dead). solid(bars). solid(wire(_, _)). solid(eye(_, _, _)).
-solid(wood). solid(drain). solid(lamp). solid(sky(_)).   % (food, below: a 16th clause stopped the compiler unfolding the list)
+solid(wood). solid(drain). solid(lamp). solid(window).   % (food, below: a 16th clause stopped the compiler unfolding the list)
 solid(obj(O)) :- droppable(O).
 solid(K) :- plant(K).
 solid(K) :- debris(K).
@@ -1116,7 +1116,7 @@ fixed(imp(K, D)) + X => fixed(K) + X @ R :- dir(D), pushable(K), halts(X), fast(
 % at most all of it, less the friction
 passes(K, J, Q) :- mass(K, M1), mass(J, M2), \+ crafts(K, J), friction(Mu), Q is min(1, 2 * M1 / (M1 + M2)) * (1 - Mu).
 immovable(wall). immovable(rock). immovable(gem). immovable(spikes). immovable(dead).
-immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(lamp). immovable(sky(_)).
+immovable(bars). immovable(wood). immovable(drain). immovable(fire(_)). immovable(lamp). immovable(window).
 immovable(obj(O)) :- droppable(O).
 immovable(food(_)). immovable(guild(_, _)).
 immovable(K) :- plant(K).
@@ -1490,7 +1490,7 @@ stalls_solid(fixed(imp(_, _)), _). stalls_solid(ground(_), _). stalls_solid(pudd
 stalls_solid(me(_, _, _, _, _, _), _). stalls_solid(pp(_, _, _, _, _, _), _).
 stalls_solid(ph(_, _, _, _, _), _). stalls_solid(pj(_, _, _, _, _), _).
 stalls_solid(rope(_, _, _, taut), _). stalls_solid(rope(sheave, _, _, loose), _). stalls_solid(bag(_, _, _, _, _, _, _), _).
-snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain). snake_wall(lamp). snake_wall(sky(_)).
+snake_wall(wall). snake_wall(rock). snake_wall(dead). snake_wall(bars). snake_wall(wood). snake_wall(drain). snake_wall(lamp). snake_wall(window).
 snake_wall(K) :- plant(K).
 snake_wall(wire(_, _)). snake_wall(eye(_, _, _)).
 snake_wall(K) :- pushable(K).
@@ -1809,18 +1809,13 @@ ground(mud) => floor @ R :- mud_dries(earth, R).
 
 % --- day and night, and plants ---------------------------------------------------------
 %
-% Two time bases follow a day of day_length/1 seconds: night, a square wave
-% (1 by night, 0 by day, with short ramps at dusk and dawn, so that it is
-% piecewise linear), and sun, a sinusoid peaking at noon and synchronized
-% with it (night falls at a quarter to 1 and day breaks at three quarters,
-% as the sun crosses its mean). Time enters only the rates.
-%
-% Light: the viewer's ambient level is a constant (ambient_light/1), so
-% daylight comes in through windows instead: a sky cell, fixed(sky(P)), is
-% a fixture in the rock that turns to day at dawn and to night at dusk
-% (its rates follow the square wave) and gives a broad warm light by day.
-% (An ambient level that follows a time function needs the viewer and the
-% compiler; see spec/pipeline-next.md, "Compiler notes".)
+% Two time bases follow a day of day_length/1 seconds, which starts at
+% noon: sun, a sinusoid peaking at noon, and daylight, the sun clipped
+% (3 sun - 1, kept between 0 and 1): full while the sun is above 2/3, none
+% while it is below 1/3, and a smooth ramp between, so that a 120 s day
+% has 47 s of full day, 47 s of night, and 13 s of dawn and of dusk. The
+% sun drives the plants' rates; daylight drives the light that comes from
+% the sky (see "light"), and no rule.
 %
 % Plants: trees and bushes spread onto fertile ground next to them (bare
 % earth, grass or mud; not paving) at rates that follow the sun: a little
@@ -1829,18 +1824,14 @@ ground(mud) => floor @ R :- mud_dries(earth, R).
 % which can be picked up, and a bush into a herb, which can be pushed.
 % Plants and herbs burn.
 day_length(120).                            % seconds in a day
-time_basis(night, T, periodic(T, D, [0-0, 0.24-0, 0.26-1, 0.74-1, 0.76-0])) :- day_length(D).
 time_basis(sun, T, sinusoidal(T, D, 0)) :- day_length(D).
-daypart(day). daypart(night).
+time_basis(daylight, T, min(1, max(0, 3 * sinusoidal(T, D, 0) - 1))) :- day_length(D).
 plant(tree). plant(bush).
 cutting(tree, obj(stick)). cutting(bush, herb).
 fertile(floor). fertile(ground(grass)). fertile(ground(mud)).
-dawn_rate(20).                              % a sky cell turning with the square wave, a second at full strength
 grow(tree, 0.002, 0.01).                    % spreading onto a fertile neighbor, per bond: by night, and at noon
 grow(bush, 0.004, 0.02).
 mud_bush(0.003).                            % mud growing into a bush, a second
-fixed(sky(night)) => fixed(sky(day)) @ R :- basis(night, N), dawn_rate(K), R = K - K * N.
-fixed(sky(day)) => fixed(sky(night)) @ R :- basis(night, N), dawn_rate(K), R = K * N.
 fixed(P) + X => fixed(P) + fixed(P) @ R :- dir(Dn), orth(Dn), plant(P), fertile(X), grow(P, Lo, Hi), basis(sun, S), R = Lo + (Hi - Lo) * S.
 ground(mud) => fixed(bush) @ R :- mud_bush(R).
 
@@ -2106,7 +2097,7 @@ pj_seen(bag(_, _, _, _, _, _, _)). pj_seen(fixed(_)). pj_seen(puddle(_)). pj_see
 turn8(D, K, E) :- direction(D), E is (D + K) mod 8.
 % the fixtures without a direction (all but dw/2)
 undirected(wall). undirected(rock). undirected(gem). undirected(spikes). undirected(dead).
-undirected(bars). undirected(wood). undirected(drain). undirected(fire(_)). undirected(lamp). undirected(sky(_)).
+undirected(bars). undirected(wood). undirected(drain). undirected(fire(_)). undirected(lamp). undirected(window).
 undirected(K) :- plant(K).
 undirected(obj(O)) :- droppable(O).
 undirected(food(_)). undirected(guild(_, _)). undirected(door(_, _)). undirected(wire(_, _)). undirected(eye(_, _, _)).
@@ -2451,7 +2442,7 @@ color(fixed(door(K, _)), H) :- door_hue(K, H).
 color(fixed(guild(C, _)), H) :- class_hue(C, H).
 color(fixed(wood), '#4d3420'). color(fixed(fire(_)), '#5a2a10').
 color(fixed(drain), '#4a4440'). color(puddle(_), '#1d3448').
-color(fixed(sky(day)), '#8ab4d8'). color(fixed(sky(night)), '#0c1424').
+color(fixed(window), '#4a4440').
 color(ground(paved), '#3a3632'). color(ground(grass), '#1d3a1c'). color(ground(mud), '#3a2a18').
 color(pipe(_), '#1d2a33'). color(pp(_, _, _, _, _, _), '#1d2a33'). color(ph(_, _, _, _, _), '#1d2a33').
 color(fixed(dead), '#4a1010').
@@ -2563,6 +2554,8 @@ icon(rope(sheave, _, _, T), 'delapouite/plain-circle', [color(C), scale(0.2)]) :
 icon(ph(S, _, _, _, _), 'delapouite/plain-square', Opts) :- pipe_icon(S, Opts).
 icon(ph(_, _, _, _, D), 'delapouite/snake-tongue', [color('#8ff0c0'), scale(0.7), face(D), turn(180)]).
 icon(fixed(lamp), 'lorc/lantern-flame', [color('#ffd27f')]).
+icon(fixed(window), 'delapouite/brick-wall', [color('#7d756c')]).
+icon(fixed(window), 'delapouite/window', [color('#bcd8f0'), scale(0.75)]).
 % a bag: the object on top drawn small, and a pip for each object it holds
 icon(bag(_, _, _, _, _, _, _), 'lorc/knapsack', [color('#b08850')]).
 icon(bag(S1, _, _, _, _, _, _), Ic, [color(H), scale(0.4), at(0.28, 0.28)]) :- item_icon(S1, Ic, H).
@@ -2606,9 +2599,22 @@ icon(pj(_, _, A, _, _), Ic, Opts) :- pointer(A, '#ffe08a', Ic, Opts).
 % cell around, and a snake's head bluish white two cells around (one when
 % the snake is short, see "snake senses"). A runner's buff is a glow of
 % its color a cell around. Walls and rock glow a very faint green.
+%
+% Daylight comes from what is open to the sky: windows, set in the outer
+% walls, and the ground outdoors. Paving and grass count as outdoors, and
+% so do puddles on them; bare earth (floor) and mud do not, since mud is
+% what a puddle leaves on bare earth, by the drain or anywhere indoors.
+% (Grass can still grow indoors where such mud dries, and that grass
+% gives daylight too.) Their brightness follows the daylight time basis,
+% and their light goes in straight lines like any other, so a room is lit
+% by day only through its windows and openings; the ambient level, the
+% same by day and by night, keeps nights dim but not black.
 ambient_light(0.25).
 light(fixed(lamp), 3, '#ffd890', flicker(0.06, 0.6)).
-light(fixed(sky(day)), 6, '#fff4d8').
+light(fixed(window), 5, '#a8a290', daylight).
+light(ground(T), 2, '#6e685c', daylight) :- open_sky(T).
+light(puddle(T), 2, '#6e685c', daylight) :- open_sky(T).
+open_sky(paved). open_sky(grass).
 light(fixed(fire(_)), 3, '#ff4a20', flicker(0.45, 0.15)).
 light(m(_), 3, '#ff5a20', flicker(0.45, 0.15)).
 light(fixed(obj(torch)), 2, '#ffb060', flicker(0.3, 0.2)).
@@ -2630,14 +2636,15 @@ light(fixed(rock), 1, '#0a240e').
 
 % Light travels in straight lines and is stopped or dimmed by what it
 % passes (transmits/2, the share of light a cell lets through; any state
-% not listed is clear): walls, rock and everything set in them block it;
-% bars, doors, crates, barrels, stone blocks, trees and the guilds dim it;
+% not listed is clear): walls, rock and everything set in them block it,
+% except windows, which pass most of it; bars, doors, crates, barrels,
+% stone blocks, trees and the guilds dim it;
 % floor, ground, puddles, gases, objects, runners and snakes are clear. A
 % burning fixture passes what the fixture would.
 transmits(fixed(K), F) :- shade(K, F).
 shade(wall, 0). shade(rock, 0). shade(wire(_, _), 0). shade(eye(_, _, _), 0).
 shade(drain, 0). shade(vent(_), 0). shade(dw(_, _), 0). shade(wood, 0).
-shade(lamp, 0). shade(sky(_), 0).
+shade(lamp, 0). shade(window, 0.8).
 shade(bars, 0.6). shade(door(_, _), 0.3). shade(guild(_, _), 0.4).
 shade(crate, 0.4). shade(barrel, 0.5). shade(block, 0.2). shade(pulley, 0.7).
 shade(tree, 0.5). shade(bush, 0.8).
@@ -2688,8 +2695,7 @@ describe(fixed(rock), 'rock: nothing breaks it').
 describe(fixed(dw(_, _)), 'a castle wall: arrows glance off it').
 describe(fixed(wood), 'a wooden wall: it burns').
 describe(fixed(lamp), 'a lamp').
-describe(fixed(sky(day)), 'a window to the sky, letting in daylight').
-describe(fixed(sky(night)), 'a window to the night sky').
+describe(fixed(window), 'a window: daylight comes in through it').
 describe(fixed(drain), 'a drain: puddles come and go beside it').
 describe(fixed(vent(K)), ['a vent puffing ', G]) :- gas_name(K, G).
 describe(fixed(eye(_, _, _)), 'an eye: it shuts a gate when a runner stands beside it').
@@ -2887,17 +2893,20 @@ happen(inf, terminal(hint), 0.5) :-
 % healing, a stick, coins, a jewel and the thieves' guild in the vault;
 % food, a scroll, a lamp and a bag holding a stick and food in the
 % chamber; a pulley and a coil of rope at the foot of the hall, and a
-% sword at its head.
+% sword at its head. Daylight comes in through windows in the start
+% room's north and west walls and the vault's east wall, and from the
+% paving at the hall's head and the grass by its puddle, which are open
+% to the sky.
 
 include('../lib/rows.pl').   % draw_rows/1, find_in_rows/4
 world_size(24, 19).
 begin :- rows(Rows), draw_rows(Rows).
 
-rows(['RRRRRRRRRRRR^RRRRRRRRRRR',
+rows(['RRR^RRRRRRRRRRRRRRRRRRRR',
       'R@   m W# t z:::##v<<<ER',
       'R     #*#   x    D    *R',
       'Ry  x  ##  *    [#  Y GR',
-      'R w     B   k   [#$  h R',
+      '^ w     B   k   [#$  h ^',
       'Rq     p#       [# *% UR',
       'RN b xp L x  *  [#u   LR',
       'RSa  {  #   M"";[###|d#R',
@@ -2959,7 +2968,7 @@ legend('"', ground(grass)).
 legend(';', ground(mud)).
 legend(t, fixed(tree)).                  % a tree at the head of the hall, a bush in the chamber,
 legend(n, fixed(bush)).
-legend('^', fixed(sky(day))).            % and a window to the sky above the hall
+legend('^', fixed(window)).              % windows in the outer walls of the start room and the vault
 legend('G', fixed(guild(thief, 0))).     % the thieves' guild, with treasure, in the vault
 legend('$', fixed(coins)).
 legend('%', fixed(jewel)).

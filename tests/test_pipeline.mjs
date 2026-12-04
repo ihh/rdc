@@ -627,7 +627,7 @@ async function junction(north, south, east, seed) {
                    'fixed(obj(bow))', 'fixed(obj(quiver))', 'fixed(obj(torch))', 'fixed(obj(bucket))', 'fixed(obj(water))',
                    'fixed(dw(outer,4))', 'fixed(dw(inner,5))', 'fixed(food(apple))', 'fixed(food(feast))', 'ground(paved)', 'ground(grass)', 'ground(mud)',
                    'fixed(vent(fumes))', 'fixed(health_potion)', 'fixed(strength_potion)', 'fixed(obj(copper_key))', 'fixed(door(copper,locked))',
-                   'fixed(obj(sword))', 'fixed(obj(stick))', 'fixed(tree)', 'fixed(bush)', 'fixed(sky(day))',
+                   'fixed(obj(sword))', 'fixed(obj(stick))', 'fixed(tree)', 'fixed(bush)', 'fixed(window)',
                    'fixed(guild(thief,0))', 'fixed(coins)', 'fixed(jewel)', 'fixed(scroll)', ME('fighter(sword,none,none)', 8, 4, 1, 1),
                    'bag(none,none,none,none,none,none,none)', 'bag(stick,food,none,none,none,none,none)'])
     assert.ok(g.includes(t), `the level has ${t}`);
@@ -992,7 +992,7 @@ async function bunch(L, seed, cells, strict) {
 
 // --- (s) the snake's death, objects and tools ----------------------------------------------------------------
 {
-  const S = await setup(41, { snake: true });
+  const S = await setup(46, { snake: true });   // (seed 41 became one of the 2 seeds in 20 where the tail pulls the neck aside first and the head dies a cell on, when the auto clock means moved with the module's site bound)
   S.arena(); S.place(2, 22, 'me(thief(none,none,none),8,0,1,0,none)');
   // into its own neck: the head at (3,6) faces north, at a neck segment
   S.lay([[2, 5], [3, 5], [4, 5], [5, 5], [5, 6], [5, 7], [4, 7], [3, 7], [3, 6]], { neck: [1, 1, 1, 1, 1, 1, 1, 1] });
@@ -2732,15 +2732,31 @@ const HELD = (P, T, D = 'none') => `thief(${D},held_${P}_${T},none)`;
 
 // --- (hh) day and night, and plants -----------------------------------------------------------
 {
-  // a sky window is day around noon (the clock starts at noon) and night
-  // around midnight, in a day of 120 s; it lights the hall by day
-  const S = await setup(601);
-  S.arena(); S.place(2, 22, 'me(thief(none,none,none),8,0,1,0,none)'); S.put(12, 0, 'fixed(sky(day))');
-  const at = secs => { while (S.sim.time() < secs) S.game.tick(); return S.term(S.at(12, 0)); };
-  assert.equal(at(10), 'fixed(sky(day))', 'day near noon');
-  assert.equal(at(60), 'fixed(sky(night))', 'night at midnight');
-  assert.equal(at(110), 'fixed(sky(day))', 'day again the next morning');
-  console.log('pipeline: sky windows follow the day: day at 10 s, night at 60 s, day at 110 s');
+  // daylight: a window and the ground open to the sky (paving, grass and
+  // a puddle on grass) give light whose brightness follows the day (the
+  // clock starts at noon, a day lasts 120 s): full by day, none by night,
+  // with a smooth ramp at dawn and dusk; mud and bare earth give none, a
+  // wall stops it, and the ambient level is the same by day and by night
+  const S = await setup(601), { game } = S;
+  S.arena(); S.place(2, 22, 'me(thief(none,none,none),8,0,1,0,none)');
+  S.put(12, 0, 'fixed(window)'); S.put(14, 2, 'fixed(wall)');
+  S.put(4, 12, 'ground(grass)'); S.put(9, 12, 'ground(mud)'); S.put(14, 12, 'ground(paved)'); S.put(19, 12, 'puddle(grass)');
+  const lit = (x, y, tg) => game.lightMap([S.at(x, y)], null, tg).get(S.at(x, y))[0];
+  const gain = (x, y) => lit(x, y, 0) - lit(x, y, 60);
+  assert.equal(game.ambientAt(0), game.ambientAt(60), 'the ambient level is the same by day and by night');
+  assert.ok(gain(12, 1) > 0.4, `the window lights the cell below it by day (${lit(12, 1, 0).toFixed(2)} at noon, ${lit(12, 1, 60).toFixed(2)} at midnight)`);
+  assert.ok(gain(12, 4) > 0.1, 'and four cells below');
+  assert.ok(gain(13, 1) > 0.2 && Math.abs(gain(15, 3)) < 1e-9 && gain(9, 3) > 0.05, 'not behind the wall');
+  for (const [x, what] of [[4, 'grass'], [14, 'paving'], [19, 'a puddle on grass']]) assert.ok(gain(x, 13) > 0.2, `${what} gives daylight`);
+  assert.ok(Math.abs(gain(9, 13)) < 1e-9, 'mud gives none');
+  const day = []; for (let tg = 0; tg <= 120; tg += 0.25) day.push(lit(12, 1, tg));
+  const steps = day.slice(1).map((v, k) => Math.abs(v - day[k])), hi = Math.max(...day), lo = Math.min(...day);
+  assert.ok(Math.max(...steps) < 0.025, `daylight comes and goes smoothly (largest step ${Math.max(...steps).toFixed(3)} in 0.25 s)`);
+  assert.ok(day.filter(v => v > hi - 1e-9).length > 0.35 * day.length && day.filter(v => v < lo + 1e-9).length > 0.35 * day.length, 'full day and full night each over a third of the day');
+  // the game time: the light follows the simulation's clock
+  while (S.sim.time() < 60) game.tick();
+  assert.ok(Math.abs(game.lightMap([S.at(12, 1)]).get(S.at(12, 1))[0] - lit(12, 1, S.sim.time())) < 1e-12, 'lightMap follows the game time');
+  console.log(`pipeline: daylight from a window, paving, grass and a puddle on grass (not mud), ${lit(12, 1, 0).toFixed(2)} at noon and ${lit(12, 1, 60).toFixed(2)} at midnight below the window, ramping smoothly`);
 }
 {
   // bushes spread onto fertile ground faster by day (0.004 a bond by night,

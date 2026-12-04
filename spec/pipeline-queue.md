@@ -158,7 +158,11 @@ Built in step 4 of the batch of 2026-11-30:
   fixtures whose site reactions follow the square wave and which give a
   broad warm light by day. One sits in the rock above the hall. An
   ambient level that follows a time function is a viewer and compiler
-  item ("Compiler notes").
+  item ("Compiler notes"). (Replaced on 2026-12-03: a light's brightness
+  and the ambient level may now follow a time function, so the sky cells,
+  their site reactions and the square wave are gone; windows in the outer
+  walls and the paving and grass open to the sky give light that follows
+  a clipped sinusoid, `daylight`. See the README's Pipeline section.)
 - **Plants**: trees and bushes (fixtures) spread onto fertile neighbors
   (earth, grass, mud; not paving) at rates that follow the sun: per bond,
   0.002 by night to 0.01 at noon for a tree, 0.004 to 0.02 for a bush (53
