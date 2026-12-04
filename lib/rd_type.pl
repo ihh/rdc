@@ -69,7 +69,19 @@ infer_cell_type(Model, CT, Legality) :-
     cell_type(Model, CT, Cons),
     legality(CT, Cons, Legality).
 
+% (each direction's model has the cell type of the whole model: the type
+% is kept for the last inputs it was made from, the module, cell/1 and the
+% helper clauses, and what the layout reads)
 cell_type(Model, CT, Cons) :-
+    model_cclauses(Model, CCs), model_module(Model, M), model_hclauses(Model, HCs),
+    ( nb_current(rd_layout, L) -> true ; L = [] ), ( nb_current(rd_layout_priority, P) -> true ; P = [] ),
+    ( model_dir_rclauses(Model, _) -> DF = true ; DF = false ),
+    variant_sha1(t(M, CCs, HCs, L, P, DF), Key),
+    (   nb_current(rd_cell_type_memo, Key-CT0-Cons0-Inexact0)
+    ->  copy_term(CT0-Cons0, CT-Cons), nb_setval(rd_legal_type, M-CT-Inexact0)
+    ;   cell_type1(Model, CT, Cons),
+        nb_getval(rd_legal_type, _-_-Inexact), nb_setval(rd_cell_type_memo, Key-CT-Cons-Inexact) ).
+cell_type1(Model, CT, Cons) :-
     model_cclauses(Model, CCs),
     ( CCs == [] -> rd_error(no_cell_predicate, cell/1) ; true ),
     foldl(clause_alts(Model), CCs, [], AltsRev),
@@ -93,8 +105,16 @@ cell_type(Model, CT, Cons) :-
 type_legal(M, S, Legal) :-
     nb_current(rd_legal_type, M1-CT-Inexact), M1 == M,
     term_variables(S, Vs), length(Vs, NV),
-    aggregate_all(count, ( sub_term(X, S), var(X) ), NO), NO =:= NV,
+    var_occurrences(S, 0, NO), NO =:= NV,
     ( type_matches(CT, S, Inexact) -> Legal = true ; Legal = false ).
+% the occurrences of variables in a term (a plain walk: this runs for every
+% legality test of the analysis)
+var_occurrences(X, N0, N) :- var(X), !, N is N0 + 1.
+var_occurrences(X, N0, N) :- atomic(X), !, N = N0.
+var_occurrences(X, N0, N) :- functor(X, _, A), var_occurrences_args(1, A, X, N0, N).
+var_occurrences_args(I, A, X, N0, N) :-
+    (   I > A -> N = N0
+    ;   arg(I, X, Y), var_occurrences(Y, N0, N1), I1 is I + 1, var_occurrences_args(I1, A, X, N1, N) ).
 type_matches(_, S, _) :- var(S), !.
 type_matches(ct(_, _, Alts), S, Inexact) :-
     (   atomic(S), Alts = [_, _, _, _, _, _, _, _, _|_], constant_index(Alts, S, I0) -> I0 >= 0, \+ memberchk(I0, Inexact)

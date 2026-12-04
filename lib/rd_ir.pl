@@ -5,6 +5,8 @@
                    ir_unit_shape/2,    % +Unit, -shape(NP, NB, NA, NF, MaxRow)
                    ir_units/2,         % +Prog, -Units (in program order)
                    ir_hazard/5,        % +Prog, +A, +B, +Domain, -H
+                   ir_hazard_tree/5,   % +Prog, +A, +B, +Domain, -Tree
+                   eval_hazard/2,      % +Tree, -H
                    ir_bounds_reset/0,
                    ir_check_bounds/5   % +Prog, +TagW, +ClockSpec, +AltBounds, +M
                  ]).
@@ -658,7 +660,89 @@ stmts_hazard(Ss, In, Dom, H0, H) :-
             H is H1 + HC ) ).
 
 stmts_hazard1([], _, _, H, H).
+
+
 stmts_hazard1([S|Ss], In, Dom, H0, H) :- stmt_hazard(S, In, Dom, H0, H1), stmts_hazard1(Ss, In, Dom, H1, H).
+
+% ir_hazard_tree(+Prog, +A, +B, +Domain, -Tree): ir_hazard/5 as a tree of
+% the same operations in the same order, whose leaves are the units' row
+% maxima (rows_max/4), and eval_hazard(+Tree, -H) its value. The walk over
+% the program (guards, keys and dispatch, none of which depends on a key
+% value) is made once, and the tree evaluated for each key value of a
+% cursor's key state (rd_kv), where each leaf reads that value's rows: the
+% same floats as ir_hazard/5 at each value.
+ir_hazard_tree(Prog, A, B, Dom, T) :- stmts_tree(Prog, in(A, B), Dom, num(0.0), T).
+
+stmts_tree(Ss, In, Dom, H0, H) :-
+    partition(code_unit_stmt, Ss, Codes, Others),
+    stmts_tree1(Others, In, Dom, H0, H1),
+    (   Codes == [] -> H = H1
+    ;   code_unit_trees(Codes, In, Dom, THs),
+        (   THs == [] -> H = H1
+        ;   pairs_keys(THs, Ts0), sort(Ts0, Ts),
+            maplist(tests_sum(THs), Ts, TSs),
+            nb_setval(rd_clique_budget, 4096),
+            agree_tree(TSs, HC),
+            H = add(H1, HC) ) ).
+stmts_tree1([], _, _, H, H).
+stmts_tree1([S|Ss], In, Dom, H0, H) :- stmt_tree(S, In, Dom, H0, H1), stmts_tree1(Ss, In, Dom, H1, H).
+% (loops, not findall: a leaf holds its unit, which a findall would copy)
+code_unit_trees([], _, _, []).
+code_unit_trees([unit(PU, _, Body)|Cs], In, Dom, THs) :-
+    (   unit_tree(Body, PU, In, Dom, none, HU)
+    ->  PU = pu(u(T, _, _, _, _, _), _, _, _, _, _), THs = [T-HU|THs1]
+    ;   THs = THs1 ),
+    code_unit_trees(Cs, In, Dom, THs1).
+tests_sum(THs, T, T-aggsum(Xs)) :- tests_trees(THs, T, Xs).
+tests_trees([], _, []).
+tests_trees([T1-X|THs], T, Xs) :- ( T1 == T -> Xs = [X|Xs1] ; Xs = Xs1 ), tests_trees(THs, T, Xs1).
+arm_trees([], _, _, _, []).
+arm_trees([I|Is], Arms, In, Dom, HAs) :-
+    ( nth0(I, Arms, Arm), stmts_tree(Arm, In, Dom, num(0.0), HA) -> HAs = [HA|HAs1] ; HAs = HAs1 ),
+    arm_trees(Is, Arms, In, Dom, HAs1).
+
+agree_tree(TSs, H) :-
+    (   member(T1-_, TSs), member(T2-_, TSs), disagree_bit(T1, T2, Side, Bit), nb_getval(rd_clique_budget, N), N > 0
+    ->  N1 is N - 1, nb_setval(rd_clique_budget, N1),
+        include(not_needs(Side, Bit, 1), TSs, L0), include(not_needs(Side, Bit, 0), TSs, L1),
+        agree_tree(L0, H0), agree_tree(L1, H1), H = max2(H0, H1)
+    ;   pairs_values(TSs, Xs), H = fold0(Xs) ).
+
+stmt_tree(switch(Sel, Labels, Default, Arms), In, Dom, H0, H) :- !,
+    abs_expr(Sel, In, V),
+    length(Labels, NL),
+    (   V == top -> findall(I, ( member(I, Labels) ; I = Default ), Is0)
+    ;   findall(I, ( member(J, V), ( J >= 0, J < NL -> nth0(J, Labels, I) ; I = Default ) ), Is0) ),
+    sort(Is0, Is),
+    arm_trees(Is, Arms, In, Dom, HAs),
+    ( HAs == [] -> H = H0 ; H = add(H0, maxlist(HAs)) ).
+stmt_tree(unit(PU, _, Body), In, Dom, H0, H) :- !,
+    ( unit_tree(Body, PU, In, Dom, none, HU) -> H = add(H0, HU) ; H = H0 ).
+stmt_tree(_, _, _, H, H).
+
+unit_tree([], _, _, _, _, num(0.0)).
+unit_tree([S|Ss], PU, In, Dom, K0, HU) :-
+    (   S = guard(Src, M, V)
+    ->  guard_may_pass(Src, M, V, In), unit_tree(Ss, PU, In, Dom, K0, HU)
+    ;   S = key(E, Check)
+    ->  abs_expr(E, In, K1),
+        ( Check = below(N), K1 \== top -> include([X]>>(X < N), K1, K) ; K = K1 ),
+        unit_tree(Ss, PU, In, Dom, K, HU)
+    ;   ( S = walk(_, _, _) ; S = set(6, op(f64_add, [reg(6), tload(totals(_), reg(3))])) ; S = switch(reg(3), _, _, _) )
+    ->  HU = leaf(PU, Dom, K0)
+    ;   unit_tree(Ss, PU, In, Dom, K0, HU) ).
+
+eval_hazard(num(X), X).
+eval_hazard(add(A, B), H) :- eval_hazard(A, HA), eval_hazard(B, HB), H is HA + HB.
+eval_hazard(max2(A, B), H) :- eval_hazard(A, HA), eval_hazard(B, HB), H is max(HA, HB).
+eval_hazard(maxlist(Ts), H) :- eval_hazards(Ts, Hs), max_list(Hs, H).
+eval_hazard(aggsum(Ts), H) :- eval_hazards(Ts, Hs), aggregate_all(sum(X), member(X, Hs), H).
+eval_hazard(fold0(Ts), H) :- eval_hazards(Ts, Hs), fold0(Hs, 0.0, H).
+eval_hazard(leaf(PU, Dom, K), H) :- rows_max(PU, Dom, K, H).
+eval_hazards([], []).
+eval_hazards([T|Ts], [H|Hs]) :- eval_hazard(T, H), eval_hazards(Ts, Hs).
+fold0([], H, H).
+fold0([X|Xs], A0, H) :- A1 is A0 + X, fold0(Xs, A1, H).
 
 code_unit_stmt(unit(pu(u(_, _, _, code(_, _), _, _), _, _, _, _, _), _, _)).
 
@@ -750,7 +834,7 @@ unit_rowsums(pu(U, RB, _, _, _, _), Dom0, Assoc, Max) :-
         assertz(rowsum_memo(RB, Dom, Assoc, Max)) ).
 
 row_total(peak, Os, T) :- rd_units:row_peak(Os, T).
-row_total(plain, Os, T) :- foldl([o(R,_,_,_), X0, X1]>>( rd_analyze:rate_mass(R, X), X1 is X0 + X ), Os, 0.0, T).
+row_total(plain, Os, T) :- rd_analyze:mass_sum(Os, 0.0, T).
 
 % abstract integer expressions: an ordered set of values, or top
 abs_expr(c(_, V), _, [V]) :- integer(V), !.

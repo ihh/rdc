@@ -334,7 +334,8 @@ describe_json(Model, CT, M, HCs, Calls, J) :-
             foldl([X, Y, I0, I1]>>( X == null -> Y = null, I1 = I0 ; Y = I0, I1 is I0 + 1 ), VT.values, VIs, 0, _),
             VJ = VT.put(values, VIs) ),
         findall(kc(P, V-TS-B), member(dc(P, V, TS, B), Cls), TKCs),
-        keyed_table(Model, CT, TKCs, describe_value(Model, M, Calls, Cls, VReps), TT),
+        model_hclauses(Model, hclauses(HCs1, _)), rd_unfold:hc_index(HCs1, Ix),
+        keyed_table(Model, CT, TKCs, describe_value(Model, M-Ix, Calls, Cls, VReps), TT),
         findall(Tp, ( member(X, TT.values), ( X = t(Tp) ; X = v(Xs), member(Tp, Xs), Tp \== null ) ), Tps0),
         list_to_set(Tps0, Tps),
         findall(Tp-I, nth0(I, Tps, Tp), TIs), list_to_assoc(TIs, TA),
@@ -375,9 +376,21 @@ describe_one(Model, M, Calls, Cls, S, VR, Tpl) :-
     (   member(DC, Cls), DC = dc(_, V0, _, _), ( V0 == any -> true ; VR \== '$no_viewer', V0 = viewer(VP0), \+ VP0 \= VR ),
         copy_term(DC, dc(P, V, TS, B)), P = S,
         ( V == any -> true ; VR \== '$no_viewer', copy_term(VR, VR1), V = viewer(VR1) ),
-        run_bounded(Model, findall(TS, M:B, [TX|_]), describe)
+        run_bounded(Model, describe_first(M, TS, B, TX), describe)
     ->  ( ground(TX) -> template(Calls, TX, Tpl) ; rd_error(description_not_ground, S-TX) )
     ;   Tpl = null ).
+
+% The body's first answer in clause order, as Prolog without tables gives it
+% (rd_unfold bt_solve/4: each helper's answers found depth first, in
+% clause order, under a budget of steps). A tabled call's answers come in
+% an order that depends on the calls made before it and on the order the
+% atoms were made in (a dagger belongs to a thief and to a magic user, and
+% the table gave either first), which a change elsewhere in the compiler
+% could reorder. Past the budget, the first answer of the tabled body.
+describe_first(M-Ix, TS, B, TX) :-
+    catch(( once(rd_unfold:bt_solve(M-Ix, B, c(0), 10_000_000)) -> R = found ; R = none ), rd_search_budget, R = budget),
+    (   R == found -> TX = TS
+    ;   R == budget -> findall(TS, M:B, [TX|_]) ).
 
 % a description as a list of parts: lit(String), h(Path), and(Lead, [Template], Else),
 % adjacent strings joined; a computed part that is not a string reads as
@@ -512,7 +525,11 @@ cached_key_effects(Model, CT, Ctx, KH, M, H-B, Kind, KEs) :-
     reach_hash(Model, B, RH),
     ( nb_current(rd_derived, false) -> D0 = raw ; D0 = derived ),
     ( nb_current(rd_keys_mode, KMode) -> true ; KMode = latest ), D = D0-KMode,
-    cached(game_keys(Ctx, D, RH, H-B, KH), key_effects(Model, CT, M, H-B, Kind, KEs), KEs).
+    statistics(cputime, T0),
+    cached(game_keys(Ctx, D, RH, H-B, KH), key_effects(Model, CT, M, H-B, Kind, KEs), KEs),
+    (   getenv('RDC_CLAUSES', S0), atom_number(S0, S), statistics(cputime, T1), T1 - T0 >= S
+    ->  Dt is T1 - T0, format(user_error, "%%rdc-keys ~3f s ~W~n", [Dt, H, [max_depth(6)]])
+    ;   true ).
 
 % the keys a clause's rates read and can raise, on each state of the kind it
 % runs on: Key-State-Moves-NewState (Moves: the outcome swaps the cursor)
@@ -676,7 +693,9 @@ case_key_effects(Model, M, HB, Case, Kind, KEs) :-
     keysort(GTs0, GTs), group_pairs_by_key(GTs, Groups),
     findall(KEs1, ( member(G-Ts, Groups), group_key_effects(Model, M, HB, Case, G, Ts, KEs1) ), KEss),
     append(KEss, KEs).
-shares(Vs, As, S) :- foldl([V, A, S0, S1]>>( get_assoc(V, A, X), S1 is S0 + X ), Vs, As, 0, S).
+shares(Vs, As, S) :- shares(Vs, As, 0, S).
+shares([], [], S, S).
+shares([V|Vs], [A|As], S0, S) :- get_assoc(V, A, X), S1 is S0 + X, shares(Vs, As, S1, S).
 
 % (each distinct answer is kept once, and the runs stop after 5 million
 % inferences with the answers found so far: a body that leaves many of
@@ -701,9 +720,12 @@ group_key_effects(Model, M, HB, gc(PA, PC, B2, PR2, ARawVals, _, _, BInner, Prep
 bind_rec(whole(V, _, _, FCT)) :- type_member(FCT, V, _).
 bind_rec(joint(Hs, _, _, _, Ts)) :- member(Hs, Ts).
 
+% (plain loops: these run for every partner a group's run binds)
+ins_sum([], S, S).
+ins_sum([i(R, A)|Is], S0, S) :- rec_value(R, V), get_assoc(V, A, X), S1 is S0 + X, ins_sum(Is, S1, S).
 bind_sums([], [], _).
 bind_sums([p(K, C, Ins)|Ps], [SA|SAs], [SB|SBs]) :-
-    foldl([i(R, A), S0, S1]>>( rec_value(R, V), get_assoc(V, A, X), S1 is S0 + X ), Ins, 0, In),
+    ins_sum(Ins, 0, In),
     K is C + In + SA + SB,
     bind_sums(Ps, SAs, SBs).
 
