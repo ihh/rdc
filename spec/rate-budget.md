@@ -497,7 +497,9 @@ mean keeps the module's bound, since the delay is part of the law). In
 Pipeline 188 of 2,177 classes (1,640 before) have a site bound: the sky
 20, burning snake segments 0.8, projectiles 0.5, puddles 0.2 or 0.1, mud
 0.023; rock, floor, runners and everything else 0. Pipeline's site rates
-read no key, so each class's bound is the same at every key value.
+read no key, so each class's bound is the same at every key value. (The
+sky cells were removed on 2026-12-03, when lights could follow a time
+function, and with them the site rate of 20 a second.)
 
 **Attempts counted.** `tools/rate_budget.mjs` counted attempts as
 `Simulation.attempts`, which the event kernels' `run(n)` advances by n,
@@ -561,6 +563,6 @@ swipl rdc.pl -- models/games/pipeline.pl out/pipeline-indep --keys=independent  
 node tools/rate_budget.mjs out/pipeline-indep --kinds=runner --secs=5   # (and out/pipeline: section 8)
 node tools/rate_budget.mjs viewer/models/pipeline out/pipeline-prof --kinds=runner --secs=5   # section 9
 node tools/fast_census.mjs viewer/models/pipeline [--add=runner:16] [--global-site]
-node tools/fast_census.mjs viewer/models/pipeline '--corner=me(k(thief,none,none,none),8,6,1,0,none);fixed(sky(day))'
+node tools/fast_census.mjs viewer/models/pipeline '--corner=me(k(thief,none,none,none),8,6,1,0,none);fixed(window)'
 # (--worst lists every state: models of at most 10^6 states, not Pipeline now)
 ```

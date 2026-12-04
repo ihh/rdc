@@ -331,6 +331,9 @@ terrain; day and night; wind), worked around in the model:
   cycle wants an ambient level that follows a time function (a
   `time_basis/3` name, say). Pipeline approximates it with sky windows,
   fixtures that turn with the square wave and emit light by day.
+  (Resolved 2026-12-03: `light/4` and `ambient_light/1` take a brightness
+  that follows the game time, a time basis by name among them, and
+  Pipeline's windows and open ground give daylight that way.)
 - **Coupled fields and the compile budget.** With the runner's terrain
   field constrained by its tie (`footed/2`: tied runners on earth only),
   the step rules went past the compile budget (`compile_budget_exceeded`);

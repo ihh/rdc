@@ -1399,7 +1399,7 @@ site_body(GridOff, NbIs, sl(_, RowsOff, K1, Omax), Site) :-
                                   [L, W]>>( site_write(2, GridOff, L, W0), append(W0, [local_get(8), i32_const(1), i32_add, local_set(8)], W) ),
                                   Write)
                  ;   site_long_write(O, 2, [local_get(8), i32_const(1), i32_add, local_set(8)], Write) ),
-                 site_thin(ES, O, Thin),
+                 ( nb_getval(rd_site_timed, true) -> site_thin(O, Thin) ; Thin = [] ),
                  append([Thin, Write, [br(1)]], Then),
                  E = [ local_get(30), local_get(12), f64_load(O), f64_sub, local_tee(30), f64_const(0.0), f64_lt,
                        if(Then) ] ), Walks),
@@ -1410,12 +1410,15 @@ site_body(GridOff, NbIs, sl(_, RowsOff, K1, Omax), Site) :-
                i32_const(O16), i32_mul, local_set(12),
                block(Walk) ] ], Site).
 
-% A time-dependent site outcome (24-byte entries, its expression index at
-% +16) is thinned when chosen: it happens with probability r(now) / U, U the
-% stored bound (as a pair outcome's, timed_pieces/3); otherwise nothing
-% happens (the branch leaves the walk's block)
-site_thin(16, _, []) :- !.
-site_thin(_, O, [ local_get(12), i32_load(O16), if([ local_get(12), i32_load(O16), global_get(9), call(23),
+% A time-dependent site outcome (with time-dependent site rates, its
+% expression index at +16, 0 for a constant rate) is thinned when chosen: it
+% happens with probability r(now) / U, U the stored bound (as a pair
+% outcome's, timed_pieces/3); otherwise nothing happens (the branch leaves
+% the walk's block). (Decided by rd_site_timed, not the entry size: a long
+% entry of a state wider than 32 bits holds the new state's words at +16
+% when no site rate depends on time, and reading them as an index thinned
+% every site outcome away.)
+site_thin(O, [ local_get(12), i32_load(O16), if([ local_get(12), i32_load(O16), global_get(9), call(23),
                                                       call(0), i64_const(11), i64_shr_u, f64_convert_i64_u,
                                                       f64_const(1.1102230246251565e-16), f64_mul,
                                                       local_get(12), f64_load(O), f64_mul,

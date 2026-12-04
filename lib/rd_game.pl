@@ -63,6 +63,11 @@ sight(State, Radius).  remember(State).   only what such a cursor can see; and r
 transparent(Pattern).                 cells that sight passes (default: all)
 transmits(State, Fraction).           the share of light a cell passes, 0 blocking to 1 clear
                                       (default 1; without it lights use transparent/1)
+light(State, Radius, Color).  light(State, Radius, Color, Mod).   a state gives light; Mod is
+                                      flicker(Intensity, Seconds), a brightness following the game
+                                      time (a time_basis/3 name, basis/2's value, sinusoidal(P, Phase),
+                                      arithmetic over these), or a list of one of each
+ambient_light(Level).                 how bright an unlit tile is: a number, or a brightness as above
 describe(State, Text).  describe(State, Viewer, Text).   a state's description, as the
                                       character on Viewer sees it (the first clause that holds)
 called(Value, Text).                  how a value reads in a description
@@ -83,6 +88,7 @@ second.
 :- use_module(rd_analyze, [match/6]).
 :- use_module(rd_unfold, [model_context/4, reach_hash/3]).
 :- use_module(rd_cache, [cached/3]).
+:- use_module(rd_texpr, [texpr_check/2, texpr_desugar/2, texpr_bounds/3, texpr_eval/3, expand_basis/3]).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(assoc)).
@@ -130,12 +136,14 @@ game_json(Model, CT, HCs, J) :-
     per_state(Model, CT, M, HCs, view(_, _), Views),
     per_state(Model, CT, M, HCs, sight(_, _), Sights),
     per_state(Model, CT, M, HCs, remember(_), Remembers),
-    % light(State, Radius, Color) or light(State, Radius, Color,
-    % flicker(Intensity, Seconds)): the states that give light (the viewer
-    % lights the tiles around them, its brightness wavering by about
-    % Intensity on a time scale of Seconds); ambient_light(Level): how
-    % bright an unlit tile is, 0 dark to 1 full (with lights, 0.3 unless
-    % given). (light/3 is light/4 with no flicker.)
+    % light(State, Radius, Color) or light(State, Radius, Color, Mod):
+    % the states that give light (the viewer lights the tiles around
+    % them). Mod is flicker(Intensity, Seconds) (its brightness wavering
+    % by about Intensity on a time scale of Seconds), a brightness that
+    % follows the game time (time_fn/4), or a list of one of each.
+    % ambient_light(Level): how bright an unlit tile is, 0 dark to 1 full
+    % (with lights, 0.3 unless given), a number or a brightness that
+    % follows the time. (light/3 is light/4 with Mod none.)
     findall(hc(H4, B, L), ( member(hc(H, B, L), HCs), ( H = light(S3, R3, C3) -> H4 = light(S3, R3, C3, none) ; H = light(_, _, _, _), H4 = H ) ), LHCs),
     per_state(Model, CT, M, LHCs, light(_, _, _, _), Lights),
     % transmits(State, Fraction): the share of light passing through a
@@ -149,8 +157,14 @@ game_json(Model, CT, HCs, J) :-
     describe_json(Model, CT, M, HCs, Calls, DescJ),
     findall([VS, TS], ( member(called(V, T), Calls), format(string(VS), '~q', [V]), text_string(T, TS) ), CallJ),
     answers(Model, HCs, ambient_light(_), Ambs),
-    (   Ambs = [ambient_light(Amb)|_] -> ( number(Amb), Amb >= 0, Amb =< 1 -> AmbJ = Amb ; rd_error(bad_ambient_light, Amb) )
-    ;   AmbJ = null ),
+    (   Ambs = [ambient_light(Amb)|_], number(Amb) -> ( Amb >= 0, Amb =< 1 -> AmbJ = Amb, AmbFn = none ; rd_error(bad_ambient_light, Amb) )
+    ;   Ambs = [ambient_light(Amb)|_]
+    ->  % (a level that follows the time: its value at time 0, and the
+        % function, ambient_fn)
+        time_fn(Model, Amb, ambient_light, AmbE), texpr_bounds(AmbE, ALo, AHi),
+        ( ALo >= -1e-9, AHi \== inf, AHi =< 1 + 1e-9 -> true ; rd_error(bad_ambient_light, Amb-'a level between 0 and 1 at all times') ),
+        texpr_eval(AmbE, 0, AmbJ), time_fn_json(AmbE, AmbFn)
+    ;   AmbJ = null, AmbFn = none ),
     % world_size(W, H): the board; blank: the state of a site nothing writes
     answers(Model, HCs, world_size(_, _), WSz),
     (   WSz = [world_size(Wd, Ht)|_]
@@ -197,7 +211,7 @@ game_json(Model, CT, HCs, J) :-
     vm_type(CT, VMType),
     % (keys only a game that declares them has: other games' metadata stays
     % as it was)
-    findall(K-V, ( member(K-V, [transmits-TrJ, describe-DescJ, called-CallJ]), V \== none, V \== [] ), Extra0),
+    findall(K-V, ( member(K-V, [transmits-TrJ, describe-DescJ, called-CallJ, ambient_fn-AmbFn]), V \== none, V \== [] ), Extra0),
     dict_pairs(Extra, _, Extra0),
     J = _{ begin: Begin, begin_count: BeginCount, begin_vm: BeginVM, vm_type: VMType, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers, drive: Drive, drive_states: DriveStates, rewards: Rewards,
            characters: Characters, observed_meters: Observed, spectators: SpecJ,
@@ -223,7 +237,8 @@ tools_for(Model, M, HCs, S, TNs) :-
 first_answer(Model, M, Cls, S, Val) :-
     member(H-B, Cls), copy_term(H-B, H1-B1), arg(1, H1, P), \+ S \= P, P = S,
     run_bounded(Model, findall(H1, M:B1, [H2|_]), display), !,
-    (   functor(H2, _, A), A > 2 -> H2 =.. [_, _|Vs], maplist(display_value, Vs, Val)
+    (   H2 = light(_, R, C, Mod) -> light_value(Model, R, C, Mod, Val)
+    ;   functor(H2, _, A), A > 2 -> H2 =.. [_, _|Vs], maplist(display_value, Vs, Val)
     ;   arg(2, H2, Val) -> true
     ;   Val = true ).
 display_value(V, J) :- number(V), !, J = V.
@@ -231,6 +246,56 @@ display_value(none, null) :- !.
 display_value(flicker(A, T), [A, T]) :- !,
     ( number(A), A >= 0, number(T), T > 0 -> true ; rd_error(bad_flicker, flicker(A, T)-'flicker(Intensity, Seconds), Intensity >= 0, Seconds > 0') ).
 display_value(V, J) :- format(string(J), '~w', [V]).
+
+% A light's value: [Radius, Color, Flicker], Flicker [Intensity, Seconds]
+% or null, and a fourth item when its brightness follows the time: the
+% function's expression (time_fn_json/2). Mod is none, flicker(A, T), a
+% brightness (time_fn/4), or a list of these.
+light_value(Model, R, C, Mod, Val) :-
+    ( is_list(Mod) -> Ms0 = Mod ; Ms0 = [Mod] ),
+    exclude(==(none), Ms0, Ms),
+    partition([X]>>( nonvar(X), X = flicker(_, _) ), Ms, Fls, Is),
+    (   Fls == [] -> FlJ = null
+    ;   Fls = [Fl] -> display_value(Fl, FlJ)
+    ;   rd_error(bad_light, Mod-'at most one flicker(Intensity, Seconds)') ),
+    display_value(R, RJ), display_value(C, CJ),
+    (   Is == [] -> Val = [RJ, CJ, FlJ]
+    ;   Is = [I] -> time_fn(Model, I, light, E), time_fn_json(E, EJ), Val = [RJ, CJ, FlJ, EJ]
+    ;   rd_error(bad_light, Mod-'at most one brightness') ).
+
+% A brightness that follows the game time (a light's, or the ambient
+% level): a declared time basis by name (time_basis/3), the value basis/2
+% gives, sinusoidal(Period, Phase) ((1 + cos(2 pi (t / Period - Phase))) / 2),
+% numbers, and arithmetic over these, as in a rate (lib/rd_texpr.pl). E is
+% the expression over '$t' (sinusoids expanded); it may not go below 0.
+time_fn(Model, I, Where, E) :-
+    model_time_bases(Model, Defs),
+    tf_names(I, Defs, I1), expand_basis(I1, Defs, I2),
+    texpr_check(I2, Where-I),
+    (   sub_term(X, I2), nonvar(X), ( X = '$key'(_) ; X = '$in'(_) ; X == '$idle' )
+    ->  rd_error(unsupported_time_expression, Where-I)
+    ;   true ),
+    texpr_desugar(I2, E),
+    texpr_bounds(E, Lo, _),
+    ( Lo >= -1e-9 -> true ; rd_error(negative_brightness, Where-I) ).
+tf_names(X, _, _) :- var(X), !, rd_error(unsupported_time_expression, X).
+tf_names(N, Defs, E) :- atom(N), memberchk(N-E, Defs), !.
+tf_names(sinusoidal(P, Ph), _, sinusoidal('$t', P, Ph)) :- !.
+tf_names(X, _, X) :- atomic(X), !.
+tf_names('$basis'(N), _, '$basis'(N)) :- !.
+tf_names(T, Defs, T1) :- T =.. [F|As], maplist({Defs}/[A, B]>>tf_names(A, Defs, B), As, Bs), T1 =.. [F|Bs].
+
+% the expression as JSON for runtime/rd_game.mjs (timeFn): a number, "t"
+% for the time, ["periodic", Period, [[X, V], ...]] (knots at fractions of
+% the period), or [Op | Args] for an operator or function of the rate
+% language ("neg" for negation, "**" for a power)
+time_fn_json(X, X) :- number(X), !.
+time_fn_json('$t', "t") :- !.
+time_fn_json(pi, P) :- !, P is pi.
+time_fn_json(periodic(_, P, Ks), ["periodic", P, KJ]) :- !, findall([X, V], member(X-V, Ks), KJ).
+time_fn_json(-A, ["neg", AJ]) :- !, time_fn_json(A, AJ).
+time_fn_json(A^N, J) :- !, time_fn_json(A**N, J).
+time_fn_json(E, [FS|Js]) :- E =.. [F|As], atom_string(F, FS), maplist(time_fn_json, As, Js).
 
 % Descriptions: describe(State, Text) and describe(State, Viewer, Text),
 % Viewer the state under the cursor of the terminal that asks. The first
