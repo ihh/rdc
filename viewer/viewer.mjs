@@ -3,7 +3,7 @@
 // compiled to tables (meta.colors); initial weights from init/2 (meta.init).
 import { instantiate, decode, randomState, readProfile, resetProfile } from '../runtime/rd_runtime.mjs';
 import { ToolBox, prepareCases, matches } from '../runtime/rd_tools.mjs';
-import { Game, TICKS } from '../runtime/rd_game.mjs';
+import { Game, TICKS, Keyed } from '../runtime/rd_game.mjs';
 import { appearance } from '../runtime/rd_appearance.mjs';
 import { highlight, errorLine } from './prolog_highlight.mjs';
 
@@ -466,7 +466,8 @@ function resetAnimation() { prevCodes = null; anims.clear(); }
 window.rdcDebug = { anims, get game() { return game; }, get sim() { return sim; }, get me() { return me; }, get track() { return track; },
                     get cam() { return cam; }, get camTarget() { return camTarget; }, get zoom() { return { cells: zoomCells, goal: zoomGoal, play: playCells, pan: viewPan }; },
                     get T() { return T; }, get choosing() { return choosing; }, get statusOpen() { return statusOpen; }, get running() { return running; },
-                    goalLines: true };          // (false: tests of the cycle line on a goal's path)
+                    goalLines: true,            // (false: tests of the cycle line on a goal's path)
+                    drift: true };              // (false: the camera without the drift table)
 const angleOf = code => { const ic = iconFor(code); return ic ? ic.angle : undefined; };
 // where an animation's icon is now: [oq, or (its lattice offset from the
 // destination), angle, done, e (its progress, 0 to 1)]
@@ -561,11 +562,20 @@ function slideOffset(i, now) {
 //     goal), and the camera sits on the straight line from where it set off
 //     to the goal, as far from the goal as the icon is (in steps, the
 //     world's distance); a detour round an obstacle starts the line afresh;
+//   the drift line: the model's drift table (game.drift, lib/rd_drift.pl)
+//     gives the character's state, with the latest key its terminal holds
+//     (else none), a line: the drift v per move and the offset c from its
+//     cell to the line as it arrives, so the camera sits at c - v (1 - e)
+//     from the cell while the slide into it runs (progress e), which moves
+//     by v a move from the first step, whatever the period; or an expected
+//     displacement over the table's horizon, which the camera leads by;
+//     the camera keeps within reach of the icon (a forced turn, a bounce,
+//     moves it off the line until the new state's entry takes over);
 //   the cycle line: its last steps repeat with a period of P = 1 to 6 (north,
 //     north, north-east, ...: rate-programmed lines, an idle snake's turns,
 //     keys), seen twice running, and the camera sits on the line through
 //     the mean of the last P positions, moving by the mean step per move.
-// Without either, or once the character stops (PAUSE_MS after a slide
+// Without any, or once the character stops (PAUSE_MS after a slide
 // ends with no next step), the target is the icon.
 const CAM_MS = 80, PAUSE_MS = 150, CYCLE_MAX = 6;
 let cam = null;                           // {base, fq, fr, t}: the eased camera
@@ -610,6 +620,49 @@ function cycleLine(now) {
   const k = (P - 1) / 2 + slideOffset(track.site, now)[2];
   return [mq + vq * k, mr + vr * k];
 }
+// the drift table of the model (game.drift), made once per model
+let driftOf = null;
+function driftTable() {
+  const d = meta && meta.game && meta.game.drift;
+  if (!d) return null;
+  if (!driftOf || driftOf.d !== d) driftOf = { d, keyed: new Keyed(d.table) };
+  return driftOf;
+}
+// the key terminal t holds latest (by when it went down), or null
+function latestKey(t) {
+  if (!t || !t.down || !t.down.size || !game.ind) return null;
+  let best = null, w = -Infinity;
+  for (const x of game.ind) if (t.down.has(x.code)) {
+    const wx = (t.downAt.get(x.code) ?? 0) * 1e6 + (t.downSeq.get(x.code) ?? 0);
+    if (wx > w) { w = wx; best = x.key; }
+  }
+  return best;
+}
+// (a programmed mover's next step can come a little after its slide ends,
+// when the game's ticks fall late: the drift line waits longer than the
+// cycle line before it lets the camera settle on the icon)
+const DRIFT_PAUSE_MS = 400;
+// the drift line's point, as an offset from the followed site at (icon at
+// offset sp), and its kind ('line' or 'ahead'); or null
+function driftLine(t, at, sp, now) {
+  const D = window.rdcDebug.drift === false ? null : driftTable();
+  const s = track ? track.steps : [], n = s.length;
+  if (!D || !n || now - s[n - 1].t1 > DRIFT_PAUSE_MS) return null;
+  const row = D.keyed.get(sim.grid()[at]);
+  if (row === undefined) return null;
+  const k = latestKey(t), si = k === null ? 0 : Math.max(0, D.d.scenarios.indexOf(k));
+  let ei = D.d.rows[row][si];
+  if ((ei === null || ei === undefined) && si) ei = D.d.rows[row][0];
+  if (ei === null || ei === undefined) return null;
+  const E = D.d.entries[ei];
+  let p;
+  if (E.v) { const f = 1 - sp[2]; p = [E.c[0] - E.v[0] * f, E.c[1] - E.v[1] * f]; }
+  else p = [sp[0] + E.e[0], sp[1] + E.e[1]];
+  // (within reach of the icon: full weight to 1 cell, none past 2)
+  const off = Math.hypot(p[0] - sp[0], p[1] - sp[1]), w = E.v ? Math.max(0, Math.min(1, 2 - off)) : 1;
+  if (w <= 0) return null;
+  return { p: [sp[0] + (p[0] - sp[0]) * w, sp[1] + (p[1] - sp[1]) * w], kind: E.v ? 'line' : 'ahead' };
+}
 // The goal this page's character is walking to, and the distance its steps
 // cover: tap to go (models/lib/goto.pl: target X-Y in the terminal's
 // memory, a route over the world's neighbours) or the sandbox's tap goal
@@ -648,8 +701,9 @@ function cameraTarget(now) {
   const at = t ? (t.site >= 0 ? t.site : t.last) : game && game.cursors.length ? game.cursors[0].site : undefined;
   if (at === undefined || at < 0) return null;
   trackStep(at, now);
-  const sp = slideOffset(at, now), gl = window.rdcDebug.goalLines === false ? null : goalLine(t, at, sp), cl = gl ? null : cycleLine(now), p = gl || cl || sp;
-  return (camTarget = { site: at, oq: p[0], or: p[1], line: gl ? 'goal' : cl ? 'cycle' : null });
+  const sp = slideOffset(at, now), gl = window.rdcDebug.goalLines === false ? null : goalLine(t, at, sp);
+  const dl = gl ? null : driftLine(t, at, sp, now), cl = gl || dl ? null : cycleLine(now), p = gl || (dl && dl.p) || cl || sp;
+  return (camTarget = { site: at, oq: p[0], or: p[1], line: gl ? 'goal' : dl ? (dl.kind === 'line' ? 'drift' : 'ahead') : cl ? 'cycle' : null });
 }
 
 // bond_style/2 (meta.bond_styles): each port of a styled pair draws half a

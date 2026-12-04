@@ -24,6 +24,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_dir).
 :- use_module(lib/rd_clock).
 :- use_module(lib/rd_mf).
+:- use_module(lib/rd_drift).
 :- use_module(lib/rd_cache).
 :- use_module(library(http/json)).
 :- use_module(library(main)).
@@ -174,7 +175,12 @@ finish_compile(M, Opts, Out, CT, MB, Meta0, Site, Async, Spike, LiveReport, MF0,
     (   Game == null -> Game1 = null
     ;   get_dict(indicators, Meta0b, I1), is_dict(I1) -> Game1 = Game.put(keys, I1.info)
     ;   Game1 = Game.put(keys, []) ),
-    Meta = Meta0b.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: Game1, icons: Icons, bond_styles: BondStyles, directional: Dirl,
+    % where movers go in open space (lib/rd_drift.pl), for the viewer's camera
+    (   Game1 == null -> GameJ = null
+    ;   ( get_dict(indicators, Meta0b, I2), is_dict(I2) -> findall(DK, ( member(DKS, I2.keys), atom_string(DK, DKS) ), DKs) ; DKs = [] ),
+        compile_drift(M, CT, DKs, Drift), rd_stage(drift),
+        ( Drift == null -> GameJ = Game1 ; GameJ = Game1.put(drift, Drift) ) ),
+    Meta = Meta0b.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: GameJ, icons: Icons, bond_styles: BondStyles, directional: Dirl,
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
     setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
