@@ -336,8 +336,10 @@ keys_size(Recs, S) :-
     foldl([B, P0, P1]>>( B == none -> P1 = P0 ; P1 is P0 * B ), Bs, S0, S).
 
 %% True if the (combined) clause has at least one non-empty case.
+% (a tabulation of the combined clause stops at its first outcome,
+% rd_overlap_found: tabulate/8)
 clauses_overlap(Model, Opts, CT, RC) :-
-    clause_case(Model, Opts, CT, RC, _), !.
+    catch(( clause_case(Model, Opts, CT, RC, _) -> true ), rd_overlap_found, true).
 
 rec_name(_, R, Name) :- derived_rec_name(R, Name), !.
 rec_name(Names, R, Name) :-
@@ -446,9 +448,26 @@ tabulate(Model, Opts, CT, KeyRecs0, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), 
     model_module(Model, M), cell_check_for(Model),
     raw_memo(t(PA,PB,PC,PD,PR-TVs,Body), KeyRecs, PVs, TabKey, Old),
     nb_setval(rd_raw_reused, 0), statistics(inferences, J0),
+    % (the unfolder's overlap test, I-overlap, asks only whether the
+    % combined clause has an outcome: the tuples are run in order until one
+    % gives one, and a clause with none has no rows. A case whose rows are
+    % not empty overlaps, and so does one whose processing raises an
+    % error, which the test takes as not disjoint.)
+    (   I = _-overlap
+    ->  (   catch(run_bounded(Model,
+                      once(( enum_keys(RawRecs, KCsR, 0, Key0), derived_enum(Preps, KDs, Key0, _),
+                             inputs_can_be_legal(PA, PB), with_effects(M:Body, _) )),
+                      clause(I, Line)),
+                  error(instantiation_error, _),
+                  ( TVs \== [] -> rd_error(time_used_outside_rate, clause(I, Line, Desc))
+                  ; rd_error(instantiation_error_in_body, clause(I, Line, Desc)) ))
+        ->  throw(rd_overlap_found)
+        ;   Probe = none )
+    ;   Probe = run ),
     % With time(T) in the body, T stays unbound: using it outside the rate
     % (in a guard) raises an instantiation error, reported as such.
-    catch(run_bounded(Model,
+    (   Probe == none -> Raw0 = []
+    ;   catch(run_bounded(Model,
               findall(Key-Vals-N-Outs,
                       ( enum_keys(RawRecs, KCsR, 0, Key0), derived_enum(Preps, KDs, Key0, Key),
                         inputs_can_be_legal(PA, PB),
@@ -458,7 +477,7 @@ tabulate(Model, Opts, CT, KeyRecs0, PassRecs, t(PA,PB,PC,PD,PR-TVs,Body,Names), 
               clause(I, Line)),
           error(instantiation_error, _),
           ( TVs \== [] -> rd_error(time_used_outside_rate, clause(I, Line, Desc))
-          ; rd_error(instantiation_error_in_body, clause(I, Line, Desc)) )),
+          ; rd_error(instantiation_error_in_body, clause(I, Line, Desc)) )) ),
     statistics(inferences, J1), raw_budget(Model, J1 - J0, clause(I, Line)),
     raw_keep(TabKey, Raw0, Raw),
     forall(( member(_-Outs1, Raw), member(o(_,_,_,_,_,_,Gs1), Outs1) ), no_game_effects(Gs1, clause(I, Line))),
@@ -504,8 +523,11 @@ raw_outs(Old, Vals, M, Body, o(PVs, PA, PB, PC, PD, PRT), N, Outs) :-
     ->  unkept(Kept, PA, PB, Outs),
         nb_getval(rd_raw_reused, R0), R1 is R0 + N, nb_setval(rd_raw_reused, R1)
     ;   statistics(inferences, I0),
-        findall(o(PVs, PA, PB, PC, PD, PRT, Gs), with_effects(M:Body, Gs), Outs),
-        statistics(inferences, I1), N is I1 - I0 ).
+        % (the inputs, which messages alone read, joined to each outcome
+        % after: findall would copy them into every one)
+        findall(k(PVs, PC, PD, PRT, Gs), with_effects(M:Body, Gs), Ks),
+        statistics(inferences, I1), N is I1 - I0,
+        unkept(Ks, PA, PB, Outs) ).
 
 % An outcome is kept without its inputs, which the tuple's key values give
 % and which only messages read: k(PVs, C, D, Rate-TimeVars, Effects)
@@ -584,8 +606,8 @@ process_outcome(CT, PassRecs, I-Line-Desc, o(PVs, PA, PB, PC, PD, PR-TVs, Gs00),
     % an outcome whose rate reads a key processes it: firing releases the
     % cell's latched taps (rd_codegen, unlatch)
     (   Rate = x(_, RE), sub_term(KX, RE), compound(KX), KX = '$key'(_) -> sort([unlatch|Gs0], Gs) ; Gs = Gs0 ),
-    (   encode_out(CT, PC, PVs, 0, c, Cb, CopC), encode_out(CT, PD, PVs, 0, d, Db, CopD)
-    ->  (   cell_check(CM), CM \== none, ground(PC-PD), \+ ( legal_state(CM, PC), legal_state(CM, PD) )
+    (   encode_top(CT, PC, PVs, c, Cb, CopC), encode_top(CT, PD, PVs, d, Db, CopD)
+    ->  (   cell_check(CM), CM \== none, ground(PC-PD), \+ ( legal_output(CM, PC), legal_output(CM, PD) )
         ->  rd_error(illegal_output_state, clause(I, Line, Desc, inputs(PA, PB), outputs(PC, PD)))
         ;   true ),
         append(CopC, CopD, Cops), msort(Cops, CopsS),
@@ -610,6 +632,12 @@ bondsym_located(PVs, PassRecs, bondsym(From, V, End, To, M, Kind), bondsym(From,
     ;   rd_error(carried_port_not_a_field, bondsym(From, End, To)) ).
 bondsym_located(_, _, G, G).
 
+% (a number, the common case, goes straight to the last clause's test)
+rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
+    number(PR), !,
+    Rate is float(PR),
+    ( Rate >= 0, Rate < inf -> true
+    ; rd_error(rate_not_finite_nonnegative, clause(I, Line, Desc, inputs(PA,PB), Rate)) ).
 % sinusoidal/3 is expanded to a cosine first
 rate_value(PR0, Where, PA, PB, Rate) :-
     ground(PR0), sub_term(X, PR0), compound(X), X = sinusoidal(_, _, _), !,
@@ -639,6 +667,27 @@ rate_value(PR, I-Line-Desc, PA, PB, Rate) :-
     ( Rate >= 0, Rate < inf -> true
     ; rd_error(rate_not_finite_nonnegative, clause(I, Line, Desc, inputs(PA,PB), Rate)) ).
 
+
+% An output state's code, kept for a ground state (its copies are none)
+% while the cell type is the same: the outcomes of a clause give the same
+% new states over and over. So is whether it is legal, in a model with
+% bonds. (enc_memo(Hash, Term, b(Bits, Copies) | bad), legal_memo(Hash,
+% Module-Term, Bool); forgotten at the start of each model's analysis,
+% rd_unfold model_ir/5, which has one cell type)
+:- dynamic enc_memo/3, legal_memo/3.
+encode_top(CT, T, PVs, Dst, Bits, Copies) :-
+    (   ground(T)
+    ->  term_hash(T, H),
+        (   enc_memo(H, T1, R0), T1 == T -> true
+        ;   ( encode_out(CT, T, PVs, 0, Dst, B1, C1) -> R0 = b(B1, C1) ; R0 = bad ), assertz(enc_memo(H, T, R0)) ),
+        R0 = b(Bits, Copies)
+    ;   encode_out(CT, T, PVs, 0, Dst, Bits, Copies) ).
+encode_reset :- retractall(enc_memo(_, _, _)), retractall(legal_memo(_, _, _)).
+legal_output(M, T) :-
+    term_hash(M-T, H),
+    (   legal_memo(H, MT, R), MT == M-T -> true
+    ;   ( legal_state(M, T) -> R = true ; R = false ), assertz(legal_memo(H, M-T, R)) ),
+    R == true.
 
 %% encode_out(+CT, +Term, +PassVars, +Off, +Dst, -Bits, -Copies)
 %  Encode an output term whose only variables are pass-through variables.

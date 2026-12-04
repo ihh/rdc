@@ -779,6 +779,21 @@ cond_args(C, SymArgs) :- C =.. [_|Args], include(is_sym_or_attr, Args, SymArgs).
 leaf_table(M, G, SymArgs, Outs, Mode, lt(Ks, Ix, IOs, Size, NC)) :-
     maplist(arg_dom, SymArgs, Ks),
     foldl([k(_, _, Sp, _), P0, P1]>>(P1 is P0 * Sp), Ks, 1, Size), Size =< 65536,
+    % (the answers depend on the goal and the arguments' values, not on
+    % the expressions that hold them: the same leaf recurs in each
+    % direction a clause is analyzed in, and is looked up by a hash of
+    % them, leaf_memo/2, forgotten with each model's analysis)
+    copy_term(SymArgs-Outs-G, SA0-O0-G0), term_attvars(SA0-O0-G0, AVs), attvars_plain(AVs),
+    findall(CVs, member(k(_, _, _, CVs), Ks), Doms),
+    variant_sha1(M-Mode-SA0-O0-G0-Doms, Key),
+    (   leaf_memo(Key, R0) -> true
+    ;   ( leaf_combos(M, G, SymArgs, Outs, Mode, Ks, NC0, IOs0) -> R0 = t(NC0, IOs0) ; R0 = none ),
+        assertz(leaf_memo(Key, R0)) ),
+    R0 = t(NC, IOs),
+    ix_expr(Ks, 1, Ix).
+:- dynamic leaf_memo/2.
+leaf_memo_reset :- retractall(leaf_memo(_, _)).
+leaf_combos(M, G, SymArgs, Outs, Mode, Ks, NC, IOs) :-
     findall(Xs-Sol, ( copy_term(SymArgs-Outs-G, SA1-O1-G1), attvars_plain(SA1),
                       maplist(dom_value, Ks, SA1), Xs = SA1,
                       (   Mode == first
@@ -788,7 +803,6 @@ leaf_table(M, G, SymArgs, Outs, Mode, lt(Ks, Ix, IOs, Size, NC)) :-
     forall(member(_-Sol, Combos), ( Sol = [] ; Sol = [_] )),
     \+ ( member(_-[O], Combos), \+ ground(O) ),
     length(Combos, NC),
-    ix_expr(Ks, 1, Ix),
     findall(I-O, ( member(Xs-[O], Combos), combo_index(Ks, Xs, 1, 0, I) ), IOs).
 
 % a guard on the table of flags (ne: the combination has an answer; eq: none)

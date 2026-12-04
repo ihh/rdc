@@ -40,7 +40,7 @@ non-recursive helpers are unfolded, to a bounded depth.
 %   (rd_analyze, merge_direction_irs/2).
 model_ir(M, CT, Opts, IR, Log) :-
     % derived keys (lib/rd_derived.pl) unless --no-derived
-    ( memberchk(derived(false), Opts) -> nb_setval(rd_derived, false) ; nb_setval(rd_derived, true) ), derived_reset,
+    ( memberchk(derived(false), Opts) -> nb_setval(rd_derived, false) ; nb_setval(rd_derived, true) ), derived_reset, rd_analyze:encode_reset, rd_lower:leaf_memo_reset,
     % the code lowering's options (lib/rd_lower.pl), read where a clause is
     % analyzed
     % (and a model's own: compile_option(lower(auto)), say, where the
@@ -124,12 +124,17 @@ legal_pattern(MI, X) :- ( var(X) -> true ; bounded_true(MI, '$rd_cell'(X)) ).
 % keeps the clause either way. (Each result is kept for the model by the
 % goal's variant: Pipeline's clauses ask whether a runner can face a
 % diagonal direction 44 times in each such direction.)
+% (the results are clauses, bt_memo/2, for the model bt_memo_model/1:
+% an assoc in a global variable was copied whole at each new entry)
+:- dynamic bt_memo/2, bt_memo_model/1.
 bounded_true(MI, G) :-
     MI = Mod-_, variant_sha1(G, K),
-    ( nb_current(rd_bt_memo, Mod-A0) -> true ; retractall(bt_answers(_, _, _)), empty_assoc(A0) ),
-    (   get_assoc(K, A0, R) -> true
+    (   bt_memo_model(Mod) -> true
+    ;   retractall(bt_answers(_, _, _)), retractall(bt_memo(_, _)),
+        retractall(bt_memo_model(_)), assertz(bt_memo_model(Mod)) ),
+    (   bt_memo(K, R) -> true
     ;   ( catch(\+ \+ bt_solve(MI, G, c(0), 100_000), _, true) -> R = true ; R = false ),
-        put_assoc(K, A0, R, A1), nb_setval(rd_bt_memo, Mod-A1) ),
+        assertz(bt_memo(K, R)) ),
     R == true.
 
 % The model's clauses by name and arity, cell/1's as '$rd_cell'/1

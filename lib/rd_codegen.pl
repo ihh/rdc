@@ -933,13 +933,9 @@ group_bytes([], T, T).
 group_bytes([PU|PUs], [S|L], T) :- unit_data(PU, Bs), string_codes(S, Bs), group_bytes(PUs, L, T).
 
 unit_data(pu(u(_, [], 1, code(cspec(_, _, Leaves, _), _), _, _), RB, _, _, _, _), Bytes) :- !,
-    foldl([leaf(_, T, Vs, Base), O0-B0, O1-B1]>>(
-              Pad is Base - O0, length(PL, Pad), maplist(=(0), PL),
-              (   T == i32 -> findall(X, ( member(V, Vs), U is V /\ 0xFFFFFFFF, u32_le(U, B4), member(X, B4) ), VB)
-              ;   findall(X, ( member(V, Vs), F is float(V), f64_bytes(F, B8), member(X, B8) ), VB) ),
-              append([B0, PL, VB], B1), length(VB, NB), O1 is Base + NB ), Leaves, RB-[], End-Bytes0),
+    leaves_bytes(Leaves, RB, End, Segs),
     End8 is max(RB + 8, (End + 7) // 8 * 8), Tail is End8 - End, length(TL, Tail), maplist(=(0), TL),
-    append(Bytes0, TL, Bytes).
+    append(Segs, Bytes0), append(Bytes0, TL, Bytes).
 unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
     U0 = u(_,Comps,Size,Rows,_,_),
     nb_getval(rd_words, NW), NW1 is NW - 1,
@@ -969,6 +965,17 @@ unit_data(pu(U0, RB, TB, OB, Stride, _), Bytes) :-
                   append([RBs, CBs, DBs, PBs, Tail, XWBs], Bs) ), OBs0),
     append(OBs0, OBytes),
     append([MapBytes, PadMB, IB, PadBytes, TotBytes, OBytes], Bytes).
+
+% (each leaf's padding and bytes as segments, joined once: an
+% accumulator appended to at each leaf, in a lambda that copied it, was
+% quadratic in the unit's leaf tables)
+leaves_bytes([], O, O, []).
+leaves_bytes([leaf(_, T, Vs, Base)|Ls], O0, End, [PL, VB|Segs]) :-
+    Pad is Base - O0, length(PL, Pad), maplist(=(0), PL),
+    (   T == i32 -> findall(X, ( member(V, Vs), U is V /\ 0xFFFFFFFF, u32_le(U, B4), member(X, B4) ), VB)
+    ;   findall(X, ( member(V, Vs), F is float(V), f64_bytes(F, B8), member(X, B8) ), VB) ),
+    length(VB, NB), O1 is Base + NB,
+    leaves_bytes(Ls, O1, End, Segs).
 
 % word Wd of a code (or of a stored outcome, which relative outcomes may
 % make negative), 8 bytes

@@ -4025,6 +4025,138 @@ game layer is the runner's `use` blow, whose keys are found by running
 the clause for every class of the runner against every partner it reads
 (about 1.5 million runs of the body in all).
 
+The sixth round took Pipeline from 339 s to 230 s natively and from
+396 s to 265 s in the browser's compiler, a warm compile from 107 s to
+48 s natively and from 115 s to 47 s in the browser, and a compile after
+a one-rule edit from 109 s to 61 s and from 120 s to 65 s, every bundled
+model's output the same: the
+134 models of `viewer/compiler/sources.json` that compile give the same
+model.wasm, model.json and agent.json as the compiler before the round,
+and the 59 it rejects are rejected alike. CPU time by stage
+(`RDC_STAGES`) of a cold compile, one machine, each pair of columns under
+the same load; the browser's compiler under Node:
+
+| Stage | Native before | Native after | Browser before | Browser after |
+|---|---:|---:|---:|---:|
+| load | 2.5 s | 2.6 s | 2.9 s | 3.2 s |
+| analysis (8 directions) | 120 s | 103 s | 141 s | 120 s |
+| plan_units (compress, merge) | 49 s | 41 s | 61 s | 51 s |
+| refine_clocks (bounds, clock classes) | 42 s | 30 s | 47 s | 34 s |
+| game (character keys, descriptions) | 74 s | 16 s | 92 s | 20 s |
+| drift (lib/rd_drift.pl, new since round five) | 25 s | 11 s | 26 s | 13 s |
+| the rest (tables, code, module, JSON) | 27 s | 25 s | 27 s | 25 s |
+| total | 339 s | 230 s | 396 s | 265 s |
+
+A second compile of the same model (warm), and a compile after editing
+one rule's rate (the ray's step over open floor, which re-analyzes it in
+each direction it fires in), each through the cache:
+
+| Stage | Warm, native | Warm, browser | Edited, native | Edited, browser |
+|---|---:|---:|---:|---:|
+| analysis | 7.0 -> 6.9 s | 4.6 -> 4.8 s | 7.1 -> 7.1 s | 8.4 -> 8.3 s |
+| plan_units | 15.4 -> 3.1 s | 19.1 -> 3.8 s | 16.4 -> 4.2 s | 19.9 -> 5.2 s |
+| refine_clocks | 10.0 -> 6.3 s | 11.1 -> 6.9 s | 10.4 -> 6.7 s | 11.8 -> 7.4 s |
+| game | 22.3 -> 6.4 s | 28.3 -> 7.7 s | 22.2 -> 6.6 s | 27.8 -> 7.6 s |
+| drift | 24.3 -> 0.0 s | 25.8 -> 0.1 s | 24.4 -> 11.5 s | 25.2 -> 12.5 s |
+| the rest | 28.5 -> 25.6 s | 26.4 -> 23.4 s | 28.7 -> 25.4 s | 26.4 -> 24.2 s |
+| total | 107.3 -> 48.3 s | 115.3 -> 46.8 s | 109.2 -> 61.4 s | 119.6 -> 65.1 s |
+
+Peak resident memory of the native cold compile went from 2.55 GB to
+2.33 GB, and the browser's compiler's from 1,595 MB to 1,437 MB.
+
+`RDC_PROF=from:to` profiles the compile between two stages, named by
+their `RDC_STAGES` labels (`mean_field:plan_units` is the merging; pairs
+are separated by commas), and prints each profile when its stage ends.
+It is how the costs below were found, in order of what they saved:
+
+* *The game layer's keys.* The runner's `use` blow found its keys by
+  running the fight clause for each class of the runner against every
+  partner it reads, 1.5 million runs and 10 s in each of the four
+  orthogonal directions, though each class has one answer: the `use`
+  key, the runner unchanged. A group of source states now stops as soon
+  as it has every answer it could give. The keys a clause can read are
+  found from the clauses: each helper predicate is summarized by the
+  keys its proofs can name (a constant, or the value of one of its
+  arguments at the call), to a fixed point over the helper clauses.
+  Where the source's new state is fixed by the group's values (it copies
+  fields no run touches), an answer is a key and whether the outcome
+  swaps, so a clause that reads one key and cannot swap has one answer
+  per group. Where the keys are not known from the clauses (a key read
+  from a table), the runs go on as before.
+* *The game layer's tables.* A clause's key effects held, for every
+  state of the character's kind, the state and its new state as terms,
+  and were read back from the cache twice per clause: half of a warm
+  compile's game stage. They are now kept by each state's place in the
+  kind, without the outcomes that leave the character as it was (the
+  key roles never read those), and each clause's are read once. The
+  states of each case are grouped by their places rather than as terms,
+  which findall copied. The facing icons are in the cache.
+* *The drift table* (lib/rd_drift.pl) ran lambdas over every transition
+  of its signatures and its integration; each state's group, its jumps
+  in each scenario, its clock's mean and each key's transitions are now
+  found once, and the table is in the cache, by a hash of the loaded
+  model, its cell type and its keys.
+* *Clock tables for each key value.* With latest-held keys, the
+  per-state clock bounds make the units' and families' tables for each
+  of Pipeline's 14 key values. A unit that reads no indicator has the
+  same table at every value, and a unit reading key k has one table at
+  value k and another at every other; the tables made for one value are
+  now kept for the next, and a unit that reads no indicator is not looked
+  at again. The rule ranges an alternative's units read were chosen
+  from a list with a range for every unit of every group, mostly
+  repeats; each is now tried once.
+* *More of the link in the cache.* Each dispatch group's hazard bound
+  for each key value (a tree of sums and maxima over its units, made and
+  evaluated every compile) and each unit of code's bounds per key value
+  are kept by hashes of their units. The rates are tested for chords (a
+  rate that acts only with two keys held) once each, where the test ran
+  for every outcome with a rate, a quarter of a million.
+* *Analysis.* Unfolding gives up a candidate as soon as its branches'
+  sizes pass what it may total. A derived key's group lists its field's
+  values once per type, and a filter's result is kept. A tabulation
+  collects each tuple's outcomes without the tuple's inputs, which
+  findall copied into every outcome and only messages read; a ground
+  output state's code and legality are kept for the analysis; a rate
+  that is a number skips the tests for time and bases. A leaf function's
+  answers are kept by the goal and its arguments' values, so the same
+  leaf in four directions is tabulated once. The legality tests' memo
+  is clauses, where an assoc in a global variable was copied whole at
+  each new entry. The unfolder's overlap test stops the combined
+  clause's tabulation at its first outcome.
+* *Smaller items.* Lambdas copied at every call in the per-key bounds of
+  units of code, the clock classes and the timed rates are plain loops.
+  A unit of code's leaf bytes were appended to an accumulator inside a
+  lambda that copied it, quadratic in its leaf tables; the module's
+  parts are joined as strings rather than written to a stream byte by
+  byte.
+
+Two inference budgets that decided outputs are counts of steps now. An
+inference limit counts differently in the native SWI-Prolog and in the
+browser's WebAssembly build (rd_unfold, `bounded_true/2`). The derived
+keys' groups (lib/rd_derived.pl) ran under a limit of 2,000,000
+inferences; they are searched through the same depth-first solver as the
+legality tests, under 2,000,000 steps (a clause entered or an answer
+given). The game layer's runs had a limit of 5,000,000 inferences and
+past it took the answers found so far; 14 of Pipeline's groups reached
+it. They are capped at 100,000 partners now, and with the early stop no
+group of Pipeline's comes near (the most is 15). No bundled model reaches
+either budget, which is why the outputs did not change. The code
+lowering, the drift table and the compile's overall budget still count
+inferences.
+
+What is left: the analysis, 103 s, is the body runs, the processing of
+their outcomes and the code lowering in each direction's share of the
+states (about 20 s for each orthogonal direction, 5 s for each
+diagonal), and unfolding's search, which weighs about 9,000 candidate
+unfoldings a direction and keeps few; merging is 41 s, 3,201 pair merges
+of which half fail the cap; the clock bounds 30 s, of which 6 s is
+collecting garbage after each alternative's tables. The levers left are a
+sound lower bound on a merge's compressed size, to skip the failing
+merges without making them; sharing the analysis between directions
+related by a rotation of the world, which needs a proof that the model is
+symmetric under it; and, for a warm compile, the link (tables, code, the
+module and model.json, 25 s), which runs every time.
+
 ## Food webs and mean field
 
 The world will be assembled from parts that sit near equilibria we can
