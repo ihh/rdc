@@ -622,7 +622,11 @@ model_time_bases(Model, Defs) :-
                (   atom(N), ground(E) -> true ; rd_error(bad_time_basis, N-E) )),
         findall(N, member(N-_, Defs1), Ns), msort(Ns, NsS),
         ( append(_, [N1, N2|_], NsS), N1 == N2 -> rd_error(duplicate_time_basis, N1) ; true ),
-        nb_setval(rd_time_bases_cache, M-Defs1), Defs = Defs1 ).
+        % (by name: the tabled time_basis/3 gives its answers in an order
+        % that varies from one run to the next, and the cache keys hold the
+        % bases; every use looks a basis up by name)
+        keysort(Defs1, Defs2),
+        nb_setval(rd_time_bases_cache, M-Defs2), Defs = Defs2 ).
 
 %!  first_answer(+Model, +Goal, -Found) is semidet.
 %   Goal's first answer (binding Goal), found depth first clause by clause

@@ -69,7 +69,19 @@ infer_cell_type(Model, CT, Legality) :-
     cell_type(Model, CT, Cons),
     legality(CT, Cons, Legality).
 
+% (each direction's model has the cell type of the whole model: the type
+% is kept for the last inputs it was made from, the module, cell/1 and the
+% helper clauses, and what the layout reads)
 cell_type(Model, CT, Cons) :-
+    model_cclauses(Model, CCs), model_module(Model, M), model_hclauses(Model, HCs),
+    ( nb_current(rd_layout, L) -> true ; L = [] ), ( nb_current(rd_layout_priority, P) -> true ; P = [] ),
+    ( model_dir_rclauses(Model, _) -> DF = true ; DF = false ),
+    variant_sha1(t(M, CCs, HCs, L, P, DF), Key),
+    (   nb_current(rd_cell_type_memo, Key-CT0-Cons0-Inexact0)
+    ->  copy_term(CT0-Cons0, CT-Cons), nb_setval(rd_legal_type, M-CT-Inexact0)
+    ;   cell_type1(Model, CT, Cons),
+        nb_getval(rd_legal_type, _-_-Inexact), nb_setval(rd_cell_type_memo, Key-CT-Cons-Inexact) ).
+cell_type1(Model, CT, Cons) :-
     model_cclauses(Model, CCs),
     ( CCs == [] -> rd_error(no_cell_predicate, cell/1) ; true ),
     foldl(clause_alts(Model), CCs, [], AltsRev),

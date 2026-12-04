@@ -3949,10 +3949,16 @@ refine_clocks(clocks(Alts, Classes, Tables), Dispatch, Groups, TagW, NA, AltBoun
                     nb_getval(rd_dir_tagw, DTW), ( nb_current(rd_dir_bits, DBs) -> true ; DBs = false ),
                     nb_getval(rd_clock_degree, CDg),
                     % (latest-held keys: the bounds per key value too)
-                    nb_getval(rd_nv, NV), nb_getval(rd_alt_bounds_v, ABV),
+                    % (of the alternatives' bounds only this one's: refine_alt
+                    % reads no other, and an edit that changes another's
+                    % bound leaves this entry; and whether there are units of
+                    % code, which caps a key's bound by the alternative's)
+                    nb_getval(rd_nv, NV), nb_getval(rd_alt_bounds_v, ABV0),
+                    ( ABV0 == none -> ABV = none ; nth0(AI, ABV0, ABV) ),
+                    nth0(AI, AltBounds, AB), ( nb_getval(rd_code_regs, regs(_, _, _)) -> CR = code ; CR = none ),
                     % (and the alternative's site classes, if any)
                     site_alt_info(AI, SInfo), ( SInfo == none -> KVKey = NV-ABV ; KVKey = NV-ABV-SInfo ),
-                    cached(refine(AI, OC, OIds, Classes, GIs, AGs, AltBounds, DTW, DBs, CDg, KVKey),
+                    cached(refine(AI, OC, OIds, Classes, GIs, AGs, AB-CR, DTW, DBs, CDg, KVKey),
                            refine_alt(AI, OC, OIds, Classes, GIs, Groups, GroupMaxes, AltBounds, ACls), ACls) ), PerAlt),
     % (each alternative gives its distinct classes, in order of first
     % occurrence, and each key's index among them: the classes of every key
