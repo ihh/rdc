@@ -390,7 +390,9 @@ texpr_at_key(E, V, E1) :- key_value_inds(V, Ps), at_key(E, Ps, E1).
 at_key('$idle', Ps, G) :- !, memberchk('$idle'-G, Ps).
 at_key('$key'(K), Ps, G) :- !, ( memberchk('$key'(K)-G, Ps) -> true ; G = 0 ).
 at_key(X, _, X) :- \+ compound(X), !.
-at_key(E, Ps, E1) :- E =.. [F|As], maplist([A, B]>>at_key(A, Ps, B), As, Bs), E1 =.. [F|Bs].
+at_key(E, Ps, E1) :- E =.. [F|As], at_keys(As, Ps, Bs), E1 =.. [F|Bs].
+at_keys([], _, []).
+at_keys([A|As], Ps, [B|Bs]) :- at_key(A, Ps, B), at_keys(As, Ps, Bs).
 
 % (memoized: the per-value bounds of a compile's rate expressions are asked
 % for by every bound below; texpr_key_reset/0 at the start of a compile)

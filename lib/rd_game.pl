@@ -92,6 +92,7 @@ second.
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(assoc)).
+:- use_module(library(ordsets)).
 
 compile_game(Model, CT, Json) :-
     model_hclauses(Model, hclauses(HCs, _)),
@@ -100,7 +101,7 @@ compile_game(Model, CT, Json) :-
     ;   game_json(Model, CT, HCs, Json) ).
 
 game_json(Model, CT, HCs, J) :-
-    model_module(Model, M),
+    model_module(Model, M), nb_setval(rd_key_summ, none),
     Ctx = ctx(Model, CT, 60),                  % ticks per second (runtime/rd_game.mjs TICKS)
     forall(( member(hc(H0, _, L0), HCs), ( functor(H0, key, 3) ; functor(H0, input_key, 2) ; functor(H0, rotate, 2) ; functor(H0, rotate, 3) ; functor(H0, turns, 1) ) ),
            rd_error(game_predicate_removed, line(L0, H0)-'see rate_unification_plan.md: keys are key/2 in rates, icons turn with face(Dir)')),
@@ -474,12 +475,15 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
     % (a clause's runs on the kind's states read the states, not their
     % codes: the context leaves the cell type out)
     rd_unfold:raw_context(Model, [], Ctx), variant_sha1(Kind, KH),
+    KindT =.. [kind|Kind], findall(T-I, nth1(I, Kind, T), TIs), list_to_assoc(TIs, KA),
+    findall(I-T, nth1(I, Kind, T), KindI), KSt = ks(Kind, KindI, KindT, KA),
+    % each clause's key effects, read once (KN-StateIndex-Moves-New, New
+    % n(Index) or other)
+    findall(Dir-Id-KEs, ( member(Dir-Id-(H-B), Cls), cached_key_effects(Model, CT, Ctx, KH, KSt, M, H-B, KEs) ), DKEs),
     % what each key does, first without the states: g(Dir, Swaps, Clause)
     % for each key (a kind of thousands of states makes millions of
     % outcomes, which only the roles below read)
-    findall(KN-g(Dir, Moves, Id),
-                    ( member(Dir-Id-(H-B), Cls), cached_key_effects(Model, CT, Ctx, KH, M, H-B, Kind, KEs),
-                      member(KN-_-Moves-_, KEs) ), KGs0),
+    findall(KN-g(Dir, Moves, Id), ( member(Dir-Id-ke(KMs, _), DKEs), member(KN-Moves, KMs) ), KGs0),
     sort(KGs0, KGs), pairs_keys(KGs, KNs0), sort(KNs0, KNs),
     findall(KN-Step, ( member(KN, KNs),
                        findall(Dir, member(KN-g(Dir, true, _), KGs), MDs0), sort(MDs0, MDs),
@@ -490,14 +494,13 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
     % key when the kind faces by its keys), f(State, Dir, Swaps, NewState,
     % Clause): the states by their place in Kind, and NewState only for an
     % outcome that does not swap, same when it is State
-    facing_icons(Model, M, HCs, Kind, Icons),
+    facing_icons(Model, M, HCs, KH, Kind, Icons),
     findall(KN, ( member(KN-Step, Steps), ( Icons == [] ; Step == null ) ), Need),
-    KindT =.. [kind|Kind], findall(T-I, nth1(I, Kind, T), TIs), list_to_assoc(TIs, KA),
     (   Need == [] -> KFs = []
     ;   findall(KN-f(TI, Dir, Moves, NI, Id),
-                ( member(Dir-Id-(H-B), Cls), cached_key_effects(Model, CT, Ctx, KH, M, H-B, Kind, KEs),
-                  member(KN-T-Moves-New, KEs), memberchk(KN, Need), get_assoc(T, KA, TI),
-                  ( Moves == true -> NI = moved ; New == T -> NI = same ; get_assoc(New, KA, NI0) -> NI = NI0 ; NI = other ) ), KFs0),
+                ( member(Dir-Id-ke(_, KEs), DKEs),
+                  member(KN-TI-Moves-New, KEs), memberchk(KN, Need),
+                  ( Moves == true -> NI = moved ; New == n(TI) -> NI = same ; New = n(NI0) -> NI = NI0 ; NI = other ) ), KFs0),
         sort(KFs0, KFs) ),
     facing(Icons, KindT, KNs, KFs, Facing),
     findall(_{ name: KS, step: Step, relative: Rel, moves: Mv, rules: Ids },
@@ -521,23 +524,40 @@ list_conj([B|Bs], (B, C)) :- list_conj(Bs, C).
 % (cell/1 and the helpers it reaches: the fields a pattern matches), the
 % helper clauses its body reaches, whether derived keys are on and the
 % model's context: they are looked up in the compile cache, lib/rd_cache.pl)
-cached_key_effects(Model, CT, Ctx, KH, M, H-B, Kind, KEs) :-
+% (kept by the states' places in the kind, KA, which is known by KH: a
+% state is a large term, and these are read back on every compile)
+cached_key_effects(Model, CT, Ctx, KH, KS, M, H-B, KEs) :-
     reach_hash(Model, B, RH),
     ( nb_current(rd_derived, false) -> D0 = raw ; D0 = derived ),
     ( nb_current(rd_keys_mode, KMode) -> true ; KMode = latest ), D = D0-KMode,
     statistics(cputime, T0),
-    cached(game_keys(Ctx, D, RH, H-B, KH), key_effects(Model, CT, M, H-B, Kind, KEs), KEs),
+    cached(game_keys(Ctx, D, RH, H-B, KH), key_effects(Model, CT, M, H-B, KS, KEs), KEs),
     (   getenv('RDC_CLAUSES', S0), atom_number(S0, S), statistics(cputime, T1), T1 - T0 >= S
     ->  Dt is T1 - T0, format(user_error, "%%rdc-keys ~3f s ~W~n", [Dt, H, [max_depth(6)]])
     ;   true ).
 
+% (a state's new state by its place, n(I), or other)
+new_index(New, T, TI, KA, NI) :-
+    ( New == T -> NI = n(TI) ; get_assoc(New, KA, NI0) -> NI = n(NI0) ; NI = other ).
+
 % the keys a clause's rates read and can raise, on each state of the kind it
 % runs on: Key-State-Moves-NewState (Moves: the outcome swaps the cursor)
-key_effects(Model, CT, M, H-B, Kind, KEs) :-
+% ke(KMs, KEs): KMs the distinct Key-Moves pairs, and KEs, by each
+% state's place in the kind (KA), KN-Index-Moves-New (New n(I) or other)
+% for the outcomes the roles read: those that move the character or
+% change its state (an outcome that leaves it as it was, the fight
+% clause's on every runner, is a Key-Moves pair only)
+key_effects(Model, CT, M, H-B, KS, ke(KMs, KEs)) :-
+    KS = ks(Kind, _, _, KA),
     (   functor(H, r, 5)
-    ->  pair_key_effects(Model, CT, M, H-B, Kind, KEs0)
-    ;   clause_runs(Model, M, H-B, Kind, Runs), runs_key_effects(Runs, KEs0) ),
-    sort(KEs0, KEs).
+    ->  pair_key_effects(Model, CT, M, H-B, KS, Items)
+    ;   clause_runs(Model, M, H-B, Kind, Runs), runs_key_effects(Runs, KEs1),
+        findall(X, ( member(KN-T-Mv-New, KEs1), get_assoc(T, KA, TI), effect_items(KN, TI, Mv, New, T, KA, X) ), Items) ),
+    findall(KN-Mv, member(k(KN, Mv), Items), KMs0), sort(KMs0, KMs),
+    findall(E, member(e(E), Items), KEs0), sort(KEs0, KEs).
+effect_items(KN, TI, Mv, New, T, KA, X) :-
+    (   X = k(KN, Mv)
+    ;   \+ ( Mv == false, New == T ), new_index(New, T, TI, KA, NI), X = e(KN-TI-Mv-NI) ).
 
 runs_key_effects(Runs, KEs) :-
     findall(KN-T-Moves-New, ( member(T-HA-REs, Runs), member(Rt-Es-New, REs), rate_key(HA, Rt, Es, KN, Moves) ), KEs).
@@ -568,11 +588,11 @@ rate_key(HA, Rt, Es, KN, Moves) :-
 % outcome's, its open fields (outputs only) bound by matching the state.
 % A group whose run fails (out of budget, an error) runs its states one at
 % a time as before.
-pair_key_effects(_, _, _, _, [], []) :- !.
-pair_key_effects(Model, CT, M, H-B, Kind, KEs) :-
-    Kind = [T0|_], functor(T0, F, Ar),
+pair_key_effects(_, _, _, _, ks([], _, _, _), []) :- !.
+pair_key_effects(Model, CT, M, H-B, KS, KEs) :-
+    KS = ks([T0|_], _, _, _), functor(T0, F, Ar),
     findall(KEs1, ( pair_case(CT, Model, H-B, F/Ar, Case),
-                    case_key_effects(Model, M, H-B, Case, Kind, KEs1) ), KEss),
+                    case_key_effects(Model, M, H-B, Case, KS, KEs1) ), KEss),
     append(KEss, KEs).
 
 % gc(PA, PC, Body, Rate, ARawVals, AOuterVars, AOuterAssocs, BInner, Preps, JointSB)
@@ -686,36 +706,128 @@ share_at(ICs, Code, I, X) :- ( member(I-CXs, ICs) -> memberchk(Code-X, CXs) ; X 
 numlist_from0(N, Is) :- N1 is N - 1, ( N1 < 0 -> Is = [] ; numlist(0, N1, Is) ).
 
 % the case's key effects on the kind's states it matches
-case_key_effects(Model, M, HB, Case, Kind, KEs) :-
+% (the states by their places in the kind: a findall copies what it
+% collects, and a state is a large term)
+case_key_effects(Model, M, HB, Case, KS, KEs) :-
+    KS = ks(_, KindI, _, _),
     Case = gc(PA, _, _, _, ARawVals, AOVs, AOAs, _, _, _),
-    findall((Vals-SAs)-T, ( member(T, Kind), copy_term(t(PA, ARawVals, AOVs), t(T1, Vals, AOVs1)), T1 = T,
+    findall((Vals-SAs)-I, ( member(I-T, KindI), copy_term(t(PA, ARawVals, AOVs), t(T1, Vals, AOVs1)), T1 = T,
                             maplist(shares, AOVs1, AOAs, SAs) ), GTs0),
     keysort(GTs0, GTs), group_pairs_by_key(GTs, Groups),
-    findall(KEs1, ( member(G-Ts, Groups), group_key_effects(Model, M, HB, Case, G, Ts, KEs1) ), KEss),
+    case_answers(Model, Case, NAll),
+    findall(KEs1, ( member(G-Ts, Groups), group_key_effects(Model, M, HB, Case, NAll, G, Ts, KS, KEs1) ), KEss),
     append(KEss, KEs).
 shares(Vs, As, S) :- shares(Vs, As, 0, S).
 shares([], [], S, S).
 shares([V|Vs], [A|As], S0, S) :- get_assoc(V, A, X), S1 is S0 + X, shares(Vs, As, S1, S).
 
-% (each distinct answer is kept once, and the runs stop after 5 million
-% inferences with the answers found so far: a body that leaves many of
-% the partner's fields to generate, a put into a bag of five slots, makes
-% a million partners alike in what matters here, which keys the rate reads
+% (each distinct answer is kept once, and the runs stop after 100,000
+% partners with the answers found so far: a body that leaves many of the
+% partner's fields to generate, a put into a bag of five slots, makes a
+% million partners alike in what matters here, which keys the rate reads
 % and what the source becomes; so past the cap the keys are a sample of
-% the partners, a heuristic for the viewer's buttons)
-group_key_effects(Model, M, HB, gc(PA, PC, B2, PR2, ARawVals, _, _, BInner, Preps, JointSB), Vals-SAs, Ts, KEs) :-
+% the partners, a heuristic for the viewer's buttons. The cap counts
+% partners, the same in every Prolog build, where an inference limit is
+% not: rd_unfold, bounded_true/2.)
+%
+% (a group stops as soon as it has every answer it could give, NAll of
+% them, case_answers/3: the fight clause, one key and no swap, has one
+% answer per group, found by the first partner the blow can hit, where the
+% runs over every partner took 10 s a direction)
+group_key_effects(_, _, _, _, 0, _, _, _, []) :- !.
+group_key_effects(Model, M, HB, gc(PA, PC, B2, PR2, ARawVals, _, _, BInner, Preps, JointSB), NAll0, Vals-SAs, Ts, ks(_, _, KindT, KA), KEs) :-
     nb_setval(rd_key_runs, []),
-    (   catch(call_with_inference_limit(
-                  forall(distinct(R, ( R = r(PA, KN, Moves, PC), ARawVals = Vals, maplist(bind_rec, BInner),
-                                       member(SB, JointSB), bind_sums(Preps, SAs, SB),
-                                       with_effects(M:B2, Es), rate_key(5, PR2, Es, KN, Moves) )),
-                         ( nb_getval(rd_key_runs, A0), nb_setval(rd_key_runs, [R|A0]) )),
-                  5_000_000, _), _, fail)
+    ( ground(Vals) -> NAll = NAll0 ; NAll = any ),
+    C = c(0),
+    (   catch(forall(distinct(R, ( R = r(PA, KN, Moves, PC), ARawVals = Vals, maplist(bind_rec, BInner),
+                                   member(SB, JointSB), bind_sums(Preps, SAs, SB), key_run_step(C),
+                                   with_effects(M:B2, Es), rate_key(5, PR2, Es, KN, Moves) )),
+                     ( nb_getval(rd_key_runs, A0), A1 = [R|A0], nb_setval(rd_key_runs, A1),
+                       ( integer(NAll), length(A1, NAll) -> throw(rd_key_answers_all) ; true ) )),
+                 E, ( E == rd_key_answers_all -> true ; E == rd_key_runs_cap -> true ; fail ))
     ->  nb_getval(rd_key_runs, Rs0), sort(Rs0, Rs),
-        findall(KN-T-Mv-New, ( member(T, Ts), member(R, Rs), copy_term(R, r(T1, KN, Mv, New)), T1 = T ), KEs)
-    ;   findall(T-HA-REs, ( member(T, Ts),
+        findall(X, ( member(R, Rs), R = r(_, KN, Mv, _), X = k(KN, Mv)
+                   ; member(R, Rs), \+ ( R = r(RA, _, false, RC), RA == RC ),
+                     member(TI, Ts), arg(TI, KindT, T), copy_term(R, r(T1, KN, Mv, New)), T1 = T,
+                     \+ ( Mv == false, New == T ), new_index(New, T, TI, KA, NI), X = e(KN-TI-Mv-NI) ), KEs)
+    ;   findall(T-HA-REs, ( member(TI, Ts), arg(TI, KindT, T),
                             catch(run_bounded(Model, clause_run(M, HB, T, HA, REs), character_keys), _, fail) ), Runs),
-        runs_key_effects(Runs, KEs) ).
+        runs_key_effects(Runs, KEs1),
+        findall(X, ( member(KN-T-Mv-New, KEs1), get_assoc(T, KA, TI), effect_items(KN, TI, Mv, New, T, KA, X) ), KEs) ).
+key_run_step(C) :- arg(1, C, N0), N is N0 + 1, ( N > 100_000 -> throw(rd_key_runs_cap) ; nb_setarg(1, C, N) ).
+
+% case_answers(+Model, +Case, -N): how many distinct answers r(PA, Key,
+% Moves, PC) a group of the case can give at most, or any. With the
+% source's raw keys bound, PA and PC are fixed when every variable of PC
+% is one of PA's that no part of the run touches (a field only the
+% outputs copy); the answers then differ only in the key and whether the
+% outcome swaps, and the keys a run can read are found from the clauses,
+% clause_keys/4.
+case_answers(Model, gc(PA, PC, B2, PR2, ARawVals, _, _, BInner, Preps, JointSB), N) :-
+    term_variables(ARawVals, RawVs), term_variables(PA, AVs), term_variables(PC, CVs),
+    term_variables(t(B2, PR2, BInner, Preps, JointSB), RunVs),
+    (   forall(member(V, CVs), ( rd_analyze:member_eq(V, AVs), ( rd_analyze:member_eq(V, RawVs) ; \+ rd_analyze:member_eq(V, RunVs) ) )),
+        clause_keys(Model, B2-PR2, Ks, Swap)
+    ->  length(Ks, NK), ( Swap == true -> N is 2 * NK ; N = NK )
+    ;   N = any ).
+
+% clause_keys(+Model, +Goal, -Keys, -Swap): the key names '$key'(K) can
+% take in a run of Goal (sorted), and whether the run can swap; fails when
+% a key is not known from the clauses (a key computed or read from a
+% table). Each helper predicate's summary is a set of k(Key), a(I) (the
+% value of its I-th argument at the call), swap and top, the least fixpoint
+% over its clauses, every compound subterm of a body that names a helper
+% taken as a call to it.
+clause_keys(Model, G, Ks, Swap) :-
+    key_summaries(Model, Summ),
+    term_items(G, none, Summ, Is0), sort(Is0, Is),
+    \+ memberchk(top, Is),
+    findall(K, member(k(K), Is), Ks0), sort(Ks0, Ks),
+    ( memberchk(swap, Is) -> Swap = true ; Swap = false ).
+
+key_summaries(Model, Summ) :-
+    model_module(Model, Mod),
+    (   nb_current(rd_key_summ, Mod-Summ0) -> Summ = Summ0
+    ;   model_hclauses(Model, hclauses(HCs, _)),
+        findall(F/A, ( member(hc(H, _, _), HCs), functor(H, F, A) ), Ps0), sort(Ps0, Ps),
+        (   member(hc(_, B, _), HCs), sub_term(X, B), compound(X), compound_name_arity(X, call, _)
+        ->  findall(P-[top], member(P, Ps), PIs), list_to_assoc(PIs, Summ)
+        ;   % (key/2 reads its first argument, whether or not its
+            % clause is among the model's)
+            findall(P-[], member(P, Ps), PIs), list_to_assoc(PIs, S00), put_assoc(key/2, S00, [a(1)], S0),
+            summ_fix(HCs, S0, Summ) ),
+        nb_setval(rd_key_summ, Mod-Summ) ).
+summ_fix(HCs, S0, S) :-
+    foldl(summ_clause, HCs, S0-false, S1-Changed),
+    ( Changed == true -> summ_fix(HCs, S1, S) ; S = S1 ).
+summ_clause(hc(H, B, _), S0-C0, S1-C1) :-
+    functor(H, F, A), H =.. [_|HArgs],
+    foldl(head_items(H), HArgs, [], HIs),
+    term_items(B, H, S0, BIs),
+    append(HIs, BIs, Is0), sort(Is0, Is),
+    get_assoc(F/A, S0, Old),
+    ord_union(Old, Is, New),
+    ( New == Old -> S1 = S0, C1 = C0 ; put_assoc(F/A, S0, New, S1), C1 = true ).
+head_items(H, Arg, Is0, Is) :-
+    findall(I, ( sub_term(X, Arg), compound(X), X = '$key'(K), key_item(K, H, I) ), Is1),
+    append(Is0, Is1, Is).
+
+% the items of a body (or of a goal and its rate, H none): its '$key'
+% terms, swaps and calls
+term_items(T, H, Summ, Is) :-
+    findall(I, ( sub_term(X, T), term_item(X, H, Summ, I) ), Is).
+term_item(X, _, _, swap) :- ( X == '$rd_swap' ; X == swap ), !.
+term_item(X, H, _, I) :- compound(X), X = '$key'(K), !, key_item(K, H, I).
+term_item(X, H, Summ, I) :-
+    callable(X), functor(X, F, A), get_assoc(F/A, Summ, CIs), member(CI, CIs),
+    (   CI = a(J) -> arg(J, X, Y), key_item(Y, H, I)
+    ;   I = CI ).
+% a key K at a call or in a clause with head H: a constant, an argument of
+% H, or unknown
+key_item(K, H, I) :-
+    (   atomic(K) -> I = k(K)
+    ;   var(K), H \== none, H =.. [_|HArgs], nth1(J, HArgs, V), V == K -> I = a(J)
+    ;   I = top ).
 
 bind_rec(whole(V, _, _, FCT)) :- type_member(FCT, V, _).
 bind_rec(joint(Hs, _, _, _, Ts)) :- member(Hs, Ts).
@@ -789,11 +901,24 @@ facing(Icons, KindT, KNs, KFs, Facing) :-
                       Fs = [_, _|_], pairs_keys(Fs, Ts), sort(Ts, STs), length(STs, N), length(Fs, N),
                       pairs_values(Fs, Ds), sort(Ds, [_, _|_]) ), Movers),
         ( Movers = [Facing] -> true ; Facing = [] ) ).
-facing_icons(Model, M, HCs, Kind, Icons) :-
-    findall(T-D, ( member(T, Kind), once(( member(hc(icon(P, _, Os), B, _), HCs), copy_term(P-Os-B, P1-Os1-B1),
-                                           \+ P1 \= T, P1 = T,
-                                           catch(run_bounded(Model, once(M:B1), facing), _, fail),
-                                           memberchk(face(D), Os1), integer(D) )) ), Icons).
+% (looked up in the compile cache by the kind and the icon clauses with
+% the helpers they reach, and kept by the states' places in the kind)
+facing_icons(Model, M, HCs, KH, Kind, Icons) :-
+    findall(c(P, Os, B), member(hc(icon(P, _, Os), B, _), HCs), ICs),
+    findall(B, member(c(_, _, B), ICs), Bs), list_conj(Bs, Conj), reach_hash(Model, Conj, RH),
+    cached(facing(KH, ICs, RH), state_faces(Model, M, HCs, Kind, 1, IIcons), IIcons),
+    KindT =.. [kind|Kind],
+    findall(T-D, ( member(I-D, IIcons), arg(I, KindT, T) ), Icons).
+state_faces(_, _, _, [], _, []).
+state_faces(Model, M, HCs, [T|Kind], I, Icons) :-
+    (   once(( member(hc(icon(P, _, Os), B, _), HCs), copy_term(P-Os-B, P1-Os1-B1),
+               \+ P1 \= T, P1 = T,
+               catch(run_bounded(Model, once(M:B1), facing), _, fail),
+               memberchk(face(D), Os1), integer(D) ))
+    ->  Icons = [I-D|Icons1]
+    ;   Icons = Icons1 ),
+    I1 is I + 1,
+    state_faces(Model, M, HCs, Kind, I1, Icons1).
 
 faces(fa(A, L), T, D) :- !, ( ground(T) -> get_assoc(T, A, D) ; memberchk(T-D, L) ).
 faces(Facing, T, D) :- memberchk(T-D, Facing).

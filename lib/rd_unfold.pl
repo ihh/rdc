@@ -40,7 +40,7 @@ non-recursive helpers are unfolded, to a bounded depth.
 %   (rd_analyze, merge_direction_irs/2).
 model_ir(M, CT, Opts, IR, Log) :-
     % derived keys (lib/rd_derived.pl) unless --no-derived
-    ( memberchk(derived(false), Opts) -> nb_setval(rd_derived, false) ; nb_setval(rd_derived, true) ), derived_reset,
+    ( memberchk(derived(false), Opts) -> nb_setval(rd_derived, false) ; nb_setval(rd_derived, true) ), derived_reset, rd_analyze:encode_reset, rd_lower:leaf_memo_reset,
     % the code lowering's options (lib/rd_lower.pl), read where a clause is
     % analyzed
     % (and a model's own: compile_option(lower(auto)), say, where the
@@ -124,12 +124,17 @@ legal_pattern(MI, X) :- ( var(X) -> true ; bounded_true(MI, '$rd_cell'(X)) ).
 % keeps the clause either way. (Each result is kept for the model by the
 % goal's variant: Pipeline's clauses ask whether a runner can face a
 % diagonal direction 44 times in each such direction.)
+% (the results are clauses, bt_memo/2, for the model bt_memo_model/1:
+% an assoc in a global variable was copied whole at each new entry)
+:- dynamic bt_memo/2, bt_memo_model/1.
 bounded_true(MI, G) :-
     MI = Mod-_, variant_sha1(G, K),
-    ( nb_current(rd_bt_memo, Mod-A0) -> true ; retractall(bt_answers(_, _, _)), empty_assoc(A0) ),
-    (   get_assoc(K, A0, R) -> true
+    (   bt_memo_model(Mod) -> true
+    ;   retractall(bt_answers(_, _, _)), retractall(bt_memo(_, _)),
+        retractall(bt_memo_model(_)), assertz(bt_memo_model(Mod)) ),
+    (   bt_memo(K, R) -> true
     ;   ( catch(\+ \+ bt_solve(MI, G, c(0), 100_000), _, true) -> R = true ; R = false ),
-        put_assoc(K, A0, R, A1), nb_setval(rd_bt_memo, Mod-A1) ),
+        assertz(bt_memo(K, R)) ),
     R == true.
 
 % The model's clauses by name and arity, cell/1's as '$rd_cell'/1
@@ -337,12 +342,13 @@ unfold_sub(Model, Opts, CT, D, RC, Acc0-L0, [Bs|Acc0]-L) :-
 best_unfolding(Model, Opts, CT, RC, Goal, Branches, S0, S1) :-
     clause_plan_size(Model, CT, RC, S0),
     opt(Opts, max_branches, 16, MaxB),
+    % (a candidate is given up as soon as its branches' sizes so far pass
+    % what it may total: sizes are never negative, and most candidates fail)
     findall(c(S, Len, G, Bs),
             ( candidate(Model, CT, RC, G, Bs),
               length(Bs, Len), Len =< MaxB,
-              branch_sizes(Bs, Model, CT, Ss),
-              sum_list(Ss, S),
-              ( Len =< 1 -> S =< S0 ; S < S0 ) ),
+              ( Len =< 1 -> Cap = le(S0) ; Cap = lt(S0) ),
+              branch_sizes(Bs, Model, CT, Cap, 0, S) ),
             Cands0),
     sort(1, @=<, Cands0, Cands),
     member(c(S1, Len1, Goal, Branches), Cands),
@@ -352,8 +358,12 @@ best_unfolding(Model, Opts, CT, RC, Goal, Branches, S0, S1) :-
 % (plain predicates rather than lambdas here: a lambda is copied at each
 % call, with the model and the cell type it names, and these run for every
 % goal of every clause)
-branch_sizes([], _, _, []).
-branch_sizes([B|Bs], Model, CT, [S|Ss]) :- clause_plan_size(Model, CT, B, S), branch_sizes(Bs, Model, CT, Ss).
+branch_sizes([], _, _, Cap, S, S) :- within_cap(Cap, S).
+branch_sizes([B|Bs], Model, CT, Cap, S0, S) :-
+    clause_plan_size(Model, CT, B, S1), S2 is S0 + S1, within_cap(Cap, S2),
+    branch_sizes(Bs, Model, CT, Cap, S2, S).
+within_cap(le(C), S) :- S =< C.
+within_cap(lt(C), S) :- S < C.
 
 clauses_of([], _, _, []).
 clauses_of([HC|HCs], F, A, Out) :-

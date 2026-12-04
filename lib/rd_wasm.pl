@@ -99,10 +99,17 @@ encode_body(Is, [enc(Str, N)]) :- phrase(instrs(Is), Bs), bytes_string(Bs, Str),
 
 % byte codes, and encoded parts as str(String) among them, as one string
 % (the parts joined by writing, with no recursion over their bytes)
+% (the runs of byte codes between the parts made strings, and the
+% strings joined: writing each byte to a stream cost a fifth of the code)
 bytes_string(Bs, Str) :-
     (   memberchk(str(_), Bs)
-    ->  with_output_to(string(Str), forall(member(X, Bs), ( X = str(T) -> write(T) ; put_code(X) )))
+    ->  byte_runs(Bs, Parts), atomics_to_string(Parts, Str)
     ;   string_codes(Str, Bs) ).
+byte_runs([], []).
+byte_runs([str(T)|Bs], [T|Ps]) :- !, byte_runs(Bs, Ps).
+byte_runs([B|Bs], [S|Ps]) :- integer(B), take_codes([B|Bs], Cs, Rest), string_codes(S, Cs), byte_runs(Rest, Ps).
+take_codes([B|Bs], [B|Cs], Rest) :- integer(B), !, take_codes(Bs, Cs, Rest).
+take_codes(Rest, [], Rest).
 
 % Locals are run-length grouped by type.
 locals(Ls) --> { group_locals(Ls, Gs) }, vec(local_group, Gs).
