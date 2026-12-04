@@ -86,7 +86,7 @@ import { instantiate, decode as rawDecode } from '../runtime/rd_runtime.mjs';
 // (the model's kit is k(Class, Dominant, Off, Buff); the checks read and
 // write it as Class(Dominant,Off,Buff))
 const decode = (ct, c) => rawDecode(ct, c).replace(/k\((fighter|ranger|thief|magic),(\w+),(\w+),(\w+)\)/g, '$1($2,$3,$4)');
-import { Game } from '../runtime/rd_game.mjs';
+import { Game, Keyed } from '../runtime/rd_game.mjs';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -153,6 +153,9 @@ async function setup(seed = 1, opts = {}) {
   assert.deepEqual(game.scriptErrors || [], [], 'no script failed');
   const id = game.join('runner'); game.tick();
   const me = game.terminal(id);
+  // (the first room's hint is a message to acknowledge, and keys wait for
+  // it: marked as given, but where a check asks for it)
+  if (!opts.hint) game.memSet(me.mem, 'hinted', 'yes');
   const W = sim.width ? sim.width : N;
   const at = (x, y) => y * N + x;
   const xy = i => [i % N, Math.floor(i / N)];
@@ -2929,6 +2932,87 @@ const HELD = (P, T, D = 'none') => `thief(${D},held_${P}_${T},none)`;
   S.arena(); S.place(5, 9, ME('thief(bomb,none,none)')); S.tap('t'); S.ticks(20);
   assert.equal(S.term(S.at(8, 9)), 'fixed(obj(bomb))', 'a thrown bomb lands three cells on');
   console.log(`pipeline: carried potions are drunk with u (unidentified: ${JSON.stringify(seen)}); bombs go off by torch and fire, and a blast destroys a bag (${gone} of 40)`);
+}
+
+// --- (mm) descriptions, light through cells, class icons and the first room's hint ---------------
+{
+  const S = await setup(121, { hint: true }), { at, me, game } = S;
+  const text = (x, y, id = S.id) => game.describe(at(x, y), id).text;
+  // the start room: the pipe in its floor lies east-west, the crate in the
+  // east wall needs strength, the potions by it give it
+  assert.equal(game.describe(at(4, 9), S.id).term, 'pipe(h)');
+  assert.match(text(4, 9), /east-west.*crosswise it blocks you.*pick-axe turns it/, 'the horizontal pipe says why it blocks the way down');
+  assert.match(text(8, 4), /^a crate: too heavy to push unless you are strong/);
+  assert.match(text(7, 5), /^a purple potion: drink it with q/, 'a thief knows the strength potion by its color');
+  assert.match(text(7, 5, null), /^a purple potion/, 'and so does a spectator');
+  assert.match(text(2, 7), /^a pick-axe: it breaks a wall or turns a pipe/);
+  assert.equal(text(1, 6), 'a rival fighter, level 1, 8 hit points, holding a sword', 'the other faction\'s fighter, to the thief');
+  assert.equal(text(1, 6, null), 'a fighter of faction 1, level 1, 8 hit points, holding a sword');
+  assert.equal(text(5, 7), 'a bag, empty: d, o and g take from it and put into it');
+  assert.equal(text(1, 1), 'an allied thief, level 1, 8 hit points, empty-handed', 'the runner itself');
+  // a magic user knows the potion, and a lock-pick set is a thief's
+  S.place(1, 1, 'me(magic(wand,health,strength),5,6,3,0,none)');
+  assert.match(text(7, 5), /^a potion of strength: drink it with q/, 'a magic user identifies it');
+  assert.equal(text(1, 1), 'an allied magic user, level 3, 5 hit points, holding a wand and a potion of healing, strong');
+  S.put(3, 3, 'fixed(obj(lockpick))');
+  assert.match(text(3, 3), /^a set of fine tools, a thief's/);
+  S.place(1, 1, 'me(thief(none,none,none),8,6,1,0,none)');
+  assert.match(text(3, 3), /^a lock-pick set: it opens locked doors/);
+  S.put(3, 3, 'bag(stick,food,none,lockpick,none,none,none)');
+  assert.equal(text(3, 3), 'a bag holding a stick, food and a lock-pick set: d, o and g take from it and put into it');
+  // the parts of a runner's state, as the status screen lists them
+  assert.equal(game.describeTerm('pickaxe', S.id).text, 'a pick-axe');
+  assert.equal(game.describeTerm('strength', S.id).text, 'strong');
+  assert.match(game.describeTerm('fixed(strength_potion)', S.id).text, /^a purple potion/);
+  // the hint: once, in the first room, for a runner (its timer rings every 2 s)
+  S.ticks(150);
+  const hint = game.messages.filter(m => m.to === S.id && /push the crate east/.test(m.text));
+  assert.equal(hint.length, 1, 'a new runner in the first room is told how to leave it');
+  S.ticks(300);
+  assert.equal(game.messages.filter(m => /push the crate east/.test(m.text)).length, 1, 'once');
+  game.ack(S.id); game.tick();
+  S.ticks(300);
+  assert.equal(game.messages.length, 0, 'and not again once acknowledged');
+  // class icons: each class a figure of its own
+  const icons = meta.icons, kt = new Keyed(icons.table);
+  const figure = c => icons.images[kt.get(code(`me(${c}(none,none,none),8,6,1,0,none)`))[0].image];
+  const figures = ['fighter', 'ranger', 'thief', 'magic'].map(figure);
+  assert.deepEqual(figures, ['game-icons:lorc/visored-helm', 'game-icons:delapouite/archer', 'game-icons:delapouite/robber', 'game-icons:lorc/pointy-hat'], 'a figure for each class');
+  // light: a lamp (radius 3) in an arena; a wall stops it, a crate passes 0.4
+  S.arena(); S.place(2, 22, 'me(thief(none,none,none),8,0,1,0,none)');
+  S.put(5, 5, 'fixed(lamp)'); S.put(6, 5, 'fixed(wall)'); S.put(5, 6, 'fixed(crate)');
+  const a = game.ambient, all = Array.from({ length: S.N * S.N }, (_, i) => i);
+  const L = game.lightMap(all), red = (x, y) => L.get(at(x, y))[0] - a;
+  assert.ok(red(6, 5) > 0.7, 'the wall is lit on the lamp\'s side');
+  assert.ok(red(7, 5) < 0.05 && red(8, 5) < 0.05, `and dark behind (${red(7, 5).toFixed(3)})`);
+  assert.ok(Math.abs(red(5, 7) - 0.4 * red(3, 5)) < 1e-9, `a crate passes 0.4 of it (${red(5, 7).toFixed(3)} against ${red(3, 5).toFixed(3)} in the clear)`);
+  console.log(`pipeline: descriptions by viewer (the pipe, the crate, potions, runners, bags), the first room's hint once, a figure per class, light stopped by a wall and dimmed by a crate`);
+}
+
+// --- (nn) tap to go: round a wall, a crate and a potion, and never through a pipe -------------------
+{
+  const S = await setup(131), { at, me, game, term } = S;
+  S.arena(); S.place(2, 10, 'me(thief(none,none,none),8,0,1,0,none)');
+  assert.deepEqual(game.toolsOf(S.id), ['goto'], 'a runner may tap to go, and use no palette tool');
+  // a wall down the middle with a gap at the top and a pipe through it in
+  // line with the runner; a potion and a crate on the straight way
+  for (let y = 1; y < S.N - 1; y++) if (y !== 3) S.put(12, y, 'fixed(wall)');
+  S.put(12, 10, 'pipe(h)'); S.put(5, 10, 'fixed(strength_potion)'); S.put(8, 10, 'fixed(crate)');
+  game.paintWith(at(15, 10), 'goto', S.id);
+  let ok = true;
+  for (let k = 0; k < 60 * 40 && me.site !== at(15, 10); k++) { game.tick(); if (!term(me.site).startsWith('me(')) ok = false; }
+  assert.deepEqual(S.xy(me.site), [15, 10], 'the runner walked to the tapped cell');
+  assert.ok(ok, 'on foot all the way: not through the pipe');
+  assert.equal(term(at(5, 10)), 'fixed(strength_potion)', 'the potion was gone round, not pushed');
+  assert.equal(term(at(8, 10)), 'fixed(crate)', 'and the crate');
+  // with the gap shut, the only way across is the pipe: no route, so the
+  // runner stays and the target is dropped
+  S.put(12, 3, 'fixed(wall)');
+  const s0 = me.site;
+  game.paintWith(at(3, 10), 'goto', S.id); S.ticks(240);
+  assert.equal(me.site, s0, 'a target beyond the pipe is not routed through it');
+  assert.ok(term(me.site).startsWith('me('), 'and the runner stays on foot');
+  console.log('pipeline: tap to go walks round a wall, a crate and a potion, and never through a pipe');
 }
 
 console.log(`pipeline: all checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`);

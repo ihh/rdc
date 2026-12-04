@@ -29,6 +29,7 @@
                      '$rd_read'/3, '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1,
                      '$rd_cursor_at'/3, '$rd_measure'/3, '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1,   % a script's reads
                      '$rd_route'/6,         % route/6 (lib/rd_route.pl; native in the game layer)
+                     '$rd_route'/7,         % route/7: along the given directions only
                      '$rd_random_between'/3, '$rd_random_member'/2,   % (the game's generator while it plays)
                      '$rd_tally'/2,         % tally/2 (in a site reaction)
                      model_site_clauses/2,  % +Model, -[sc(r(A, C, Rate), Body, Line)]
@@ -287,10 +288,11 @@ load_model(File, Options, model(M, RClauses, CClauses, Opts2, HClauses)) :-
     % a level generator is: its answers are drawn afresh at each run, and no
     % table outlives the run
     script_only(Terms, Defined, ScriptOnly),
-    % nor one only icon/3 reaches: its answers are an icon's layers, drawn in
-    % the order the clauses give them (a table's order depends on the
-    % Prolog version)
-    only_from([icon/3], Terms, Defined, IconOnly),
+    % nor one only icon/3 or describe/2,3 reaches: its answers are an
+    % icon's layers, drawn in the order the clauses give them, or a
+    % description, the first answer (a table's order depends on the Prolog
+    % version)
+    only_from([icon/3, describe/2, describe/3], Terms, Defined, IconOnly),
     append([Untabled0, ScriptOnly, IconOnly], Untabled1), sort(Untabled1, Untabled2),
     ( memberchk(untabled(true), Options) -> Untabled = Defined ; Untabled = Untabled2 ),
     % '$rd_cell'/1: cell/1 untabled, for the compiler's legality checks
@@ -562,7 +564,7 @@ install_module(M, Terms, Defined, Untabled) :-
       forall(member(I, ['$rd_gain'/2, '$rd_all_gain'/2, '$rd_swap'/0, '$rd_remove'/1, '$rd_reset_clock'/1, '$rd_effect'/1, '$rd_read'/3,
                         '$rd_carry'/7, '$rd_carry_unbound'/2, '$rd_release'/3, '$rd_site_carry'/4,
                         '$rd_self'/1, '$rd_locate'/3, '$rd_removed'/1, '$rd_cursor_at'/3, '$rd_measure'/3,
-                        '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1, '$rd_route'/6, '$rd_tally'/2,
+                        '$rd_count'/2, '$rd_recall'/2, '$rd_terminal'/1, '$rd_route'/6, '$rd_route'/7, '$rd_tally'/2,
                         '$rd_random_between'/3, '$rd_random_member'/2]),
              format(S, ':- import(rd_load:(~q)).~n', [I])),
       forall(member(P, Defined),
@@ -711,6 +713,7 @@ builtin_clause(count_type(P, N), '$rd_count'(P, N)).
 builtin_clause(recall(K, V), '$rd_recall'(K, V)).  % (the script's memory: its terminal's, or the world's)
 builtin_clause(terminal(T), '$rd_terminal'(T)).    % (the terminals, in the order they joined)
 builtin_clause(route(X0, Y0, X1, Y1, F, Ds), '$rd_route'(X0, Y0, X1, Y1, F, Ds)).   % (a shortest path's directions over cells matching F)
+builtin_clause(route(X0, Y0, X1, Y1, F, S, Ds), '$rd_route'(X0, Y0, X1, Y1, F, S, Ds)).   % (the same, stepping only in the directions S)
 % random numbers: while the game plays, from its seeded script generator (so
 % a script draws the same in Prolog and in the game's own interpreter, and
 % replays); otherwise SWI-Prolog's
@@ -754,7 +757,8 @@ no_game_effects(Es, Where) :-
 '$rd_random_between'(L, H, X) :- ( board_hook(Hk) -> Hk:board_random(L, H, X) ; random_between(L, H, X) ).
 '$rd_random_member'(X, Xs) :-
     is_list(Xs), length(Xs, N), N > 0, N1 is N - 1, '$rd_random_between'(0, N1, I), nth0(I, Xs, X).
-'$rd_route'(X0, Y0, X1, Y1, F, Ds) :- game_hook(route(X0, Y0, X1, Y1, F, Ds), H), H:board_route(X0, Y0, X1, Y1, F, Ds).
+'$rd_route'(X0, Y0, X1, Y1, F, Ds) :- game_hook(route(X0, Y0, X1, Y1, F, Ds), H), H:board_route(X0, Y0, X1, Y1, F, all, Ds).
+'$rd_route'(X0, Y0, X1, Y1, F, S, Ds) :- game_hook(route(X0, Y0, X1, Y1, F, S, Ds), H), H:board_route(X0, Y0, X1, Y1, F, S, Ds).
 
 % tally(Pattern, N) in a site reaction, while lib/rd_site.pl tabulates it for
 % one count per known pattern: N is the count of the pattern (a variant of

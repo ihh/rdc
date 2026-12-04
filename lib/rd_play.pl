@@ -216,20 +216,23 @@ board_random(L, H, X) :-
 % carries numbers beyond 32 bits only as text
 json_number(J, N) :- text_to_string(J, S), atom_json_dict(S, D, []), json_term(D, N), number(N).
 board_terminal(T) :- call(':='(L, rdTerminals(0))), member(T, L).
-% route(X0, Y0, X1, Y1, Free, Dirs): defined in lib/rd_route.pl; the game
-% runs it natively (rdRoute). With checking on (rdCheckNative), the
-% reference runs too and the two must agree.
-board_route(X0, Y0, X1, Y1, Free, Dirs) :-
+% route(X0, Y0, X1, Y1, Free, Dirs) and route(X0, Y0, X1, Y1, Free, Steps,
+% Dirs) (Steps: all, or the directions it may step in): defined in
+% lib/rd_route.pl; the game runs it natively (rdRoute). With checking on
+% (rdCheckNative), the reference runs too and the two must agree.
+board_route(X0, Y0, X1, Y1, Free, Steps, Dirs) :-
     maplist(integer, [X0, Y0, X1, Y1]),
+    ( Steps == all -> SJ = "all" ; is_list(Steps), maplist(integer, Steps) -> SJ = Steps ; rd_error(bad_route_steps, Steps) ),
     ( is_list(Free) -> maplist(pattern_codes, Free, Css), append(Css, Cs0), sort(Cs0, Cs) ; pattern_codes(Free, Cs) ),
-    call(':='(R, rdRoute(X0, Y0, X1, Y1, Cs))),
+    call(':='(R, rdRoute(X0, Y0, X1, Y1, Cs, SJ))),
     ( ( R == none ; R == "none" ) -> Found = false, Ds0 = [] ; Found = true, Ds0 = R ),
     (   call(':='(Chk, rdCheckNative(0))), Chk == true
     ->  nb_getval(rd_play, play(M, _, _, _)), call(':='(WH, rdSize(0))), WH = [W, H],
-        findall(D-d(DX, DY), M:offset(D, d(DX, DY)), DOs0), msort(DOs0, DOs), pairs_values(DOs, Offs),
+        findall(D-O, ( M:offset(D, d(DX, DY)), ( Steps == all -> O = d(DX, DY) ; memberchk(D, Steps) -> O = d(DX, DY) ; O = none ) ), DOs0),
+        msort(DOs0, DOs), pairs_values(DOs, Offs),
         route_reference(W, H, Offs, free_at(Cs), X0-Y0, X1-Y1, RDs, RFound),
         (   RFound == Found, ( Found == false -> true ; RDs == Ds0 ) -> true
-        ;   rd_error(route_native_disagrees, route(X0, Y0, X1, Y1, Free)-native(Found, Ds0)-reference(RFound, RDs)) )
+        ;   rd_error(route_native_disagrees, route(X0, Y0, X1, Y1, Free, Steps)-native(Found, Ds0)-reference(RFound, RDs)) )
     ;   true ),
     Found == true, Dirs = Ds0.
 free_at(Cs, X, Y) :- call(':='(S0, rdCell(X, Y))), text_to_string(S0, S), memberchk(S, Cs).
@@ -252,5 +255,5 @@ board_count(_, _) :- rd_error(game_read_outside_a_trigger, count_type/2).
 board_recall(_, _) :- rd_error(game_read_outside_a_trigger, recall/2).
 board_random(L, H, X) :- random_between(L, H, X).
 board_terminal(_) :- rd_error(game_read_outside_a_trigger, terminal/1).
-board_route(_, _, _, _, _, _) :- rd_error(game_read_outside_a_trigger, route/6).
+board_route(_, _, _, _, _, _, _) :- rd_error(game_read_outside_a_trigger, route/6).
 :- endif.

@@ -892,7 +892,11 @@ function renderSwatches() {
 }
 // The controls show the selected particle's tools and ranges.
 function syncToolControls() {
-  const p = box.current; if (!p) return;
+  const p = box.current;
+  if (!p) {                                                 // (nothing to paint: the viewer still offers Move map)
+    if (!SANDBOX) { $('tool').innerHTML = '<option value="move">Move map</option>'; $('tool').value = 'move'; markMoving(); }
+    return;
+  }
   const prev = $('tool').value, tools = SANDBOX ? p.tools : ['move', ...p.tools];   // (the sandbox has its own move button)
   $('tool').innerHTML = tools.map(t => `<option value="${t}">${{ move: 'Move map', brush: 'Brush', spray: 'Spray' }[t]}</option>`).join('');
   $('tool').value = tools.includes(prev) ? prev : p.tools[0];

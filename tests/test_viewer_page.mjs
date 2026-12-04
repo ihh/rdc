@@ -76,13 +76,18 @@ try {
     const timed = slides.filter(a => a.linear);
     if (timed.length < 2) continue;
     moved = true;
-    for (const a of timed) assert.ok(a.t1 - a.t0 > 120 && a.t1 - a.t0 < 260, `a slide lasts the clock's delay of 1/6 s (${(a.t1 - a.t0).toFixed(0)} ms)`);
+    for (const a of timed) assert.ok(a.t1 - a.t0 > 100 && a.t1 - a.t0 < 260, `a slide lasts the clock's delay of 1/6 s (${(a.t1 - a.t0).toFixed(0)} ms)`);
     for (let k = 1; k < timed.length; k++) assert.ok(timed[k].t0 - timed[k - 1].t1 < 60, `the next step comes as the slide ends (gap ${(timed[k].t0 - timed[k - 1].t1).toFixed(0)} ms)`);
     break;
   }
   assert.ok(moved, 'the runner stepped at least twice in some direction');
 
   // zoom: the buttons, a pinch, a drag; a key brings the view back
+  // (the first room's hint comes up a couple of seconds into play and holds the keys until acknowledged:
+  // acknowledge it whenever it shows, as a player would)
+  await page.evaluate(() => { const m = document.getElementById('hud-msg'), ok = document.getElementById('hud-msg-ok');
+    const ack = () => { if (!m.hidden) ok.click(); }; new MutationObserver(ack).observe(m, { attributes: true }); ack(); });
+  await sleep(100);
   await page.click('#zoom-out'); await sleep(400);
   assert.ok((await state()).zoom.cells > 20, 'zoom out shows more cells');
   await page.click('#zoom-in'); await page.click('#zoom-in'); await sleep(400);

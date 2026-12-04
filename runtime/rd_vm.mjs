@@ -739,11 +739,13 @@ class Machine {
         return u(a[1], termFromJSON(JSON.parse(s)));
       }
       case 'read/3': return u(a[2], this.termOf(env.cell(D(a[0]), D(a[1]))));   // (both integers: generator otherwise)
-      case 'route/6': {
+      case 'route/6': case 'route/7': {
         const [x0, y0, x1, y1] = [0, 1, 2, 3].map(i => D(a[i]));
         if (![x0, y0, x1, y1].every(isInt)) return false;
-        const ds = env.route(x0, y0, x1, y1, this.codesOf(a[4]));
-        return !!ds && u(a[5], list(ds));
+        let steps = null;
+        if (a.length === 7) { steps = toArray(a[5]); if (!steps || !(steps = steps.map(D)).every(isInt)) unsupported('route/7: steps not a list of directions'); }
+        const ds = env.route(x0, y0, x1, y1, this.codesOf(a[4]), steps);
+        return !!ds && u(a[a.length - 1], list(ds));
       }
       case 'random_between/3': {
         const lo = D(a[0]), hi = D(a[1]);

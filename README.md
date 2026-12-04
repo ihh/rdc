@@ -172,7 +172,7 @@ one (`reserved_predicate`, `redefines_world_predicate`,
     `remove_cursor/1`, `respawn/4`, `press/2`, `release/2`, `store/2`,
     `recall/2`, `restart/0`, `spray/6`, `gain/3`, `say/1`, `pause/1`,
     `finish/1`, `read/3`, `self/1`, `locate/3`, `removed/1`,
-    `cursor_at/3`, `measure/3`, `count_type/2`, `terminal/1`, `route/6`,
+    `cursor_at/3`, `measure/3`, `count_type/2`, `terminal/1`, `route/6,7`,
     `random_between/3`, `random_member/2`.
 - **SWI-Prolog's built-in predicates** (`member/2`, `between/3`, ...): a
   model may call the whitelisted ones but redefine none.
@@ -2276,14 +2276,18 @@ is moved near the explorer.
 over cells matching Free (a pattern or a list of them), choosing among
 shortest paths the one that keeps nearest the straight line from start to
 goal, so it cuts across open ground as a line drawn on a grid would and
-bends round what is in the way. Its definition is Prolog
+bends round what is in the way. `route(X0, Y0, X1, Y1, Free, Steps, Dirs)`
+steps only in the directions listed in Steps, so a character whose arrows
+move it orthogonally on a world with diagonals is routed orthogonally. Its
+definition is Prolog
 (`lib/rd_route.pl`); the game layer runs a JavaScript implementation, and
 with checking on (as in `tests/test_game.mjs`) every call runs both and they
 must agree. This is the pattern for library predicates that are slow in
 Prolog: the Prolog is the specification, the native code is checked
 against it. `models/lib/goto.pl` uses it for tap to go: a painting tool
 stores the tapped cell in the terminal's memory, and a terminal timer holds
-the arrow toward the next cell of the route, replanning at every check, so
+the arrow toward the next cell of the route (stepping only in the
+directions of `key_dir/2`), replanning at every check, so
 the character still moves only by its key rates (`models/test/route.pl`).
 What a terminal may use follows the state under its cursor, as its view
 does: `tool_for(State, Tool)` names the painting tools a terminal on State
@@ -2315,7 +2319,8 @@ decodes a code when it meets it and encodes a term when it writes one, and
 `count_type/2` and `route/6` test each state they meet against the pattern,
 so a game needs no table of its states. The per-state tables (`view/2`,
 `sight/2`, `remember/1`, `tool_for/2`, `may_be_unresponsive/1`, `icon/3`,
-`drive/3`, and the states whose rates read a key) are keyed by class, as
+`light/3,4`, `transmits/2`, `describe/2,3`, `drive/3`, and the states whose
+rates read a key) are keyed by class, as
 site reactions are (`lib/rd_keyed.pl`, `runtime/rd_keyed.mjs`): a state's
 alternative and the fields the clauses read. `color/2` was already keyed
 this way, per clause. A table of more than 65,536 classes reads each field
@@ -2528,15 +2533,73 @@ model declares lights but no level) sets how bright an unlit tile is. The
 viewer lights each tile it draws by the ambient level plus each emitter's
 color, falling off linearly to nothing a cell past the emitter's radius,
 and multiplies the tile and its icons by it (dimmed or tinted below 1,
-brightened above). With `transparent/1` an emitter lights only the cells it
-can see, so walls cast shadows. `light(State, Radius, Color,
+brightened above). Light travels in straight lines: it reaches a cell
+along the line sight would follow from the emitter, and each cell between
+them passes the share of it that `transmits(State, Fraction)` gives, 0
+blocking and 1 clear (the first clause that holds; a state no clause
+matches is clear). The emitter's cell and the lit cell do not count, so a
+wall is lit on the side facing the light and casts a shadow behind it.
+Without `transmits/2`, `transparent/1` passes light all or nothing, as it
+does sight, and with neither every cell is clear. `light(State, Radius, Color,
 flicker(Intensity, Seconds))` makes the light waver: its brightness is
 scaled by 1 + Intensity n(t / Seconds), n a smooth noise in [-1, 1] made of
 three sines at unrelated frequencies, each emitter with a phase of its own
 from its cell, so neighboring torches do not flicker together.
 `Game.lightMap(sites, t)` gives the factors at time t, steady without one
 (`models/test/lights.pl`: a flickering white torch, a steady red lamp and a
-wall, `tests/test_game.mjs`).
+wall, `tests/test_game.mjs`; `models/test/describe.pl`: a wall stops a
+torch and a crate halves it, `tests/test_describe.mjs`). The rays cost
+little: each light radius has a stencil of the cells it reaches and the
+cells on the line to each, each code's light and share are looked up once,
+and a cell whose alternative gives no light is passed over on its low bits
+without a BigInt. On a 64 by 64 board with 40 lights of radius 3 and a
+quarter of the cells walls, a frame's light map takes 0.13, 0.22 and
+0.40 ms for a 16, 32 and 48 cell square view (0.30, 0.37 and 0.48 ms
+before, when light passed every cell), and 1.2 to 1.4 ms on a 256 by 256
+board with 400 lights (3.7 to 4.1 ms before), so no light is cached
+between frames.
+
+A state can be described in words. `describe(State, Text)` and
+`describe(State, Viewer, Text)` give a line of text for a state, the
+second as the character on Viewer sees it (the state under the cursor of
+the terminal that asks), so two characters can read one cell differently.
+The first clause in source order whose patterns match and whose body
+succeeds gives the text; a `describe/3` clause needs a viewer, and a state
+no clause describes reads as its functor with underscores as spaces. Text
+is an atom, a string, a number or a list of parts: atoms, strings,
+numbers, nested lists, `and(Items)` (the items that are not empty, joined
+"a, b and c"), `and(Lead, Items, Else)` (Lead and the items, or Else when
+every item is empty) and holes. A hole is a variable of the state's
+pattern written straight into the text. Its field stays open in the
+table, and the runtime writes the field's value from the cell, as
+`called(Value, Text)` names it or else with underscores as spaces. Every
+other part is computed for each class of the fields the clauses read, so
+the descriptions are a keyed table like the icons and never list the
+states; an atom a body computes also reads as `called/2` names it.
+`Game.describe(site, terminalId)` returns `{ text, term }`, term the whole
+state written as Prolog. `Game.describeTerm(text, terminalId)` describes a
+term given as Prolog text, such as a part of a character's state that the
+viewer's status screen lists: a state is described as one, and anything
+else reads as `called/2` names it, else as its functor or number with
+underscores as spaces. From `models/test/describe.pl`:
+
+```prolog
+called(magic, 'magic user'). called(lock_pick, 'lock-pick set'). called(none, '').
+describe(floor, "bare floor").
+describe(potion(K), me(magic, _, _), ['a potion of ', K]).
+describe(potion(_), 'an unidentified potion').
+describe(me(C, H, O), [C, ' with ', H, ' hit points', Holding]) :- holding(O, Holding).
+describe(bag(A, B, C), ['a bag', and(' holding ', [A, B, C], ', empty')]).
+```
+
+A magic user reads `potion(strength)` as "a potion of strength" and a
+thief as "an unidentified potion"; the kind is a hole, so the two potions
+are one class. The walker's class and hit points are holes and what it
+holds is read, so its table has a class for each thing held:
+`me(magic,4,none)` reads "magic user with 4 hit points". The viewers are
+classed by the fields the `describe/3` clauses read of them (a walker's
+class here). A state that some `describe/3` clause can match has a
+template for each viewer class, and any other state has one.
 
 `models/games/pipeline.pl` ports Pipeline, a BBC Micro game, to local
 reactions, and adds a second character, a snake (`spec/pipeline-snake.md`).
@@ -2940,7 +3003,55 @@ compiler in about 735 s (1.53 GB). The
 fights between runners are units of code, which takes the certified
 worst case to 70,524 instructions an attempt; measured attempts stay near
 1,500. `palette/1` leaves characters, snakes, riders and flames out of
-the painting tools, and `tool_for/2` gives a playing terminal none.
+the painting tools, and `tool_for/2` gives a playing terminal none of
+them (a runner gets tap to go, below).
+
+Every kind of Pipeline cell has a short description (`describe/2`,
+`describe/3`): what an object is for, which way a pipe segment runs (and
+that crosswise it blocks a runner and bounces a rider back, and that a
+pick-axe turns it), that a crate needs strength, a door's kind and lock, a
+guild's class and credit, a bag's contents, and a runner's class, level,
+hit points, what it holds and its buff, as an ally or a rival of the
+runner asking. A magic user knows each potion lying on the floor, where
+the others know healing and the rest only by color; a thief knows a
+lock-pick set; another class's weapon says whose it is. The runner's
+class, level, hit points, hands and buff are holes, so the table has 2,156
+classes and 164 templates and compiles in 0.6 s. Walls, rock and what is
+set in them block light, while bars, doors, crates, barrels, stone blocks,
+trees and the guilds dim it (`transmits/2`); the rest is clear. The
+level's light map, all 576 cells with its walls, rock, lamps and the sky
+window lit, takes 0.34 ms a frame (0.25 ms with light passing every
+cell). Each class
+has a figure of its own, from the icon sets the model already uses: a
+fighter's helm, a ranger with a bow, a thief with a sack and a magic
+user's hat, colored by level. With the class drawn, the runner's icons
+read 5,120 combinations of fields, where they read 1,280; the icon table
+in `model.json` grows from 1.5 to 4.0 MB (the whole file from 6.1 to
+10.1 MB; the descriptions take 30 kB and the light shares 17 kB), and a native compile from 831 to
+958 s of CPU.
+
+A runner taps to go (`models/lib/goto.pl`): `tool_for/2` gives a runner
+on foot the goto tool and nothing from the palette, and its route
+(`walkable/1`) crosses only empty space and what diffuses aside: floor,
+ground of every terrain, puddles and the thin gases (steam, fumes and
+wind; not plasma, poison or venom). It never goes through a pipe and never
+pushes anything, so a crate, a bag or a potion in the way is gone round,
+and a cell reachable only through a pipe gets no route. The runner's
+arrows move it orthogonally, so on the Moore world the route steps
+orthogonally (`route/7`).
+
+A player reported that the first room cannot be left: the pipe in its
+floor is horizontal, so it will not take a runner from above. The top
+segment lies across the way on purpose (from the chamber below, a rider
+bounces off it), and the room's way out is the crate in its east wall,
+which a strong runner pushes east into the hall; one push opens the gap.
+The scripted route in `tests/test_pipeline.mjs` plays this and passes on
+the current rules, so the room can be left, but nothing told a player
+how. Now a runner in the first room is told once, two seconds in (a
+terminal timer that calls `say/1` and remembers that it has), to push the
+crate east once a potion has made it strong, and that the pipe lets it in
+from above only after a pick-axe turns it. The descriptions of the pipe,
+the crate and the potions say the same.
 
 With `view/2` the camera follows the cursor, easing toward it as it moves
 (see "Camera" under Animation). The camera is not part of the game:

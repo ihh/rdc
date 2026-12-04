@@ -61,6 +61,11 @@ view(State, Radius).                  the (2R+1)^2 window around a cursor on Sta
 tool_for(State, Tool).                the painting tools (paint/3) a terminal on State may use
 sight(State, Radius).  remember(State).   only what such a cursor can see; and remember it
 transparent(Pattern).                 cells that sight passes (default: all)
+transmits(State, Fraction).           the share of light a cell passes, 0 blocking to 1 clear
+                                      (default 1; without it lights use transparent/1)
+describe(State, Text).  describe(State, Viewer, Text).   a state's description, as the
+                                      character on Viewer sees it (the first clause that holds)
+called(Value, Text).                  how a value reads in a description
 icon(State, Icon, Options).           every matching clause is drawn, in order: 'lorc/ghost'
                                       (game-icons.net, CC BY 3.0) or url(Address); options
                                       color(C), scale(S), at(DX, DY), turn(Degrees), face(Dir)
@@ -133,6 +138,16 @@ game_json(Model, CT, HCs, J) :-
     % given). (light/3 is light/4 with no flicker.)
     findall(hc(H4, B, L), ( member(hc(H, B, L), HCs), ( H = light(S3, R3, C3) -> H4 = light(S3, R3, C3, none) ; H = light(_, _, _, _), H4 = H ) ), LHCs),
     per_state(Model, CT, M, LHCs, light(_, _, _, _), Lights),
+    % transmits(State, Fraction): the share of light passing through a
+    % state's cell, 0 blocking to 1 clear (1 for a state no clause matches)
+    (   memberchk(hc(transmits(_, _), _, _), HCs)
+    ->  per_state(Model, CT, M, HCs, transmits(_, _), TrJ),
+        forall(( member(TV, TrJ.values), TV \== null ), ( number(TV), TV >= 0, TV =< 1 -> true ; rd_error(bad_transmits, TV-'transmits(State, Fraction), 0 =< Fraction =< 1') ))
+    ;   TrJ = none ),
+    % describe/2, describe/3 and called/2: a state's description
+    answers(Model, HCs, called(_, _), Calls),
+    describe_json(Model, CT, M, HCs, Calls, DescJ),
+    findall([VS, TS], ( member(called(V, T), Calls), format(string(VS), '~q', [V]), text_string(T, TS) ), CallJ),
     answers(Model, HCs, ambient_light(_), Ambs),
     (   Ambs = [ambient_light(Amb)|_] -> ( number(Amb), Amb >= 0, Amb =< 1 -> AmbJ = Amb ; rd_error(bad_ambient_light, Amb) )
     ;   AmbJ = null ),
@@ -180,11 +195,15 @@ game_json(Model, CT, HCs, J) :-
                                           ( memberchk(Me, MNs) -> true ; rd_error(reward_meter_undeclared, reward(P, Me)) ),
                                           str(P, PS), str(Me, MS) ), Rewards),
     vm_type(CT, VMType),
+    % (keys only a game that declares them has: other games' metadata stays
+    % as it was)
+    findall(K-V, ( member(K-V, [transmits-TrJ, describe-DescJ, called-CallJ]), V \== none, V \== [] ), Extra0),
+    dict_pairs(Extra, _, Extra0),
     J = _{ begin: Begin, begin_count: BeginCount, begin_vm: BeginVM, vm_type: VMType, paint_tools: PaintTools, paint_fast: PaintFast, triggers: Triggers, drive: Drive, drive_states: DriveStates, rewards: Rewards,
            characters: Characters, observed_meters: Observed, spectators: SpecJ,
            views: Views, sights: Sights, remember: Remembers, lights: Lights, ambient_light: AmbJ, transparent: TranspJ,
            remove_unresponsive: Unresp, may_be_unresponsive: MayBe, responsive: Responsive, tools_by_state: ToolsBy,
-           meters: Meters, show: Shows, size: Size, blank: Blank }.
+           meters: Meters, show: Shows, size: Size, blank: Blank }.put(Extra).
 
 % A per-state table of a display predicate whose first argument is the state
 % (a keyed table, lib/rd_keyed.pl): for each class of states, the first
@@ -212,6 +231,109 @@ display_value(none, null) :- !.
 display_value(flicker(A, T), [A, T]) :- !,
     ( number(A), A >= 0, number(T), T > 0 -> true ; rd_error(bad_flicker, flicker(A, T)-'flicker(Intensity, Seconds), Intensity >= 0, Seconds > 0') ).
 display_value(V, J) :- format(string(J), '~w', [V]).
+
+% Descriptions: describe(State, Text) and describe(State, Viewer, Text),
+% Viewer the state under the cursor of the terminal that asks. The first
+% clause, in source order, whose patterns match and whose body succeeds
+% gives the text (a clause of describe/3 needs a viewer; describe/2 takes
+% any, or none). Text is an atom, a string, a number or a list of parts:
+% each an atom, string or number, a list of parts, and(Items) (the items
+% that are not empty, joined "a, b and c"), and(Lead, Items, Else) (Lead
+% and the items, or Else if every item is empty), or a variable of the state's
+% pattern that the description shows as it is (a hole). A hole is not
+% computed here: the table leaves its field open (no class of the table
+% unless a body reads it too), and the runtime writes the field's value
+% from the state, as called(Value, Text) names it, or else as the term
+% with underscores as spaces. Every other part is computed for each class
+% of the fields the clauses read (lib/rd_keyed.pl), an atom or term among
+% them read as called/2 names it. null: no clause.
+%
+% Json: _{ templates: [Template], table, viewers }. A template is a list
+% of parts: a string, _{h: Path} (Path the argument positions from the
+% state down to the hole's subterm) or _{and: [Template], lead, else}
+% (lead and else templates, left out when empty). table is a
+% keyed table of the template's index per state, or, for a state some
+% describe/3 clause can match, a list of them: item 0 for no viewer (or a
+% viewer no describe/3 clause matches) and item k + 1 for viewer class k,
+% which viewers, a keyed table over the viewer patterns' classes, gives
+% (null when no clause is describe/3).
+describe_json(Model, CT, M, HCs, Calls, J) :-
+    findall(dc(P, V, TS, B), ( member(hc(H, B, L), HCs),
+                               ( H = describe(P, T), V = any ; H = describe(P, VP, T), V = viewer(VP) ),
+                               text_skeleton(P, T, TS, L) ), Cls),
+    (   Cls == [] -> J = none
+    ;   findall(kc(VP, P-TS-B), member(dc(P, viewer(VP), TS, B), Cls), VKCs),
+        (   VKCs == [] -> VReps = [], VJ = null
+        ;   keyed_table(Model, CT, VKCs, viewer_rep, VT),
+            include(\==(null), VT.values, VReps),
+            foldl([X, Y, I0, I1]>>( X == null -> Y = null, I1 = I0 ; Y = I0, I1 is I0 + 1 ), VT.values, VIs, 0, _),
+            VJ = VT.put(values, VIs) ),
+        findall(kc(P, V-TS-B), member(dc(P, V, TS, B), Cls), TKCs),
+        keyed_table(Model, CT, TKCs, describe_value(Model, M, Calls, Cls, VReps), TT),
+        findall(Tp, ( member(X, TT.values), ( X = t(Tp) ; X = v(Xs), member(Tp, Xs), Tp \== null ) ), Tps0),
+        list_to_set(Tps0, Tps),
+        findall(Tp-I, nth0(I, Tps, Tp), TIs), list_to_assoc(TIs, TA),
+        maplist([X, Y]>>( X == null -> Y = null ; X = t(Z) -> get_assoc(Z, TA, Y) ; X = v(Zs), maplist([Z1, W]>>( Z1 == null -> W = null ; get_assoc(Z1, TA, W) ), Zs, Y) ), TT.values, TVs),
+        maplist(template_json, Tps, TpJ),
+        J = _{ templates: TpJ, table: TT.put(values, TVs), viewers: VJ } ).
+% (a class's state, its open fields, which no clause reads, made ground)
+viewer_rep(S, V) :- copy_term(S, V), numbervars(V, 0, _).
+
+% the text with each hole replaced by '$hole'(Path): a variable part that
+% the state's pattern holds (Path from the state to it)
+text_skeleton(P, T, TS, L) :-
+    pattern_paths(P, [], [], VPs),
+    ( compound(T), T = '$hole'(_) -> rd_error(bad_description, line(L, T)) ; text_part(VPs, T, TS) ).
+text_part(VPs, X, Y) :-
+    (   var(X) -> hole_part(VPs, X, Y)
+    ;   is_list(X) -> maplist(text_part(VPs), X, Y)
+    ;   X = and(Is), is_list(Is) -> maplist(text_part(VPs), Is, Is1), Y = and(Is1)
+    ;   X = and(Ld, Is, El), is_list(Is) -> text_part(VPs, Ld, Ld1), maplist(text_part(VPs), Is, Is1), text_part(VPs, El, El1), Y = and(Ld1, Is1, El1)
+    ;   Y = X ).
+hole_part(VPs, X, Y) :- ( member(V-Path, VPs), V == X -> Y = '$hole'(Path) ; Y = X ).
+% each variable of the pattern with the path to its first occurrence
+pattern_paths(T, Path, A0, A) :-
+    (   var(T) -> ( member(V-_, A0), V == T -> A = A0 ; reverse(Path, RP), append(A0, [T-RP], A) )
+    ;   compound(T) -> T =.. [_|As], foldl([X, I0-B0, I1-B1]>>( I1 is I0 + 1, pattern_paths(X, [I1|Path], B0, B1) ), As, 0-A0, _-A)
+    ;   A = A0 ).
+
+% A class's description: its template, or, when a describe/3 clause can
+% match it, the list of them (no viewer first, then each viewer class);
+% fails for none. (Only the clauses whose pattern matches the state are
+% copied and run.)
+describe_value(Model, M, Calls, Cls0, VReps, S, Val) :-
+    include([dc(P, _, _, _)]>>( \+ P \= S ), Cls0, Cls),
+    (   ( VReps == [] ; \+ memberchk(dc(_, viewer(_), _, _), Cls) )
+    ->  describe_one(Model, M, Calls, Cls, S, '$no_viewer', T), T \== null, Val = t(T)
+    ;   maplist(describe_one(Model, M, Calls, Cls, S), ['$no_viewer'|VReps], Ts), \+ maplist(==(null), Ts), Val = v(Ts) ).
+describe_one(Model, M, Calls, Cls, S, VR, Tpl) :-
+    (   member(DC, Cls), DC = dc(_, V0, _, _), ( V0 == any -> true ; VR \== '$no_viewer', V0 = viewer(VP0), \+ VP0 \= VR ),
+        copy_term(DC, dc(P, V, TS, B)), P = S,
+        ( V == any -> true ; VR \== '$no_viewer', copy_term(VR, VR1), V = viewer(VR1) ),
+        run_bounded(Model, findall(TS, M:B, [TX|_]), describe)
+    ->  ( ground(TX) -> template(Calls, TX, Tpl) ; rd_error(description_not_ground, S-TX) )
+    ;   Tpl = null ).
+
+% a description as a list of parts: lit(String), h(Path), and(Lead, [Template], Else),
+% adjacent strings joined; a computed part that is not a string reads as
+% called/2 names it, as a hole does
+template(Calls, T, Ps) :- ( is_list(T) -> foldl(tpl_parts(Calls), T, Ps0, []) ; tpl_parts(Calls, T, Ps0, []) ), join_lits(Ps0, Ps).
+tpl_parts(_, '$hole'(P), [h(P)|R], R) :- !.
+tpl_parts(Calls, and(Is), [and([], Ts, [])|R], R) :- is_list(Is), !, maplist(template(Calls), Is, Ts).
+tpl_parts(Calls, and(Ld, Is, El), [and(Ld1, Ts, El1)|R], R) :- is_list(Is), !,
+    template(Calls, Ld, Ld1), maplist(template(Calls), Is, Ts), template(Calls, El, El1).
+tpl_parts(Calls, L, Ps, R) :- is_list(L), !, foldl(tpl_parts(Calls), L, Ps, R).
+tpl_parts(Calls, X, [lit(S)|R], R) :- ( \+ string(X), memberchk(called(X, T), Calls) -> text_string(T, S) ; text_string(X, S) ).
+join_lits([lit(A), lit(B)|T], Ps) :- !, string_concat(A, B, C), join_lits([lit(C)|T], Ps).
+join_lits([X|T], [X|Ps]) :- !, join_lits(T, Ps).
+join_lits([], []).
+text_string(X, S) :- ( string(X) -> S = X ; format(string(S), '~w', [X]) ).
+template_json(Ps, J) :- maplist(part_json, Ps, J).
+part_json(lit(S), S).
+part_json(h(P), _{ h: P }).
+part_json(and(Ld, Ts, El), J) :-
+    maplist(template_json, Ts, Js), template_json(Ld, LJ), template_json(El, EJ),
+    J0 = _{ and: Js }, ( LJ == [] -> J1 = J0 ; J1 = J0.put(lead, LJ) ), ( EJ == [] -> J = J1 ; J = J1.put(else, EJ) ).
 
 % The keys a character plays with (the viewer's buttons): those a rate
 % reads in a reaction clause whose source can be a state of the character's
@@ -274,22 +396,37 @@ character_keys(Model, CT, M, HCs, St, Keys) :-
     % (a clause's runs on the kind's states read the states, not their
     % codes: the context leaves the cell type out)
     rd_unfold:raw_context(Model, [], Ctx), variant_sha1(Kind, KH),
-    % what each key does: f(State, Dir, Swaps, NewState, Clause), NewState
-    % the state the source becomes
-    findall(KN-f(T, Dir, Moves, New, Id),
+    % what each key does, first without the states: g(Dir, Swaps, Clause)
+    % for each key (a kind of thousands of states makes millions of
+    % outcomes, which only the roles below read)
+    findall(KN-g(Dir, Moves, Id),
                     ( member(Dir-Id-(H-B), Cls), cached_key_effects(Model, CT, Ctx, KH, M, H-B, Kind, KEs),
-                      member(KN-T-Moves-New, KEs) ), KFs0),
-    sort(KFs0, KFs), pairs_keys(KFs, KNs0), sort(KNs0, KNs),
-    facing(Model, M, HCs, Kind, KNs, KFs, Facing),
+                      member(KN-_-Moves-_, KEs) ), KGs0),
+    sort(KGs0, KGs), pairs_keys(KGs, KNs0), sort(KNs0, KNs),
+    findall(KN-Step, ( member(KN, KNs),
+                       findall(Dir, member(KN-g(Dir, true, _), KGs), MDs0), sort(MDs0, MDs),
+                       findall(Dir, member(KN-g(Dir, _, _), KGs), ADs0), sort(ADs0, ADs),
+                       (   ( MDs = [D] ; MDs == [], ADs = [D] ), integer(D), nth0(D, Offs, d(DX, DY)) -> Step = [DX, DY]
+                       ;   Step = null ) ), Steps),
+    % then, for the keys the roles read (those with no direction, or every
+    % key when the kind faces by its keys), f(State, Dir, Swaps, NewState,
+    % Clause): the states by their place in Kind, and NewState only for an
+    % outcome that does not swap, same when it is State
+    facing_icons(Model, M, HCs, Kind, Icons),
+    findall(KN, ( member(KN-Step, Steps), ( Icons == [] ; Step == null ) ), Need),
+    KindT =.. [kind|Kind], findall(T-I, nth1(I, Kind, T), TIs), list_to_assoc(TIs, KA),
+    (   Need == [] -> KFs = []
+    ;   findall(KN-f(TI, Dir, Moves, NI, Id),
+                ( member(Dir-Id-(H-B), Cls), cached_key_effects(Model, CT, Ctx, KH, M, H-B, Kind, KEs),
+                  member(KN-T-Moves-New, KEs), memberchk(KN, Need), get_assoc(T, KA, TI),
+                  ( Moves == true -> NI = moved ; New == T -> NI = same ; get_assoc(New, KA, NI0) -> NI = NI0 ; NI = other ) ), KFs0),
+        sort(KFs0, KFs) ),
+    facing(Icons, KindT, KNs, KFs, Facing),
     findall(_{ name: KS, step: Step, relative: Rel, moves: Mv, rules: Ids },
-            ( member(KN, KNs), atom_string(KN, KS),
-              findall(Dir, member(KN-f(_, Dir, true, _, _), KFs), MDs0), sort(MDs0, MDs),
-              findall(Dir, member(KN-f(_, Dir, _, _, _), KFs), ADs0), sort(ADs0, ADs),
-              (   ( MDs = [D] ; MDs == [], ADs = [D] ), integer(D), nth0(D, Offs, d(DX, DY)) -> Step = [DX, DY]
-              ;   Step = null ),
-              ( Step == null, relative_role(KN, KFs, Facing, Offs, Role) -> atom_string(Role, Rel) ; Rel = null ),
-              ( MDs == [] -> Mv = false, findall(Id, member(KN-f(_, _, _, _, Id), KFs), Ids0)
-              ; Mv = true, findall(Id, member(KN-f(_, _, true, _, Id), KFs), Ids0) ),
+            ( member(KN-Step, Steps), atom_string(KN, KS),
+              ( Step == null, relative_role(KN, KFs, KindT, Facing, Offs, Role) -> atom_string(Role, Rel) ; Rel = null ),
+              ( \+ memberchk(KN-g(_, true, _), KGs) -> Mv = false, findall(Id, member(KN-g(_, _, Id), KGs), Ids0)
+              ; Mv = true, findall(Id, member(KN-g(_, true, Id), KGs), Ids0) ),
               sort(Ids0, Ids) ),
             Keys).
 
@@ -558,28 +695,30 @@ bits01([V|Vs]) :- member(V, [0, 1]), bits01(Vs).
 % their icons (face(Dir)), else by the one key that moves them in a
 % direction depending on the state (one direction for each state, more
 % than one in all)
-facing(Model, M, HCs, Kind, KNs, KFs, Facing) :-
-    findall(T-D, ( member(T, Kind), once(( member(hc(icon(P, _, Os), B, _), HCs), copy_term(P-Os-B, P1-Os1-B1),
-                                           \+ P1 \= T, P1 = T,
-                                           catch(run_bounded(Model, once(M:B1), facing), _, fail),
-                                           memberchk(face(D), Os1), integer(D) )) ), Icons),
+facing(Icons, KindT, KNs, KFs, Facing) :-
     (   Icons \== [] -> Facing = Icons
     ;   findall(Fs, ( member(KN, KNs),
-                      findall(T-D, member(KN-f(T, D, true, _, _), KFs), Fs0), sort(Fs0, Fs),
+                      findall(T-D, ( member(KN-f(TI, D, true, _, _), KFs), arg(TI, KindT, T) ), Fs0), sort(Fs0, Fs),
                       Fs = [_, _|_], pairs_keys(Fs, Ts), sort(Ts, STs), length(STs, N), length(Fs, N),
                       pairs_values(Fs, Ds), sort(Ds, [_, _|_]) ), Movers),
         ( Movers = [Facing] -> true ; Facing = [] ) ).
+facing_icons(Model, M, HCs, Kind, Icons) :-
+    findall(T-D, ( member(T, Kind), once(( member(hc(icon(P, _, Os), B, _), HCs), copy_term(P-Os-B, P1-Os1-B1),
+                                           \+ P1 \= T, P1 = T,
+                                           catch(run_bounded(Model, once(M:B1), facing), _, fail),
+                                           memberchk(face(D), Os1), integer(D) )) ), Icons).
 
 faces(fa(A, L), T, D) :- !, ( ground(T) -> get_assoc(T, A, D) ; memberchk(T-D, L) ).
 faces(Facing, T, D) :- memberchk(T-D, Facing).
 
-% relative_role(+Key, +KFs, +Facing, +Offs, -Role)
-relative_role(KN, KFs, Facing0, Offs, Role) :-
+% relative_role(+Key, +KFs, +KindT, +Facing, +Offs, -Role)
+relative_role(KN, KFs, KindT, Facing0, Offs, Role) :-
     Facing0 \== [],
     % (looked up by state: a kind can have tens of thousands of states)
     ( forall(member(T0-_, Facing0), ground(T0)), catch(list_to_assoc(Facing0, FA), _, fail) -> Facing = fa(FA, Facing0) ; Facing = Facing0 ),
-    findall(T-D, member(KN-f(T, D, true, _, _), KFs), Moves),
-    findall(T-N, ( member(KN-f(T, _, false, N, _), KFs), N \== T ), Turns),
+    findall(T-D, ( member(KN-f(TI, D, true, _, _), KFs), arg(TI, KindT, T) ), Moves),
+    findall(T-N, ( member(KN-f(TI, _, false, NI, _), KFs), NI \== same, arg(TI, KindT, T),
+                   ( integer(NI) -> arg(NI, KindT, N) ; N = '$rd_other' ) ), Turns),
     (   Moves \== []
     ->  findall(R, ( member(T-D, Moves), move_role(T, D, Facing, Offs, R) ), Rs), length(Moves, NM), length(Rs, NM)
     ;   Turns \== [],

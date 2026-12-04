@@ -26,7 +26,7 @@ the game layer runs a JavaScript implementation of it (runtime/rd_game.mjs,
 route) and, with checking on, runs both and insists they agree.
 
 route_reference(+W, +H, +Offsets, :FreeAt, +S0, +S1, -Dirs, -Found):
-Offsets [d(DX, DY), ...]; FreeAt a closure FreeAt(X, Y) true where the cell
+Offsets [d(DX, DY), ...], none for a direction it may not step in (route/7); FreeAt a closure FreeAt(X, Y) true where the cell
 is free; S0, S1 the ends as X-Y; Found true or false.
 */
 
@@ -56,9 +56,9 @@ bfs(Layer, K, W, H, Offs, FreeAt, S0, D0, D) :-
     reverse(Next0, Next),
     bfs(Next, K1, W, H, Offs, FreeAt, S0, D1, D).
 expand(K1, W, H, Offs, FreeAt, S0, X-Y, D0-N0, D-N) :-
-    foldl([d(DX, DY), A0-L0, A-L]>>(
-              XN is X + DX, YN is Y + DY, wrap(W, H, XN, YN, C),
-              (   \+ get_assoc(C, A0, _), ( C == S0 -> true ; C = CX-CY, call(FreeAt, CX, CY) )
+    foldl([O, A0-L0, A-L]>>(
+              (   O = d(DX, DY), XN is X + DX, YN is Y + DY, wrap(W, H, XN, YN, C),
+                  \+ get_assoc(C, A0, _), ( C == S0 -> true ; C = CX-CY, call(FreeAt, CX, CY) )
               ->  put_assoc(C, A0, K1, A), L = [C|L0]
               ;   A = A0, L = L0 ) ),
           Offs, D0-N0, D-N).
