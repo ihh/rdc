@@ -93,8 +93,16 @@ cell_type(Model, CT, Cons) :-
 type_legal(M, S, Legal) :-
     nb_current(rd_legal_type, M1-CT-Inexact), M1 == M,
     term_variables(S, Vs), length(Vs, NV),
-    aggregate_all(count, ( sub_term(X, S), var(X) ), NO), NO =:= NV,
+    var_occurrences(S, 0, NO), NO =:= NV,
     ( type_matches(CT, S, Inexact) -> Legal = true ; Legal = false ).
+% the occurrences of variables in a term (a plain walk: this runs for every
+% legality test of the analysis)
+var_occurrences(X, N0, N) :- var(X), !, N is N0 + 1.
+var_occurrences(X, N0, N) :- atomic(X), !, N = N0.
+var_occurrences(X, N0, N) :- functor(X, _, A), var_occurrences_args(1, A, X, N0, N).
+var_occurrences_args(I, A, X, N0, N) :-
+    (   I > A -> N = N0
+    ;   arg(I, X, Y), var_occurrences(Y, N0, N1), I1 is I + 1, var_occurrences_args(I1, A, X, N1, N) ).
 type_matches(_, S, _) :- var(S), !.
 type_matches(ct(_, _, Alts), S, Inexact) :-
     (   atomic(S), Alts = [_, _, _, _, _, _, _, _, _|_], constant_index(Alts, S, I0) -> I0 >= 0, \+ memberchk(I0, Inexact)

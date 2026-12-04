@@ -129,7 +129,9 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     ;   BMode = none, plan_units(IR, Opts, plan(Dispatch, Groups0, BoundP), PlanStats),
         % (units of code with key indicators: their bound for each key value,
         % a leaf table their skip reads)
-        ( NV > 1 -> maplist(maplist(code_key_bounds(NV)), Groups0, Groups) ; Groups = Groups0 ) ), rd_stage(plan_units),
+        % (a unit of code recurs in every dispatch group it can run in:
+        % its bounds are found once, kept by a hash of its arms and leaves)
+        ( NV > 1 -> retractall(ckb_memo(_, _)), maplist(maplist(code_key_bounds(NV)), Groups0, Groups), retractall(ckb_memo(_, _)) ; Groups = Groups0 ) ), rd_stage(plan_units),
     % (the units' tables placed, and the pair program built over them, lib/rd_ir.pl)
     tables_base(TB), layout_groups(Groups, TB, Placed, End0), rd_stage(layout_groups),
     % units of code (lib/rd_lower.pl): registers for their largest arm,
@@ -146,10 +148,13 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     % by the analyser's bound; the planner's group bound is the same floats
     (   BMode == none
     ->  rd_ir:ir_dispatch(attempt, Dispatch, Placed, c(i32, 0), BoundProg),
-        rd_ir:ir_hazard(BoundProg, w(0, 0), w(0, 0), peak, IRGB0),
+        % (the analysis walks the program once, into a tree of its sums
+        % and maxima, then evaluated with the rows of each key value)
+        rd_ir:ir_hazard_tree(BoundProg, w(0, 0), w(0, 0), peak, BoundTree),
+        rd_ir:eval_hazard(BoundTree, IRGB0),
         % (latest-held keys: the largest over the key values, each bound with
         % its own value's rates)
-        ( NV > 1 -> key_max(NV, [G]>>(rd_ir:ir_hazard(BoundProg, w(0, 0), w(0, 0), peak, G)), IRGB) ; IRGB = IRGB0 ),
+        ( NV > 1 -> key_max(NV, rd_ir:eval_hazard(BoundTree), IRGB) ; IRGB = IRGB0 ),
         IR = ir(_, _, _, IRBound0, _), Bound0 is float(min(IRBound0, IRGB)),
         % (units of code: the analysis sees which exclude each other, and
         % is the tighter; so are bounds per key value)
@@ -201,10 +206,11 @@ ir_wasm(IR, Opts, Bytes, Meta) :-
     dir_layout(DirSpec, DirOff, DirPlaced, DirEnd, DirBytes0),
     ( memberchk(clocks(ClockSpec), Opts) -> true ; ClockSpec = none ),
     CT = ct(_, CTTagW, CTAlts), length(CTAlts, NAlts),
-    alt_bounds(Dispatch, Placed, Bound, NAlts, AltBounds),
+    group_hazard_trees(Placed, GTrees),
+    alt_bounds(Dispatch, GTrees, Bound, NAlts, AltBounds),
     % (latest-held keys: each alternative's bound for each key value)
     (   NV > 1
-    ->  key_values(NV, [Bs]>>alt_bounds(Dispatch, Placed, Bound, NAlts, Bs), PerV),
+    ->  key_values(NV, alt_bounds(Dispatch, GTrees, Bound, NAlts), PerV),
         transpose_lists(PerV, AltBoundsV), nb_setval(rd_alt_bounds_v, AltBoundsV)
     ;   nb_setval(rd_alt_bounds_v, none) ),
     ClockOff is (DirEnd + 7) // 8 * 8,
@@ -822,11 +828,13 @@ key_values(NV, Goal, Xs) :-
 % a unit of code whose paths' rates read indicators gets its bound for each
 % key value as a leaf table, bv (lib/rd_lower.pl code_key_bounds/4): its
 % skip offers that value's bound (rd_ir, code_unit_body)
+:- dynamic ckb_memo/2.
 code_key_bounds(NV, U0, U) :-
     (   U0 = u(T, [], 1, code(cspec(SC, Arms, Leaves, B), St), Progs, Os),
         \+ memberchk(leaf(bv, _, _), Leaves),
         member(_-arm(Ps, _), Arms), member(p(_, _, _, RE, _, _, _, _), Ps), sub_term(X, RE), compound(X), X = ind(_)
-    ->  rd_lower:code_key_bounds(Leaves, Arms, NV, Bs),
+    ->  variant_sha1(Leaves-Arms, H),
+        ( ckb_memo(H, Bs) -> true ; rd_lower:code_key_bounds(Leaves, Arms, NV, Bs), assertz(ckb_memo(H, Bs)) ),
         append(Leaves, [leaf(bv, f64, Bs)], Leaves1),
         U = u(T, [], 1, code(cspec(SC, Arms, Leaves1, B), St), Progs, Os)
     ;   U = U0 ).
@@ -981,7 +989,7 @@ map_vals(Cls, N, Sz, Vals) :-
 % agrees with scanning the row).
 row_totals(K, Size, _, []) :- K >= Size, !.
 row_totals(K, Size, Rows, [T|Ts]) :-
-    ( Rows = [K-Os|Rows1] -> foldl([o(R,_,_,_),A0,A1]>>(rd_analyze:rate_ub(R,U), A1 is A0+U), Os, 0.0, T) ; T = 0.0, Rows1 = Rows ),
+    ( Rows = [K-Os|Rows1] -> ub_sum(Os, 0.0, T) ; T = 0.0, Rows1 = Rows ),
     K1 is K+1, row_totals(K1, Size, Rows1, Ts).
 
 % Units with key indicators (latest-held keys): per row, its total for each
@@ -995,7 +1003,12 @@ row_totals_kv(K, Size, Rows, Reps, Ts) :-
     ->  findall(T, ( member(V, Reps), row_mass(Os, V, T) ), T1)
     ;   findall(0.0, member(_, Reps), T1), Rows1 = Rows ),
     K1 is K+1, row_totals_kv(K1, Size, Rows1, Reps, Ts1), append(T1, Ts1, Ts).
-row_mass(Os, V, T) :- foldl([o(R,_,_,_),A0,A1]>>(key_mass(R, V, U), A1 is A0+U), Os, 0.0, T).
+row_mass(Os, V, T) :- row_mass(Os, V, 0.0, T).
+% (plain loops: these run for every row of every unit)
+row_mass([], _, T, T).
+row_mass([o(R,_,_,_)|Os], V, A0, T) :- key_mass(R, V, U), A1 is A0 + U, row_mass(Os, V, A1, T).
+ub_sum([], T, T).
+ub_sum([o(R,_,_,_)|Os], A0, T) :- rd_analyze:rate_ub(R, U), A1 is A0 + U, ub_sum(Os, A1, T).
 key_mass(x(_, E), V, U) :- !, texpr_key_ub(E, V, U).
 key_mass(R, _, U) :- U is float(R).
 
@@ -2769,8 +2782,14 @@ dir_meta(dirs(Ts), D) :-
 % attempts as A can reach, by interval analysis over the pair program
 % (lib/rd_ir.pl) in the plain domain (each rate its own interval), capped
 % by M
-alt_bounds(Dispatch, Placed, Bound, NA, Bs) :-
-    maplist([G, S]>>( rd_ir:ir_group(attempt, G, Us), rd_ir:ir_hazard(Us, w(0, 0), w(0, 0), plain, S) ), Placed, GBs),
+% (GTrees: each group's analysis as a tree, rd_ir ir_hazard_tree/5, made
+% once and evaluated for each key value)
+group_hazard_trees([], []).
+group_hazard_trees([G|Gs], [T|Ts]) :-
+    rd_ir:ir_group(attempt, G, Us), rd_ir:ir_hazard_tree(Us, w(0, 0), w(0, 0), plain, T),
+    group_hazard_trees(Gs, Ts).
+alt_bounds(Dispatch, GTrees, Bound, NA, Bs) :-
+    maplist(rd_ir:eval_hazard, GTrees, GBs),
     NA1 is NA - 1,
     findall(B, ( between(0, NA1, TA),
                  (   Dispatch = ab(TagW, Labels)
@@ -2788,7 +2807,7 @@ group_bound_cg(Units, S) :-
 group_bound_cg(Units, S) :- foldl([U, A0, A1]>>( rd_units:unit_max_row(U, M), A1 is A0 + M ), Units, 0.0, S).
 group_bound_cg0(Units, S) :-
     foldl([u(_,_,_,Rows,_,_), A0, A1]>>(
-              ( aggregate_all(max(T), ( member(_-Os, Rows), foldl([o(R,_,_,_),X0,X1]>>(rd_analyze:rate_mass(R,U), X1 is X0+U), Os, 0.0, T) ), M0)
+              ( aggregate_all(max(T), ( member(_-Os, Rows), rd_analyze:mass_sum(Os, 0.0, T) ), M0)
               -> M = M0 ; M = 0.0 ), A1 is A0 + M), Units, 0.0, S).
 
 clock_layout(none, _, Off, none, Off, []) :- !.
@@ -4020,9 +4039,11 @@ refine_alt(AI, OC, OIds, Classes, GIs, Groups, _GroupMaxes, AltBounds, at(Comps,
     ;   KVs = [] ),
     (   Size =< 65536, Comps0 \== []
     ->  Comps = Comps0, S1 is Size - 1,
-        alt_tables(Comps, AI, GIs, Groups, BT, DTs),
-        findall(BTv-DTsv, ( member(V, KVs),
-                            setup_call_cleanup(nb_setval(rd_kv, V), alt_tables(Comps, AI, GIs, Groups, BTv, DTsv), nb_setval(rd_kv, none)) ), KTs),
+        % (the units' tables and the families' are kept by hashes of their
+        % contents, and those made without a key value serve every value:
+        % only the units that read key indicators differ)
+        empty_assoc(UA0), alt_tables(Comps, AI, GIs, Groups, st(UA0, []), St1, BT, DTs),
+        kv_alt_tables(KVs, Comps, AI, GIs, Groups, St1, KTs),
         % (the tables leave much garbage, and the classes of every key are
         % collected next: without a collection here the global stack grows
         % past 320 MB on Pipeline with hit points, and past the browser's
@@ -4114,16 +4135,25 @@ ums_sum([UM|UMs], A, S0, S) :- um_contrib(UM, A, C), S1 is S0 + C, ums_sum(UMs, 
 % it reads, as it is first met, and its largest row totals (unit_amax_on)
 % are garbage as soon as its table is made: those of every unit of every
 % group of every direction are never alive together.
-alt_tables(Comps, AI, GIs, Groups, BT, DTs) :-
+alt_tables(Comps, AI, GIs, Groups, st(UA0, FM0), st(UA, FM), BT, DTs) :-
     CompT =.. [comps|Comps],
-    empty_assoc(UA0),
     group_hashes(GIs, Groups, Comps, CompT, AI, UA0, UA1, HGroups),
     (   nb_current(rd_dir_bits, true)
     ->  nb_getval(rd_clock_degree, K), K1 is K - 1, numlist(0, K1, Ds),
         foldl(dir_family(GIs, Groups, HGroups, Comps, CompT, AI), Ds, DirFams, UA1, UA)
     ;   UA = UA1, DirFams = none ),
-    family_tables(CompT, UA, [HGroups], [], Memo, [BT]),
-    ( DirFams == none -> DTs = none ; family_tables(CompT, UA, DirFams, Memo, _, DTs) ).
+    family_tables(CompT, UA, [HGroups], FM0, Memo, [BT]),
+    ( DirFams == none -> DTs = none, FM = Memo ; family_tables(CompT, UA, DirFams, Memo, FM, DTs) ).
+
+% the tables for each key value (rd_kv), each made with the units' and
+% families' tables of the alternative's tables without a key value at hand
+% (those of the units that read no key indicator, and of the families of
+% only such units, are the same at every value; each value's own are
+% garbage once its tables are made)
+kv_alt_tables([], _, _, _, _, _, []).
+kv_alt_tables([V|Vs], Comps, AI, GIs, Groups, St0, [BTv-DTsv|KTs]) :-
+    setup_call_cleanup(nb_setval(rd_kv, V), alt_tables(Comps, AI, GIs, Groups, St0, _, BTv, DTsv), nb_setval(rd_kv, none)),
+    kv_alt_tables(Vs, Comps, AI, GIs, Groups, St0, KTs).
 
 % each group's unit hashes, the units tabulated into UA
 group_hashes([], _, _, _, _, UA, UA, []).

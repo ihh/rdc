@@ -57,6 +57,7 @@ Sugar: a reaction whose Rate is a non-numeric atom N is rewritten to
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(ugraphs)).
+:- use_module(library(ordsets)).
 :- use_module(rd_actions).
 
 :- meta_predicate run_bounded(+, 0, +), with_effects(0, -).
@@ -783,12 +784,23 @@ with_effects(Goal, Effects) :-
     b_setval('$rd_effects', []),
     call(Goal),
     b_getval('$rd_effects', E0),
-    reverse(E0, E1),
-    findall(M-N, member(gain(M, N), E1), G0), msort(G0, G1), sum_gains(G1, Gains),
-    findall(M-N, member(all_gain(M, N), E1), A0), msort(A0, A1), sum_gains(A1, AllGains),
-    findall(gain(M, N), member(M-N, Gains), GEs), findall(all_gain(M, N), member(M-N, AllGains), AEs),
-    include([E]>>( E == swap ; E = remove(_) ; E = reset_clock(_) ; E = bondfix(_, _, _, _, _, _) ; E = bondsym(_, _, _, _, _, _) ; game_effect(E) ), E1, Os),
-    append([GEs, AEs, Os], E2), sort(E2, Effects).
+    (   E0 == [] -> Effects = []
+    ;   reverse(E0, E1),
+        % (plain loops: this runs for every proof the compiler makes, and
+        % a findall costs a cleanup handler each in some Prolog builds)
+        effect_gains(E1, G0, A0), msort(G0, G1), sum_gains(G1, Gains), msort(A0, A1), sum_gains(A1, AllGains),
+        tagged_gains(Gains, gain, GEs), tagged_gains(AllGains, all_gain, AEs),
+        include(kept_effect, E1, Os),
+        append([GEs, AEs, Os], E2), sort(E2, Effects) ).
+effect_gains([], [], []).
+effect_gains([E|Es], G, A) :-
+    (   copy_term(E, gain(M, N)) -> G = [M-N|G1], A = A1
+    ;   copy_term(E, all_gain(M, N)) -> G = G1, A = [M-N|A1]
+    ;   G = G1, A = A1 ),
+    effect_gains(Es, G1, A1).
+tagged_gains([], _, []).
+tagged_gains([M-N|Ps], T, [E|Es]) :- E =.. [T, M, N], tagged_gains(Ps, T, Es).
+kept_effect(E) :- ( E == swap ; E = remove(_) ; E = reset_clock(_) ; E = bondfix(_, _, _, _, _, _) ; E = bondsym(_, _, _, _, _, _) ; game_effect(E) ), !.
 sum_gains([], []).
 sum_gains([M-N|T], Out) :-
     ( atom(M), number(N) -> true ; rd_error(gain_needs_a_meter_and_a_number, gain(M, N)) ),
@@ -837,12 +849,14 @@ script_only(Terms, Defined, Only) :- only_from([begin/0, happen/3, paint/3], Ter
 only_from(Scripts, Terms, Defined, Only) :-
     findall(P-Q, ( member(t(H,B,_,_), Terms), functor(H, F, A), P = F/A,
                    body_call(B, _, Q, _), memberchk(Q, Defined) ), Es0), sort(Es0, Es),
+    called_preds(Terms, Called),
     findall(P, ( member(t(H,_,_,_), Terms), functor(H, F, A), P = F/A, \+ memberchk(P, Scripts),
-                 \+ helper_head(P, Terms) ), Others0), sort(Others0, Others),
+                 \+ ord_memberchk(P, Called) ), Others0), sort(Others0, Others),
     reach(Scripts, Es, FromScripts), reach(Others, Es, FromOthers),
     findall(P, ( member(P, FromScripts), \+ memberchk(P, FromOthers), \+ memberchk(P, Scripts) ), Only).
-% a helper: a predicate some clause body calls (so not an entry point)
-helper_head(P, Terms) :- member(t(_,B,_,_), Terms), body_call(B, _, P, _), !.
+% the helpers: the predicates some clause body calls (so not entry points)
+called_preds(Terms, Called) :-
+    findall(P, ( member(t(_,B,_,_), Terms), body_call(B, _, P, _) ), Ps), sort(Ps, Called).
 reach(Set, Es, Out) :-
     findall(Q, ( member(P-Q, Es), memberchk(P, Set), \+ memberchk(Q, Set) ), New0), sort(New0, New),
     ( New == [] -> Out = Set ; append(Set, New, Set1), reach(Set1, Es, Out) ).
