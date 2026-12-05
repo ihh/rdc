@@ -4157,6 +4157,128 @@ related by a rotation of the world, which needs a proof that the model is
 symmetric under it; and, for a warm compile, the link (tables, code, the
 module and model.json, 25 s), which runs every time.
 
+The seventh round took Pipeline from 226 s to 207 s natively and from
+269 s to 247 s in the browser's compiler, every bundled model's output
+the same: the 134 models of `viewer/compiler/sources.json` that compile
+give the same model.wasm, model.json and agent.json as the compiler
+before the round, and the 59 it rejects are rejected alike. CPU time by
+stage of a cold compile, and of a warm compile and one after the
+one-rule edit of round six (the ray's step over open floor), one machine,
+each pair of columns under the same load; the browser's compiler under
+Node:
+
+| Stage | Native before | Native after | Browser before | Browser after |
+|---|---:|---:|---:|---:|
+| load | 2.5 s | 2.6 s | 2.9 s | 3.0 s |
+| analysis (8 directions) | 100.3 s | 79.0 s | 120.8 s | 98.3 s |
+| plan_units (compress, merge) | 41.2 s | 42.4 s | 52.5 s | 52.4 s |
+| refine_clocks | 29.4 s | 30.2 s | 35.3 s | 34.6 s |
+| game | 16.1 s | 16.0 s | 19.1 s | 21.2 s |
+| drift | 11.4 s | 12.8 s | 12.3 s | 12.6 s |
+| the rest (tables, code, module, JSON) | 24.7 s | 23.7 s | 25.9 s | 24.6 s |
+| total | 225.6 s | 206.7 s | 268.8 s | 246.7 s |
+
+| Rebuild | Native before | Native after | Browser before | Browser after |
+|---|---:|---:|---:|---:|
+| warm (nothing changed) | 48.4 s | 48.3 s | 46.8 s | 46.4 s |
+| one rule's rate edited | 61.4 s | 63.7 s | 64.5 s | 66.5 s |
+| a rule no mover initiates edited | (61 s) | 49.6 s | | |
+
+The aim was two to three minutes; the round reached three and a half
+natively, four in the browser.
+
+*Rotation sharing* (`lib/rd_sym.pl`; the soundness condition is in
+spec/rdc-spec.tex, "C.5 Rotation sharing"). An r/6 clause is analyzed
+once for each direction, its direction variable bound to that direction,
+and Pipeline's analysis took about 20 s in each orthogonal direction of
+the Moore world and 5 s in each diagonal one. Where the model is
+symmetric, the analysis for one direction is the analysis for another
+relabeled, and the compiler now derives it so. The relabeling comes from
+a typing of the program: the argument positions a variable occupies are
+joined into classes, and a class holds directions when it meets
+direction/1, the world's relations, or a place where two of a clause's
+instances differ. A rotation or reflection of the lattice moves an
+integer only at such a position. Where a helper's fact, turned, is no
+fact but differs from exactly one in its atoms, those atoms are renamed
+in their class: a quarter turn takes the arrow key `right` to `down`
+(key_dir/2) and the pipe axis `h` to `v` (aligned/2). A clause's
+analysis for a direction e is mapped from its analysis for an earlier
+direction d when its instance for e is the image of its instance for d;
+its body is plain (no direction in arithmetic, no variable the
+relabeling can move in another built-in, nothing whose result depends on
+the order of answers unless the relabeling leaves it alone); every
+helper it reaches maps its clauses onto its clauses; and the key fields
+of each case are closed under the relabeling. A helper clause that uses
+a direction in arithmetic is checked by its answers instead (`left(D, L)
+:- orth(D), L is (D + 6) mod 8` maps its four answers onto themselves
+under a quarter turn), and a turn by a fixed amount, `E is (D + K) mod 8`,
+commutes with every rotation. The mapped cases are relabeled on the
+codes, field by field; their rows are sorted again, their branch numbers
+renamed by the permutation of each unfolded helper's clauses, and they
+and the unfolding steps are put in the order the unfolder gives them, so
+that each is the term the analysis would make. `RDC_SYM=check` analyzes
+every mapped clause directly as well and stops at a difference (there is
+none on the bundled models), `RDC_SYM=report` names each clause's
+decision on stderr, and `RDC_SYM=off` turns the sharing off.
+
+On Pipeline, 288 r/6 clauses have an instance in a direction after the
+first they appear in, 1,220 such instances in all, and 964 of them are
+mapped. 35 clauses share in no direction: 22 have a case lowered to code
+(the fights at lines 1096 to 1101, the snake's head at 1382 to 1407, the
+Bresenham projectile at 1958 to 1966, among others), 7 read a derived
+key (the wind's and the impulse's shoves of a runner, 1864 to 1870), 4
+reach key_dir/2 under a relabeling that cannot rename its keys (the
+lone head's turns, where `left` and `right` also name veers), and 2 carry
+a bond (the rope, 2349 and 2350). 19 clauses share under half turns but
+not quarter turns, since they reach horizontal/1 and vertical/1, two
+predicates a quarter turn would exchange.
+
+The typing costs 1.6 s once per compile that analyzes an r/6 clause,
+which is why the edited compile is 2 s slower: it re-analyzes the ray's
+clause in every direction, typing first.
+
+*The JSON writer* (`lib/rd_json.pl`). model.json and agent.json are
+written with the library's layout, byte for byte, by a writer that keeps
+the indent and width as arguments rather than in a record and skips the
+library's hook and option lookups for each value: Pipeline's 10 MB from
+4.6 s to 2.9 s.
+
+*The drift table's key* (lib/rd_drift.pl, `drift_key/4`). The table was
+kept by a hash of the whole loaded model, so any edit made it again. It
+is now kept by a hash of what it reads: the move patterns, the reactions
+and site reactions whose initiator can be a mover's state, the helper
+clauses their bodies reach, cell/1, character/2 and the clock
+declarations, the cell type, the keys and the world. An edit to the
+rate of a fire's burning (no mover initiates it) recompiles Pipeline in
+49.6 s with the table from the cache. The ray's step, which a projectile
+initiates, still remakes it, as it must.
+
+What was tried and dropped: a lower bound on a pair merge's compressed
+size. Relinking keeps each outcome's rate and the order of a row's
+outcomes, so the classes of rows by their rates bound the compressed size
+from below; on Pipeline that bound caught 8 of the 1,222 merges that
+fail the cap, at nearly the cost of making them. The classes of the
+components no link can start from are unchanged by relinking and bound
+it too; that caught 14. The merges fail through the components a link
+can start from, whose classes relinking shrinks. Taking the components
+with the most values first, so that a failing merge passes the cap
+sooner, saved nothing measurable.
+
+What is left: the analysis, 79 s, is direction 0 (21 s, the r/5 clauses
+and the representatives), the clauses that do not share, and the mapping
+itself. Of the clauses that do not share, most have a case lowered to
+code (the fights, the snake's head, the Bresenham projectile), whose
+paths follow the source order of the helper clauses, which a relabeling
+permutes; mapping a unit of code needs its paths put in that order. The
+others read a derived key, carry a bond, or reach a helper the
+relabeling does not keep (horizontal/1 and vertical/1 are two
+predicates, which a quarter turn would have to exchange). Merging is
+unchanged at 42 s. The code lowering's inference cap, the drift table's
+per-proof limit and `run_bounded/3` still count inferences; the drift
+table's proofs run in the tabled module, and a step count there needs
+its own solver. The native stack overflow with a large cache in memory
+was not reproduced this round.
+
 ## Food webs and mean field
 
 The world will be assembled from parts that sit near equilibria we can
