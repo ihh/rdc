@@ -33,6 +33,7 @@ non-recursive helpers are unfolded, to a bounded depth.
 :- use_module(library(ugraphs)).
 :- use_module(rd_cache).
 :- use_module(rd_derived, [derived_reset/0]).
+:- use_module(rd_sym).
 
 %!  model_ir(+Model, +CT, +Opts, -IR, -Log)
 %   The IR of a model's reaction clauses (unfolded unless unfold(false) is
@@ -56,7 +57,10 @@ model_ir(M, CT, Opts, IR, Log) :-
     (   model_dir_rclauses(M, Rs)
     ->  length(Rs, K), K1 is K - 1, numlist(0, K1, Ds),
         empty_assoc(S0),
-        direction_irs(Ds, M, CT, Opts, K, S0, IRs, Logs),
+        % (rotation sharing, lib/rd_sym.pl: an r/6 clause's analysis for
+        % a direction mapped from an earlier direction's where the model
+        % is symmetric)
+        setup_call_cleanup(sym_begin(M), direction_irs(Ds, M, CT, Opts, K, S0, IRs, Logs), sym_end),
         append(Logs, Log0), list_to_set(Log0, Log),
         merge_direction_irs(IRs, IR)
     ;   clauses_ir(M, CT, Opts, IR, Log) ).
@@ -68,7 +72,7 @@ model_ir(M, CT, Opts, IR, Log) :-
 % for. (A loop, not a findall, which would copy them apart again.)
 direction_irs([], _, _, _, _, _, [], []).
 direction_irs([D|Ds], M, CT, Opts, K, S0, [IRd|IRs], [Logd|Logs]) :-
-    rd_progress(reactions, D, K),
+    rd_progress(reactions, D, K), nb_setval(rd_sym_dir, D),
     % (once: a choice point left here would keep each direction's work alive)
     once(( model_direction(M, D, Md0), prune_direction(Md0, Md),
            clauses_ir(Md, CT, [bound(false)|Opts], ir(CT1, W, Cs0, B, St), Logd) )),
@@ -206,10 +210,33 @@ clause_entry(M, CT, Opts, Ctx-Ctx0, NRC, RC, K-Cs0-Ls0, K1-[Cs|Cs0]-[Ls|Ls0]) :-
     reach_hash(M, B, RH),
     RawKey = raw(Ctx0, RH, H, B),
     statistics(cputime, T0),
-    cached(clause(Ctx, RH, H, B, Names), raw_clause_result(RawKey, M, CT, Opts, RC, V0), V0),
+    (   nb_current(rd_sym_dir, Dir), Dir \== none, sym_r6(I)
+    ->  inferences_now(U0),
+        cached(clause(Ctx, RH, H, B, Names), sym_or_direct(RawKey, M, CT, Opts, RC, Dir, V0), V0),
+        inferences_now(U1), NInf is U1 - U0,
+        sym_store(RC, Dir, V0, NInf)
+    ;   cached(clause(Ctx, RH, H, B, Names), raw_clause_result(RawKey, M, CT, Opts, RC, V0), V0) ),
     clause_time(T0, Line),
     cache_touch(RawKey),
     restore_result(V0, I, Line, v(Cs, Ls)).
+
+inferences_now(U) :- ( nb_current(rd_inferences, U0) -> U = U0 ; U = 0 ).
+
+% An r/6 clause's result for direction Dir: mapped from an earlier
+% direction's (lib/rd_sym.pl), else analyzed. (RDC_SYM=check: both, and
+% they must agree.)
+sym_or_direct(RawKey, M, CT, Opts, RC, Dir, V0) :-
+    (   sym_map(RC, Dir, CT, M, V1)
+    ->  (   getenv('RDC_SYM', check)
+        ->  raw_clause_result(RawKey, M, CT, Opts, RC, V2),
+            (   V1 =@= V2 -> true
+            ;   RC = rc(I, _, _, Line, _),
+                format(user_error, "%%rdc-sym MISMATCH clause ~w line ~w dir ~w~n", [I, Line, Dir]),
+                ( getenv('RDC_SYM_DUMP', F) -> setup_call_cleanup(open(F, write, S), format(S, "~q.~n~q.~n", [V1, V2]), close(S)) ; true ),
+                throw(rd(sym_mismatch, clause(I, Line, Dir))) ),
+            V0 = V2
+        ;   V0 = V1 )
+    ;   raw_clause_result(RawKey, M, CT, Opts, RC, V0) ).
 
 % (RDC_CLAUSES=S: each clause whose analysis took S CPU seconds or more,
 % on stderr)

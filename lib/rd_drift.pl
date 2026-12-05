@@ -1,4 +1,5 @@
-:- module(rd_drift, [ compile_drift/4      % +Model, +CT, +Keys, -Json (null: no mover moves in free space)
+:- module(rd_drift, [ compile_drift/4,     % +Model, +CT, +Keys, -Json (null: no mover moves in free space)
+                      drift_key/4          % +Model, +CT, +Keys, -Key (what the table reads, hashed)
                     ]).
 
 /** <module> Static drift: where a mover goes in open space.
@@ -692,3 +693,34 @@ pattern_string(P, Vs, Ns, S) :-
     format(string(S), "~W", [P1, [numbervars(true), quoted(true)]]).
 name_str('_', K, S) :- !, format(string(S), "_~w", [K]).
 name_str(N, _, S) :- atom_string(N, S).
+
+%!  drift_key(+Model, +CT, +Keys, -Key) is det.
+%   What the drift table reads, as a hash (the compile cache's key for it,
+%   rdc.pl): the move patterns (from every reaction's head), and of the
+%   reactions only those whose initiator can be a mover's state (each with
+%   the helper clauses its body reaches, rd_unfold reach_hash/3): trans_/3
+%   reads a clause only when its initiator matches a state of a group;
+%   likewise the site reactions; and cell/1, character/2 and the clock
+%   declarations with what they reach, the cell type, the keys and the
+%   world. An edit to a reaction no mover initiates keeps the table.
+drift_key(Model, CT, Keys, Key) :-
+    model_world(Model, world(_, Deg, Offs, _)),
+    Deg1 is Deg - 1,
+    findall(D-RCs, ( between(0, Deg1, D), model_direction(Model, D, MD), model_rclauses(MD, RCs) ), DirRCs),
+    findall(RC, ( member(_-RCs, DirRCs), member(RC, RCs) ), All),
+    move_patterns(All, Pats0),
+    findall(P, member(P-_, Pats0), Pats),
+    findall(D-c(H, B), ( member(D-RCs, DirRCs), member(rc(_, H, B, _, _), RCs),
+                         arg(1, H, A), once(( var(A) ; member(P, Pats), \+ \+ A = P )) ), Rs),
+    model_site_clauses(Model, SCs),
+    findall(c(SH, SB), ( member(sc(SH, SB, _), SCs), arg(1, SH, A),
+                         once(( var(A) ; member(P, Pats), \+ \+ A = P )) ), Ss),
+    model_hclauses(Model, hclauses(HCs, _)),
+    findall(c(H, B), ( member(hc(H, B, _), HCs), functor(H, F, A2), memberchk(F/A2, [cell/1, character/2, clock/2, clock/3]) ), Cs),
+    % (the helper clauses all those bodies reach, at once)
+    findall(B, ( member(_-c(_, B), Rs) ; member(c(_, B), Ss) ; member(c(_, B), Cs) ), Bs),
+    list_conj(Bs, Conj), rd_unfold:reach_hash(Model, Conj, RH),
+    copy_term(Pats, PatsC), numbervars(PatsC, 0, _),
+    variant_sha1(drift_key(PatsC, Rs, Ss, Cs, RH, CT, Keys, Deg, Offs), Key).
+list_conj([], true).
+list_conj([B|Bs], (B, C)) :- list_conj(Bs, C).

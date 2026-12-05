@@ -26,6 +26,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- use_module(lib/rd_mf).
 :- use_module(lib/rd_drift).
 :- use_module(lib/rd_cache).
+:- use_module(lib/rd_json).
 :- use_module(library(http/json)).
 :- use_module(library(main)).
 
@@ -178,20 +179,21 @@ finish_compile(M, Opts, Out, CT, MB, Meta0, Site, Async, Spike, LiveReport, MF0,
     % where movers go in open space (lib/rd_drift.pl), for the viewer's camera
     (   Game1 == null -> GameJ = null
     ;   ( get_dict(indicators, Meta0b, I2), is_dict(I2) -> findall(DK, ( member(DKS, I2.keys), atom_string(DK, DKS) ), DKs) ; DKs = [] ),
-        % (it reads the whole model: kept in the compile cache by a hash of
-        % the loaded model, its cell type and keys)
-        M = model(_, MR, MC, MOpts, MH), variant_sha1(t(MR, MC, MOpts, MH), MHash),
-        cached(drift(MHash, CT, DKs), compile_drift(M, CT, DKs, Drift), Drift), rd_stage(drift),
+        % (kept in the compile cache by a hash of what it reads,
+        % lib/rd_drift.pl drift_key/4: an edit to a reaction no mover
+        % initiates keeps it)
+        drift_key(M, CT, DKs, DHash),
+        cached(drift(DHash), compile_drift(M, CT, DKs, Drift), Drift), rd_stage(drift),
         ( Drift == null -> GameJ = Game1 ; GameJ = Game1.put(drift, Drift) ) ),
     Meta = Meta0b.put(_{ source: MB, unfolding: LogS, colors: Colors, init: Init, tools: Tools, game: GameJ, icons: Icons, bond_styles: BondStyles, directional: Dirl,
                         mean_field: MF }),
     directory_file_path(Out, 'model.json', JF),
-    setup_call_cleanup(open(JF, write, J), json_write_dict(J, Meta, [width(100)]), close(J)),
+    setup_call_cleanup(open(JF, write, J), json_write_compact(J, Meta, 100), close(J)),
     rd_stage(json), rd_progress(agents), compile_agents(M, CT, Game1, Agents), rd_stage(agents),
     cache_end, cache_stats(CHits, CMiss), ( getenv('RDC_STAGES', _) -> format(user_error, "%%rdc-cache ~w hits, ~w misses~n", [CHits, CMiss]) ; true ),
     (   Agents == null -> true
     ;   directory_file_path(Out, 'agent.json', AF),
-        setup_call_cleanup(open(AF, write, AS), json_write_dict(AS, Agents, [width(100)]), close(AS)) ),
+        setup_call_cleanup(open(AF, write, AS), json_write_compact(AS, Agents, 100), close(AS)) ),
     ( memberchk(summary(true), Opts) -> nb_getval(rd_kept_ir, IR1), print_ir_summary(IR1), forall(member(L, LogS), format("  ~s~n", [L])) ; true ),
     Cert = Meta.certificate,
     Plan = Meta.plan,
