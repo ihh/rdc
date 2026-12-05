@@ -78,7 +78,8 @@ RDC_SYM=report names each r/6 clause's decision on stderr.
 :- use_module(library(pairs)).
 :- use_module(library(ugraphs)).
 
-:- dynamic sym_res/5,          % I, D, RC, Result, Inferences
+:- dynamic sym_res/5,          % I, D, RC, Result (serialized), Inferences
+           sym_reach/2,        % I, the predicates clause I's body reaches
            sym_pinv/3,         % SigmaIndex, F/A or alt(I), pi(PiTerm) | no(Reason)
            sym_cls/3,          % SigmaIndex, ClauseId, ok | ext | bad(Why)
            sym_ann/2,          % SigmaIndex, annotated cell type
@@ -103,15 +104,16 @@ sym_begin(Model) :-
         ( G == [] -> true ; nb_setval(rd_sym, ctx(Mod, K, G, Model, lazy)) ) ).
 
 sym_end :-
-    retractall(sym_res(_, _, _, _, _)), retractall(sym_pinv(_, _, _)), retractall(sym_cls(_, _, _)),
+    retractall(sym_res(_, _, _, _, _)), retractall(sym_reach(_, _)), retractall(sym_pinv(_, _, _)), retractall(sym_cls(_, _, _)),
     retractall(sym_ann(_, _)), retractall(sym_canon(_, _, _)), retractall(sym_info(_, _)), retractall(sym_r6_clause(_)),
-    nb_setval(rd_sym, off), nb_setval(rd_sym_dir, none).
+    nb_setval(rd_sym, off), nb_setval(rd_sym_dir, none), nb_setval(rd_sym_cga, none).
 
 sym_r6(I) :- sym_r6_clause(I).
 
-sym_store(rc(I, H, B, L, N), D, V, Inf) :-
+% (serialized: a result is a large term, and asserting it would copy it)
+sym_store(rc(I, _, _, _, _), D, V, Inf) :-
     (   nb_current(rd_sym, ctx(_, _, _, _, _)), sym_r6_clause(I)
-    ->  assertz(sym_res(I, D, rc(I, H, B, L, N), V, Inf))
+    ->  fast_term_serialized(V, S), assertz(sym_res(I, D, -, S, Inf))
     ;   true ).
 
 % The world's symmetries: the permutations p of the directions with an
@@ -633,7 +635,9 @@ hc_index_memo(Model, HCs, Ix) :-
 % the predicates a clause body reaches
 reached(CG, D, B, Ps) :-
     findall(Q, ( body_call(B, _, Q, _), memberchk(Q, D) ), Q0),
-    sort(Q0, Qs), reach_set(Qs, CG, Ps).
+    sort(Q0, Qs),
+    ( nb_current(rd_sym_cga, CG-CGA) -> true ; list_to_assoc(CG, CGA), nb_setval(rd_sym_cga, CG-CGA) ),
+    reach_set(Qs, CGA, Ps, assoc).
 
 share_ok(I, D, E, SI, P, Why) :-
     ctx(_, _, _, _, t(TY, MV, _, _, _, CG, Df)),
@@ -642,7 +646,8 @@ share_ok(I, D, E, SI, P, Why) :-
         clause_class(SI, r6(I, D), Cl),
         (   Cl \== ok -> Why = body(Cl)
         ;   sigma_clause(Df, TY, MV, r6(I, D), P, CD, CD1), CD1 \== CE -> Why = clause_not_symmetric
-        ;   CD = r(_, B, _), reached(CG, Df, B, Ps),
+        ;   (   sym_reach(I, Ps) -> true
+            ;   CD = r(_, B, _), reached(CG, Df, B, Ps), assertz(sym_reach(I, Ps)) ),
             (   member(FA, Ps), pred_inv(SI, FA, no(R)) -> Why = pred(FA, R)
             ;   Why = ok ) ) ).
 
@@ -653,10 +658,11 @@ sym_map(RC, E, CT, Model, V) :-
     nb_current(rd_sym, ctx(_, _, _, _, _)),
     RC = rc(I, _, _, Line, _), sym_r6_clause(I),
     sym_res(I, _, _, _, _), ctx(_, _, G, _, _),
-    (   sym_res(I, D, _, Vd, Inf), D < E,
+    (   sym_res(I, D, _, Sd, Inf), D < E,
         member(s(SI, P, _), G), sd(P, D, E),
         share_ok(I, D, E, SI, P, Why),
         ( Why == ok -> true ; report(Line, I, E, D, SI, Why), fail ),
+        fast_term_serialized(Vd, Sd),
         catch(map_result(SI, P, CT, Model, Vd, V0), sym_unmappable(R), ( report(Line, I, E, D, SI, unmappable(R)), fail )),
         !,
         report(Line, I, E, D, SI, shared),
@@ -738,7 +744,7 @@ map_case(SI, P, MP, CT, ACT, Strict, HCs, RGs, case(N, Rel, LR, tests(MA, VA, MB
     foldl(cp_mask(c), Copies, 0, CMc), foldl(cp_mask(d), Copies, 0, CMd),
     OutC is Full /\ \ CMc, OutD is Full /\ \ CMd,
     ( Strict == true -> legal_alts(SI, ACT, MA, VA), legal_alts(SI, ACT, MB, VB) ; true ),
-    maplist(map_row(SI, P, MP, ACT, Strict, KCs, VA, VB, KnownA, KnownB, OutC, OutD), Rows, Rows0),
+    maplist(map_row(SI, P, MP, ACT, Strict, KCs, MA-VA, MB-VB, KnownA, KnownB, OutC, OutD), Rows, Rows0),
     keysort(Rows0, Rows1),
     ( pairs_keys(Rows1, RKs), sort(RKs, SK), length(SK, NK), length(Rows1, NK) -> true ; throw(sym_unmappable(rows)) ),
     map_desc(P, MP, Desc, Desc1).
@@ -746,10 +752,13 @@ map_case(SI, P, MP, CT, ACT, Strict, HCs, RGs, case(N, Rel, LR, tests(MA, VA, MB
 kc_mask(S, kc(S1, O, W, _, _), M0, M) :- ( S1 == S -> M is M0 \/ (((1 << W) - 1) << O) ; M = M0 ).
 cp_mask(D, cp(_, _, W, D1, O), M0, M) :- ( D1 == D -> M is M0 \/ (((1 << W) - 1) << O) ; M = M0 ).
 
-map_row(SI, P, MP, ACT, Strict, KCs, VA, VB, KnownA, KnownB, OutC, OutD, Key-Os, Key1-Os1) :-
+map_row(SI, P, MP, ACT, Strict, KCs, MA-VA, MB-VB, KnownA, KnownB, OutC, OutD, Key-Os, Key1-Os1) :-
     key_bits(KCs, Key, VA, VB, A0, B0),
     sp_bits(ACT, Strict, KnownA, A0, A1), sp_bits(ACT, Strict, KnownB, B0, B1),
-    ( Strict == true -> legal_alts(SI, ACT, KnownA, A0), legal_alts(SI, ACT, KnownB, B0) ; true ),
+    (   Strict == true
+    ->  ( top_alt(ACT, MA, VA, _) -> true ; legal_alts(SI, ACT, KnownA, A0) ),
+        ( top_alt(ACT, MB, VB, _) -> true ; legal_alts(SI, ACT, KnownB, B0) )
+    ;   true ),
     rekey(KCs, A1, B1, 0, Key1),
     maplist(map_outcome(SI, P, MP, ACT, Strict, OutC, OutD), Os, Os0),
     sort(Os0, Os2), length(Os, NO), ( length(Os2, NO) -> true ; throw(sym_unmappable(outcomes)) ),
