@@ -79,6 +79,12 @@ of which pairs of states turn into which, and how fast. A few rules describe tha
 table, and the compiler asks Prolog for all of it before the simulation starts, so
 it can refuse a model whose table is infinite or has a negative rate in it.
 
+Unlike probabilistic Prologs such as PRISM or ProbLog, rdc keeps chance out of the
+logic: the rules say what can happen and how fast, and the randomness is in when it
+happens. Its nearest relatives are rule-based languages for chemistry, Kappa and
+BioNetGen, and, among logic languages, CHRiSM. Section F.1 of the
+[specification](spec/rdc-spec.pdf) compares them.
+
 **Rates belong to a neighbouring pair, taken in order.** On the square lattice a
 cell has four neighbours, so a rule that ignores its neighbour happens to a cell at
 four times its rate. A one-cell reaction happens at the rate written.

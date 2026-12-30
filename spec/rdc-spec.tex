@@ -208,6 +208,43 @@ The theory of such surfaces sets what these programs can and cannot do. Their up
 \section{F. Related modeling frameworks}
 Agent-based modeling frameworks (NetLogo [32], Repast Simphony [33], MASON [34], Mesa [35]) represent agents as objects in a general-purpose language, updated in rounds whose order the scheduler and the model code decide. Agents may hold unbounded state, query any part of the world and run arbitrary code per step, so a model's statistical law is whatever its code and scheduler produce, and the cost of a step has no static bound. rdc gives up unbounded agents, non-local queries and built-in synchronous rounds for three properties: a declarative program over a finite state space has one statistical law (\S3) that every admissible implementation must sample; each attempt has a certified worst-case cost and memory; and the compiled kernel is tested against a reference semantics. Agents are states on sites and move by swaps; synchrony, where wanted, comes from spike bases acting on site reactions. Rule-based languages for biochemistry such as Kappa [36] share the declarative rules and continuous-time Markov semantics, over site graphs in a well-mixed volume; rdc fixes the graph to a lattice, which makes every attempt constant time. Cell-based environments such as Morpheus [37] offer a domain-specific language for multicellular models (cellular Potts models coupled to reaction-diffusion equations) stepped in Monte Carlo sweeps; rdc is narrower, with one kind of local event, and in exchange certifies its costs.
 
+\section{F.1 Probabilistic logic languages}
+An rdc reaction is a rewrite on a neighborhood, applied at a rate. Its nearest relatives are therefore the rule-based languages for continuous-time Markov chains, Kappa [36] and BioNetGen [38], rather than the probabilistic extensions of Prolog. In Kappa a rule with constant $\gamma$ has activity $\gamma$ times the number of embeddings of its left side in the mixture, divided by its symmetries [39]; in rdc the places where a pair rule can apply are the oriented bonds, a fixed set, and its activity is the sum of its hazards over them (\S3). Spatial Kappa [40] adds lattices of voxels, with channels along which agents bind and move, but keeps agents with sites and links as its objects; an rdc site holds one state from a finite set. BioNetGen's rate laws may be functions of observables of the whole system [41]; an rdc rate depends only on the neighborhood and the time.
+
+\emph{CHRiSM.} The nearest relative among logic languages is CHRiSM [42], which puts the switches of PRISM [43] onto the multiset rewriting of Constraint Handling Rules (CHR) [44]. The two notations almost coincide:
+
+\smallskip
+\begin{tabular}{@{}L{2.2cm}L{7.0cm}L{8.2cm}@{}}
+CHRiSM & \p{0.5 ??\ a, b <=> guard | c, d.} & $a$ and $b$ anywhere in the store; fires with probability 0.5\\
+rdc & \p{a + b => c + d @ 0.5 :- guard.} & $a$ and $b$ on neighboring sites; fires at rate 0.5 per unit time\\
+\end{tabular}
+
+\smallskip
+\noindent In both, the guard is ordinary Prolog and the chance belongs to the rule. As analogies, ``rdc is to PRISM as Kappa is to a discrete probabilistic logic program'' is roughly right; ``a CHRiSM-like language on a fixed lattice, with continuous time and rates set in the head'' is closer (the rate is an argument of the head in \p{r(A,B,C,D,R)}). The differences follow from time. A CHRiSM rule instance is considered once, and either fires or is discarded; a run ends when no instance is left, and the program defines a distribution over final stores. An rdc rule keeps its hazard for as long as its reactants stay in place, and the program defines a law on trajectories, which need not end. CHRiSM must also say in which order instances are considered. Its authors' example is the pair of rules \p{0.5 ??\ a <=> b} and \p{0.5 ??\ a <=> c}: from \p{a}, whichever rule is considered first fires with probability $\frac12$ and the other with probability $\frac14$, so the program is \emph{ambiguous} until an execution strategy is fixed. The rdc rules \p{a => b @ 0.5} and \p{a => c @ 0.5} compete as exponential clocks, and each wins with probability $\frac12$ in either clause order. The order of reaction clauses never affects the law.
+
+\emph{Weights and rates.} Probabilistic CHR [45] gives each rule a weight and picks among the applicable rules with probability proportional to weight. This resembles the jump chain of a Markov process, its sequence of events without their times. The CHRiSM authors object that such a weight has no localized meaning: a rule of weight 0.5 fires with certainty when it is the only one applicable. In continuous time the choice among competing events is still normalized, but the rate has a meaning of its own: removing a competitor changes how often a rule wins, not its hazard while its reactants are present.
+
+\emph{Distribution semantics.} PRISM, ProbLog [46] and CP-logic [47] attach probabilities to switches, facts or causal laws, and so define a distribution over the models of a logic program. In rdc the logic program has one model, the perfect model (\S2), computed at compile time; it tabulates the generator, and all chance is in the process that the generator defines. Two consequences:
+\begin{itemize}
+\item \emph{How alternatives combine.} Independent causes of one effect combine by noisy-or in CP-logic; in rdc the rates of distinct answers and clauses add. Over a window $t$ in which nothing else happens these agree: causes of rates $\rho_i$ each act with probability $1-e^{-\rho_i t}$, and the noisy-or of these is $1-e^{-t\sum_i\rho_i}$. Two proofs of the same answer in one clause are not two causes (\S3).
+\item \emph{Where the switch is.} Uniformization (\S3, fact iv) turns an rdc program without clocks back into a discrete one: at each epoch of a Poisson process a uniform switch chooses an oriented bond, and a second chooses each outcome with probability $\rho/M$ or nothing. Such a program is thus a PRISM-like program of random switches run at Poisson times, with one difference in practice: the number of switches grows with the area of the lattice and with time.
+\end{itemize}
+CPT-L [48] is the logic language nearest to rdc in describing a process rather than a single outcome. It applies CP-logic's laws from each state of a sequence to the next, so its time is discrete, and all its laws act together at each step, as in a stochastic cellular automaton; in rdc only spike bases act in this way.
+
+\smallskip
+\begin{tabular}{@{}L{2.9cm}L{4.1cm}L{4.3cm}L{2.7cm}L{3.2cm}@{}}
+\textbf{Language} & \textbf{State} & \textbf{Chance belongs to} & \textbf{Time} & \textbf{Law on}\\\hline
+PRISM, ProbLog & none (a logic program) & a switch or fact & none & models, answers\\
+CP-logic; CPT-L & a set of ground atoms & a causal law & none; discrete & models; sequences\\
+Probabilistic CHR & multiset of constraints & a rule, relative to its rivals & none (a sequence) & final stores\\
+CHRiSM & multiset of constraints & a rule, or a choice in its body & none (a sequence) & final stores\\
+Kappa, BioNetGen & mixture of site graphs & a rule, as a rate & continuous & trajectories\\
+rdc & one state per lattice site & an answer of a rule, as a rate & continuous & trajectories\\
+\end{tabular}
+
+\smallskip
+\noindent\emph{What rdc gives up.} PRISM, ProbLog and CHRiSM compute the probability of a query, and PRISM and CHRiSM also learn their parameters from observations by expectation maximization. rdc only samples: it computes no probability of an observation and fits no rate to data. CHR's store is unbounded and its rules may have any number of heads; rdc's state space is finite and a reaction writes at most a site and its neighborhood. These restrictions are what allow the tabulation of \S5 and the certified cost of \S6.
+
 \section{G. Painting tools}
 A viewer lets a person edit the board between simulation slices. Six optional predicates say which edits are available. They compile to metadata in \p{model.json} and leave \p{model.wasm} and its certificate unchanged, so the law of \S3 holds between edits. An edit is an instantaneous change of the state at time $t$, after which the simulation continues from the edited board; event-driven kernels resample the clock of each edited site.
 
@@ -288,5 +325,16 @@ A second layer beside the tools of \S G connects people and agents to the board.
 \item J. Kazil, D. Masad, A. Crooks (2020). Utilizing Python for agent-based modeling: the Mesa framework. \emph{SBP-BRiMS 2020}, LNCS 12268, 308--317.
 \item V. Danos, C. Laneve (2004). Formal molecular biology. \emph{Theor.\ Comput.\ Sci.} 325, 69--110.
 \item J. Starru\ss, W. de Back, L. Brusch, A. Deutsch (2014). Morpheus: a user-friendly modeling environment for multiscale and multicellular systems biology. \emph{Bioinformatics} 30, 1331--1332.
+\item J.\,R. Faeder, M.\,L. Blinov, W.\,S. Hlavacek (2009). Rule-based modeling of biochemical systems with BioNetGen. \emph{Methods Mol.\ Biol.} 500, 113--167.
+\item P. Boutillier et al.\ (2018). The Kappa platform for rule-based modeling. \emph{Bioinformatics} 34, i583--i592.
+\item O. Sorokina, A. Sorokin, J.\,D. Armstrong, V. Danos (2013). A simulator for spatially extended kappa models. \emph{Bioinformatics} 29, 3105--3106.
+\item L.\,A. Harris et al.\ (2016). BioNetGen 2.2: advances in rule-based modeling. \emph{Bioinformatics} 32, 3366--3368.
+\item J. Sneyers, W. Meert, J. Vennekens, Y. Kameya, T. Sato (2010). CHR(PRISM)-based probabilistic logic learning. \emph{Theory Pract.\ Log.\ Program.} 10, 433--447.
+\item T. Sato, Y. Kameya (2001). Parameter learning of logic programs for symbolic-statistical modeling. \emph{J.\ Artif.\ Intell.\ Res.} 15, 391--454. (Not the PRISM model checker.)
+\item T. Fr\"uhwirth (2009). \emph{Constraint Handling Rules}. Cambridge University Press.
+\item T. Fr\"uhwirth, A. Di Pierro, H. Wiklicky (2002). Probabilistic Constraint Handling Rules. \emph{Electron.\ Notes Theor.\ Comput.\ Sci.} 76, 115--130.
+\item L. De Raedt, A. Kimmig, H. Toivonen (2007). ProbLog: a probabilistic Prolog and its application in link discovery. \emph{IJCAI 2007}, 2462--2467.
+\item J. Vennekens, M. Denecker, M. Bruynooghe (2009). CP-logic: a language of causal probabilistic events and its relation to logic programming. \emph{Theory Pract.\ Log.\ Program.} 9, 245--308.
+\item I. Thon, N. Landwehr, L. De Raedt (2011). Stochastic relational processes: efficient inference and applications. \emph{Mach.\ Learn.} 82, 239--272.
 \end{enumerate}
 \end{document}
