@@ -6,7 +6,7 @@
 world(moore).
 cell(dead). cell(alive).
 time_basis(generation, _, spike(1)).
-r(dead, alive, R) :- tally(alive, 3), basis(generation, G), R = inf * G.
-r(alive, dead, R) :- tally(alive, N), ( N < 2 ; N > 3 ), basis(generation, G), R = inf * G.
+dead => alive @ R :- tally(alive, 3), basis(generation, G), R = inf * G.
+alive => dead @ R :- tally(alive, N), ( N < 2 ; N > 3 ), basis(generation, G), R = inf * G.
 color(dead, '#101418'). color(alive, '#e8f0ff').
 init(dead, 3). init(alive, 1).

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rdc: reaction-diffusion cellular automata</title>
+<meta name="description" content="A small language for reaction-diffusion cellular automata, compiled to WebAssembly. Run, paint, edit and play the models in your browser.">
+<style>
+:root{
+  --bg:#07111c; --panel:#101e2e; --line:#2a4258; --ink:#e6f0fa; --dim:#9ab3c6;
+  --accent:#74e0c8; --warn:#ffb86b; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif}
+main{max-width:1080px;margin:0 auto;padding:40px 20px 64px}
+a{color:var(--accent)} a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+h1{font-size:44px;line-height:1.05;margin:0 0 14px;letter-spacing:-.02em}
+h2{font-size:24px;margin:56px 0 6px} h3{font-size:17px;margin:0 0 4px}
+p{margin:0 0 14px;max-width:68ch} .dim{color:var(--dim)}
+code,pre{font-family:var(--mono)} code{font-size:.92em}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:36px;align-items:center}
+.hero canvas{width:100%;aspect-ratio:1;display:block;border:1px solid var(--line);border-radius:10px;image-rendering:pixelated;background:url(docs/img/foodweb.png) center/cover;touch-action:none;cursor:crosshair}
+.caption{font-size:14px;color:var(--dim);margin:8px 0 0}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:13.5px;line-height:1.6;margin:0 0 16px}
+pre i{color:var(--dim);font-style:normal} pre b{color:var(--accent);font-weight:400}
+.buttons{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 0}
+.btn{display:inline-block;padding:10px 18px;border-radius:8px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600}
+.btn.main{background:var(--accent);border-color:var(--accent);color:#06201b} .btn:hover{border-color:var(--accent)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));gap:16px;margin-top:18px}
+.card{display:block;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;text-decoration:none;color:inherit}
+.card:hover{border-color:var(--accent)} .card img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;image-rendering:pixelated}
+.card div{padding:12px 14px 14px} .card p{font-size:14px;line-height:1.45;color:var(--dim);margin:0}
+.wide{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px;align-items:center;background:var(--panel);border:1px solid var(--warn);border-radius:10px;padding:20px;margin-top:18px}
+.wide img{width:100%;display:block;border-radius:6px} .tag{display:inline-block;background:var(--warn);color:#2a1600;font-weight:700;font-size:13px;padding:3px 10px;border-radius:6px;margin-bottom:10px}
+dl{display:grid;grid-template-columns:minmax(90px,auto) 1fr;gap:10px 20px;margin:16px 0 0;max-width:80ch} dt{font-weight:600} dd{margin:0;color:var(--dim)}
+ul{padding-left:20px;margin:12px 0} li{margin:5px 0}
+@media(max-width:760px){.hero,.wide{grid-template-columns:minmax(0,1fr)} h1{font-size:36px} main{padding-top:24px} dl{grid-template-columns:1fr;gap:2px} dd{margin-bottom:10px}}
+</style>
+</head>
+<body>
+<main>
+<section class="hero">
+  <div>
+    <h1>rdc</h1>
+    <p>A small language for reaction–diffusion cellular automata. You write how neighbouring cells react, and how fast. The compiler turns that into WebAssembly that simulates the process exactly.</p>
+<pre><i>% grass spreads over bare ground</i>
+c(P, X) + c(bare, Y) <b>=></b> c(P, X) + c(P, Y) <b>@</b> R :- spreads(P, R).
+<i>% a fox eats a rabbit, and a fox takes its place</i>
+c(P, X) + c(Q, Y) <b>=></b> c(P, X) + c(Q, X) <b>@</b> R :- eats(X, Y, R), ...</pre>
+    <div class="buttons">
+      <a class="btn main" href="viewer/sandbox.html">Open the sandbox</a>
+      <a class="btn" href="viewer/">Browse the models</a>
+      <a class="btn" href="https://github.com/ihh/rdc#readme">Read the introduction</a>
+    </div>
+  </div>
+  <div>
+    <canvas id="live" width="128" height="128" aria-label="Live simulation of grass, rabbits and foxes. Drag to clear the ground."></canvas>
+    <p class="caption">Grass, rabbits (white) and foxes (orange), running now. Drag to clear the ground. <a href="viewer/?model=foodweb_chain">Open this model</a></p>
+  </div>
+</section>
+
+<h2>Models</h2>
+<p class="dim">Each opens in the viewer, where you can paint on the board, change the rules and recompile.</p>
+<div class="cards">
+  <a class="card" href="viewer/?model=foodweb_chain"><img src="docs/img/foodweb.png" alt=""><div><h3>Lotka–Volterra</h3><p>Rabbits bloom on the grass and foxes follow them.</p></div></a>
+  <a class="card" href="viewer/?model=sandpile"><img src="docs/img/sandpile-identity.png" alt=""><div><h3>Abelian sandpile</h3><p>Bak–Tang–Wiesenfeld avalanches. The picture is the identity element of the sandpile group.</p></div></a>
+  <a class="card" href="viewer/?model=fire"><img src="docs/img/fire.png" alt=""><div><h3>Forest fire</h3><p>Trees take millennia and burn in seconds. Paint a flame to start a fire.</p></div></a>
+  <a class="card" href="viewer/?model=life"><img src="docs/img/life.png" alt=""><div><h3>Conway’s Life</h3><p>Every cell at once, from two reactions.</p></div></a>
+  <a class="card" href="viewer/sandbox.html#modules=polymers+diamond+tendril+photons"><img src="docs/img/sandbox.png" alt=""><div><h3>Polymers</h3><p>Chains that grow, wander and never break. Opens in the sandbox, which compiles it first.</p></div></a>
+  <a class="card" href="viewer/?model=snake"><img src="docs/img/snake.png" alt=""><div><h3>Snake</h3><p>A game in which no rule sees more than two cells.</p></div></a>
+</div>
+<p style="margin-top:18px">Also: <a href="viewer/?model=sand">falling sand</a>, <a href="viewer/?model=excitable">excitable medium</a>, <a href="viewer/?model=runtumble_hex">swimmers on a hex grid</a>, <a href="viewer/?model=rps">rock–paper–scissors</a>, <a href="viewer/?model=cavern_large">cavern tribes</a>, <a href="viewer/?model=circuits">logic circuits</a>, and the games <a href="viewer/?model=sokoban">Sokoban</a>, <a href="viewer/?model=keys">Keys</a>, <a href="viewer/?model=gems">Gems</a>, <a href="viewer/?model=dungeon">Dungeon</a> and <a href="viewer/?model=pusher">Pusher</a>.</p>
+
+<h2>Pipeline</h2>
+<div class="wide">
+  <a href="viewer/?model=pipeline"><img src="docs/img/pipeline.png" alt="A lit room of Pipeline: walls, gems, pipes, flames and a runner"></a>
+  <div>
+    <span class="tag">Work in progress</span>
+    <p>A reimplementation, as a cellular automaton, of the BBC Micro game <a href="https://en.wikipedia.org/wiki/Pipeline_(video_game)">Pipeline</a>. It is meant as a world for training reinforcement-learning agents.</p>
+    <p class="dim">You can play it, but it has one level, its rules still change, and it is not yet connected to the trainer.</p>
+    <a class="btn" href="viewer/?model=pipeline">Play the current build</a>
+  </div>
+</div>
+
+<h2>Using the front end</h2>
+<dl>
+  <dt><a href="viewer/sandbox.html">Sandbox</a></dt><dd>Mix rule modules (polymers, photons, hunters, liquids, membranes) into one world, paint in it, and walk around it. The menu at the top right has the modules, world size and saved worlds.</dd>
+  <dt><a href="viewer/">Viewer</a></dt><dd>Run any bundled model or game, look inside it, and edit its rules.</dd>
+  <dt><a href="viewer/train.html">Trainer</a></dt><dd>Train an agent on a game, currently Gems, and watch it improve. Fastest in a browser with WebGPU.</dd>
+</dl>
+<ul>
+  <li><strong>Paint:</strong> pick a state and drag. Spray scatters cells while you hold, and shift-click picks up the state under the pointer.</li>
+  <li><strong>Inspect:</strong> hover over a cell to read its state.</li>
+  <li><strong>Edit:</strong> open <em>Edit model source</em> under the board, change a rate, and press <em>Compile and run</em>.</li>
+  <li><strong>Play:</strong> use the arrow keys or the on-screen pad. Escape opens the status screen.</li>
+</ul>
+<p>The <a href="https://github.com/ihh/rdc/blob/main/docs/viewer.md">full guide</a> has the rest.</p>
+
+<h2>Earlier demos</h2>
+<p>Made by hand before the compiler, and still on ianholmes.org: <a href="https://ianholmes.org/games/cavern/paint-the-wall.html">Paint the Wall</a>, a painting game; <a href="https://ianholmes.org/games/cavern/reaction-diffusion-full-wall.html">free paint</a>; the <a href="https://ianholmes.org/games/cavern/reaction-diffusion-wall.html">reaction–diffusion wall</a>; <a href="https://ianholmes.org/games/cavern/two-state-1024-wall.html">1,024 two-state walls</a>; and <a href="https://ianholmes.org/games/cavern/rd-prolog-lab.html">RD Prolog Lab</a>.</p>
+
+<h2>Source</h2>
+<p><a href="https://github.com/ihh/rdc">github.com/ihh/rdc</a> has the compiler, the models, an <a href="https://github.com/ihh/rdc#worked-examples">introduction with worked examples</a> and the <a href="https://github.com/ihh/rdc/blob/main/docs/language.md">language reference</a>.</p>
+</main>
+<script type="module">
+// The food chain (models/foodweb/chain.pl), live. Without WebAssembly or with
+// reduced motion the canvas shows the still picture behind it.
+import { instantiate, encode, decode } from './runtime/rd_runtime.mjs';
+const N = 128, canvas = document.getElementById('live'), ctx = canvas.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const rgb = { 'c(bare,none)': [42, 32, 22], 'c(grass,none)': [76, 154, 60], rabbit: [232, 220, 192], fox: [224, 102, 44] };
+const base = 'viewer/models/foodweb_chain/model';
+const [bytes, meta] = await Promise.all([fetch(base + '.wasm').then(r => r.arrayBuffer()), fetch(base + '.json').then(r => r.json())]);
+const sim = await instantiate(bytes, meta);
+sim.configure(N, N); sim.seed(Math.floor(Math.random() * 1e9));
+const code = t => encode(meta.cell_type, t), grid = sim.grid(), bare = code('c(bare,none)');
+const start = [['c(bare,none)', .4], ['c(grass,none)', .4], ['c(grass,rabbit)', .15], ['c(bare,fox)', .05]].map(([t, w]) => [code(t), w]);
+for (let i = 0; i < grid.length; i++) { let u = Math.random(); grid[i] = (start.find(([, w]) => (u -= w) < 0) || start[0])[0]; }
+sim.runUntil(60);
+const colors = new Map(), image = ctx.createImageData(N, N);
+const color = c => { let v = colors.get(c); if (!v) { const t = decode(meta.cell_type, c); v = t.endsWith('rabbit)') ? rgb.rabbit : t.endsWith('fox)') ? rgb.fox : rgb[t]; colors.set(c, v); } return v; };
+function draw() { const g = sim.grid(); for (let i = 0; i < g.length; i++) { const v = color(g[i]); image.data.set(v, 4 * i); image.data[4 * i + 3] = 255; } ctx.putImageData(image, 0, 0); }
+let visible = true, last = performance.now();
+new IntersectionObserver(e => { visible = e[0].isIntersecting; }).observe(canvas);
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (visible) { sim.runUntil(sim.time() + 6 * dt); draw(); }
+  requestAnimationFrame(frame);
+}
+canvas.onpointerdown = canvas.onpointermove = e => {
+  if (still.matches || !e.buttons) return;
+  const r = canvas.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * N), y = Math.floor((e.clientY - r.top) / r.height * N), g = sim.grid();
+  for (let b = -6; b <= 6; b++) for (let a = -6; a <= 6; a++) if (a * a + b * b <= 36) g[((y + b + N) % N) * N + (x + a + N) % N] = bare;
+  sim.initClocks();
+};
+draw();
+if (!still.matches) requestAnimationFrame(frame);
+</script>
+</body>
+</html>

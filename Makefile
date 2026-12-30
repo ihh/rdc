@@ -185,6 +185,11 @@ test: all out/two_speed/model.wasm out/excitable/model.wasm out/decay_clock/mode
 	$(SWIPL) rdc.pl -- models/test/life_sync.pl out/test_life_sync > /dev/null
 	$(SWIPL) rdc.pl -- models/test/spike_mix.pl out/test_spike_mix > /dev/null
 	node tests/test_tally.mjs out/test_life out/test_ising out/test_ising_hot out/test_tally2 out/test_life_sync out/test_spike_mix
+	$(SWIPL) rdc.pl -- models/sandpile.pl out/sandpile > /dev/null
+	sed 's/@ 0.0001/@ 1.0e-12/' models/sandpile.pl > out/sandpile_still.pl   # (the drive off, so that it settles for good)
+	$(SWIPL) rdc.pl -- out/sandpile_still.pl out/sandpile_still > /dev/null
+	node tests/test_sandpile.mjs out/sandpile out/sandpile_still
+	node tests/test_readme.mjs
 	node tests/test_detmath.mjs
 	node tests/test_env.mjs out/gems
 	$(SWIPL) rdc.pl -- models/games/gems_train.pl out/gems_train > /dev/null
@@ -330,9 +335,10 @@ clean:
 	rm -rf out
 
 # Viewer catalogue: fast and profiling builds of each model, checked in so the
-# viewer works as a static page.
+# viewer works as a static page. viewer/models/index.json lists them (edited by
+# hand: name, title, and optionally source, world, pace, speed, size, view).
 viewer: all out/runtumble-hex/model.wasm
-	@set -e; echo '[' > viewer/models/index.json.tmp; first=1; \
+	@set -e; \
 	for spec in sand excitable runtumble cavern_large rps cavern_tiny decay; do \
 	  mkdir -p viewer/models/$$spec; \
 	  cp out/$$spec/model.wasm out/$$spec/model.json viewer/models/$$spec/; \
@@ -354,8 +360,9 @@ viewer: all out/runtumble-hex/model.wasm
 	@mkdir -p viewer/models/hexsight; $(SWIPL) rdc.pl -- models/test/hexsight.pl viewer/models/hexsight > /dev/null
 	@mkdir -p viewer/models/fire; $(SWIPL) rdc.pl -- models/bench/fire.pl viewer/models/fire > /dev/null
 	@mkdir -p viewer/models/runtumble_mass; $(SWIPL) rdc.pl -- models/runtumble_mass.pl viewer/models/runtumble_mass > /dev/null
-	@printf '[\n {"name":"hexsight","title":"Hex world: line of sight (test)","source":"models/test/hexsight.pl","world":"hex"},\n {"name":"dungeon","title":"Game: Dungeon (arrows, space fires)","source":"models/games/dungeon.pl"},\n {"name":"gems","title":"Game: Gems (arrows move, WASD drop stones)","source":"models/games/gems.pl"},\n {"name":"sokoban","title":"Game: Sokoban (generated levels; arrows push, R gives up)","source":"models/games/sokoban.pl"},\n {"name":"keys","title":"Game: Keys (a generated dungeon; one key at a time)","source":"models/games/keys.pl"},\n {"name":"snake","title":"Game: Snake (arrows steer; eat apples)","source":"models/games/snake.pl"},\n {"name":"pipeline","title":"Game: Pipeline (runners of four classes or a snake; arrows move; d, o and g take and drop, t throws, u uses, q drinks, f fires)","source":"models/games/pipeline.pl"},\n {"name":"circuits","title":"Circuits: gates, a latch, an oscillator and perceptrons built from polymers (arrows walk, space flips a switch)","source":"models/circuits/circuits.pl"},\n {"name":"pusher","title":"Game: Pusher (arrow keys)","source":"models/games/pusher.pl"},\n {"name":"fire","title":"Forest fire (rates over ten orders of magnitude)","pace":"time","source":"models/bench/fire.pl"},\n {"name":"sand","title":"Falling sand (side-view world)","profile":true},\n {"name":"excitable","title":"Excitable medium (gamma clocks, shape 12)","profile":true},\n {"name":"runtumble","title":"Run-and-tumble swimmers (von Neumann)","profile":true},\n {"name":"runtumble_hex","title":"Run-and-tumble swimmers (hex)","profile":true,"source":"models/runtumble.pl","world":"hex"},\n {"name":"runtumble_mass","title":"Run-and-tumble swimmers with mass (heavier pass lighter)","source":"models/runtumble_mass.pl"},\n {"name":"cavern_large","title":"Cavern: 8 tribes, 3 signal channels","profile":true},\n {"name":"cavern_tiny","title":"Cavern: small","profile":true},\n {"name":"rps","title":"Rock-paper-scissors","profile":true},\n {"name":"decay","title":"Decay (time calibration)","profile":true}\n]\n' > viewer/models/index.json
-	@rm -f viewer/models/index.json.tmp
+	@mkdir -p viewer/models/foodweb_chain; $(SWIPL) rdc.pl -- models/foodweb/chain.pl viewer/models/foodweb_chain > /dev/null
+	@mkdir -p viewer/models/life; $(SWIPL) rdc.pl -- models/test/life_sync.pl viewer/models/life > /dev/null
+	@mkdir -p viewer/models/sandpile; $(SWIPL) rdc.pl -- models/sandpile.pl viewer/models/sandpile > /dev/null
 	@node tools/web_bundle.mjs
 	@du -sh viewer/models
 

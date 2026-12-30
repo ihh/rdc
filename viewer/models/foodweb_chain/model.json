@@ -1,0 +1,248 @@
+{
+  "alt_bounds": [0.81 ],
+  "bond_styles":null,
+  "bound":0.81,
+  "case_info": [
+    {
+      "clause":"1.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(grass,X),c(bare,Y),c(grass,X),c(grass,Y),0.25)",
+      "id":0,
+      "key_components":0,
+      "key_fields": [],
+      "line":27,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"2.1",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(grass,X),B,c(bare,X),B,0.01)",
+      "id":1,
+      "key_components":0,
+      "key_fields": [],
+      "line":28,
+      "max_row":1,
+      "nonempty_rows":1,
+      "table_size":1
+    },
+    {
+      "clause":"3.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(grass,rabbit),c(Q,none),c(bare,rabbit),c(Q,rabbit),0.3)",
+      "id":2,
+      "key_components":1,
+      "key_fields": ["Q" ],
+      "line":29,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":2
+    },
+    {
+      "clause":"4.1",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(P,fox),c(Q,rabbit),c(P,fox),c(Q,fox),0.3)",
+      "id":3,
+      "key_components":2,
+      "key_fields": ["P", "Q" ],
+      "line":30,
+      "max_row":1,
+      "nonempty_rows":4,
+      "table_size":4
+    },
+    {
+      "clause":"5",
+      "copies":2,
+      "demoted": [],
+      "head":"r(c(P,X),B,c(P,none),B,R)",
+      "id":4,
+      "key_components":1,
+      "key_fields": ["X" ],
+      "line":31,
+      "max_row":1,
+      "nonempty_rows":2,
+      "table_size":3
+    },
+    {
+      "clause":"6",
+      "copies":0,
+      "demoted": [],
+      "head":"r(c(P,X),c(Q,none),c(P,none),c(Q,X),R)",
+      "id":5,
+      "key_components":3,
+      "key_fields": ["P", "X", "Q" ],
+      "line":32,
+      "max_row":1,
+      "nonempty_rows":8,
+      "table_size":12
+    }
+  ],
+  "cases":6,
+  "cell_type": {
+    "alts": [
+      {
+	"fields": [
+	  {
+	    "holes": ["§0§" ],
+	    "offset":0,
+	    "sub": {
+	      "alts": [ {"fields": [], "skeleton":"bare"},  {"fields": [], "skeleton":"grass"} ],
+	      "tag_width":1,
+	      "width":1
+	    }
+	  },
+	  {
+	    "holes": ["§1§" ],
+	    "offset":1,
+	    "sub": {
+	      "alts": [
+		{"fields": [], "skeleton":"fox"},
+		{"fields": [], "skeleton":"none"},
+		{"fields": [], "skeleton":"rabbit"}
+	      ],
+	      "tag_width":2,
+	      "width":2
+	    }
+	  }
+	],
+	"skeleton":"c(§0§,§1§)"
+      }
+    ],
+    "tag_width":0,
+    "width":3
+  },
+  "certificate": {
+    "attempt_worst_case":170,
+    "epoch_gap_extra":0,
+    "heap_allocation_per_attempt":0,
+    "max_outcomes_per_row":5,
+    "per_attempt_overhead":183,
+    "runtime_recursion":0,
+    "scratch_bytes":16,
+    "total_worst_case_per_attempt":353,
+    "unit":"wasm instructions executed (static count)"
+  },
+  "clock_cost": {"fixed":402, "per_tree_level":163, "tree_levels_assumed":8},
+  "clocks": {
+    "armed_slot":0,
+    "classes": [
+      {
+	"alt_bound":0.32999999999999996,
+	"delay":false,
+	"dir_bounds":null,
+	"mean":null,
+	"shape":1.0
+      },
+      {
+	"alt_bound":0.5900000000000001,
+	"delay":false,
+	"dir_bounds":null,
+	"mean":null,
+	"shape":1.0
+      },
+      {"alt_bound":0.0, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":0.26, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":0.25, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0},
+      {"alt_bound":0.81, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0}
+    ],
+    "site_bound":0,
+    "site_prob_ptr":null,
+    "valid":true
+  },
+  "colors": [
+    {"clause":1, "keys": [], "line":34, "ma":"7", "rows": [ [0, 2760726 ] ], "va":"2"},
+    {
+      "clause":2,
+      "keys": [ {"off":0, "radix":2, "stride":1, "width":1} ],
+      "line":35,
+      "ma":"6",
+      "rows": [ [1, 5020220 ] ],
+      "va":"2"
+    },
+    {
+      "clause":3,
+      "keys": [ {"off":1, "radix":3, "stride":1, "width":2} ],
+      "line":36,
+      "ma":"0",
+      "rows": [ [0, 14706220 ],  [2, 15260864 ] ],
+      "va":"0"
+    }
+  ],
+  "cursors":null,
+  "directional":false,
+  "directions":"isotropic (no dir/3)",
+  "epoch_batch":0,
+  "epochs":"mean",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":5040},
+  "format":"rd-wasm-v3",
+  "gains": {"meters": [], "offset":11192},
+  "game":null,
+  "grid_offset":11192,
+  "groups": [
+    {
+      "comps": [ ["a@0:3 8->6", "b@0:1 2->2", "b@1:2 4->3" ] ],
+      "origins": [ [0, 1, 4, 5, 2, 3 ] ],
+      "unit_sizes": [36 ],
+      "units":1
+    }
+  ],
+  "icons":null,
+  "indicators":null,
+  "init": [
+    {"code":"0", "term":"c(bare,fox)", "weight":5.0},
+    {"code":"2", "term":"c(bare,none)", "weight":40.0},
+    {"code":"3", "term":"c(grass,none)", "weight":40.0},
+    {"code":"5", "term":"c(grass,rabbit)", "weight":15.0}
+  ],
+  "initial_pages":1,
+  "kernel": {
+    "clocked_worst_case":2120,
+    "direct_worst_case":9220,
+    "hysteresis":1.5,
+    "kind":"switching",
+    "sum_tree_worst_case":1885,
+    "uniformized_worst_case":353
+  },
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"autonomous",
+    "notes": [],
+    "pair":"isotropic",
+    "summary":"mean field: autonomous (fixed points and trajectories); pair approximation: isotropic closure"
+  },
+  "module_bytes":18218,
+  "plan": {
+    "analyser_bound":1.11,
+    "cases":6,
+    "dispatch":"none",
+    "group_bound":0.81,
+    "groups":1,
+    "max_units_per_group":1,
+    "table_entries":36,
+    "units":1
+  },
+  "profile":false,
+  "profile_bins":4096,
+  "profile_offset":0,
+  "site_reactions":false,
+  "source":"chain.pl",
+  "state_bits":3,
+  "states":6,
+  "sweep":null,
+  "table_bytes":10936,
+  "time_mode":null,
+  "time_rates": [],
+  "tools":null,
+  "unfolding": [
+    "clause 1 (line 27): unfolded spreads/2 into 1 branch(es), est. table 34 -> 33",
+    "clause 2 (line 28): unfolded wilts/2 into 1 branch(es), est. table 34 -> 33",
+    "clause 3 (line 29): unfolded grazes/3 into 1 branch(es), est. table 44 -> 34",
+    "clause 4 (line 30): unfolded eats/3 into 1 branch(es), est. table 68 -> 36"
+  ],
+  "world": {"degree":4, "name":"vn", "neighbours": [ [1, 0 ],  [0, 1 ],  [-1, 0 ],  [0, -1 ] ], "shear":0}
+}

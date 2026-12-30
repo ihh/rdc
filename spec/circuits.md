@@ -153,7 +153,7 @@ every logic element together.
 
 - A reaction whose source is a variable makes the game layer's per-state
   key table enumerate whole states (above). Writing the clause once per
-  sender kind avoids it; the README's advice for Pipeline is the same.
+  sender kind avoids it; docs/pipeline.md's advice is the same.
 - A port field is always its own field, so `cell/1` rules that tie ports
   together (distinct ports, a straight bus) leave forbidden codes in the
   type: 38,555 codes for 6,903 states. The tables skip rows whose inputs

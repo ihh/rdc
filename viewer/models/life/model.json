@@ -1,0 +1,95 @@
+{
+  "alt_bounds": [0.0, 0.0 ],
+  "bond_styles":null,
+  "bound":0.0,
+  "case_info": [],
+  "cases":0,
+  "cell_type": {
+    "alts": [ {"fields": [], "skeleton":"dead"},  {"fields": [], "skeleton":"alive"} ],
+    "tag_width":1,
+    "width":1
+  },
+  "certificate": {
+    "attempt_worst_case":14,
+    "epoch_gap_extra":0,
+    "heap_allocation_per_attempt":0,
+    "max_outcomes_per_row":0,
+    "per_attempt_overhead":183,
+    "runtime_recursion":0,
+    "scratch_bytes":16,
+    "total_worst_case_per_attempt":197,
+    "unit":"wasm instructions executed (static count)"
+  },
+  "clock_cost": {"fixed":462, "per_tree_level":163, "tree_levels_assumed":8},
+  "clocks": {
+    "armed_slot":0,
+    "classes": [ {"alt_bound":0.0, "delay":false, "dir_bounds":null, "mean":null, "shape":1.0} ],
+    "site_bound":0,
+    "site_prob_ptr":null,
+    "valid":true
+  },
+  "colors": [
+    {"clause":1, "keys": [], "line":11, "ma":"1", "rows": [ [0, 1053720 ] ], "va":"0"},
+    {"clause":2, "keys": [], "line":11, "ma":"1", "rows": [ [0, 15266047 ] ], "va":"1"}
+  ],
+  "cursors":null,
+  "directional":false,
+  "directions":"isotropic (no dir/3)",
+  "epoch_batch":0,
+  "epochs":"mean",
+  "exp_sampler": {"kind":"ziggurat", "layers":256, "table_offset":2344},
+  "format":"rd-wasm-v3",
+  "gains": {"meters": [], "offset":8496},
+  "game":null,
+  "grid_offset":8936,
+  "groups": [ {"comps": [], "origins": [], "unit_sizes": [], "units":0} ],
+  "icons":null,
+  "indicators":null,
+  "init": [ {"code":"1", "term":"alive", "weight":1.0},  {"code":"0", "term":"dead", "weight":3.0} ],
+  "initial_pages":1,
+  "kernel": {
+    "clocked_worst_case":2024,
+    "direct_worst_case":22584,
+    "hysteresis":1.5,
+    "kind":"switching",
+    "sum_tree_worst_case":1789,
+    "uniformized_worst_case":197
+  },
+  "mean_field": {
+    "exact_rates":true,
+    "mean_field":"autonomous",
+    "notes": [],
+    "pair":"none",
+    "summary":"mean field: autonomous for the asynchronous reactions; synchronous spikes are not in it"
+  },
+  "module_bytes":16645,
+  "plan": {
+    "analyser_bound":0.0,
+    "cases":0,
+    "dispatch":"ab",
+    "group_bound":0.0,
+    "groups":1,
+    "max_units_per_group":0,
+    "table_entries":0,
+    "units":0
+  },
+  "profile":false,
+  "profile_bins":4096,
+  "profile_offset":0,
+  "site_reactions":false,
+  "source":"life_sync.pl",
+  "state_bits":1,
+  "states":2,
+  "sweep": {"period":1},
+  "table_bytes":8680,
+  "time_mode":null,
+  "time_rates": [],
+  "tools":null,
+  "unfolding": [],
+  "world": {
+    "degree":8,
+    "name":"moore",
+    "neighbours": [ [1, 0 ],  [1, 1 ],  [0, 1 ],  [-1, 1 ],  [-1, 0 ],  [-1, -1 ],  [0, -1 ],  [1, -1 ] ],
+    "shear":0
+  }
+}

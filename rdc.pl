@@ -33,6 +33,7 @@ and a diagnostic naming the clause and the failed obligation.
 :- initialization(main, main).
 
 main(Argv) :-
+    set_prolog_flag(encoding, utf8),          % files are UTF-8 whatever the locale (LANG unset, in a container)
     argv_options(Argv, Pos, Opts),
     ( Pos = [Model, Out] -> true
     ; format(user_error, "usage: swipl rdc.pl -- MODEL.pl OUTDIR [--summary] [--check] [--vectors=N|all] [--no-unfold] [--no-merge] [--max-merge=N] [--no-classes] [--no-derived] [--profile] [--no-cache] [--world=NAME|FILE] [--trace] [--clocked] [--kernel=auto|uniformized|clocked] [--no-harmonic] [--basis] [--no-basis] [--epoch-batch=B] [--exact-epochs] [--layout=packed|aligned|auto] [--wide] [--max-width=N] [--ir-check] [--dispatch=a] [--lower=table|code|auto] [--lower-lines=L1,L2] [--lower-above=N] [--keys=latest|independent]~n", []),

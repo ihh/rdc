@@ -99,7 +99,7 @@ async function selectModel(i) {
   // (a local build, tools/demo.sh, brings its source: it is not among the bundled ones)
   if (meta.game) await loadPlay(entrySource(entry), entry.sourceUrl ? await (await fetch(entry.sourceUrl)).text() : undefined);
   $('initmode').value = meta.init.length ? 'init' : 'uniform';
-  $('pace').value = entry.pace || (meta.sweep ? 'time' : 'sweeps'); speedLabel();   // (spike bases run by time)
+  $('pace').value = entry.pace || (meta.sweep ? 'time' : 'sweeps'); $('speed').value = entry.speed || 45; speedLabel();   // (spike bases run by time)
   if (entry.size) $('size').value = entry.size;
   reset();
   loadEditorSource();
@@ -1909,7 +1909,7 @@ export const sandbox = {
   // Scripts run in the game's interpreter, without Prolog.
   install(built, world = null) {
     fast = built; prof = null; usePlay = false; useBuild();
-    $('initmode').value = 'init'; $('pace').value = 'sweeps';   // (a bundled model played before may have changed them)
+    $('initmode').value = 'init'; $('pace').value = 'sweeps'; $('speed').value = 45;   // (a bundled model played before may have changed them)
     pendingWorld = world; reset();
   },
   // a bundled model from models/index.json (its prebuilt module, and a
@@ -1920,7 +1920,7 @@ export const sandbox = {
     fast = built; prof = null; usePlay = false; useBuild();
     if (meta.game) await loadPlay(entrySource(e), e.sourceUrl ? await (await fetch(e.sourceUrl)).text() : undefined);
     $('initmode').value = meta.init.length ? 'init' : 'uniform';
-    $('pace').value = e.pace || (meta.sweep ? 'time' : 'sweeps');
+    $('pace').value = e.pace || (meta.sweep ? 'time' : 'sweeps'); $('speed').value = e.speed || 45;
     if (e.size) $('size').value = e.size;
     pendingWorld = worldFor(meta); reset();
   },

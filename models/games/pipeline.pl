@@ -281,7 +281,7 @@
 world(moore).                               % directions clockwise from east: 0 east, 1 south-east, 2 south, ...
 % clauses whose tables would grow with the fields they read (the fights
 % between runners read both kits, facings and hit points; the bag's rules
-% read its six slots) are lowered to code (README, "The code lowering");
+% read its six slots) are lowered to code (docs/compiler.md, "The code lowering");
 % the viewer's compiler reads the option too
 compile_option(lower(auto)).
 % Everything but the projectiles keeps to the four orthogonal directions,
@@ -2816,7 +2816,7 @@ spawn(snake, X, Y) :- rows(Rows), find_in_rows(Rows, '&', X, Y).
 view(me(_, _, _, _, _, _), 9). view(pp(_, _, _, _, _, _), 9).
 view(hd(_, _, _, _, _, _), 9). view(lh(_, _, _, _, _), 9). view(ph(_, _, _, _, _), 9).
 
-% painting (README, "Painting tools"): the palette holds the level's
+% painting (docs/viewer.md, "Painting tools"): the palette holds the level's
 % fixtures, floor, ground, liquids, gases and objects, but no character, snake,
 % rider or flame, which cost their rate bound for as long as they stay on
 % the board (spec/rate-budget.md: a second of spraying runners slowed the

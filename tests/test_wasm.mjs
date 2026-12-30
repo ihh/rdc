@@ -14,7 +14,7 @@ assert.equal(sim.M, meta.bound);
 if (vec.bound > sim.M * (1 + 1e-12)) console.log(`(codegen bound ${sim.M} tighter than analyser bound ${vec.bound})`);
 // The attempt rate per bond at time t, which must dominate every pair's total
 // hazard: the constant M, or in the exact time modes the fitted envelope m(t)
-// (README, "Harmonic" and "Piecewise linear"), whose constant part is M.
+// (docs/language.md, "Harmonic" and "Piecewise linear"), whose constant part is M.
 const tm = meta.time_mode;
 function envelope(t) {
   if (tm && tm.kind === 'harmonic') { const [a, b, c] = tm.attempt_rate; return a + b * Math.sin(tm.omega * t) + c * Math.cos(tm.omega * t); }

@@ -500,7 +500,7 @@ exports([]).
 
 ```prolog
 % models/pa/sirs.pl   (setting (i) at p = 0)
-world('worlds/axial3.pl').      % or --world=FILE, per the README
+world('worlds/axial3.pl').      % or --world=FILE, per docs/language.md
 ni(4). nr(9). beta(0.2231).     % beta = -ln(1 - 0.2)
 cell(s).
 cell(i(J)) :- ni(N), between(1, N, J).
@@ -637,7 +637,7 @@ r(done(S, A), Y, sp(S), Y, R) :- cell(Y), fast(F), kk(K), hh(H),
 
 (Draft: the `between(-4,4,Acc)` range includes impossible parities and the
 arithmetic needs checking against rdc's allowed builtins; `tanh` is not in the
-README's list of rate functions, so precompute the five weights as facts.)
+docs/language.md's list of rate functions, so precompute the five weights as facts.)
 
 This is exact only as `fast` → ∞: neighbors can flip during a probe, the
 probe reads them at slightly different times, and the attempt-to-flip delay is

@@ -529,7 +529,7 @@ at 64², 60 frames, comparing one `runUntil` per frame with three:
 
 The sum and direct kernels draw a fresh wait after a stop, so the stop times are
 part of the trajectory, while both laws stay correct. A fixed tick makes the stop
-times part of the replay, so replay is exact under every kernel. The README's "a
+times part of the replay, so replay is exact under every kernel. docs/compiler.md's "a
 seed gives one trajectory" holds for a fixed sequence of `runUntil` calls.
 
 ## 5. Problems found in rdc

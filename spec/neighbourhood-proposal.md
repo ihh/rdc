@@ -3,11 +3,11 @@
 Status: not built as written. What was implemented instead is a reaction
 syntax that is sugar for the existing `r` forms, `A + B => C + D @ R :- Body`
 for a pair and `A => C @ R :- Body` for a site, with the qualifiers (`dir`,
-`carry`, `tally`) as goals in the body (README, "Writing reactions"; `lib/rd_load.pl`). The
+`carry`, `tally`) as goals in the body (docs/language.md, "Writing reactions"; `lib/rd_load.pl`). The
 `update/6` form below was not implemented. A rule that names a cell and its
 whole neighborhood, `update_hood/6`, is built as an unoptimized general
 form: tabulated by brute force over every neighborhood and run on the
-uniformized kernel (README, "Neighborhood rules"; `lib/rd_hood.pl`). The
+uniformized kernel (docs/language.md, "Neighborhood rules"; `lib/rd_hood.pl`). The
 semantics it rests on is in `spec/rdc-spec.tex` §3, "Neighborhood rules: the
 general form".
 
