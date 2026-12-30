@@ -1630,7 +1630,7 @@ async function finishCompile(r) {
       if ($('initmode').value === 'init' && !meta.init.length) $('initmode').value = 'uniform';
       reset();
     }
-    edStatus(`compiled in ${r.seconds.toFixed(2)} s; ${meta.states.toLocaleString()} states; board ${keep ? 'kept, time restarted' : 'reset (state space changed)'}`);
+    edStatus(`compiled in ${r.seconds.toFixed(2)} s; ${meta.states.toLocaleString()} states; ${meta.game ? 'game restarted' : keep ? 'board kept, time restarted' : 'board reset (state space changed)'}`);
   } catch (e) { edStatus('could not run the module: ' + e.message, 'err'); }
 }
 $('editor').addEventListener('toggle', loadEditorSource);

@@ -600,6 +600,15 @@ export function decode(ct, code) {
   return s;
 }
 
+// What encode and randomState work out about a type is kept beside it, never
+// on it: the pages compare and hash meta.cell_type as JSON.
+const skeletons = new WeakMap(), counts = new WeakMap();
+function skeletonOf(alt) {
+  let t = skeletons.get(alt);
+  if (!t) skeletons.set(alt, t = parseTerm(alt.skeleton));
+  return t;
+}
+
 // The code of a state given as text, as decode writes it (null if the text
 // is no state of the type), without listing the type's states: the text and
 // each alternative's skeleton are parsed as terms and matched, each hole
@@ -610,9 +619,8 @@ export function encode(ct, text) {
   if (!t) return null;
   for (let tag = 0; tag < ct.alts.length; tag++) {
     const alt = ct.alts[tag];
-    if (!alt._sk) alt._sk = parseTerm(alt.skeleton);
     const holes = new Map();
-    if (!matchTerm(alt._sk, t, holes)) continue;
+    if (!matchTerm(skeletonOf(alt), t, holes)) continue;
     let code = BigInt(tag), ok = true;
     for (const f of alt.fields) {
       const shift = BigInt(ct.tag_width + f.offset);
@@ -667,11 +675,11 @@ function* altCodes(ct, alt, k, code) {
 }
 
 // Uniform random legal state code for a cell type (BigInt), using rnd() in [0,1).
-export function countType(ct) {
-  if (ct._count !== undefined) return ct._count;
-  let n = 0n;
-  for (const a of ct.alts) a._count = altCount(a), n += a._count;
-  return (ct._count = n);
+export function countType(ct) { return countsOf(ct).total; }
+function countsOf(ct) {   // the number of states: of each alternative, and in all
+  let c = counts.get(ct);
+  if (!c) { const alts = ct.alts.map(altCount); counts.set(ct, c = { alts, total: alts.reduce((a, b) => a + b, 0n) }); }
+  return c;
 }
 function altCount(a) {
   let n = 1n;
@@ -684,9 +692,10 @@ function randBig(n, rnd) { // uniform in [0,n)
   return x % n;
 }
 export function randomState(ct, rnd = Math.random) {
-  let r = randBig(countType(ct), rnd);
+  const { alts, total } = countsOf(ct);
+  let r = randBig(total, rnd);
   let i = 0;
-  for (; i < ct.alts.length; i++) { if (r < ct.alts[i]._count) break; r -= ct.alts[i]._count; }
+  for (; i < ct.alts.length; i++) { if (r < alts[i]) break; r -= alts[i]; }
   const alt = ct.alts[i];
   let code = BigInt(i);
   for (const f of alt.fields) {

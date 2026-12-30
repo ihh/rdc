@@ -2,7 +2,7 @@
 // and the defaults for a model that declares none.
 import fs from 'node:fs';
 import assert from 'node:assert';
-import { instantiate, decode, randomState } from '../runtime/rd_runtime.mjs';
+import { instantiate, decode, encode, randomState } from '../runtime/rd_runtime.mjs';
 import { ToolBox, DEFAULT_RADIUS, DEFAULT_RATE } from '../runtime/rd_tools.mjs';
 
 const load = async d => instantiate(fs.readFileSync(`${d}/model.wasm`), JSON.parse(fs.readFileSync(`${d}/model.json`)));
@@ -76,5 +76,12 @@ for (const k of ['clocked', 'sum', 'direct', 'uniformized']) {
   const t = d.time();
   d.runUntil(t + 100);
   assert.notStrictEqual(d.grid()[5], a, `${k}: the painted cell decayed`);
+}
+// Using a model leaves its metadata as it was loaded: the pages compare and
+// hash meta.cell_type as JSON to tell whether a board fits a build.
+for (const dir of [toolsDir, plainDir, decayDir]) {
+  const loaded = JSON.parse(fs.readFileSync(`${dir}/model.json`)).cell_type, ct = (await load(dir)).meta.cell_type;
+  for (let k = 0; k < 20; k++) { const c = randomState(ct); assert.strictEqual(encode(ct, decode(ct, c)), c); }
+  assert.strictEqual(JSON.stringify(ct), JSON.stringify(loaded), `${dir}: cell_type unchanged`);
 }
 console.log('painting tools: all checks passed');
