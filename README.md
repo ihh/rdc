@@ -20,6 +20,7 @@ and painted on in the browser.
 - [A first model](#a-first-model)
 - [Worked examples](#worked-examples): [Lotka–Volterra](#lotkavolterra),
   [sandpiles](#the-abelian-sandpile), [forest fires](#forest-fires),
+  [rates that change with time](#rates-that-change-with-time),
   [Life](#conways-life), [polymers](#polymers), [Snake](#snake), [others](#more-models)
 - [The front end](#the-front-end)
 - [Pipeline](#pipeline-work-in-progress) (work in progress)
@@ -42,32 +43,58 @@ A + empty => empty + A @ 1.0 :- living(A).       % diffusion
 A + B => A + A @ 1.0 :- eats(A, B).              % predation
 ```
 
-[Watch it run](https://ihh.github.io/rdc/viewer/?model=rps). There are three
-things to know:
+[Watch it run](https://ihh.github.io/rdc/viewer/?model=rps).
 
-- **`cell/1` lists the legal states.** A state is any Prolog term, so it can have
-  parts: `c(grass, rabbit)` is a rabbit standing on grass.
-- **`A + B => C + D @ Rate` is a reaction.** Two neighbouring cells in states A
-  and B become C and D together, at random, `Rate` times per unit of time on
-  average. A capitalised name is a variable, and everything after `:-` is a
-  condition written in ordinary Prolog, so one line can stand for a whole family
-  of reactions.
-- **`A => C @ Rate` is a reaction of one cell on its own.**
+**The first lines are plain Prolog.** `living(red).` is a *fact*: red is living.
+`cell(S) :- living(S).` is a *rule*, where `:-` reads as "if": S is a state of a
+cell if S is living. Names starting with a capital are variables, and the rest are
+constants. In conditions a comma means "and", a semicolon "or", and `_`
+"anything". `living` and `eats` are not part of rdc. They are this model's own
+*predicates*, or named relations, and you can make up as many as you like.
 
-Rates belong to a neighbouring pair, taken in order. On the square lattice a cell
-has four neighbours, so a rule that ignores its neighbour happens to a cell at
+**The arrows are reactions.** `A + B => C + D @ Rate` says that two neighbouring
+cells in states A and B become C and D together, at random, `Rate` times per unit
+of time on average. `A => C @ Rate` is a reaction of one cell on its own. A
+condition may follow, after `:-`.
+
+**Every variable stands for every value that fits.** Prolog works by finding all
+the answers to a question. The last reaction asks for `eats(A, B)`, which has three
+answers, so that one line is three reactions. You can put questions to a model
+yourself: compile it in the viewer and type at the `?-` prompt under the editor.
+`r(A, B, C, D, R)` asks for reactions:
+
+```text
+?- eats(red, X).
+X = green
+?- r(red, green, C, D, R).
+C = empty, D = green, R = 0.37
+C = red, D = red, R = 1.0
+```
+
+(The first of those two reactions comes from crowding and death, which are left
+out above.)
+
+This is the reason for building on Prolog. A lattice model is really a long table
+of which pairs of states turn into which, and how fast. A few rules describe that
+table, and the compiler asks Prolog for all of it before the simulation starts, so
+it can refuse a model whose table is infinite or has a negative rate in it.
+
+**Rates belong to a neighbouring pair, taken in order.** On the square lattice a
+cell has four neighbours, so a rule that ignores its neighbour happens to a cell at
 four times its rate. A one-cell reaction happens at the rate written.
 
-The rest of the vocabulary appears in the examples below:
+rdc's own vocabulary is small. `cell/1` lists the legal states (the `/1` says that
+it takes one argument), and the rest is explained where it is first used:
 
-| You write | It means |
-|---|---|
-| `world(moore).` | the lattice: `vn` (4 neighbours, the default), `moore` (8), `hex` (6), `side` (4, with gravity), `compass` |
-| `dir(D)` | in a condition: only toward the neighbour in direction D |
-| `tally(Pattern, N)` | in a one-cell reaction: N neighbours match Pattern |
-| `clock(State, Shape, Mean)` | a cell waits a regular delay after entering State, before it acts |
-| `time_basis(Name, T, ...)` | a function of time that rates may follow, such as a day–night cycle |
-| `color(State, '#rrggbb')`, `init(State, Weight)` | how it looks, and how it starts |
+| You write | It means | First used in |
+|---|---|---|
+| `color(State, '#rrggbb')`, `init(State, Weight)` | how a state looks, and its share of a random start | most models |
+| `dir(D)` | in a condition: only toward the neighbour in direction D | [sandpiles](#the-abelian-sandpile) |
+| `time_basis(Name, T, Function)`, `basis(Name, G)` | a named function of time, and its value in a rate | [rates that change with time](#rates-that-change-with-time) |
+| `world(moore)` | the lattice: `vn` (4 neighbours, the default), `moore` (8), `hex` (6), `side` (4, with gravity), `compass` | [Life](#conways-life) |
+| `tally(Pattern, N)` | in a one-cell reaction: N neighbours match Pattern | [Life](#conways-life) |
+| `bond_dir(...)`, `carry(...)` | bonds between cells, and moving them | [polymers](#polymers) |
+| `key(K, G)`, `clock(State, Shape, Mean)` | the keyboard, and regular timing | [Snake](#snake) |
 
 ## Worked examples
 
@@ -79,7 +106,8 @@ left out.
 Foxes eat rabbits, rabbits eat grass, and grass grows back. The rules for any
 such food chain are written once, in
 [`models/foodweb/foodweb_rules.pl`](models/foodweb/foodweb_rules.pl). A cell is
-`c(Plant, Animal)`, so animals walk over plants:
+`c(Plant, Animal)`, so `c(grass, rabbit)` is a rabbit standing on grass, and
+animals walk over plants:
 
 ```prolog
 c(P, X) + c(bare, Y) => c(P, X) + c(P, Y) @ R :- spreads(P, R).
@@ -90,9 +118,14 @@ c(P, X) + B => c(P, none) + B @ R :- dies(X, R).
 c(P, X) + c(Q, none) => c(P, none) + c(Q, X) @ R :- moves(X, R), ground_cover(P), ground_cover(Q).
 ```
 
-As in lattice Lotka–Volterra models, eating is reproducing: when a fox
-eats a rabbit, another fox takes its place. A particular ecology is then a
-table of who does what, and how fast, in
+Take the second line. It says that a cell with plant P and animal H, next to a cell
+with plant Q and no animal, can lose its plant and gain a second H next door, if
+`grazes(H, P, R)` has an answer. R comes from the answer too, so the rate is looked
+up along with the names. As in lattice Lotka–Volterra models, eating is
+reproducing: when a fox eats a rabbit, another fox takes its place.
+
+No species is mentioned yet. A particular ecology is a table of facts saying who
+does what, and how fast, in
 [`models/foodweb/chain_core.pl`](models/foodweb/chain_core.pl):
 
 ```prolog
@@ -103,6 +136,9 @@ eats(fox, rabbit, 0.3).
 dies(rabbit, 0.05).
 dies(fox, 0.03).
 ```
+
+With these facts that line is one kind of event, rabbits grazing grass at 0.3. A
+new species needs new facts, and no new rules.
 
 [Watch it run](https://ihh.github.io/rdc/viewer/?model=foodweb_chain): rabbits
 bloom in patches and foxes follow them.
@@ -131,6 +167,20 @@ c(H, Owed) + c(J, O) => c(H, D) + c(J1, O) @ 1000 :-
 c(H, Owed) + sink => c(H, D) + sink @ 1000 :- dir(D), Owed is D + 1.
 ```
 
+Two things are new here:
+
+- **`H1 is H + 1` is arithmetic.** `is` works out the right-hand side and gives
+  the result a name.
+- **`dir(D)` says which neighbour.** Without it a reaction applies to all of them
+  alike. With it, D is the direction from the first cell to the second, a number
+  from 0 to 3 counting clockwise from east.
+
+The rule uses D twice over. A cell owing four grains gives one in direction 3 and
+then owes three, gives one in direction 2 and then owes two, and so on, so the
+count of grains left is also a list of the neighbours still to be served. `dir` is a
+condition, like any other, so directions can be calculated with, looked up, or
+stored in a state, as they are in the polymers and the snake below.
+
 This gives the right answer because the sandpile is Abelian: the order in which
 grains are handed over does not change where they end up.
 [`tests/test_sandpile.mjs`](tests/test_sandpile.mjs) checks the settled pile cell
@@ -158,6 +208,10 @@ b + g => b + b @ 9.0e6.          % fire spreads into grass
 b + f => b + b @ 1.11e5.         % and into forest
 ```
 
+The `per_cell` rates are for a cell on its own, and one rule turns all of them into
+reactions between neighbours. `cell(Y)` lets Y be any state, and dividing
+by 4 shares the rate among the four neighbours.
+
 A tree takes thousands of years to arrive and seconds to burn, so the rates span
 ten orders of magnitude. Nothing in the model deals with that. The compiled
 module contains several exact simulation methods, and it switches between them as
@@ -165,13 +219,54 @@ the board changes: one that is cheap when little happens, another while a fire i
 burning. [Watch it run](https://ihh.github.io/rdc/viewer/?model=fire), and paint
 some burning cells to start a fire.
 
+### Rates that change with time
+
+Plants grow by day, and wolves hunt by night. In rdc such a rate is written in two
+steps: name a function of time, then say how strongly a rule follows it. In
+[`models/test/site_daily.pl`](models/test/site_daily.pl) a cell changes from a to b,
+fastest when the sun is highest:
+
+```prolog
+time_basis(day, T, sinusoidal(T, 10, 0)).
+a => b @ R :- basis(day, G), R = 0.4 * G.
+```
+
+- **`time_basis(Name, T, Function)` declares the function.** T is the time.
+  `sinusoidal(T, 10, 0)` is a smooth wave between 0 and 1 that repeats every 10
+  units. The last argument places the peak, as a fraction of the period: 0 puts it
+  at the start, and 0.5 would put it halfway through.
+- **`basis(day, G)` fetches its value.** G is how high the wave stands at the moment
+  the rule is considered. So the rate is 0.4 at the peak, 0.2 a quarter of a period
+  later, and 0 at the bottom.
+- **`R = 0.4 * G` uses `=`, not `is`.** `is` would work out a number there and then,
+  but G has no single value: it is different at every moment. `=` keeps the formula
+  as it stands.
+
+The other shape to know is `periodic`, which joins points by straight lines. This is
+"night" in [`models/lib/daily.pl`](models/lib/daily.pl), a header that gives models
+a night, morning, day and evening to use:
+
+```prolog
+time_basis(night, T, periodic(T, D, [0-1, 0.25-0, 0.75-0])) :- day_length(D).    % peaks at midnight
+```
+
+Each point is a fraction of the period and a value. Here the value is 1 at midnight,
+falls to 0 a quarter of the way through the day, stays there until three quarters,
+and climbs back.
+
+*Why name the functions, rather than write any formula in T?* A rate may only be a
+constant plus multiples of basis functions: `0.1 + 0.4 * G` is accepted, and
+`G * G` is refused. That is enough for most purposes, and it means the compiler
+knows exactly how every rate rises and falls. It can then jump from one event to the
+next, instead of cutting time into small steps and hoping they are small enough. It
+also keeps a model consistent, since every rule that follows `day` follows the same
+day.
+
 ### Conway's Life
 
-The rules of Life need only a count of live neighbours. What is unusual about
-Life, among models like these, is that every cell acts at the same moment.
-[`models/test/life_sync.pl`](models/test/life_sync.pl) gets that from a function
-of time, a spike once per generation. An infinite rate during a spike is a
-certain move:
+The rules of Life need only a count of live neighbours. What is unusual about Life,
+among models like these, is that every cell acts at the same moment.
+[`models/test/life_sync.pl`](models/test/life_sync.pl) does both:
 
 ```prolog
 world(moore).
@@ -181,10 +276,28 @@ dead => alive @ R :- tally(alive, 3), basis(generation, G), R = inf * G.
 alive => dead @ R :- tally(alive, N), ( N < 2 ; N > 3 ), basis(generation, G), R = inf * G.
 ```
 
-[Watch it run](https://ihh.github.io/rdc/viewer/?model=life). A finite number in
-place of `inf` gives a probabilistic Life. Plain rates and no spike give
-asynchronous Life, [`models/test/life.pl`](models/test/life.pl), where cells act
-one at a time.
+**Counting.** `world(moore)` gives a cell eight neighbours, and `tally(alive, N)`
+counts those that are alive. As usual in Prolog it can be used either way round:
+with a 3 in place of N it is a test, and with N it gives you the number. A reaction
+still changes one cell or two. `tally` only lets it look around first.
+
+**Acting together.** `spike(1)` is a third shape for a time basis. It is zero except
+at an instant, once every 1 unit of time. A rate that follows it can only act at
+those instants, and then every cell acts at once, each seeing the board as it was
+just before. How likely a cell is to act depends on the number in front of G: with
+0.5 it is 1 − e<sup>−0.5</sup>, about 39%, which gives a probabilistic Life. `inf`
+makes it certain, which gives the classic one.
+
+*Why a function of time, and not a "synchronous" switch?* A switch would apply to
+the whole model. This way each rule chooses, and can even do both: in
+[`models/test/spike_mix.pl`](models/test/spike_mix.pl) the rate `0.1 + 0.5 * G` acts
+now and then at random, and also on the beat. The price is that only one-cell
+reactions can follow a spike, because two pairs sharing a cell could not both have
+their way at the same instant.
+
+[Watch it run](https://ihh.github.io/rdc/viewer/?model=life). Without the spike and
+with plain rates, cells act one at a time, which is asynchronous Life:
+[`models/test/life.pl`](models/test/life.pl).
 
 ### Polymers
 
@@ -205,10 +318,27 @@ poly(K1, I1, null) + poly(K2, null, O2) => poly(K1, I1, D) + poly(K2, E, O2) @ 0
 poly(K1, I1, D) + poly(K2, E, O2) => poly(K1, I1, null) + poly(K2, null, O2) @ 0.01 :- dir(D), is_opposite(E, D).
 ```
 
-`bond_dir` declares the ports to be the two ends of a bond, and `carry` takes the
-bonds along when a monomer moves: its partners' pointers turn to follow it. A move
-that would leave a partner out of reach cannot happen, so chains wander and fold
-without breaking. Free monomers join into chains and rings.
+**Declaring a bond.** A port is part of the state: it holds a direction, or `null`
+when it is free. `bond_dir(Name, State, Port, End)` tells the compiler which part of
+the state that is. The two lines above say that in a `poly`, the second part is the
+`in` end of a bond called `poly_b`, and the third part is the `out` end.
+
+**Moving with it.** When a monomer steps to the next cell, its partners' pointers
+are suddenly wrong, and those partners are third and fourth cells that the reaction
+never mentioned. `carry(home:poly_b, neighbor:poly_b)` deals with that: the bonds of
+the first cell go with it to the second, and the partners' pointers turn to follow.
+A move that would leave a partner out of reach cannot happen, so chains wander and
+fold without breaking.
+
+**Making and breaking** need no special help, since both ends are in view. The
+second rule looks for a free `out` port facing a free `in` port, and points them at
+each other: `is_opposite(E, D)` says that E is the direction back. The third rule
+undoes it. Free monomers join into chains and rings.
+
+*Why declare bonds, when a pointer is only a direction in a state?* Without the
+declaration, you would need a drift rule for every way a chain can bend, each
+rewriting up to four cells. With it, the rule stays a reaction between two cells,
+and a pointer that nobody points back to cannot arise from a move.
 
 [Watch it run in the sandbox](https://ihh.github.io/rdc/viewer/sandbox.html#modules=polymers).
 The same bonds make self-avoiding membranes, RNA that folds and is copied, and
@@ -216,9 +346,11 @@ working logic circuits.
 
 ### Snake
 
-A game is a model in which some rates depend on the keyboard. `key(K, G)` gives
-G = 1 where the player is and key K is the latest one held, and 0 otherwise, so a
-rate multiplied by G happens only on that key.
+A game is a model in which some rates depend on the keyboard. `key(K, G)` works as
+`basis` does for time: it fetches a value to multiply a rate by. G is 1 where the
+player is, if K is the latest key held, and 0 everywhere else, so a rate of
+`10 * G` means "ten times a second, while this key is down". On the board, a player
+is just a cell whose reactions listen to keys.
 
 The snake in [`models/games/snake.pl`](models/games/snake.pl) is a chain of cells,
 each pointing at the next, and no rule ever sees more than two of them:
@@ -234,15 +366,36 @@ head(H) + X => C + Y @ R :- dir(D), side(H, D), key_dir(K, D), step(X, D, C, Y),
 tail(D, 0) + body(E, Meal) => empty + tail(E, N) @ P :- dir(D), beat_rate(P), meals(Meal, N).
 ```
 
-The head steps into the next cell, leaving a piece of body that points after it,
-and `swap` takes the player along. `gain` scores an apple; `remove` ends the
-game. The tail pulls in separately, one cell a beat. Head and tail keep time
-because both run on regular clocks, not because either knows about the other:
+`step(X, D, C, Y)` is one of the model's own predicates. It answers what happens when
+the head moves in direction D into X: C is left behind, and Y takes X's place. The
+head leaves a piece of body that points after it.
+
+Its conditions hold something new, *effects*. `swap`, `gain` and `remove` are always
+true, so they rule nothing out. They mark the reaction, and when it happens the
+player's place moves to the other cell, an apple is scored, or the player is out.
+Effects are for what is kept beside the board: which cell each player is in, and the
+score. What happens on the board is still said by the arrow.
+
+The tail pulls in separately, one cell a beat, and here random timing would be a
+problem. If head and tail each stepped at random they would soon drift apart, and
+the snake would stretch and shrink. So both get a clock:
 
 ```prolog
 clock(head(_), 1000, M) :- pace(P), M is 1 / P.
 clock(tail(_, _), 1000, M) :- pace(P), M is 1 / P.
 ```
+
+`clock(State, Shape, Mean)` makes a cell wait after it enters State, for about Mean,
+before it can act. Shape says how regular the wait is: the spread is Mean divided by
+√Shape, so 1000 keeps every beat within a few per cent. (A Shape of 1 is as irregular
+as an ordinary reaction.) After the wait the usual rates apply. Here they are set
+high, by `beat_rate`, so that the clock alone sets the pace. Head and tail keep time
+because their clocks agree, and neither knows about the other.
+
+*Why have clocks as well as rates?* A reaction with a rate has no memory: having
+waited a long time does not make it any more likely to happen now. That is right for
+molecules and wrong for footsteps. You could count beats in the state, but a clock
+does it without adding any states.
 
 The rest is ordinary Prolog around the board: what to build at the start, who can
 play, what to show, and when the game is over.
@@ -255,6 +408,13 @@ spawn(snake, 9, 10).
 ...
 happen(inf, terminal(lost), 20) :- self(T), removed(T), finish('The snake ran into something').
 ```
+
+These are scripts, which run beside the simulation and not inside it. `begin` sets up
+the board: `forall(Condition, Action)` does the action for every answer to the
+condition, here writing a wall in every cell at the edge. `spawn` says where the
+player starts. `happen(inf, terminal(lost), 20)` runs its conditions 20 times a
+second, perfectly regularly (`inf` is a Shape, as in a clock), and ends the game once
+the player has been removed.
 
 [Play it](https://ihh.github.io/rdc/viewer/?model=snake). The arrow keys steer,
 and the first one hatches the egg.
@@ -300,8 +460,8 @@ status screen, where you choose a character. *Save replay* writes a game to a fi
 **Editing.** Open *Edit model source* under the board, change a rule or a rate, and
 press *Compile and run* (Ctrl- or Cmd-Enter). The compiler itself runs in the
 browser. If the states are unchanged, the board carries on under the new rules. The
-`?-` line below takes queries, such as `r(red, X, C, D, R).` for everything red
-can do.
+`?-` line below answers questions about the compiled model, such as
+`r(red, X, C, D, R).` for everything red can do.
 
 **Linking.** `viewer/?model=snake` opens a model, and
 `viewer/sandbox.html#modules=polymers+photons` a sandbox with those modules. The
