@@ -21,7 +21,8 @@ onmessage = ({ data }) => {
         ro = new Rollout(policy, envs);
         port.postMessage({ type: 'ready' });
       } else if (m.type === 'job') {
-        const r = ro.collect(m.job);
+        let told = performance.now();
+        const r = ro.collect(m.job, n => { const now = performance.now(); if (now - told > 200) { told = now; port.postMessage({ type: 'progress', id: m.id, n }); } });
         port.postMessage({ type: 'rollout', id: m.id, r }, [r.cells.buffer, r.side.buffer, r.presses.buffer, r.oldLogp.buffer, r.adv.buffer, r.ret.buffer]);
       }
     } catch (e) { port.postMessage({ type: 'error', id: m.id, detail: String(e && e.stack || e) }); }

@@ -17,10 +17,11 @@ import { Env } from './rd_env.mjs';
 import { PPO, CpuLearner, GpuLearner, initialParams } from './rd_ppo.mjs';
 import { Collector } from './rd_rollout.mjs';
 
+const PREVIEW = 300;                                 // decisions
 export const VALIDATION_SEEDS = Array.from({ length: 16 }, (_, i) => 1_000_000_007 + i);
 
 export class Trainer {
-  // workers (optional): rollout workers, [{ n, run(job) }] (runtime/rd_rollout.mjs);
+  // workers (optional): rollout workers, [{ n, run(job, progress) }] (runtime/rd_rollout.mjs);
   // the games then run there, and this side makes their boards with Prolog.
   static async create({ meta, wasm, agent, play, policy = null, device = null, atlas = null, seed = null, validateEvery = 5, workers = null }) {
     const pol = policy ? agent.policies.find(p => p.policy === policy) : agent.policies[0];
@@ -70,6 +71,10 @@ export class Trainer {
                         validation: r.validation ? r.validation.meanReturn : null });
     return r;
   }
+
+  // The start of a held-out episode with the parameters as they are, to watch
+  // before the first validation. It changes nothing in the run.
+  async preview() { return (await this.run.validate(this.vEnvs.slice(0, 1), VALIDATION_SEEDS.slice(0, 1), PREVIEW)).example; }
 
   async checkpoint() {
     const st = await this.learner.getState(), p = this.policy;

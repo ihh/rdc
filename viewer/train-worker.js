@@ -8,6 +8,7 @@
 //               ports (to rollout workers, viewer/rollout-worker.js)};
 //               pause; resume; checkpoint {id}
 // Messages out: ready; compiled {status, detail, meta, agent, wasm}; started {on};
+//               progress {phase, done, total}; preview {example, step};
 //               report {r}; paused; checkpoint {id, ck}; error {detail}
 importScripts('compiler/swipl/swipl-web.js', 'compiler/rdc_core.js');
 let rdc, M, compiled = null, tr = null, running = false, looping = false;
@@ -23,6 +24,15 @@ async function serveCheckpoints() {
   while (wanted.length) { const id = wanted.shift(); postMessage({ type: 'checkpoint', id, ck: await tr.checkpoint() }); }
 }
 
+// how far the update has got, a few times a second and at the end of a phase
+let told = 0;
+function progress(phase, done, total) {
+  const now = performance.now();
+  if (now - told < 200 && done < total) return;
+  told = now; postMessage({ type: 'progress', phase, done, total });
+}
+async function preview() { postMessage({ type: 'preview', example: await tr.preview(), step: tr.run.step }); }
+
 async function loop() {
   if (looping) return;
   looping = true;
@@ -30,6 +40,7 @@ async function loop() {
     while (running) {
       const r = await tr.step();
       postMessage({ type: 'report', r });
+      if (!tr.best) await preview();                  // (until validations bring episodes to watch)
       await serveCheckpoints();
       await new Promise(ok => setTimeout(ok, 0));     // let messages in
     }
@@ -38,12 +49,13 @@ async function loop() {
   postMessage({ type: 'paused' });
 }
 
-// a rollout worker behind a port, as the trainer wants it: { n, run(job) }
+// a rollout worker behind a port, as the trainer wants it: { n, run(job, progress) }
 function remote(port, init, n) {
   const waiting = new Map(); let next = 1;
   return new Promise((ok, fail) => {
     port.onmessage = ({ data: m }) => {
-      if (m.type === 'ready') ok({ n, run: job => new Promise((res, rej) => { const id = next++; waiting.set(id, [res, rej]); port.postMessage({ type: 'job', id, job }); }) });
+      if (m.type === 'ready') ok({ n, run: (job, progress) => new Promise((res, rej) => { const id = next++; waiting.set(id, [res, rej, progress]); port.postMessage({ type: 'job', id, job }); }) });
+      else if (m.type === 'progress') { if (waiting.has(m.id)) waiting.get(m.id)[2](m.n); }
       else if (m.type === 'rollout') { waiting.get(m.id)[0](m.r); waiting.delete(m.id); }
       else if (m.type === 'error') { if (waiting.has(m.id)) { waiting.get(m.id)[1](new Error(m.detail)); waiting.delete(m.id); } else fail(new Error(m.detail)); }
     };
@@ -82,6 +94,8 @@ onmessage = async ({ data }) => {
       tr = await M.Trainer.create({ meta, wasm, agent, play: rdc.play, policy: pol.policy, device, atlas, workers });
       if (data.checkpoint) await tr.restore(data.checkpoint);
       postMessage({ type: 'started', on: tr.on, policy: pol.policy, step: tr.run.step, workers: workers ? workers.length : 0 });
+      await preview();
+      tr.run.onProgress = progress;
       running = true; loop();
     } else if (data.type === 'pause') running = false;
     else if (data.type === 'resume') { running = true; loop(); }

@@ -40,7 +40,7 @@ try {
   await until(page, () => ['training', 'error'].includes(document.body.dataset.state), 120000);
   const st = await page.evaluate(() => [document.body.dataset.state, document.getElementById('status').textContent]);
   assert.equal(st[0], 'training', st[1]);
-  const on = st[1].includes('GPU') ? 'GPU' : 'CPU';
+  const on = st[1].includes('on the GPU') ? 'GPU' : 'CPU';
   assert.match(st[1], /in 2 rollout workers/, st[1]);
   // validation at the best: every coin, in under 3 decisions on average
   await until(page, () => document.body.dataset.state === 'error' ||
@@ -63,8 +63,16 @@ try {
   assert.match(st2, /from a checkpoint at [\d,]+ decisions/, st2);
   assert.match(st2, /in the trainer's worker/, st2);
   await page2.evaluate(() => document.getElementById('pause').click());
+  await page2.close();
+  // a game whose episodes are long: something to watch, and how far the first
+  // update has got, before any report
+  const page3 = await open('viewer/train.html?model=models/games/gems_train.pl&auto=1&workers=2');
+  await until(page3, () => document.body.dataset.state === 'error' || (/gem_seeker at 0 decisions/.test(document.getElementById('replay-caption').textContent)
+    && /Now: (playing|learning), [\d,]+ of/.test(document.getElementById('status').textContent)), 60000);
+  assert.equal(await page3.evaluate(() => document.body.dataset.state), 'training', await page3.evaluate(() => document.getElementById('status').textContent));
+  assert.equal(await page3.evaluate(() => window.rdTrain.reports.length), 0, 'before the first report');
   // the canvas atlas draws icons: gems' player tile at r = 4 has a lit icon on a dark floor
-  const atlas = await page2.evaluate(async () => {
+  const atlas = await page3.evaluate(async () => {
     const { iconBitmaps, canvasAtlas } = await import('../runtime/rd_atlas.mjs'), { appearance } = await import('../runtime/rd_appearance.mjs');
     const meta = await (await fetch('models/gems/model.json')).json(), bm = await iconBitmaps(meta), ap = appearance(meta);
     let code = null; for (let c = 0n; c < 64n && code === null; c++) if (ap.iconOf(c)) code = c;

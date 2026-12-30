@@ -13,8 +13,8 @@
 //   coordinator:  const col = new Collector(policy, maker, workers);
 //                 new PPO(policy, [], learner, { collector: col })
 //
-// workers: functions job -> Promise(rollout): a direct call under node, a
-// message to a Worker in the browser.
+// workers: functions (job, progress) -> Promise(rollout): a direct call under
+// node, a message to a Worker in the browser.
 import { Net, gae, pressLogp, sigmoid, rng32 } from './rd_nn_ref.mjs';
 
 // Can this model's games run without Prolog, given begin scripts?
@@ -48,8 +48,8 @@ export class Rollout {
 
   // job: { params, T, boards, seed }. Returns the rollout: per decision the
   // observation, presses, log-probability, advantage and return; and the
-  // episodes that finished.
-  collect({ params, T, boards, seed }) {
+  // episodes that finished. progress(n) is told the decisions made so far.
+  collect({ params, T, boards, seed }, progress = () => {}) {
     const L = this.learn, net = this.net, nk = net.nk, N = this.envs.length, p = Float64Array.from(params);
     const rng = rng32(seed);
     this.reused = 0;
@@ -58,7 +58,7 @@ export class Rollout {
     const presses = new Uint8Array(B * nk), oldLogp = new Float64Array(B), values = new Float64Array(B);
     const rewards = new Float64Array(B), done = new Uint8Array(B), last = new Float64Array(N), finished = [];
     const look = env => { const a = this.agentOf(env), o = env.observe(a); return { a, o, f: net.forward(p, o.cells, o.side) }; };
-    for (let t = 0; t < T; t++) for (let e = 0; e < N; e++) {
+    for (let t = 0; t < T; t++, progress(t * N)) for (let e = 0; e < N; e++) {
       const g = this.games[e], i = t * N + e, { a, o, f } = look(g.env);
       cells.set(o.cells, i * net.cellsLen); side.set(o.side, i * net.sideLen);
       const pr = Uint8Array.from(f.logits, x => rng() < sigmoid(x) ? 1 : 0);
@@ -81,7 +81,7 @@ export class Rollout {
 // The coordinator's side: boards from a game with Prolog, rollouts from the
 // workers, put together for PPO.
 export class Collector {
-  // maker(seed) -> {seed, script}; workers: [{ n, run(job) }]
+  // maker(seed) -> {seed, script}; workers: [{ n, run(job, progress) }]
   constructor(policy, maker, workers) {
     this.policy = policy; this.maker = maker; this.workers = workers;
     this.net = new Net(policy); this.need = workers.map(w => 2 * w.n);   // boards to send each worker
@@ -91,9 +91,11 @@ export class Collector {
   async collect(ppo) {
     const L = this.policy.learn, T = L.horizon, net = this.net, nk = net.nk;
     const params = await ppo.learner.params();
+    const played = this.workers.map(() => 0), total = T * this.workers.reduce((a, w) => a + w.n, 0);
     const jobs = this.workers.map((w, k) => {
       const boards = Array.from({ length: this.need[k] }, () => this.maker(ppo.episodeSeed++));
-      return w.run({ params: Float32Array.from(params), T, boards, seed: Math.floor(ppo.rng() * 2 ** 31) });
+      return w.run({ params: Float32Array.from(params), T, boards, seed: Math.floor(ppo.rng() * 2 ** 31) },
+        n => { played[k] = n; ppo.onProgress('playing', played.reduce((a, b) => a + b), total); });
     });
     const rs = await Promise.all(jobs);
     // next time, as many boards as this time used, and some spare

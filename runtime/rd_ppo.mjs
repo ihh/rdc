@@ -75,6 +75,7 @@ export class PPO {
     this.net = new Net(policy);                     // (sizes)
     this.rng = rng32((seed ?? this.learn.seed) + 0x9e3779b9);
     this.step = 0;                                  // decisions taken, over all environments
+    this.onProgress = () => {};                     // (phase, done, total): 'playing' decisions, 'learning' minibatches, 'validating' episodes
     this.episodeSeed = (seed ?? this.learn.seed) * 1000003;
     this.games = envs.map(env => this.newEpisode(env));
     this.finished = [];                             // returns and lengths of finished episodes
@@ -133,6 +134,7 @@ export class PPO {
         const o = this.observeAll(cut.map(e => this.games[e].env)), v = await this.learner.forward(o.cells, o.side, cut.length);
         cut.forEach((e, k) => { const i = t * N + e; rewards[i] += L.discount * v.values[k]; done[i] = 1; this.games[e] = this.newEpisode(this.games[e].env); });
       }
+      this.onProgress('playing', (t + 1) * N, B);
     }
     const o = this.observeAll(this.games.map(g => g.env)), lv = await this.learner.forward(o.cells, o.side, N);
     for (let e = 0; e < N; e++) last[e] = lv.values[e];
@@ -149,7 +151,8 @@ export class PPO {
     const sd = Math.sqrt(sq / B) + 1e-8; for (let i = 0; i < B; i++) adv[i] = (adv[i] - mean) / sd;
 
     const M = Math.min(L.minibatch, B), order = Array.from({ length: B }, (_, i) => i);
-    const rate = scheduled(L.rate, this.step);
+    const rate = scheduled(L.rate, this.step), batches = L.epochs * Math.floor(B / M);
+    let k = 0;
     for (let ep = 0; ep < L.epochs; ep++) {
       for (let i = B - 1; i > 0; i--) { const j = Math.floor(this.rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
       for (let s = 0; s + M <= B; s += M) {
@@ -157,6 +160,7 @@ export class PPO {
         await this.learner.update({ n: M, cells: gather(cells, idx, net.cellsLen), side: gather(side, idx, net.sideLen),
                                     presses: gather(presses, idx, nk), oldLogp: gather(oldLogp, idx, 1),
                                     adv: gather(adv, idx, 1), ret: gather(ret, idx, 1) }, rate);
+        this.onProgress('learning', ++k, batches);
       }
     }
     const stats = await this.learner.stats(), fin = this.finished; this.finished = [];
@@ -175,22 +179,22 @@ export class PPO {
   // that steps now and then holds each key a twentieth of the time).
   // The first episode is kept as an example to watch: its seed, begin
   // script and event log replay it exactly (Game.replay), with the
-  // agent's terminal and its return.
-  async validate(envs, seeds) {
-    let ret = 0, length = 0, example = null, firstRet = 0;
+  // agent's terminal and its return. `limit` cuts episodes short.
+  async validate(envs, seeds, limit = this.learn.episode_limit) {
+    let ended = 0, ret = 0, length = 0, example = null, firstRet = 0;
     const rng = rng32(seeds.reduce((a, s) => (a * 31 + s) >>> 0, 7));
     const keep = env => ({ seed: seeds[0], script: env.game.beginScript, record: env.game.record(),
                            terminal: env.ids[0], policy: this.policy.policy, ret: firstRet });
     for (let s0 = 0; s0 < seeds.length; s0 += envs.length) {
       const live = seeds.slice(s0, s0 + envs.length).map((seed, k) => (envs[k].reset(seed), envs[k]));
-      for (let n = 0; n < this.learn.episode_limit && live.length; n++) {
+      for (let n = 0; n < limit && live.length; n++) {
         const o = this.observeAll(live), f = await this.learner.forward(o.cells, o.side, live.length), nk = this.net.nk;
         for (let k = live.length - 1; k >= 0; k--) {
           const r = live[k].step(new Map([[o.agents[k].terminal, Uint8Array.from(f.logits.subarray(k * nk, (k + 1) * nk), z => rng() < sigmoid(z) ? 1 : 0)]]));
           const got = r.rewards.get(o.agents[k].terminal) ?? 0;
           ret += got; length++;
           if (s0 === 0 && live[k] === envs[0]) firstRet += got;
-          if (r.done) { if (s0 === 0 && live[k] === envs[0]) example = keep(envs[0]); live.splice(k, 1); }
+          if (r.done) { if (s0 === 0 && live[k] === envs[0]) example = keep(envs[0]); live.splice(k, 1); this.onProgress('validating', ++ended, seeds.length); }
         }
       }
       if (s0 === 0 && !example) example = keep(envs[0]);

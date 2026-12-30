@@ -42,6 +42,21 @@ assert.equal(bestSeen.example.terminal, 0, 'a validation keeps an example episod
 assert.ok(bestSeen.example.record.events.some(e => e[1] === 'join'), 'its log replays the join');
 assert.equal(tr.history.length, tr.updates);
 
+// a preview (the start of a held-out episode, to watch before the first
+// validation) leaves the run as it was; progress reaches the end of each phase
+const twins = [], phases = new Map();
+for (const watch of [false, true]) {
+  const t = await Trainer.create({ meta, wasm, agent, play: rdc.play });
+  if (watch) {
+    const ex = await t.preview();
+    assert.ok(ex.record.events.some(e => e[1] === 'join') && ex.record.ticks > 0, 'an episode to replay');
+    t.run.onProgress = (phase, done, total) => phases.set(phase, [done, total]);
+  }
+  await t.step(); twins.push((await t.learner.getState()).params);
+}
+assert.deepEqual(twins[1], twins[0]);
+for (const phase of ['playing', 'learning']) { const [done, total] = phases.get(phase); assert.equal(done, total, phase); }
+
 // checkpoints: restored into a fresh trainer, the same parameters, optimizer
 // state and validation; JSON-safe; refused by another network
 const ck = JSON.parse(JSON.stringify(await tr.checkpoint()));

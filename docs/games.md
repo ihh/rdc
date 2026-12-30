@@ -401,6 +401,9 @@ over, the newest first (`viewer/train_replay.mjs`): the worker sends its
 seed, begin script and event log, and the page replays it on its own copy of
 the simulation without Prolog, drawing the agent's view with its icons and
 sight, so you can watch the agent improve without slowing the training.
+Until the first validation it replays the first 300 decisions of a held-out
+episode, played before the first update and after each one, and the status
+line follows the update under way (`PPO.onProgress`).
 The agent's tiles are drawn as the viewer draws them (`runtime/rd_appearance.mjs`:
 color, hashed where `color/2` is silent, and each icon with its tint, scale,
 offset and angle), by `runtime/rd_atlas.mjs` on an OffscreenCanvas in the

@@ -1,8 +1,9 @@
 // The trainer page: picks a trainer file (any bundled model with
 // policy_value/2), trains it in a worker (train-worker.js), charts the run,
 // and keeps checkpoints: downloaded as files and saved in IndexedDB (the best
-// validation automatically). Each validation's first episode replays above the
-// charts (train_replay.mjs). ?model=PATH picks a file, &policy=NAME a policy,
+// validation automatically). Each validation's first episode, and until the
+// first validation the start of one, replays above the charts
+// (train_replay.mjs). ?model=PATH picks a file, &policy=NAME a policy,
 // &auto=1 starts at once.
 import { iconBitmaps } from '../runtime/rd_atlas.mjs';
 import { Replayer } from './train_replay.mjs';
@@ -38,10 +39,15 @@ function startWorker() {
     if (m.type === 'ready') { status('ready'); $('start').disabled = false; state('ready'); }
     else if (m.type === 'compiled') pending.get('compile')(m);
     else if (m.type === 'started') {
-      run.on = m.on; run.t0 = performance.now(); run.step0 = m.step;
-      status(`training ${m.policy} on the ${m.on === 'gpu' ? 'GPU' : 'CPU (no WebGPU)'}, games ${m.workers ? `in ${m.workers} rollout workers` : 'in the trainer\'s worker'}${m.step ? `, from a checkpoint at ${m.step} decisions` : ''}`);
+      run.on = m.on; run.t0 = performance.now(); run.step0 = run.step = m.step;
+      run.about = `training ${m.policy} on the ${m.on === 'gpu' ? 'GPU' : `CPU${$('gpu').checked ? ' (no WebGPU)' : ''}`}, games ${m.workers ? `in ${m.workers} rollout workers` : 'in the trainer\'s worker'}${m.step ? `, from a checkpoint at ${m.step} decisions` : ''}`;
+      // (the CPU takes hours over a real game's network: say so, and what to try)
+      if (m.on !== 'gpu' && run.policy.parameters > 10000) run.about += '. This network is slow without WebGPU; for a run that learns in seconds, pick test/corridor.pl';
+      status(run.about); charts();
       state('training'); buttons(true);
-    } else if (m.type === 'report') report(m.r);
+    } else if (m.type === 'progress') progress(m);
+    else if (m.type === 'preview') replayer.offer(m.example, m.step);
+    else if (m.type === 'report') report(m.r);
     else if (m.type === 'paused') { if (document.body.dataset.state === 'error') return; state('paused'); buttons(false); $('pause').disabled = false; $('pause').textContent = 'Resume'; status('paused'); }
     else if (m.type === 'checkpoint') { pending.get(m.id)(m.ck); pending.delete(m.id); }
     else if (m.type === 'error') { status(m.detail, true); state('error'); buttons(false); }
@@ -78,7 +84,7 @@ async function start(checkpoint = null) {
   sel.innerHTML = names.map(n => `<option>${n}</option>`).join(''); sel.hidden = names.length < 2;
   if (names.includes(want)) sel.value = want;
   const policy = agent.policies.find(p => p.policy === sel.value) || agent.policies[0];
-  run = { path, policy, reports: [] };
+  run = { path, policy, reports: [], step: 0, step0: 0 };
   window.rdTrain.reports = run.reports;
   if (!checkpoint && $('resume').checked) {
     const saved = await store('get', keyOf()).catch(() => null);
@@ -102,21 +108,29 @@ async function start(checkpoint = null) {
 }
 
 // ---------------------------------------------------------------- reports
+// How far the current update has got: in the status line, and in the count of
+// decisions.
+function progress({ phase, done, total }) {
+  if (document.body.dataset.state !== 'training') return;
+  const n = `${done.toLocaleString()} of ${total.toLocaleString()}`;
+  status(`${run.about}. ${run.pausing ? 'Pausing after this update' : 'Now'}: ${
+    phase === 'playing' ? `playing, ${n} decisions` : phase === 'learning' ? `learning, ${n} batches` : `validating, ${n} episodes finished`}.`);
+  if (phase === 'playing') { run.step = (run.last ? run.last.step : run.step0) + done; stats(); charts(); }
+}
 function report(r) {
   run.reports.push(r);
   if (r.best) ask().then(ck => store('put', { key: keyOf(), ck, saved: Date.now() })).catch(() => {});
   if (r.validation) { run.lastVal = r.validation; replayer.offer(r.validation.example, r.step); }
-  run.last = r;
+  run.last = r; run.step = r.step; run.rate = (r.step - run.step0) / ((performance.now() - run.t0) / 1000);
   stats(); charts();
 }
 const fmt = (x, d = 2) => x === null || x === undefined ? '-' : typeof x === 'number' ? x.toFixed(d) : x;
 function stats() {
   const r = run && run.last, v = run && run.lastVal, best = run && run.reports.filter(x => x.best).at(-1);
-  const rate = r && run.t0 ? (r.step - run.step0) / ((performance.now() - run.t0) / 1000) : null;
   const rows = [
     ['policy', run ? run.policy.policy : '-'], ['games', run ? run.policy.learn.envs : '-'], ['parameters', run ? run.policy.parameters.toLocaleString() : '-'],
     ['on', run && run.on ? run.on.toUpperCase() : '-'],
-    ['decisions', r ? r.step.toLocaleString() : 0], ['per second', fmt(rate, 0)], ['updates', r ? r.update : 0],
+    ['decisions', run ? run.step.toLocaleString() : 0], ['per second', fmt(run && run.rate, 0)], ['updates', r ? r.update : 0],
     ['episodes (last update)', r ? r.episodes : '-'], ['mean return', fmt(r && r.meanReturn)], ['mean length', fmt(r && r.meanLength, 1)],
     ['entropy', fmt(r && r.entropy, 3)], ['value loss', fmt(r && r.value, 4)], ['clip fraction', fmt(r && r.clipFraction)],
     ['validation return', fmt(v && v.meanReturn)], ['validation length', fmt(v && v.meanLength, 1)],
@@ -125,20 +139,28 @@ function stats() {
   $('stats').innerHTML = rows.map(([k, x]) => `<dt>${k}</dt><dd>${x}</dd>`).join('');
 }
 function charts() {
-  const rs = run.reports;
+  const rs = run ? run.reports : [];
+  const empty = !run ? ['Press Train to start a run.'] : ['No episode has finished yet.',
+    `Each game has played ${Math.floor((run.step - run.step0) / run.policy.learn.envs).toLocaleString()} decisions; an episode can last ${run.policy.learn.episode_limit.toLocaleString()}.`];
   chart($('chart-return'), [
     { color: '#74e0c8', pts: rs.filter(r => r.meanReturn !== null).map(r => [r.step, r.meanReturn]) },
-    { color: '#ffd27a', pts: rs.filter(r => r.validation).map(r => [r.step, r.validation.meanReturn]) }]);
+    { color: '#ffd27a', pts: rs.filter(r => r.validation).map(r => [r.step, r.validation.meanReturn]) }], empty);
   chart($('chart-length'), [
     { color: '#74e0c8', pts: rs.filter(r => r.meanLength !== null).map(r => [r.step, r.meanLength]) },
-    { color: '#ffd27a', pts: rs.filter(r => r.validation).map(r => [r.step, r.validation.meanLength]) }]);
+    { color: '#ffd27a', pts: rs.filter(r => r.validation).map(r => [r.step, r.validation.meanLength]) }], empty);
 }
-// a line chart of [x, y] series, with the y range and the last x marked
-function chart(cv, series) {
+// a line chart of [x, y] series, with the y range and the last x marked;
+// without points, the lines of text `empty`
+function chart(cv, series, empty) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
   const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-  const all = series.flatMap(s => s.pts); if (!all.length) return;
+  const all = series.flatMap(s => s.pts);
+  if (!all.length) {
+    ctx.fillStyle = '#9ab3c6'; ctx.font = '13px system-ui,sans-serif'; ctx.textAlign = 'center';
+    empty.forEach((t, i) => ctx.fillText(t, W / 2, H / 2 + 20 * (i - (empty.length - 1) / 2), W - 20));
+    ctx.textAlign = 'start'; return;
+  }
   const x1 = Math.max(...all.map(p => p[0])), y0 = Math.min(0, ...all.map(p => p[1])), y1 = Math.max(...all.map(p => p[1])) || 1;
   const L = 44, R = 10, T = 10, B = 22, X = x => L + (W - L - R) * x / x1, Y = y => H - B - (H - T - B) * (y - y0) / (y1 - y0 || 1);
   ctx.strokeStyle = '#2a4258'; ctx.fillStyle = '#9ab3c6'; ctx.font = '11px ui-monospace,Menlo,monospace';
@@ -147,6 +169,7 @@ function chart(cv, series) {
   for (const s of series) {
     ctx.strokeStyle = s.color; ctx.lineWidth = 1.5; ctx.beginPath();
     s.pts.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))); ctx.stroke();
+    if (s.pts.length < 30) { ctx.fillStyle = s.color; for (const [x, y] of s.pts) { ctx.beginPath(); ctx.arc(X(x), Y(y), 2.5, 0, 7); ctx.fill(); } }
   }
 }
 
@@ -159,8 +182,8 @@ replayer.speed = +$('speed').value;
 window.rdTrain.replayer = replayer;
 $('pause').onclick = () => {
   const st = document.body.dataset.state;
-  if (st === 'training') { worker.postMessage({ type: 'pause' }); $('pause').disabled = true; }
-  else if (st === 'paused') { worker.postMessage({ type: 'resume' }); state('training'); buttons(true); run.t0 = performance.now(); run.step0 = run.last ? run.last.step : 0; status('training'); }
+  if (st === 'training') { worker.postMessage({ type: 'pause' }); run.pausing = true; status('pausing after this update...'); $('pause').disabled = true; }
+  else if (st === 'paused') { worker.postMessage({ type: 'resume' }); run.pausing = false; state('training'); buttons(true); run.t0 = performance.now(); run.step0 = run.last ? run.last.step : 0; status(run.about); }
 };
 $('download').onclick = async () => {
   const ck = await ask(), a = document.createElement('a');
@@ -176,8 +199,9 @@ $('load').onchange = async () => {
   await new Promise(ok => { const w = worker, h = e => { if (e.data.type === 'ready') { w.removeEventListener('message', h); ok(); } }; w.addEventListener('message', h); });
   start(ck);
 };
-window.addEventListener('resize', () => run && charts());
+window.addEventListener('resize', charts);
 
+charts();
 await listModels();
 startWorker();
 if (params.get('auto')) {
