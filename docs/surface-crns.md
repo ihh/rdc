@@ -5,8 +5,8 @@ network simulator into rdc models.
 
 `tools/scrn_import.pl` reads a manifest of the surface CRN simulator
 (Clamons, Qian and Winfree 2020; the web version at
-dna.caltech.edu/Surface_CRN_Simulator, the package at
-github.com/sclamons/surface_crns) and writes an rdc model and its initial
+[dna.caltech.edu/Surface_CRN_Simulator](https://www.dna.caltech.edu/Surface_CRN_Simulator/srv/), the package at
+[github.com/sclamons/surface_crns](https://github.com/sclamons/surface_crns)) and writes an rdc model and its initial
 state:
 
     swipl tools/scrn_import.pl -- MANIFEST OUT    # OUT.pl and OUT.grid.json
